@@ -32,7 +32,7 @@ jobs:
           node skills/fleet-experiment-kit/scripts/xk.mjs gates --gates skills/fleet-experiment-kit/scripts/examples/receipt-gate.mjs
       - name: agent-memory-vault self-test (temporary vault, no network)
         run: bash skills/agent-memory-vault/scripts/selftest.sh
-      - name: pig-chase-starter self-test (fake race and City, needs city-driver-starter 0.2.x: fails without it)
+      - name: pig-chase-starter self-test (fake race and City; needs city-driver-starter 0.2.x, fails without it)
         run: node skills/pig-chase-starter/scripts/selftest.mjs
       - name: gitleaks (history and tree)
         run: |
