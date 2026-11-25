@@ -2,6 +2,13 @@
 
 What changed in each release of the `halfhand` plugin and its skills. Versions follow the plugin version in `.claude-plugin/plugin.json`. Releases are tagged from `v0.7.0` on.
 
+## Unreleased
+
+### Added
+
+- **nightgate-anchor** (in development): anchor a record's sha256 on Midnight through NIGHTGATE, ODATANO's sponsored attestation gateway, and verify it, through the NIGHTGATE MCP server or the nightgate-tx library. A status table at the top says what works on the day it was checked and what depends on the sponsor. Checked 2026-11-25 against gateway 0.47.1: the public verify route answers with no key and the sponsors report ready, but nightgate-mcp 0.23.1's `verify_attestation` gets a 404 because gateway 0.47.0 renamed the verify and sponsor actions; a keyed anchor was not run that day. The last full anchor, verify and one-character control passed on nightgate-mcp 0.18.1 (2026-10-26). NIGHTGATE, NIGHTGATE-MCP and nightgate-tx are ODATANO's.
+- The plugin and marketplace descriptions list it.
+
 ## 0.9.0 (2026-11-24)
 
 One new skill, **in development**, and the driver update it needs. Both run their self-tests in CI.
