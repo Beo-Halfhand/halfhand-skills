@@ -18,7 +18,7 @@ Write the list once as `FIELDS` and never reorder it: the order defines the tree
 8. **anchorContentRoot** `{ payloadHash, contentRoot, schemaId }` → sponsor → wait (its own `idempotencyKey`, e.g. the step-6 key plus `-root`). Skip it if step 5 already showed the root (`contentRootOk: true` when you pass `contentRoot` + `schemaId`).
 9. **Verify with everything:** `verifyAttestation({ contractAddress, attesterId, payloadHash, contentRoot, schemaId, contractName: "attestation-vault-32" })` → expect `attested, verified, contentRootOk, schemaOk` all true. (Gateway 0.47 and nightgate-tx 0.25 renamed `verifyAttestationState` to `verifyAttestation`, and the artifact parameter is `contractName`; an older client gets a 404.)
 10. **Receipt:** append `{ date, payloadHash, contentRoot, schemaId, vault, attesterId, client: "<package@version>", steps:[{call, jobId, txId, txHash}], verify, ok }`. Store both ids and the client version: their names changed with gateway 0.47 (SKILL.md gotcha 6). On a failed step append `ok: false` and exit non-zero.
-11. **Cost:** read usage (`getGrantUsage()`, or the MCP `get_usage`) before step 6 and after step 8; log the difference.
+11. **Cost:** read usage (`getGrantUsage()`, or the MCP `get_usage`) before step 6 and after step 8; log the difference in both `unitsLeft` and `freeToday` (the gateway spends a daily free allowance first, so `unitsLeft` alone can show 0).
 
 ## Scheduling
 Run it after the day's activity settles, once a day (launchd, cron, systemd timer). Log to a file. Exit 0 on success **and** on a guard skip (step 1 or 2), 1 on any failure, so the scheduler's last exit code means something. Don't set the job to restart on failure: a failed run waits for the next day's run or for you, and step 5 makes a rerun safe.

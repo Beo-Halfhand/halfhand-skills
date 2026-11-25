@@ -12,4 +12,4 @@ Teaches an AI agent to anchor a record's sha256 on Midnight through NIGHTGATE, O
 
 **Needs:** Node 20+ (MCP) or 22.12+ (library), an ODATANO key (`oda_…`) for writes, a 128-hex seed per agent. Verification needs no key. Preprod.
 
-**Status:** in development. Last full anchor + verify + control passed on nightgate-mcp 0.18.1 (2026-10-26). On 2026-11-25 the hosted gateway (0.47.1) answers the public verify route and reports its sponsors ready, but nightgate-mcp 0.23.1's `verify_attestation` gets a 404 from the renamed verify action; see the status table at the top of `SKILL.md`.
+**Status:** in development. Last full anchor + verify + one-character control passed on nightgate-mcp 0.24.0 against the hosted gateway 0.47.3 (2026-11-25, preprod sandbox vault); see the status table at the top of `SKILL.md`.
