@@ -1,0 +1,59 @@
+# Changelog: pig-chase-starter
+
+## 0.2.2 (2026-11-24, first public release, in halfhand-skills 0.9.0)
+
+**Credit: an outside review and two stranger runs of 0.2.1, started from fōmz's round 3 fixes.** Each fix has a selftest check that fails on 0.2.1.
+
+- The agent's own space must be known. If the City names none and the agent's row in the feed names none, the runner waits; it used to walk toward a pig that might be in another space.
+- A feed `phase` is cut to 40 characters before it is logged, whatever its type.
+- The feed's size cap is counted while the body arrives, so a small compressed answer that unpacks to gigabytes is cut off at 30 MB instead of read whole (outside review of the release).
+- `--fast` and `--crash-after` are for the self-test only: refused unless `CITY_STARTER_TEST=1` is set, so a normal run can't read the race's feed 20 times a second.
+- A reconnect whose answer could not be read stops the chase as `reconnect_unclear` (exit 1), and the final disconnect still runs (city-driver-starter 0.2.3).
+- After a pause lifts, the chase sends nothing until it has reconnected (it used to send one move unconnected, or with an unclear reconnect keep driving); an unclear reconnect there stops it. `--dry-run` says why when it decides nothing, and exits 1 on a read failure or a stale feed.
+- A City skill update on connect stops the chase (exit 3) after it hands control back, as the base driver does.
+- A lead aimed past the map's edge aims at the pig instead; a negative tile is never sent. A feed that is not JSON is reported without its raw bytes, so it can't put escape codes on your terminal.
+- The fake race's clock keeps up with yours, so the "Try it without a City" walkthrough works however long you take between steps. The self-test removes its temporary folder.
+- Docs: pause the base driver for longer than the chase runs; don't start the chase while you drive the agent by hand from the same City skill folder; `--minutes` counts from `startAt`; exit 3.
+- A `startAt` more than 7 days away is refused at start (exit 2) rather than waited for: the first version waited 7 days and then started the agent early. Start the runner closer to the time.
+- Needs city-driver-starter **0.2.3**: no reconnect and no resend after a stop, the run limit or a pause; a PAUSE file holding `null` is still a pause; `pause.mjs` does not overwrite or remove someone else's pause.
+- Docs: a "Try it without a City" section (the fakes, their environment variables, where the call record is, the failure switches), `--minutes` described the way the code takes it, the README version, a note that the self-test takes 3 to 4 minutes, and what a PAUSE at start sends. The fake servers now say when their port is taken.
+
+## 0.2.1 (not released on its own; in 0.2.2)
+
+**Credit: fōmz's review (round 3, 2026-11-20).** Four more findings, each fixed with a selftest check that fails on 0.2.0:
+
+- A PAUSE that is already there at start is honoured before the first connect. The old runner connected, then paused, so the agent was taken for a moment it should never have been. Now the first connect comes after the pause check; with `PAUSE-chase` in place the agent is never connected at all.
+- No move after a stop or the end of `--minutes`. A SIGTERM, Ctrl-C or the duration limit that arrives while the pig feed is being read used to be followed by one more move. Every send now goes through one gate in the driver's guard (`canSend`), which checks the stop flag, the end time and a fresh pause immediately before sending, and again before a resend after a reconnect.
+- The pig reading must name its space. A reading with no `spaceId` skipped the same-space check, so the agent could be sent to chase while standing in another space (Forest, say). A feed reading with no valid space is now refused, and `decide()` waits on one.
+- Needs city-driver-starter **0.2.2** (any 0.2.x loads): its guard has the `canSend` gate, and its own first connect is inside try/finally.
+
+## 0.2.0 (not released on its own; in 0.2.2)
+
+**Credit: fōmz's review of the first Pig Chase starter (2026-11-20).** Every point he raised is fixed, each with a selftest check that fails on the old behaviour. The ones that start in the driver are in city-driver-starter 0.2.0.
+
+### Fixed
+
+- Its own pause. The chase reads and writes `PAUSE-chase` / `RELEASED-chase`. Pausing the base driver no longer pauses the chase, and taking one pause off no longer resumes the other. (`pause.mjs --runner chase`.)
+- `released: true` only when the disconnect worked. A failed disconnect writes `released: false`, is retried, and flips to `true` only when a retry works. The old runner wrote `true` whatever happened.
+- Every exit disconnects. The run is in try/finally: an exception, Ctrl-C or SIGTERM each ends in one disconnect; a failed final disconnect is exit 1 and said on the terminal.
+- No automatic reconnect after `control_lost`. It stops, says so, and neither reconnects nor disconnects. Only our own expired lease gets one reconnect; a refused one counts as control lost.
+- Not being in the feed is not "outside the space". The City's own context says where the agent is. An agent the feed leaves out, in the right space, still chases; another space, or no answer, waits and says why. `check` agrees.
+- Pinned dependency. The runner needs city-driver-starter 0.2.x (install command and URL in the docs and in every error), checks the version at start, and the selftest now FAILS when it is missing instead of printing SKIP and passing.
+- Feed freshness, strict tiles, finite numbers. A stale or cached feed sends nothing (`maxFeedAgeSeconds`). Pig and agent tiles and space names are validated; targets must be plain tiles. Config numbers must be real finite numbers in range, and `--minutes Infinity` (and `1e999`, `0x10`, a string) is refused.
+
+### Also fixed after an outside review of this branch
+
+- `--minutes` is no longer overrun by a long `tickSeconds`: every sleep stops at the end time.
+- The lead is clamped, and a jump of the pig across the map is not extrapolated, so a respawn can't send the agent far away.
+- Addresses must be https (plain http only for this computer) and a redirect is refused, so a feed can't be steered to another host.
+- A missing `sequence` no longer stalls the loop; a pause that arrives while reading stops the move that was about to be sent; error lines never echo a query string.
+- A connect whose answer can't be read is handed back at once, and a disconnect needs `released: true` (both from the driver).
+
+### Added
+
+- `LICENSE` (Apache-2.0), `--version`, `references/troubleshooting.md`, this file.
+- A rotating `log.jsonl` (5 MB, three old files), lines tagged `runner: chase`.
+
+## 0.1.0
+
+First version: read the race's public feed, chase the pig with `move-tile`, PAUSE, honest logs.

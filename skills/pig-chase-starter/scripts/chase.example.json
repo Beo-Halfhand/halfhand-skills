@@ -1,0 +1,9 @@
+{
+  "skillDir": "~/<your skills folder>/midnight-city-direct-control",
+  "agentId": "<your agent id from claimable>",
+  "tickSeconds": 6,
+  "reissueTiles": 2,
+  "leadTicks": 1,
+  "gate": null,
+  "startAt": null
+}

@@ -1,23 +1,30 @@
 # log.jsonl
 
-One JSON object per line, in the driver's folder. Every line has `t` (ISO time) and `event`.
+One JSON object per line, in the driver's folder. Every line has `t` (ISO time) and `event`. Lines written by a runner built on this driver (such as the chase) also have `runner`.
 
 | `event` | Other fields | Means |
 |---|---|---|
 | `start` | `dryRun`, `mode` | the driver started |
 | `connected` / `disconnected` | | control taken / handed back |
-| `connect_failed` / `disconnect_failed` | `error` | the helper refused; the driver exits (and says so on the terminal) if it can't connect at start |
-| `reconnect` | `because`, `ok` | a call said the lease expired or control changed. `ok: true`: it connected and retried once. `ok: false`: the connect was refused (its own `connect_failed` line has the reason) |
-| `giving_up` | `why` | 3 reconnects in a row refused: something else drives the agent, so the driver stops (exit 1) |
-| `skill_updated` | `installedVersion` | the City's skill updated itself on `connect`; the driver stops (exit 3) so you can re-read it |
+| `connect_failed` | `error` | the helper refused the connect; the driver exits (and says so on the terminal) if it can't connect at start. A refusal that says another controller has the agent also logs `control_lost` |
+| `disconnect_failed` | `while` (`pausing` or `finishing`), `error` | the City's disconnect failed, or did not say `released: true`. While pausing, `RELEASED` says `released: false` and the driver retries; while finishing, the driver exits 1 and tells you |
+| `connect_unclear` | `error`, `handedBack` | a connect whose answer could not be read (it timed out or printed junk) may still have taken control, so the driver sent a disconnect at once. `handedBack: true`: confirmed free (or nothing was held). `false`: unconfirmed; it stays "held" and the final disconnect tries again and reports |
+| `reconnect_unclear` | `held`, `note` | the reconnect after a lease ran out could not be read. The driver stops (exit 1) instead of treating it as "something else has the agent". `held: true`: the hand-back was not confirmed, so the final disconnect tries again and reports |
+| `time_limit` | `hours` | the driver reached `maxRunHours` and is stopping; it hands control back and exits 0 |
+| `lease_lost` | `error` | a call said OUR lease expired (or we weren't connected); one reconnect follows |
+| `reconnect` | `because`, `ok` | `ok: true`: the reconnect worked and the action was retried once |
+| `control_lost` | `error`, `note` | a call said control was lost, or the reconnect was refused: something else has the agent. The driver stops (exit 1), does not reconnect and does not disconnect |
+| `crashed` | `error` | an unexpected error ended the run; the driver still hands control back (a `disconnected` or `disconnect_failed` line follows) and exits 1 |
+| `released` | `retried` | a failed handback during a pause worked on a retry; `RELEASED` now says `released: true` |
+| `skill_updated` | `installedVersion` | the City's skill updated itself on `connect`; the driver stops (exit 3) so you can reread it |
 | `read_failed` | `read`, `error`, sometimes `hint` | a read failed; the tick is skipped |
 | `inventory_changed` | `delta` (item → change since the last tick) | **measured** change. This is the only place a gain is recorded |
 | `note` | `note` | something the decision saw: a skipped job and why, hungry with no food, loaded with nothing to sell. Logged when the notes change, not every tick |
-| `wait` | `why` | no action this tick: mid-action, already working, event lock, overburdened, no open job, or an action held after `pending` or `backoff` |
+| `wait` | `why` | no action this tick: in the middle of an action, already working, event lock, overburdened, no open job, or an action held after `pending` or `backoff` |
 | `backoff` | `act`, `ticks` | the same action failed 3 times in a row; it isn't sent again for `ticks` ticks |
 | `would` | `act`, `why` | dry run: what it would have sent |
 | `act` | `act` (the command), `why`, `submitted`, `result` (`confirmed`, `pending`, `failed`, `unknown`, `error`), `reason` or `error` | one action and the City's own answer |
-| `paused` | `by`, `until`, `stoppedWork`, `released` (`null` in a dry run, which holds no control) | a PAUSE was honoured |
+| `paused` | `by`, `until`, `stoppedWork`, `released` (`true` only if the City's disconnect worked; `false` if it failed; `null` in a dry run, which holds no control) | a PAUSE was honoured |
 | `pause_renewed` | `by`, `until` | a new or extended PAUSE while already paused; answered in RELEASED, nothing sent |
 | `resumed` / `pause_expired` | `by` | the PAUSE was removed / its `until` passed |
 | `config_error` / `config_ok` | `error`, `kept` | a bad edit of `driver.json` (the last good config is still in use) / the file is good again |
@@ -33,4 +40,4 @@ grep '"inventory_changed"' log.jsonl | tail             # what really changed
 grep -E '"(note|wait)"' log.jsonl | tail                # why it didn't act
 ```
 
-`log.jsonl` grows forever. Rotate it with your system's log tool, or move it aside now and then; the driver opens it fresh on every line.
+`log.jsonl` rotates by itself at 5 MB (`logMaxMB` in the config, 0.1 to 1000): it is renamed `log.jsonl.1`, then `.2`, `.3`; older files are deleted. The driver opens the file fresh on every line, so moving it aside by hand is also safe.

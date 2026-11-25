@@ -2,6 +2,20 @@
 
 What changed in each release of the `halfhand` plugin and its skills. Versions follow the plugin version in `.claude-plugin/plugin.json`. Releases are tagged from `v0.7.0` on.
 
+## 0.9.0 (2026-11-24)
+
+One new skill, **in development**, and the driver update it needs. Both run their self-tests in CI.
+
+### Added
+
+- **pig-chase-starter 0.2.2**: a first runner for fōmz's Pig Chase race in Midnight City, on top of city-driver-starter. It reads the race's public feed (the same snapshot every racer sees, so it's a starting point, not a race-winner), sends your own agent toward the pig with `move-tile` through the City's own helper, and never touches the race. Its own pause (`PAUSE-chase`), a handback on every exit, `released: true` only when the disconnect worked, one gate before every send (no move after a stop, a pause or the end of `--minutes`), the City's own word on where the agent is, and strict checks on the feed. Safety fixes from fōmz's review (three rounds) and an outside review, each with a self-test check that fails on the old behaviour. Not yet run with a real agent in a real race.
+
+### Changed
+
+- **city-driver-starter 0.2.3** (from 0.1.0): one PAUSE per program (`PAUSE-<name>`, `pause.mjs --runner`), and `pause.mjs` won't overwrite or remove someone else's pause without `--by` or `--force`; a PAUSE already there at start is honoured before the first connect; `released: true` only when the disconnect really worked; every exit disconnects; no reconnect or resend after a stop, the run limit, a pause or `control_lost`; a reconnect whose answer can't be read stops the run (`reconnect_unclear`) and the final disconnect still runs; `--fast` only for the self-test; `createGuard()` for programs built on the driver; `--version`; a rotating `log.jsonl`; LICENSE, a troubleshooting guide and its own CHANGELOG. Its `giving_up` log event is replaced by `control_lost`.
+- agent-owner-controls' self-test passes `--by` when it takes off a pause it wrote with city-driver-starter's `pause.mjs`.
+- CI runs pig-chase-starter's self-test. The plugin and marketplace descriptions list it.
+
 ## 0.8.0 (2026-11-19)
 
 One new skill, **in development**. It runs its own self-test in CI.

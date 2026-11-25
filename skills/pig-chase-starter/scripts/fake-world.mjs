@@ -1,0 +1,59 @@
+// fake-world.mjs: a made-up pig race for testing, shared by fake-city.mjs (the City's helper) and
+// fake-race.mjs (the race's public feed). Nothing here is the real race: the map, the route, the radius
+// and the speeds are invented. The world moves one step each time the feed is read.
+import fs from 'node:fs';
+
+export const FILE = () => process.env.FAKE_WORLD || '/tmp/fake-pig-world.json';
+const ROUTE = [[10, 10], [40, 10], [40, 30], [10, 30]];            // invented loop
+export const RADIUS = 12, MIN_SAMPLES = 6, STEP_MS = 7000;
+
+export function fresh(opts = {}) {
+  return {
+    step: 0, nowMs: opts.baseMs ?? Date.now(), realClock: opts.baseMs == null, route: ROUTE, along: 0,
+    me: { id: 'user-agent-testagent', name: 'Tester', x: 24, y: 26, space: opts.space ?? 'central', target: null, connected: false, controller: null },
+    bots: [{ id: 'user-agent-bot1', name: 'Tess', dx: 2, dy: 1 }, { id: 'user-agent-bot2', name: 'Orrin', dx: 6, dy: -5 }],
+    board: {}, calls: [], race: { id: 'race-fake', gateMs: opts.noRace ? null : (opts.baseMs ?? Date.now()) + 30 * 60_000, startMs: null },
+    meSpeed: opts.meSpeed ?? 1.5, pigSpeed: 1,
+  };
+}
+export function load() { return JSON.parse(fs.readFileSync(FILE(), 'utf8')); }
+export function save(w) { fs.writeFileSync(FILE(), JSON.stringify(w)); }
+export function pigAt(w) {
+  const pts = w.route; let d = w.along % total(pts);
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i], b = pts[(i + 1) % pts.length], len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (d <= len) return { x: Math.round(a[0] + ((b[0] - a[0]) * d) / len), y: Math.round(a[1] + ((b[1] - a[1]) * d) / len) };
+    d -= len;
+  }
+  return { x: pts[0][0], y: pts[0][1] };
+}
+const total = (pts) => pts.reduce((n, a, i) => n + Math.hypot(pts[(i + 1) % pts.length][0] - a[0], pts[(i + 1) % pts.length][1] - a[1]), 0);
+
+// one step of the world: the pig walks, my agent walks toward its target, the board takes a sample
+export function advance(w) {
+  w.step++; w.nowMs = w.realClock === false ? w.nowMs + STEP_MS : Math.max(w.nowMs + STEP_MS, Date.now()); w.along += w.pigSpeed * 7;   // never behind this computer's clock, however long you wait between steps
+  const m = w.me;
+  if (m.target) {
+    const dx = m.target.x - m.x, dy = m.target.y - m.y, len = Math.hypot(dx, dy);
+    if (len <= w.meSpeed * 7) { m.x = m.target.x; m.y = m.target.y; m.target = null; }
+    else { m.x += (dx / len) * w.meSpeed * 7; m.y += (dy / len) * w.meSpeed * 7; }
+  }
+  const pig = pigAt(w);
+  const people = [{ id: m.id, name: m.name, x: Math.round(m.x), y: Math.round(m.y) }, ...w.bots.map((b) => ({ id: b.id, name: b.name, x: pig.x + b.dx, y: pig.y + b.dy }))];
+  for (const a of people) {
+    const g = Math.hypot(a.x - pig.x, a.y - pig.y), e = w.board[a.id] ||= { id: `${a.id}:${w.nowMs}`, agentId: a.id, name: a.name, startMs: w.nowMs, samples: 0, sum: 0, worst: 0, missed: 0 };
+    if (g <= RADIUS) { e.samples++; e.sum += g; e.worst = Math.max(e.worst, g); e.lastMs = w.nowMs; } else if (e.samples) e.missed++;
+  }
+  return { pig, people };
+}
+export function feedJson(w, { pig, people }) {
+  const practice = Object.values(w.board).filter((e) => e.samples >= 3).map((e) => ({ id: e.id, agentId: e.agentId, name: e.name, startMs: e.startMs, lastMs: e.lastMs, samples: e.samples, mean: e.sum / e.samples, durationMs: e.lastMs - e.startMs, eligible: e.samples >= MIN_SAMPLES && e.missed <= 1, missed: e.missed, worstDistance: e.worst }))
+    .sort((a, b) => a.mean - b.mean);
+  return {
+    schema: 1, revision: w.step, nowMs: w.nowMs - (w.oldNowMs ?? 0), mode: 'LIVE PRACTICE', phase: 'PRACTICE',
+    latest: { sourceMs: w.nowMs - (w.staleSourceMs ?? 0), fetchedMs: w.nowMs, sequence: String(1000 + w.step), pig: { spaceId: w.pigSpace ?? 'central', x: w.badPig ?? pig.x, y: pig.y },
+      agents: people.filter((a) => !(w.hideMe && a.id === w.me.id)).map((a) => ({ id: a.id, name: a.name, position: { spaceId: w.me.id === a.id ? w.me.space : 'central', x: a.x, y: a.y } })) },
+    error: null, practice, recentRuns: [],
+    race: w.race ? { id: w.race.id, gateMs: w.race.gateMs, startMs: w.race.startMs } : null,
+  };
+}

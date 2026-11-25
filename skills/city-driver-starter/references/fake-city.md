@@ -24,7 +24,7 @@ cat > world.json <<'JSON'
   ]
 }
 JSON
-MCITY_HELPER=$PWD/fake-city.mjs FAKE_CITY_STATE=$PWD/world.json node driver.mjs --config driver.json --ticks 4 --fast
+CITY_STARTER_TEST=1 MCITY_HELPER=$PWD/fake-city.mjs FAKE_CITY_STATE=$PWD/world.json node driver.mjs --config driver.json --ticks 4 --fast
 cat log.jsonl
 ```
 
@@ -32,7 +32,7 @@ Give both paths in full (`$PWD/…`): the driver runs the helper from another fo
 
 These item and merchant names are made up. Use ids from your own agent's `merchants` and `progression` reads to make the fake world look like yours.
 
-`--fast` (0.05 s between ticks) is for tests only.
+`--fast` (0.05 s between ticks) is for tests only, and is refused unless `CITY_STARTER_TEST=1` is set.
 
 ## World fields
 
@@ -41,10 +41,10 @@ These item and merchant names are made up. Use ids from your own agent's `mercha
 | `agent.*` | what `context` returns |
 | `hunger` | what `needs` returns; `eat` sets it back to normal |
 | `items` | the inventory; trades and gathers change it |
-| `loadAt` | carrying this many non-crystal items makes `load.state` `loaded` |
+| `loadAt` | carrying this many other items makes `load.state` `loaded` |
 | `merchants` | offers; `source: "outlet"` sells food |
 | `sources[].yields` | the item one `gather` adds |
-| `next` | force the next outcome of one command, e.g. `{"gather": "pending"}` or `{"trade": "failed:not_enough_items"}`. A forced `pending` leaves the agent mid-action (`activeAction`) for `pendingReads` context reads (default 1) |
+| `next` | force the next outcome of one command, e.g. `{"gather": "pending"}` or `{"trade": "failed:not_enough_items"}`. A forced `pending` leaves the agent in the middle of an action (`activeAction`) for `pendingReads` context reads (default 1) |
 | `expireOn` | expire the lease on the next use of that command, e.g. `"gather"` |
 | `refuseConnectAfter` | refuse every `connect` after this many (another controller holds the agent) |
 | `skillUpdate` | returned once by the next `connect`, e.g. `{"updated": true, "installedVersion": "…"}` |

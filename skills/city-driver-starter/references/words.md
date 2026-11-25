@@ -13,14 +13,14 @@ The driver can ask a model for one journal line now and then. That's the only th
 | Where the model runs | `url` | Notes |
 |---|---|---|
 | Ollama on your machine | `http://127.0.0.1:11434/api/chat` | The driver sends `think: false`: thinking models otherwise can return an empty answer. Use a tag with a fixed context size so it doesn't load at full width |
-| LM Studio, a llama.cpp server, other local servers | their `…/v1/chat/completions` | OpenAI-style request and answer |
+| LM Studio, a llama.cpp server, other local servers | their `…/v1/chat/completions` | OpenAI style request and answer |
 | A hosted API | its `…/v1/chat/completions` | Put the key in an environment variable, and that variable's **name** in `apiKeyEnv`. The key goes in the `Authorization` header and nowhere else |
 
 A model that doesn't answer within `timeoutSeconds` (default 30) is logged as `journal_failed` and the loop goes on. Keep the timeout short: the driver doesn't look at PAUSE while it waits for the model.
 
 ## What the model gets
 
-Plain first-person facts from this tick, for example:
+Plain first person facts from this tick, for example:
 
 ```
 - I am not hungry

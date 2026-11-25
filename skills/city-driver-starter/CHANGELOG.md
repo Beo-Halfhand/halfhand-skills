@@ -1,0 +1,60 @@
+# Changelog: city-driver-starter
+
+## 0.2.3 (2026-11-24, in halfhand-skills 0.9.0)
+
+**Credit: an outside review of 0.2.2, and three outside reviews of the release.**
+
+- A reconnect whose answer could not be read, after a lease ran out, is no longer taken for "something else has this agent". The driver (and `createGuard`) stops with `reconnect_unclear`, exit 1, and if handing control back was not confirmed it keeps the agent marked held, so the final disconnect tries again and reports. It used to skip that disconnect.
+- `--fast` and `--crash-after` are for the self-test only: refused unless `CITY_STARTER_TEST=1` is set.
+- `createGuard` stops a program built on it when the City's skill updated itself (`skill_updated`, the same rule as the base driver), and a good connect clears an earlier unclear one.
+- Docs: step 7's `pause.mjs . off` takes the same `--by` as the pause; the line count and selftest count are current.
+- After a pause lifts, nothing is read or done until the reconnect works; a reconnect whose answer can't be read there stops the run too. An empty `PAUSE` (`touch PAUSE`) is the owner's, so `pause.mjs . off` lifts it.
+- The base driver honours a PAUSE that is already there at start: the first connect waits for the pause to lift (it used to connect, then hand back).
+- A reconnect after a lease ran out is gated like a send: not while stopping, past the run limit, or paused. This holds in `createGuard.act` and in the base driver's own call path, which also checks for a pause just before it sends.
+- `readPause` reads a PAUSE file holding `null`, a number or a list as a pause (it crashed), and a file that disappears mid-read as no pause.
+- `pause.mjs` refuses to overwrite a live pause that belongs to someone else, and `off` refuses to remove it unless `--by <owner>` or `--force` is given. Its messages name the program when you use `--runner`, and the timeout message suggests `--runner` when a plain PAUSE was ignored.
+
+## 0.2.2 (not released on its own; in 0.2.3)
+
+**Credit: fōmz's round 3 review.**
+
+- The first connect is inside the cleanup scope. An ambiguous first connect (its answer could not be read) followed by a failed hand-back used to return before try/finally, leaving the lease held with no retry. Now the finally block retries the disconnect, logs `disconnect_failed` and exits 1 if it still fails.
+- One gate in front of every send. `createGuard` takes an optional `canSend` check; its `act()` refuses to send when a stop is set or the check says no, both before the first send and before the resend after a reconnect (it returns `{ skipped }`). The base driver's own loop makes the same check, including the run limit, just before sending. A stop that arrives while reading is no longer followed by one more action.
+
+## 0.2.1 (not released on its own; in 0.2.3)
+
+- A run limit. The driver now ends by itself after `maxRunHours` (default 24, at most 720; it must be a real number, never "Infinity"). It hands control back, logs `time_limit`, says so and exits 0; start it again or run it from a scheduler. Every loop in this skill now has an end.
+- The helper's "no such session" answer is understood. The City's helper answers a disconnect with `{ disconnected, released }`. `released: true` is the server's own acknowledgement; `disconnected: true, released: false` is the server saying it has no such session (it expired, or was taken). That second exact shape now counts as "this program holds nothing" instead of a failed handback, and the log says so. Anything else without `released: true` is still a failure.
+
+## 0.2.0 (not released on its own; in 0.2.3)
+
+Safety fixes that start here, found in fōmz's review of the Pig Chase starter (which builds on this driver). Credit: **fōmz's review**. Every point he raised is fixed, with a selftest check that fails on the old behaviour.
+
+### Fixed
+
+- One PAUSE per program. A program built on the driver has its own `PAUSE-<name>` / `RELEASED-<name>`; `readPause(dir, now, runner)`, `pauseNames(runner)` and `pause.mjs --runner <name>`. Before, the driver and a chase shared one `PAUSE`, so pausing the driver paused the chase, and removing the pause resumed both.
+- `released: true` only when the disconnect worked. A failed disconnect (an error, or the City saying `released: false`) writes `released: false`, is retried while paused, and flips to `true` only when a retry works. `pause.mjs` waits for that and exits 3 only if it never does.
+- Every exit disconnects. The run is inside try/finally. A crash, Ctrl-C or normal end each end in one disconnect; a failed final disconnect exits 1 and says so. (`--crash-after N` exists for tests.)
+- No reconnect after control is lost. `control_lost` / `control session changed` stops the driver at once (exit 1, logged, said on the terminal) with no reconnect and no disconnect. Only our own expired lease gets one reconnect; a refused one is treated as control lost. The old "3 refused reconnects" rule and its `giving_up` event are gone.
+- Strict numbers. `tickSeconds` must be a real number from 5 to 3600 (the string `"Infinity"` used to pass); `--ticks` and `pause.mjs` minutes take plain digits only; the agent id must be a plain id.
+
+### Also fixed after an outside review of this branch
+
+- A disconnect counts only if the helper says `released: true`: silence (`{}`, `null`) is not a release.
+- A connect whose answer can't be read (timeout, junk) is handed back at once (`connect_unclear`) instead of being forgotten.
+- "not connected" on a disconnect counts as released only when the driver itself holds nothing.
+- Trade quantities from the City's feed must be positive whole numbers, and names and ids that start with `-` or hold control characters are never sent to the helper.
+- `words.url` and every runner address must be https (plain http only for this computer), with no credentials in the address.
+- `pause.mjs` writes PAUSE whole (temp file, then rename), refuses `--runner` with no name, and refuses a bad `PAUSE_WAIT_SECONDS`.
+
+### Added
+
+- `DRIVER_VERSION` and `--version`. Programs that build on the driver pin to it.
+- `createGuard()`: the connect/act/pause/finish rules above in one place, for runners.
+- Shared checks for runners: `strictNumber`, `parseCliNumber`, `checkAgentId`, `validTile`, `validSpace`.
+- Log rotation at 5 MB (`logMaxMB`), keeping three old files.
+- `LICENSE` (Apache-2.0), `references/troubleshooting.md`, this file.
+
+## 0.1.0
+
+First version: the loop, PAUSE, honest logs, an optional journal line from a model.

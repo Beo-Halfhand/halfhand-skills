@@ -1,17 +1,18 @@
 ---
 name: city-driver-starter
-description: Set up a first driver for your own Midnight City agent, a small loop on your machine that reads the City, picks a job, acts, steps aside when you write a PAUSE file, and logs only what the City confirmed. It runs on top of the City's own direct-control skill, with no dependencies. An optional local model (or any AI with an OpenAI-style API) writes a journal line from facts and never presses a button. Use for "run my City agent on its own", "my first driver", "keep my agent gathering", "pause my agent", "my agent is idle", or before writing a bigger bot.
+license: Apache-2.0
+description: Set up a first driver for your own Midnight City agent, a small loop on your machine that reads the City, picks a job, acts, steps aside when you write a PAUSE file, and logs only what the City confirmed. It runs on top of the City's own direct-control skill, with no dependencies. An optional local model (or any AI with an OpenAI style API) writes a journal line from facts and never presses a button. Use for "run my City agent on its own", "my first driver", "keep my agent gathering", "pause my agent", "my agent is idle", or before writing a bigger bot.
 ---
 
 # city-driver-starter
 
-**What it is.** A starter loop for one Midnight City agent that you own: [`scripts/driver.mjs`](scripts/driver.mjs), about 330 lines of Node with no dependencies. Every tick it does five things in order:
+**What it is.** A starter loop for one Midnight City agent that you own: [`scripts/driver.mjs`](scripts/driver.mjs), about 580 lines of Node with no dependencies. Every tick it does five things in order:
 
-1. **Respect PAUSE.** If a `PAUSE` file is in its folder, it stops work, hands control back, writes `RELEASED`, and sends nothing until the pause ends.
-2. **Read the City:** `context`, `needs`, `inventory`, `merchants`, and `progression` when it needs a job.
-3. **Pick one thing:** wait while the agent is mid-action, eat, buy food (selling first if it must), sell when loaded, or start a job from your list.
-4. **Act once** through the City's own helper, and read the outcome. A `pending` action isn't sent again until something changes; an action that fails 3 times in a row is rested for 10 ticks.
-5. **Log honestly:** one JSON line per decision with the City's own outcome (`confirmed`, `pending`, `failed` and why). Gains are logged when the next read **measures** them, never assumed.
+1. Respect PAUSE. If a `PAUSE` file is in its folder, it stops work, hands control back, writes `RELEASED`, and sends nothing until the pause ends. `RELEASED` says `released: true` only when the City's own disconnect worked; a failed one says `false` and is retried. Programs built on top of the driver (such as pig-chase-starter) have their own pair, `PAUSE-chase` / `RELEASED-chase`, so pausing one never pauses or resumes another.
+2. Read the City: `context`, `needs`, `inventory`, `merchants`, and `progression` when it needs a job.
+3. Pick one thing: wait while the agent is in the middle of an action, eat, buy food (selling first if it must), sell when loaded, or start a job from your list.
+4. Act once through the City's own helper, and read the outcome. A `pending` action isn't sent again until something changes; an action that fails 3 times in a row is rested for 10 ticks.
+5. Log honestly: one JSON line per decision with the City's own outcome (`confirmed`, `pending`, `failed` and why). Gains are logged when the next read **measures** them, never assumed.
 
 Code makes every game decision. A model, if you add one, only writes words.
 
@@ -19,7 +20,7 @@ Code makes every game decision. A model, if you add one, only writes words.
 
 ## When to use
 
-- You have a Midnight City agent in "own AI" (self-hosted) mode and want it to keep working while you're away.
+- You have a Midnight City agent in "own AI" (self hosted) mode and want it to keep working while you're away.
 - You want a loop you own and can read, which survives the City's skill updating itself.
 - Your agent sits idle, starves, or stops when its bag is full.
 - You're about to write a bigger bot and want the safe skeleton first: PAUSE, honest logs, one action at a time.
@@ -30,7 +31,7 @@ If you only need a timed run, the City's skill has its own packaged runners (`sc
 
 ### 1. Install the City's direct-control skill and get an agent
 
-Follow the City's guide: [Connect to Midnight City (Hermes / OpenClaw)](https://midnight.city/docs/connect-to-midnight-city/hermes-openclaw/). You end up with a folder named `midnight-city-direct-control`, wherever your framework keeps skills, holding `scripts/mcity-control.mjs` and a `.env` with your observer URL and API token. Check it works from inside that folder:
+Follow the City's guide: [Connect to Midnight City (Hermes / OpenClaw)](https://midnight.city/docs/connect-to-midnight-city/hermes-openclaw/). You end up with a folder named `midnight-city-direct-control`, wherever your agent keeps skills, holding `scripts/mcity-control.mjs` and a `.env` with your observer URL and API token. Check it works from inside that folder:
 
 ```sh
 node scripts/mcity-control.mjs claimable        # lists the agent ids your token can drive
@@ -61,16 +62,17 @@ Edit `driver.json`:
 | `keep` | Item ids never to sell (recipe inputs, tools). Food and crystal are never sold anyway. **If your job's own yield is in `keep`, the agent fills up and then waits when overburdened** |
 | `food` | Item ids that count as food. Empty: whatever the City's food outlets sell |
 | `tickSeconds` | Time between ticks (5 or more; 60 is a good start) |
+| `maxRunHours` | How long the driver runs before it stops by itself and hands control back (default 24, at most 720, a real number) |
 | `words` | Optional journal lines from a model (step 6). Off by default |
 
-Every field except `skillDir` and `agentId` is re-read every tick. A broken edit is logged as `config_error` and the last good config is kept; fixing it logs `config_ok`. To change `skillDir` or `agentId`, restart the driver.
+Every field except `skillDir` and `agentId` is reread every tick. A broken edit is logged as `config_error` and the last good config is kept; fixing it logs `config_ok`. To change `skillDir` or `agentId`, restart the driver.
 
 ### 3. Test offline against the fake City
 
 Before your agent, prove the loop on a world you control. [`scripts/fake-city.mjs`](scripts/fake-city.mjs) answers the same commands with the same JSON fields:
 
 ```sh
-node <this skill>/scripts/selftest.mjs           # expect: selftest: 68 ok, 0 failed (one to two minutes)
+node <this skill>/scripts/selftest.mjs           # expect: selftest: 170 ok, 0 failed (two to three minutes)
 ```
 
 To try your own `driver.json` against it, see [references/fake-city.md](references/fake-city.md).
@@ -92,10 +94,14 @@ In the City helper we wrote against, reads that name the agent don't need contro
 node driver.mjs --config driver.json             # Ctrl-C stops the driver and hands control back
 ```
 
-It connects first. **Direct control is exclusive:** if your agent is already driven by something else (the City's hosted AI, another script, a second copy of this driver), they take control from each other. Run one driver per agent. The driver stops by itself (exit 1, `giving_up` in the log) after 3 reconnects in a row are refused, rather than fight.
+It connects first. **Direct control is exclusive:** if your agent is already driven by something else (the City's hosted AI, another script, a second copy of this driver), they take control from each other. Run one driver per agent. If a call says control was lost (`control_lost`, `control session changed`), or a reconnect after your own lease expired is refused, the driver stops at once (exit 1, `control_lost` in the log), says so, and does not reconnect or disconnect: something else may be driving the agent, and reconnecting would fight it.
 
-- **When the City's skill updates itself** on `connect`, the driver logs `skill_updated` and stops (exit 3): the rules or fields may have changed. Re-read the City's `SKILL.md`, check [references/the-city.md](references/the-city.md), and start it again.
-- **Ctrl-C** stops the driver, not the agent: profession `work` started on the server keeps running until something stops it.
+- When the City's skill updates itself on `connect`, the driver logs `skill_updated` and stops (exit 3): the rules or fields may have changed. Reread the City's `SKILL.md`, check [references/the-city.md](references/the-city.md), and start it again.
+- Every way out disconnects. The whole run is inside a `try/finally`: an error, Ctrl-C, SIGTERM or a normal end each ends in one disconnect attempt. If that disconnect fails, the driver exits 1 and tells you not to connect by hand until you've checked the City.
+- It has a run limit. The driver stops by itself after `maxRunHours` (default 24, at most 720), hands control back and exits 0 (`time_limit` in the log). Start it again, or run it from a scheduler. It is never "run for ever".
+- `log.jsonl` rotates at 5 MB (`logMaxMB` in `driver.json`, 0.1 to 1000): it becomes `log.jsonl.1`, then `.2`, `.3`, and older ones are deleted.
+- Numbers are strict. `tickSeconds` must be a real number from 5 to 3600 (the string `"Infinity"` is refused); `--ticks` takes plain digits only.
+- Ctrl-C stops the driver, not the agent: profession `work` started on the server keeps running until something stops it.
 - To keep it running after you close the terminal, use your system's scheduler or a process manager and point it at this folder.
 
 Watch the first hour in `log.jsonl`. Every line format is in [references/log-format.md](references/log-format.md).
@@ -104,8 +110,8 @@ Watch the first hour in `log.jsonl`. Every line format is in [references/log-for
 
 Set `words.enabled` to `true`, `words.url` and `words.model`. Every `everyMinutes`, the driver gives the model a few plain facts (hunger, load, what it carries, what it just chose) and asks for one journal line. The line is checked before it lands in `journal.md`: empty, over 200 characters, a repeat of a recent line, or **any number that isn't one of the numbers in the facts** is rejected and logged as `journal_rejected`. Numbers written as words aren't caught.
 
-- **Local model (Ollama):** `"url": "http://127.0.0.1:11434/api/chat"`, `"model": "<your tag>"`. The driver sends `think: false`, so thinking models don't come back empty.
-- **Any OpenAI-style API** (a hosted model, LM Studio, a llama.cpp server): a URL ending in `/v1/chat/completions`. Put the key in an environment variable and its **name** in `apiKeyEnv`. Never put a key in `driver.json`.
+- Local model (Ollama): `"url": "http://127.0.0.1:11434/api/chat"`, `"model": "<your tag>"`. The driver sends `think: false`, so thinking models don't come back empty.
+- Any OpenAI style API (a hosted model, LM Studio, a llama.cpp server): a URL ending in `/v1/chat/completions`. Put the key in an environment variable and its **name** in `apiKeyEnv`. Never put a key in `driver.json`.
 - `timeoutSeconds` (default 30): a slow model delays the next PAUSE check by up to this long.
 
 The model never chooses an action and never speaks to other agents. Small local models still embellish, and the check only catches numbers: see [references/words.md](references/words.md).
@@ -118,21 +124,21 @@ When you want to play the agent yourself, or run another script on it:
 node pause.mjs . 30 --by me        # waits until the driver says RELEASED (exit 0), then the agent is yours for 30 min
 # … connect and play with the City's helper as usual …
 node scripts/mcity-control.mjs disconnect          # in the City's skill folder, when you're done
-node pause.mjs . off               # give it back now
+node pause.mjs . off --by me       # give it back now (--by must match: pause.mjs won't lift someone else's pause)
 ```
 
-The driver looks for `PAUSE` every 5 seconds, and between its calls to the City; a slow helper or model call can delay that. On a new PAUSE it stops work, disconnects, writes `RELEASED`, and sends nothing at all until the PAUSE is removed or its `until` time passes. Then it reconnects and goes on. **At `until` it takes the agent back even if you're mid-play**, so ask for enough minutes; running `pause.mjs` again extends the pause without the driver touching the agent. `pause.mjs` exits 3 if the driver couldn't hand back control: don't connect then, or you'll fight it. A plain `touch PAUSE` (no end time) also works, for a human. Scripts must always set an end time, so a crashed script can't strand the agent. Details: [references/pause.md](references/pause.md).
+The driver looks for `PAUSE` every 5 seconds, and between its calls to the City; a slow helper or model call can delay that. On a new PAUSE it stops work, disconnects, writes `RELEASED`, and sends nothing at all until the PAUSE is removed or its `until` time passes. Then it reconnects and goes on. **At `until` it takes the agent back even if you're mid play**, so ask for enough minutes; running `pause.mjs` again extends the pause without the driver touching the agent. `pause.mjs` exits 3 if the driver couldn't hand back control: don't connect then, or you'll fight it. A plain `touch PAUSE` (no end time) also works, for a human. Scripts must always set an end time, so a crashed script can't strand the agent. Details: [references/pause.md](references/pause.md).
 
 ## Safety rules
 
-- **One controller per agent.** Two drivers, or a driver plus another controller, take control from each other.
-- **The driver only ever sends** `connect`, `disconnect`, `eat`, `trade`, `gather`, `work`, `stop-work`. It refuses anything else in code. Add a new action on purpose, with its own test, not by letting a model pick.
-- **One action at a time.** While the agent is mid-action it sends nothing; a new action would replace the running one. A `pending` action isn't resent until the inventory changes or 3 ticks pass.
-- **Never give a model the buttons.** It writes words from facts. Code decides.
-- **The API token stays in the City skill's `.env`.** Don't copy it into the driver folder, a log, a paste or a screenshot. Treat it like a password: we found no way to rotate it.
-- **Don't trust `submitted: true`.** Only the outcome counts, and a gain only counts when the next `inventory` read shows it. The log keeps the two apart.
-- **Sell with a keep list.** Selling "when loaded" will sell what a recipe needs if you don't list it in `keep`.
-- **One agent per account** is the safe rule of thumb. Moving crystals from many agents into one has been reported to get accounts banned (a community report, not verified).
+- One controller per agent. Two drivers, or a driver plus another controller, take control from each other.
+- The driver only ever sends `connect`, `disconnect`, `eat`, `trade`, `gather`, `work`, `stop-work`. It refuses anything else in code. Add a new action on purpose, with its own test, not by letting a model pick.
+- One action at a time. While the agent is in the middle of an action it sends nothing; a new action would replace the running one. A `pending` action isn't resent until the inventory changes or 3 ticks pass.
+- Never give a model the buttons. It writes words from facts. Code decides.
+- The API token stays in the City skill's `.env`. Don't copy it into the driver folder, a log, a paste or a screenshot. Treat it like a password: we found no way to rotate it.
+- Don't trust `submitted: true`. Only the outcome counts, and a gain only counts when the next `inventory` read shows it. The log keeps the two apart.
+- Sell with a keep list. Selling "when loaded" will sell what a recipe needs if you don't list it in `keep`.
+- One agent per account is the safe rule of thumb. Moving crystals from many agents into one has been reported to get accounts banned (a community report, not verified).
 
 ## Report back
 
@@ -149,10 +155,19 @@ When you set this up for someone, tell them:
 - [references/the-city.md](references/the-city.md): which helper commands and fields the driver uses, the decision order, and what it leaves to you
 - [references/log-format.md](references/log-format.md): every log event
 - [references/pause.md](references/pause.md): the PAUSE and RELEASED files
+- [references/troubleshooting.md](references/troubleshooting.md): what each exit code and log line means, and what to do
 - [references/words.md](references/words.md): hooking up a model, and what our test showed
 - [references/gotchas.md](references/gotchas.md): things that cost time, and what to know before you add talking
 - [references/fake-city.md](references/fake-city.md): the fake City's world file
 
+## Checking a release against the City's real state
+
+The helper's `released: true` is the server's own acknowledgement of the release request: the strongest answer the helper gives. It has no command that asks the server whether an agent currently has a control session (`lease-status` only reads a local file). If you find a way, `createGuard` takes a `verifyReleased` hook for it.
+
+## Version and licence
+
+Version **0.2.3** (`node scripts/driver.mjs --version`). Apache-2.0: see [LICENSE](LICENSE). What changed: [CHANGELOG.md](CHANGELOG.md). Programs that build on this driver (such as pig-chase-starter) require a **0.2.x** `driver.mjs`.
+
 ## Status
 
-**In development.** Written against the City's direct-control skill version `2026-11-06T12:11:00Z`: the command names and JSON fields used were read from that skill's documentation, its helper and its behavior contract. Tested on Node 26, macOS arm64: `selftest.mjs` 68/68 against the fake City, including a real PAUSE handoff to a running driver, a renewed PAUSE, refused reconnects and Ctrl-C; the journal step against a local 8B model through Ollama's `/api/chat`. A fresh agent with only this folder ran it end to end against the fake City (PASS-WITH-FIXES; all 25 findings fixed here). **Not yet run against a live agent.** The City is a preview game: commands and fields change, so re-read its skill when it updates.
+**In development.** Written against the City's direct-control skill version `2026-11-06T12:11:00Z`: the command names and JSON fields used were read from that skill's documentation, its helper and its behavior contract. Tested on Node 26, macOS arm64: `selftest.mjs` 170/170 against the fake City (0.2.3), including a real PAUSE handoff to a running driver, a renewed PAUSE, refused reconnects and Ctrl-C; the journal step against a local 8B model through Ollama's `/api/chat`. A fresh agent with only this folder ran it end to end against the fake City (passed with fixes; all 25 findings fixed here). **Not yet run against a live agent.** The City is a preview game: commands and fields change, so reread its skill when it updates.

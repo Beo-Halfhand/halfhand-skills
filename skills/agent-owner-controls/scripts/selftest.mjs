@@ -150,7 +150,7 @@ try {
     const w = watchPause(d, { intervalMs: 40, onPause: async () => ({ stoppedWork: true, released: true }) });
     const r = await runFile(STARTER_PAUSE, [d, '5', '--by', 'starter']);
     check('city-driver-starter pause.mjs gets its RELEASED from this driver side', r.code === 0 && /RELEASED/.test(r.out), r.err);
-    const off = await runFile(STARTER_PAUSE, [d, 'off']);
+    const off = await runFile(STARTER_PAUSE, [d, 'off', '--by', 'starter']);
     await sleep(150);
     check('...and "off" hands the agent back', off.code === 0 && !w.paused);
     w.stop();

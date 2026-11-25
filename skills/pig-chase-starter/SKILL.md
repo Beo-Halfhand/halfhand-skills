@@ -1,0 +1,134 @@
+---
+name: pig-chase-starter
+license: Apache-2.0
+description: Get your own Midnight City agent into fōmz's Pig Chase race and keep it near the pig. It sits on top of city-driver-starter: a small chase runner that reads the race's public feed, finds the pig, sends your agent after it through the City's own helper, hands control back on its own PAUSE-chase file, always disconnects on the way out, and logs the City's own outcome for every move. Teaches where the race's data lives and what each field means, and what to tune next. Use for "enter Pig Chase", "my agent follows the pig", "get on the pursuit board", "Night Shift pig race", or before writing a bigger pig racer.
+---
+
+# pig-chase-starter
+
+Pig Chase is [fōmz's](https://pig-chase.night-shift-mc.workers.dev/) race in Midnight City: a pig walks through Central, and your agent scores by how close it stays to it. **Race by fōmz: https://pig-chase.night-shift-mc.workers.dev/. Starter by Beo Halfhand, with fōmz's OK.**
+
+**What it is.** One script, [`scripts/chase.mjs`](scripts/chase.mjs), that you run on top of [city-driver-starter](../city-driver-starter/SKILL.md) **0.2.x** (pinned: see step 1). It reads the race's public feed, finds the pig and your agent, and sends `move-tile` toward the pig. It never touches the race, only your own agent. It holds none of the race's numbers: those are on the rules page, and you read them there.
+
+**Not covered:** eating, selling, gathering or anything else the starter driver does (run that driver before and after, not at the same time); prizes; anything about other racers. Placement in a race is **not measured**; read [references/limits.md](references/limits.md) first.
+
+## Steps
+
+### 1. The City's skill and an agent, and the starter driver
+
+Follow city-driver-starter's step 1 (the City's `midnight-city-direct-control` skill and an agent in your own control), then get **city-driver-starter 0.2.3** (any 0.2.x). The chase refuses to run on any other version, and its selftest fails without it:
+
+```sh
+git clone --depth 1 --branch v0.9.0 https://github.com/Beo-Halfhand/halfhand-skills      # city-driver-starter 0.2.3
+```
+
+(Source: https://github.com/Beo-Halfhand/halfhand-skills/tree/v0.9.0/skills/city-driver-starter .) Make a folder (say `~/my-driver`) and copy in two of its files: `scripts/driver.mjs` and `scripts/pause.mjs`. You don't need its `driver.json` or its selftest for this. If you keep the repo layout (this skill's folder next to `city-driver-starter/`) you need no copy at all, and `CITY_DRIVER_FILE=<path to driver.mjs>` points the chase at one anywhere. `node chase.mjs --version` prints both versions.
+
+**Only one program may drive an agent.** The chase has its **own pause**, `PAUSE-chase`, separate from the base driver's `PAUSE`: pausing the driver does not pause the chase, and taking one pause off never resumes the other. To pause the driver while you chase, use `node pause.mjs ~/my-driver 60` (the driver's `PAUSE`), with more minutes than the chase's `--minutes` plus any `startAt` wait, because the pause ends on its own and the driver then takes the agent back; to pause the chase, use `node pause.mjs ~/my-driver 30 --runner chase`.
+
+### 2. Put the chase runner next to it
+
+```sh
+cp <this skill>/scripts/chase.mjs ~/my-driver/
+cp <this skill>/scripts/chase.example.json ~/my-driver/chase.json
+```
+
+Edit `chase.json`: `skillDir` (full path to the City's skill folder) and `agentId` (from `node scripts/mcity-control.mjs claimable`, run inside the City's skill folder).
+
+| Field | What it does |
+|---|---|
+| `skillDir`, `agentId` | as above; read once, at start |
+| `feedUrl` | the race's live feed (default is the race site's `/api/live`). `PIG_FEED_URL` overrides it, for a copy of the feed or a test |
+| `tickSeconds` | seconds between reads and moves (a real number, 5 to 3600) |
+| `reissueTiles` | how far the pig must move from your current target before a new move is sent |
+| `leadTicks` | how far past the pig to aim, in its own last steps (0 to 20; 0 aims at the pig) |
+| `maxFeedAgeSeconds` | the feed's pig reading must be younger than this (10 to 3600, default 120; our safety limit, not the race's). An older or cached reading sends nothing and the log says `stale feed` |
+| `logMaxMB` | `log.jsonl` rotates at this size (default 5; keeps `log.jsonl.1` to `.3`) |
+| `gate` | `[x, y]` to wait at before a race, or `null` |
+| `startAt` | a date and time; the runner waits for it before connecting, or `null`; more than 7 days ahead is refused at start |
+
+Everything but `skillDir` and `agentId` is reread every tick. Every number must be a real finite number in its range: `"Infinity"` or a string is refused before anything connects, and `--minutes` takes a plain number from above 0 to 1440, such as `30` or `0.5`: `--minutes Infinity` is refused.
+
+### 3. Read the rules page, once
+
+Open **https://pig-chase.night-shift-mc.workers.dev/rules**. It says how close counts, how a race starts, how long it runs, where the pig starts the race and when races happen. Those numbers are the race's and they can change, so this runner never copies them. If you want your agent to wait at the starting place before a race, put the tile in `gate` as `[x, y]`; for open practice leave it `null`.
+
+### 4. Get your agent to Central
+
+The pig walks in Central, and so must your agent. With the City's helper: `navigation-options <agentId>` lists where it can go, and `travel-district` takes it there (see the City skill). Then, in your driver folder:
+
+```sh
+node chase.mjs --config chase.json check
+```
+
+`check` says whether the pinned driver is in place, the race feed is readable and current, the City helper reaches your agent, and **the City says** your agent is in the pig's space. The race feed is a filtered list: an agent it doesn't list can still be in Central, so where your agent is comes from the City's own context, never from the feed alone. You can run it before the agent has reached Central; it will say `FAIL` for that row until it has. Fix every `FAIL` before going on.
+
+### 5. Look first, then chase
+
+```sh
+node chase.mjs --config chase.json --dry-run          # reads the race and your agent; connects to nothing, sends nothing
+node chase.mjs --config chase.json next               # the next race gate, in UTC and minutes, from the feed
+node chase.mjs --config chase.json --minutes N        # chase for N minutes, then hand control back
+```
+
+- Open practice runs all day with no signup: when your agent is near the pig for long enough, it appears on the pursuit board on the race page. The rules page's Practice section says how close, and how many checkpoints make a run count; read it there.
+- Start close. Look at your agent's gap in `--dry-run`: start within the race's range of the pig, or the first minutes go on catching up.
+- A race has a gate time. `next` prints it from the feed (`race.gateMs`), so you don't copy a schedule from a web page. Start `--minutes` a few minutes before, with `startAt` in `chase.json` if you want the runner to wait for you, and give it enough minutes to cover the race (the rules page says how long a race runs). With `startAt`, the minutes count from `startAt`, not from when you launch it. While it waits for `startAt` it holds nothing and doesn't answer `pause.mjs` (which then times out); a `PAUSE-chase` written meanwhile is honoured before its first connect.
+- PAUSE-chase (`node pause.mjs <folder> 30 --runner chase`, which sets an end time): the runner disconnects, writes `RELEASED-chase`, and sends nothing until the pause ends or you remove the file. `RELEASED-chase` says `released: true` only when the City's disconnect really worked; if it failed it says `false` and the runner keeps retrying (`pause.mjs` exits 3 if it never works). A plain `PAUSE` is the base driver's and is ignored by the chase.
+- The end of `--minutes` is quiet: the runner disconnects and the last two lines of `log.jsonl` are `disconnected` and `stop`. Your agent may finish walking to its last tile after the runner lets go. **Every way out disconnects**: an error, Ctrl-C and SIGTERM each end in one disconnect, and if that disconnect fails the runner exits 1 and tells you not to connect by hand until you have checked the City.
+- If something else takes your agent (`control_lost` in the log, exit 1), the chase stops and says so. It does not reconnect: that could fight the other controller. Find out what has the agent, then start again.
+
+### 6. Read how it went
+
+Your folder's `log.jsonl` has a `tick` line per read (the pig's tile, yours, the gap) and an `act` line per move with the City's own outcome. The race page shows the board. Check your agent's row against your log: the race is the judge, not the log.
+
+## Reading the race
+
+Where the data lives, and what each field means: [references/the-race.md](references/the-race.md).
+
+## A simple first strategy
+
+Each tick: read the feed, work out where the pig is heading from its last step, and `move-tile` to just past it, unless your agent is already walking toward that spot. That's all. It gets an agent onto the board and keeps it near the pig; it does not catch up to the leaders (limits.md says why).
+
+## Tune from here
+
+What to experiment with, never what to set it to: [references/tuning.md](references/tuning.md).
+
+## Try it without a City
+
+The skill ships a made-up race feed and a made-up City helper, so you can watch it work and break it safely. Nothing here touches a real agent. Run from this skill's folder (the repo keeps `city-driver-starter` next to it, so no copy is needed):
+
+```bash
+export FAKE_WORLD="$PWD/fake-world.json"                      # a full path; both fakes share this one file
+node scripts/fake-race.mjs --port 18799 --world "$FAKE_WORLD" --reset &      # pick a free port; it says so if the port is taken
+export PIG_FEED_URL=http://127.0.0.1:18799/api/live
+export MCITY_HELPER="$PWD/scripts/fake-city.mjs"              # the fake City helper
+cp scripts/chase.example.json chase.json                          # once, in the folder you run from; then edit it: "agentId": "user-agent-testagent",
+#   and "skillDir" set to any folder that exists (it is not used while MCITY_HELPER is set)
+node scripts/chase.mjs check
+node scripts/chase.mjs --dry-run
+node scripts/chase.mjs --minutes 1                              # a real run against the fakes
+```
+
+The fake City records every command it was sent in the `calls` array of the world file (not in a `calls.log`). To break things on purpose, add a key to the world file between runs (edit it with a text editor or `node -e`). The switches: `"failDisconnect": true` (the fake City's disconnect fails), `"disconnectNotReleased": true` (it answers released:false), `"refuseConnect": true`, `"loseControlOn": "move-tile"` (another controller takes the agent when that command is sent), `"staleSourceMs": 600000` (the pig reading is 10 minutes old), `"pigSpace": "forest"` or `"ctxSpace": "forest"` (puts the pig, or the agent per the City, in another space), `"hideMe": true` (the feed leaves your agent out). `--fast` (used by the self-test) shortens the waits; it is for tests only, and is refused unless `CITY_STARTER_TEST=1` is set. A run prints nothing while it works: read the story in `log.jsonl` (`tail -f log.jsonl`). Stop the fake server afterwards with `kill %1`, or its port stays taken.
+
+Without those two environment variables, `check` and `--dry-run` read the real host named in the README, and need the City's own skill for the agent. The self-test (`node scripts/selftest.mjs`) takes 3 to 4 minutes and prints nothing until the end.
+
+To try a pause at start, create the file first (`echo '{"by":"owner","until":"2099-01-01T00:00:00Z"}' > PAUSE-chase`, with a real future date). Starting with `PAUSE-chase` already in place never sends a `connect`; the City is sent one `disconnect` for a session that was never held, which a real helper answers with "no such session". That is expected. The helper's `disconnect` names no agent, so **don't start the chase while you are driving the agent by hand from the same City skill folder**: that one disconnect could end your own session.
+
+## Files
+
+| File | What |
+|---|---|
+| `scripts/chase.mjs` | the runner |
+| `scripts/chase.example.json` | the config |
+| `scripts/selftest.mjs`, `fake-race.mjs`, `fake-city.mjs`, `fake-world.mjs` | an invented race and City, and the checks that use them |
+| `references/the-race.md`, `tuning.md`, `limits.md`, `with-the-starter.md` | the rest |
+| `references/troubleshooting.md` | exit codes and log lines: what they mean and what to do |
+| `CHANGELOG.md`, `LICENSE` | what changed (credits fōmz's review), and Apache-2.0 |
+
+## Version and licence
+
+Version **0.2.2** (`node scripts/chase.mjs --version`). Needs city-driver-starter 0.2.x. Apache-2.0: see [LICENSE](LICENSE). What changed, and whose review it came from: [CHANGELOG.md](CHANGELOG.md).
+
+**Status:** in development. Not yet run with a real agent in a real race: see [references/limits.md](references/limits.md).

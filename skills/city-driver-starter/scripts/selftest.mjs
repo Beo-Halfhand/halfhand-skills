@@ -8,7 +8,8 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { decide, checkLine, readPause, foodIds, loadConfig, errorLine } from './driver.mjs';
+import { decide, checkLine, readPause, foodIds, loadConfig, errorLine, DRIVER_VERSION, pauseNames, makeLogger, strictNumber, parseCliNumber, checkAgentId, validTile, validSpace, createGuard, isControlLost, isLeaseLost, disconnectOk, noSession, notHeld, checkUrl } from './driver.mjs';
+process.env.CITY_STARTER_TEST = '1';   // lets the children take the test-only flags (--fast, --crash-after)
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const TEMPS = [];
@@ -118,9 +119,32 @@ check('journal: too long is rejected', !checkLine('x'.repeat(201), facts, []).ok
 { const r = await drive({ w: world(), args: ['--ticks', '3'] });
   check('run: a note is logged when it changes, not every tick', r.log.filter((e) => e.event === 'note' && e.note.startsWith('skipped deep_ore')).length === 1); }
 { const r = await drive({ w: world({ refuseConnectAfter: 1, expireOn: 'gather' }), args: ['--ticks', '10'] });
-  const rc = r.log.filter((e) => e.event === 'reconnect');
-  check('lease: a refused reconnect is logged with its reason', rc.length > 0 && rc.every((e) => e.ok === false && /lease expired|not connected/.test(e.because)));
-  check('lease: after 3 refused reconnects it stops instead of fighting', r.code === 1 && r.log.some((e) => e.event === 'giving_up') && sent(r, 'disconnect').length === 0 && sent(r, 'connect').length === 4); }
+  const rc = r.log.filter((e) => e.event === 'reconnect' || e.event === 'connect_failed');
+  check('lease: our own lease expiring gets ONE reconnect, and a refusal is logged with its reason', r.log.some((e) => e.event === 'lease_lost' && /lease expired/.test(e.error)) && rc.some((e) => e.event === 'connect_failed' && /session changed/.test(e.error)));
+  check('lease: a refused reconnect means someone else has the agent: it stops at once, never fights, never disconnects', r.code === 1 && r.log.some((e) => e.event === 'control_lost') && sent(r, 'disconnect').length === 0 && sent(r, 'connect').length === 2 && /something else has this agent/.test(r.stderr)); }
+// finding 4 (fōmz): after control_lost it must NOT reconnect. The old driver reconnected on this very error and retried the action.
+{ const r = await drive({ w: world({ loseControlOn: 'gather' }), args: ['--ticks', '6'] });
+  check('control_lost: no reconnect, no retry, no disconnect, exit 1, and it says why', sent(r, 'connect').length === 1 && sent(r, 'gather').length === 1 && sent(r, 'disconnect').length === 0 && r.code === 1 && r.log.some((e) => e.event === 'control_lost') && /something else has this agent/.test(r.stderr), r.calls.join(' | ')); }
+{ const r = await drive({ w: world({ expireOn: 'gather' }), args: ['--ticks', '3'] });
+  check('lease: when our reconnect is granted the action is retried once and the run goes on', r.log.some((e) => e.event === 'reconnect' && e.ok === true) && sent(r, 'connect').length === 2 && r.code === 0); }
+// finding 3: every exit disconnects. The old driver threw out of the loop and left the agent connected.
+{ const r = await drive({ w: world(), args: ['--ticks', '5', '--crash-after', '1'] });
+  check('crash: an exception still ends with one disconnect, a log line and exit 1', r.code === 1 && r.calls.at(-1) === 'disconnect' && r.world.connected === false && r.log.some((e) => e.event === 'crashed') && r.log.some((e) => e.event === 'disconnected') && /crashed/.test(r.stderr)); }
+{ const r = await drive({ w: world({ failDisconnect: true }), args: ['--ticks', '1'] });
+  check('a disconnect that fails at the end is reported: exit 1, logged, and the owner is told', r.code === 1 && r.log.some((e) => e.event === 'disconnect_failed' && e.while === 'finishing') && /Could NOT hand control back/.test(r.stderr)); }
+{ const r = await drive({ w: world({ disconnectNotReleased: true }), args: ['--ticks', '1'] });
+  check('released:false from the City is a failed disconnect even with no error', r.code === 1 && r.log.some((e) => e.event === 'disconnect_failed')); }
+// finding 7 (numbers): a string or Infinity must not pass a ">= 5" check
+for (const bad of ['"Infinity"', '1e999', '"9"', '0', '86400', 'null']) {
+  const r = await drive({ w: world(), cfg: { tickSeconds: JSON.parse(bad === '1e999' ? '1e999' : bad) }, args: ['--once'] });
+  check(`config: tickSeconds ${bad} is refused before anything connects`, r.code === 2 && sent(r, 'connect').length === 0, `code ${r.code}`);
+}
+for (const bad of ['Infinity', '1e999', '0x10', '-1', '1.5', 'abc', '']) {
+  const r = await drive({ w: world(), args: ['--ticks', bad] });
+  check(`--ticks ${JSON.stringify(bad)} is refused`, r.code === 2 && sent(r, 'connect').length === 0, `code ${r.code}`);
+}
+{ const r = await drive({ w: world(), cfg: { agentId: '--evil' }, args: ['--once'] });
+  check('an agent id that looks like an option is refused', r.code === 2 && sent(r, 'connect').length === 0); }
 { const r = await drive({ w: world({ skillUpdate: { updated: true, installedVersion: '2099-01-01T00:00:00Z' } }), args: ['--ticks', '3'] });
   check("skill update: the City's skill updated itself, so the driver stops and says why", r.code === 3 && r.log.some((e) => e.event === 'skill_updated' && e.installedVersion) && acts(r).length === 0 && /Re-read its SKILL.md/.test(r.stderr)); }
 { const r = await drive({ w: world({ next: { gather: 'failed:node_reserved' } }), args: ['--once'] });
@@ -133,7 +157,7 @@ check('journal: too long is rejected', !checkLine('x'.repeat(201), facts, []).ok
 { const r = await drive({ w: world({ agent: { ...world().agent, isPerformingJob: true } }), args: ['--ticks', '3'],
     before: (d) => fs.writeFileSync(path.join(d, 'PAUSE'), JSON.stringify({ by: 'owner', until: new Date(Date.now() + 600_000).toISOString() })) });
   const rel = JSON.parse(r.read('RELEASED') || '{}');
-  check('pause: stops work, hands back control, writes RELEASED', sent(r, 'stop-work').length === 1 && sent(r, 'disconnect').length === 1 && rel.by === 'owner' && rel.stoppedWork && rel.released);
+  check('pause at start: nothing is taken, nothing of the City\'s is stopped, RELEASED says released (the City says nothing was held)', sent(r, 'connect').length === 0 && sent(r, 'stop-work').length === 0 && sent(r, 'disconnect').length === 1 && rel.by === 'owner' && !rel.stoppedWork && rel.released === true);
   check('pause: no world action while paused', acts(r).length === 0 && sent(r, 'gather').length === 0);
   check('pause: logged once, not every tick', r.log.filter((e) => e.event === 'paused').length === 1); }
 { let second;
@@ -144,7 +168,7 @@ check('journal: too long is rejected', !checkLine('x'.repeat(201), facts, []).ok
       second = new Date().toISOString();
       fs.writeFileSync(path.join(d, 'PAUSE'), JSON.stringify({ by: 'me', at: second, until: new Date(Date.now() + 900_000).toISOString() }));
     }, 600); } });
-  check('pause: a renewed PAUSE is answered and nothing is sent', r.log.some((e) => e.event === 'pause_renewed') && sent(r, 'stop-work').length === 1 && sent(r, 'disconnect').length === 1 && sent(r, 'connect').length === 1
+  check('pause: a renewed PAUSE is answered and nothing is sent', r.log.some((e) => e.event === 'pause_renewed') && sent(r, 'stop-work').length === 0 && sent(r, 'disconnect').length === 1 && sent(r, 'connect').length === 0
     && r.world.agent.isPerformingJob === true && JSON.parse(r.read('RELEASED')).for === second); }
 { const r = await drive({ w: world(), args: ['--ticks', '40'],
     before: (d) => fs.writeFileSync(path.join(d, 'PAUSE'), JSON.stringify({ by: 'test', until: new Date(Date.now() + 1500).toISOString() })) });
@@ -154,7 +178,7 @@ check('journal: too long is rejected', !checkLine('x'.repeat(201), facts, []).ok
 { const r = await drive({ w: world(), args: ['--ticks', '60'], before: (d) => {
     fs.writeFileSync(path.join(d, 'PAUSE'), '{}');
     setTimeout(() => fs.rmSync(path.join(d, 'PAUSE')), 700); } });
-  check('pause: resumes when the owner deletes PAUSE', r.log.some((e) => e.event === 'resumed') && sent(r, 'connect').length === 2); }
+  check('pause: resumes when the owner deletes PAUSE', r.log.some((e) => e.event === 'resumed') && sent(r, 'connect').length === 1); }
 { const r = await drive({ w: world({ expireOn: 'gather' }), args: ['--once'] });
   check('lease: an expired lease reconnects once and the action goes through', r.log.some((e) => e.event === 'reconnect') && sent(r, 'connect').length === 2 && acts(r)[0]?.result === 'confirmed'); }
 { const d = tmp('cfg-'), f = path.join(d, 'driver.json'), seen = [];
@@ -185,7 +209,7 @@ check('journal: too long is rejected', !checkLine('x'.repeat(201), facts, []).ok
   const w1 = JSON.parse(fs.readFileSync(state, 'utf8'));
   check('pause.mjs: waits for RELEASED and reports it', p.code === 0 && /RELEASED: work stopped, control handed back/.test(p.stdout), p.stdout.trim());
   check('pause.mjs: the agent really stopped and was let go', w1.agent.isPerformingJob === false && w1.connected === false);
-  const off = await run('off');
+  const off = await run('off', '--by', 'selftest');
   await new Promise((r) => setTimeout(r, 1500));
   const log = fs.readFileSync(path.join(dir, 'log.jsonl'), 'utf8');
   check('pause.mjs off: the driver resumes and reconnects', off.code === 0 && /"resumed"/.test(log) && JSON.parse(fs.readFileSync(state, 'utf8')).connected === true);
@@ -202,6 +226,262 @@ check('journal: too long is rejected', !checkLine('x'.repeat(201), facts, []).ok
   const code = await new Promise((resolve) => execFile(process.execPath, [path.join(HERE, 'pause.mjs'), dir, '5'], { env: { ...env, PAUSE_WAIT_SECONDS: '20' } }, (err) => resolve(err ? err.code : 0)));
   check('pause.mjs: exits 3 when the driver could not hand back control', code === 3);
   drv.kill('SIGTERM'); await new Promise((r) => drv.on('exit', r)); }
+
+// ---- finding 1 and 2 (fōmz): separate PAUSE per program; released:true only when the disconnect worked ----
+{ const dir = tmp('names-');
+  eq2(pauseNames(), { pause: 'PAUSE', released: 'RELEASED' }, 'the base driver keeps PAUSE and RELEASED');
+  eq2(pauseNames('chase'), { pause: 'PAUSE-chase', released: 'RELEASED-chase' }, 'a runner gets its own pair');
+  check('a bad runner name is refused', (() => { try { pauseNames('../x'); } catch { return true; } return false; })());
+  fs.writeFileSync(path.join(dir, 'PAUSE'), JSON.stringify({ by: 'owner' }));
+  check('a plain PAUSE pauses the base driver and NOT the chase', readPause(dir)?.by === 'owner' && readPause(dir, Date.now(), 'chase') === null);
+  fs.writeFileSync(path.join(dir, 'PAUSE-chase'), JSON.stringify({ by: 'owner2' }));
+  fs.rmSync(path.join(dir, 'PAUSE'));
+  check('a PAUSE-chase pauses the chase and NOT the base driver', readPause(dir) === null && readPause(dir, Date.now(), 'chase')?.by === 'owner2'); }
+function eq2(a, b, name) { check(name, JSON.stringify(a) === JSON.stringify(b), JSON.stringify(a)); }
+async function stubCity(over = {}) {
+  const calls = [], c = { disconnectFails: false, disconnectNotReleased: false, loseControlOn: null, expireOn: null, refuseConnect: false, ...over };
+  const city = async (...a) => {
+    calls.push(a.join(' '));
+    if (a[0] === 'connect') return c.refuseConnect ? { error: 'control session changed' } : { connected: true };
+    if (a[0] === 'disconnect') return c.disconnectFails ? { error: 'Error: disconnect refused' } : c.disconnectNotReleased ? { released: false } : { disconnected: true, released: true };
+    if (c.loseControlOn === a[0]) return { error: 'control_lost: another controller' };
+    if (c.expireOn === a[0]) { c.expireOn = null; return { error: 'direct-control lease expired' }; }
+    return { ok: true };
+  };
+  return { city, calls, c };
+}
+{ const dir = tmp('guard-'), events = [], log = (o) => events.push(o);
+  const S = await stubCity({ disconnectFails: true });
+  const g = createGuard({ dir, runner: 'chase', city: S.city, log, agentId: 'a1' });
+  await g.connect();
+  fs.writeFileSync(path.join(dir, 'PAUSE-chase'), JSON.stringify({ by: 'owner', at: 'T1', until: new Date(Date.now() + 3600e3).toISOString() }));
+  check('guard: a pause is taken', (await g.pauseStep()) === 'paused');
+  const rel = JSON.parse(fs.readFileSync(path.join(dir, 'RELEASED-chase'), 'utf8'));
+  check('guard: RELEASED says released:false when the disconnect FAILED (the old runner wrote true regardless)', rel.released === false && events.some((e) => e.event === 'paused' && e.released === false) && !fs.existsSync(path.join(dir, 'RELEASED')));
+  S.c.disconnectFails = false;
+  await g.pauseStep();
+  check('guard: the failed hand-back is retried, and only then does RELEASED say true', JSON.parse(fs.readFileSync(path.join(dir, 'RELEASED-chase'), 'utf8')).released === true && events.some((e) => e.event === 'released' && e.retried));
+  fs.rmSync(path.join(dir, 'PAUSE-chase'));
+  check('guard: resumed, reconnects, RELEASED removed', (await g.pauseStep()) === 'resumed' && g.connected && !fs.existsSync(path.join(dir, 'RELEASED-chase')));
+  S.c.disconnectNotReleased = true;
+  fs.writeFileSync(path.join(dir, 'PAUSE-chase'), JSON.stringify({ by: 'owner', at: 'T2', until: new Date(Date.now() + 3600e3).toISOString() }));
+  await g.pauseStep();
+  check('guard: released:false from the City is not "released"', JSON.parse(fs.readFileSync(path.join(dir, 'RELEASED-chase'), 'utf8')).released === false && (await g.finish()) === false);
+  check('disconnectOk: only an answer that SAYS released:true passes (an error, released:false, null, {}, [] or a bare disconnected:true do not)', !disconnectOk({ error: 'x' }) && !disconnectOk({ released: false }) && !disconnectOk(null) && !disconnectOk({}) && !disconnectOk([]) && !disconnectOk({ released: 'yes' }) && !disconnectOk({ disconnected: true }) && disconnectOk({ released: true })); }
+{ const events = [], S = await stubCity({ loseControlOn: 'move-tile' });
+  const g = createGuard({ dir: tmp('guard2-'), runner: 'chase', city: S.city, log: (o) => events.push(o), agentId: 'a1' });
+  await g.connect(); await g.act('move-tile', 1, 2);
+  check('guard: control_lost stops, logs, and never reconnects or disconnects', g.stop === 'control' && S.calls.filter((c) => c.startsWith('connect')).length === 1 && (await g.finish()) === true && !S.calls.includes('disconnect') && events.some((e) => e.event === 'control_lost'));
+  const S2 = await stubCity({ expireOn: 'move-tile' }), g2 = createGuard({ dir: tmp('guard3-'), runner: 'chase', city: S2.city, log: () => {}, agentId: 'a1' });
+  await g2.connect(); await g2.act('move-tile', 1, 2);
+  check('guard: our own lease expiring gets one reconnect and one retry', g2.stop === null && S2.calls.filter((c) => c.startsWith('connect')).length === 2 && S2.calls.filter((c) => c.startsWith('move-tile')).length === 2);
+  const S3 = await stubCity({ expireOn: 'move-tile' }), g3 = createGuard({ dir: tmp('guard4-'), runner: 'chase', city: S3.city, log: () => {}, agentId: 'a1' });
+  await g3.connect(); S3.c.refuseConnect = true; await g3.act('move-tile', 1, 2);
+  check('guard: a refused reconnect is control lost: stop, no second try', g3.stop === 'control' && S3.calls.filter((c) => c.startsWith('connect')).length === 2);
+  check('control and lease errors are told apart', isControlLost({ error: 'control_lost' }) && isControlLost({ error: 'control session changed' }) && !isControlLost({ error: 'lease expired' }) && isLeaseLost({ error: 'direct-control lease expired' }) && !isLeaseLost({ error: 'control_lost' })); }
+// optional guard hooks (for a caller that knows more): a real-state check after disconnect, and a pause source of its own
+{ const dir = tmp('hook-'), events = [], S = await stubCity();
+  let free = false; const g = createGuard({ dir, runner: 'chase', city: S.city, log: (o) => events.push(o), agentId: 'a1', verifyReleased: async () => free });
+  await g.connect();
+  fs.writeFileSync(path.join(dir, 'PAUSE-chase'), JSON.stringify({ by: 'owner', at: 'H1', until: new Date(Date.now() + 3600e3).toISOString() }));
+  await g.pauseStep();
+  check('hook verifyReleased: a disconnect the City accepted but the check says is not free is released:false', JSON.parse(fs.readFileSync(path.join(dir, 'RELEASED-chase'), 'utf8')).released === false && events.some((e) => e.event === 'disconnect_failed' && /said no/.test(e.error)));
+  free = true; await g.pauseStep();
+  check('hook verifyReleased: retried, and released:true only once the check agrees', JSON.parse(fs.readFileSync(path.join(dir, 'RELEASED-chase'), 'utf8')).released === true);
+  const g2 = createGuard({ dir: tmp('hook2-'), runner: 'x', city: (await stubCity()).city, log: () => {}, agentId: 'a1', verifyReleased: async () => { throw new Error('boom'); } });
+  await g2.connect();
+  check('hook verifyReleased: a check that throws counts as not released', (await g2.finish()) === false);
+  const dir3 = tmp('hook3-'); let asked = null;
+  const g3 = createGuard({ dir: dir3, runner: 'chase', city: (await stubCity()).city, log: () => {}, agentId: 'a1', readPause: (d, now, runner) => { asked = [d, runner]; return { by: 'holds/fleet.json', at: 'F1', until: null, expired: false }; } });
+  await g3.connect();
+  check('hook readPause: the caller\'s own pause source is used instead of the default files', (await g3.pauseStep()) === 'paused' && asked[0] === dir3 && asked[1] === 'chase' && !fs.existsSync(path.join(dir3, 'PAUSE-chase'))); }
+// review H2: a connect whose answer cannot be read may still have taken control: hand it back
+{ const events = [], S = await stubCity();
+  const city = async (...a) => { S.calls.push(a.join(' ')); if (a[0] === 'connect') return { error: 'helper printed something that is not JSON', ambiguous: true }; return { disconnected: true, released: true }; };
+  const g = createGuard({ dir: tmp('unclear-'), runner: 'chase', city, log: (o) => events.push(o), agentId: 'a1' });
+  const ok1 = await g.connect();
+  check('unclear connect: it tries to hand control back at once and logs connect_unclear', ok1 === false && S.calls.filter((c) => c.startsWith('disconnect')).length === 1 && events.some((e) => e.event === 'connect_unclear' && e.handedBack === true) && g.connected === false);
+  const city2 = async (...a) => (a[0] === 'connect' ? { error: 'timed out', ambiguous: true } : { error: 'Error: disconnect refused' });
+  const g2 = createGuard({ dir: tmp('unclear2-'), runner: 'chase', city: city2, log: () => {}, agentId: 'a1' });
+  await g2.connect();
+  check('unclear connect: if the hand-back cannot be confirmed it stays "held", so finish() tries again and reports failure', g2.connected === true && (await g2.finish()) === false);
+  const city3 = async (...a) => (a[0] === 'connect' ? { error: 'timed out', ambiguous: true } : { error: 'not connected; run connect first' });
+  const g3 = createGuard({ dir: tmp('unclear3-'), runner: 'chase', city: city3, log: () => {}, agentId: 'a1' });
+  await g3.connect();
+  check('unclear connect: "not connected" back means nothing was taken: no false alarm', g3.connected === false && (await g3.finish()) === true); }
+{ const r = await drive({ w: world({ connectJunk: true }), args: ['--ticks', '2'] });
+  check('driver: a connect that took control and then printed junk is handed back (disconnect sent, agent free, exit 1)', r.code === 1 && sent(r, 'disconnect').length >= 1 && r.world.connected === false && r.log.some((e) => e.event === 'connect_unclear')); }
+// fōmz r3 P2: an ambiguous FIRST connect plus a failed disconnect must not return before the cleanup: the finally retries the hand-back
+{ const r = await drive({ w: world({ connectJunk: true, failDisconnectTimes: 1 }), args: ['--ticks', '2'] });
+  check('r3 P2 driver: ambiguous first connect + one failed disconnect: the cleanup retries and the agent ends free', r.world.connected === false && sent(r, 'disconnect').length >= 2 && r.log.some((e) => e.event === 'disconnected'));
+  const r2 = await drive({ w: world({ connectJunk: true, failDisconnect: true }), args: ['--ticks', '2'] });
+  check('r3 P2 driver: ambiguous first connect + a disconnect that never works: exit 1, disconnect_failed logged, and the retry was made', r2.code === 1 && r2.log.some((e) => e.event === 'disconnect_failed' && e.while === 'finishing') && sent(r2, 'disconnect').length >= 2); }
+// outside review 3 of 0.9.0 (M1): an unclear connect when a pause lifts stops a program on the guard, and it stays held if the hand-back failed
+{ const d = tmp('resume-'); let n = 0;
+  const g = createGuard({ dir: d, runner: 'chase', city: async (...a) => (a[0] === 'connect' ? (++n === 1 ? { connected: true } : { error: 'timed out', ambiguous: true }) : n >= 2 ? { error: 'Error: disconnect refused' } : { disconnected: true, released: true }), log: () => {}, agentId: 'a1' });
+  await g.connect(); fs.writeFileSync(path.join(d, 'PAUSE-chase'), JSON.stringify({ by: 'owner', at: 'R1', until: new Date(Date.now() + 3600e3).toISOString() }));
+  const p1 = await g.pauseStep(); fs.rmSync(path.join(d, 'PAUSE-chase')); const p2 = await g.pauseStep();
+  check('0.9.0 review 3 M1 guard: an unclear resume connect returns resume-failed and stops as "unclear", still held', p1 === 'paused' && p2 === 'resume-failed' && g.stop === 'unclear' && g.connected === true && (await g.finish()) === false); }
+{ const r = await drive({ w: world({ connectJunkAfter: 1 }), args: ['--ticks', '80'], before: (d) => {
+    setTimeout(() => fs.writeFileSync(path.join(d, 'PAUSE'), JSON.stringify({ by: 'owner', at: 'R2', until: new Date(Date.now() + 600_000).toISOString() })), 400);
+    setTimeout(() => fs.rmSync(path.join(d, 'PAUSE'), { force: true }), 1800); } });
+  const iRes = r.log.findIndex((e) => e.event === 'resumed' || e.event === 'pause_expired');
+  check('0.9.0 review 3 M1 driver: an unclear reconnect after a pause stops the driver before any read or action', iRes >= 0 && r.code === 1 && r.log.some((e) => e.event === 'reconnect_unclear' && e.after === 'pause') && !r.log.slice(iRes).some((e) => e.event === 'lease_lost' || e.event === 'read_failed' || e.event === 'act' || e.event === 'action'), `exit ${r.code}`); }
+// outside review 3 of 0.9.0 (L5): an empty PAUSE (touch PAUSE) is the owner's, so "off" lifts it
+{ const d = tmp('touch-'); fs.writeFileSync(path.join(d, 'PAUSE'), '');
+  const r = await new Promise((resolve) => execFile(process.execPath, [path.join(HERE, 'pause.mjs'), d, 'off'], (err) => resolve(err ? err.code : 0)));
+  check('0.9.0 review 3 L5: pause.mjs off lifts an empty PAUSE', r === 0 && !fs.existsSync(path.join(d, 'PAUSE'))); }
+// outside review 2 of 0.9.0 (L4): a program on the guard stops when the City's skill updated itself; (N5) a good connect clears an old unclear one
+{ const ev = []; const g = createGuard({ dir: tmp('skill-'), runner: 'chase', city: async (...a) => (a[0] === 'connect' ? { connected: true, skillUpdate: { updated: true, installedVersion: 'x' } } : { disconnected: true, released: true }), log: (o) => ev.push(o), agentId: 'a1' });
+  check('0.9.0 review 2 L4 guard: a skill update on connect stops the program ("skill")', (await g.connect()) === true && g.stop === 'skill' && ev.some((e) => e.event === 'skill_updated'));
+  let n = 0; const g2 = createGuard({ dir: tmp('unclr-'), runner: 'chase', city: async (...a) => (a[0] === 'connect' ? (++n === 1 ? { error: 'timed out', ambiguous: true } : n === 2 ? { connected: true } : { error: 'agent is not claimable right now' }) : a[0] === 'move-tile' ? { error: 'direct-control lease expired' } : { disconnected: true, released: true }), log: () => {}, agentId: 'a1' });
+  await g2.connect(); await g2.connect(); await g2.act('move-tile', 1, 1);
+  check('0.9.0 review 2 N5 guard: after a good connect, a refused reconnect is "control", not an old "unclear"', g2.stop === 'control'); }
+// outside review of 0.9.0 (L5): the test-only flags are refused in a normal run
+{ const env = { ...process.env }; delete env.CITY_STARTER_TEST;
+  const r = await new Promise((resolve) => execFile(process.execPath, [path.join(HERE, 'driver.mjs'), '--fast', '--version'], { env }, (err, so, se) => resolve({ code: err ? err.code : 0, se })));
+  check('0.9.0 L5: --fast is refused without CITY_STARTER_TEST=1', r.code === 2 && /self-test only/.test(r.se)); }
+// outside review of 0.9.0 (M1): a RECONNECT whose answer cannot be read, then a hand-back that fails: still held, so the final disconnect retries and reports
+{ const events = [], calls = [];
+  let connects = 0;
+  const city = async (...a) => { calls.push(a.join(' '));
+    if (a[0] === 'connect') return ++connects === 1 ? { connected: true } : { error: 'timed out', ambiguous: true };
+    if (a[0] === 'move-tile') return { error: 'direct-control lease expired; run connect again' };
+    return { error: 'Error: disconnect refused' }; };
+  const g = createGuard({ dir: tmp('m1-'), runner: 'chase', city, log: (o) => events.push(o), agentId: 'a1' });
+  await g.connect(); await g.act('move-tile', 1, 2);
+  const fin = await g.finish();
+  check('0.9.0 M1 guard: an unclear reconnect + failed hand-back stops as "unclear", not "control", and stays held', g.stop === 'unclear' && !events.some((e) => e.event === 'control_lost') && events.some((e) => e.event === 'reconnect_unclear' && e.held === true));
+  check('0.9.0 M1 guard: ...and finish() tries the disconnect again and reports the failure', fin === false && calls.filter((c) => c === 'disconnect').length === 2); }
+{ const r = await drive({ w: world({ expireOn: 'gather', connectJunkAfter: 1, failDisconnect: true }), args: ['--ticks', '3'] });
+  check('0.9.0 M1 driver: unclear reconnect + a hand-back that never works: exit 1, disconnect_failed at the finish, no "control lost"', r.code === 1 && r.log.some((e) => e.event === 'reconnect_unclear') && r.log.some((e) => e.event === 'disconnect_failed' && e.while === 'finishing') && !r.log.some((e) => e.event === 'control_lost') && sent(r, 'disconnect').length >= 2); }
+{ const r = await drive({ w: world({ expireOn: 'gather', connectJunkAfter: 1, failDisconnectTimes: 1 }), args: ['--ticks', '3'] });
+  check('0.9.0 M1 driver: unclear reconnect + one failed hand-back: the finish retries and the agent ends free', r.code === 1 && r.world.connected === false && r.log.some((e) => e.event === 'disconnected') && sent(r, 'disconnect').length >= 2); }
+// outside review of r4 (M1): the BASE driver must also honour a PAUSE that is already there at start, before its first connect
+{ const r = await drive({ w: world({}), args: ['--ticks', '2'], before: (dir) => fs.writeFileSync(path.join(dir, 'PAUSE'), JSON.stringify({ by: 'owner', at: 'S1', until: new Date(Date.now() + 3600e3).toISOString() })) });
+  check('r4 review M1 driver: a PAUSE already there at start means the agent is never connected', sent(r, 'connect').length === 0 && r.world.connected === false && r.log.some((e) => e.event === 'paused')); }
+// M3 + M2: a lease that ran out, then a stop or pause: the reconnect itself must not happen, and the resend must not happen
+{ const leaseCity = (calls) => async (...a) => { calls.push(a[0]); if (a[0] === 'move-tile' && calls.filter((c) => c === 'move-tile').length === 1) return { error: 'direct-control lease expired; run connect a1 again' }; if (a[0] === 'connect') return { connected: true }; if (a[0] === 'disconnect') return { disconnected: true, released: true }; return { submitted: true }; };
+  const c1 = []; let n1 = 0;
+  const g1 = createGuard({ dir: tmp('m3-'), runner: 'chase', city: leaseCity(c1), log: () => {}, agentId: 'a1', canSend: () => ++n1 <= 1 }); await g1.connect(); c1.length = 0;
+  const r1 = await g1.act('move-tile', 1, 2);
+  check('r4 review M3: a stop or pause that comes up when the lease has run out means NO reconnect (connect takes control too)', r1.skipped && !c1.includes('connect') && c1.filter((c) => c === 'move-tile').length === 1, c1.join(','));
+  const c2 = []; let n2 = 0;
+  const g2 = createGuard({ dir: tmp('m2-'), runner: 'chase', city: leaseCity(c2), log: () => {}, agentId: 'a1', canSend: () => ++n2 <= 2 }); await g2.connect(); c2.length = 0;
+  const r2 = await g2.act('move-tile', 1, 2);
+  check('r4 review M2: a stop that comes up while reconnecting means the move is NOT resent', r2.skipped && c2.filter((c) => c === 'move-tile').length === 1, c2.join(',')); }
+// L2: a PAUSE file that holds `null` (or a list) is still a pause, not a crash
+{ const d = tmp('pnull-'); fs.writeFileSync(path.join(d, 'PAUSE'), 'null'); let p, err = null; try { p = readPause(d); } catch (e) { err = e; }
+  check('r4 review L2: a PAUSE file containing null is read as a pause (no crash)', !err && p && p.expired === false && /unknown/.test(p.by), String(err));
+  fs.writeFileSync(path.join(d, 'PAUSE'), '[1,2]'); check('r4 review L2: a PAUSE file containing a list is a pause too', readPause(d)?.expired === false); }
+// M7: pause.mjs must not cancel or overwrite somebody else's pause
+{ const d = tmp('pown-'), P = path.join(d, 'PAUSE'), px = (...a) => new Promise((resolve) => execFile(process.execPath, [path.join(HERE, 'pause.mjs'), d, ...a], { env: { ...process.env, PAUSE_WAIT_SECONDS: '0' } }, (err, so, se) => resolve({ code: err ? err.code : 0, se, so })));
+  fs.writeFileSync(P, JSON.stringify({ by: 'alice', at: 'A1', until: new Date(Date.now() + 3600e3).toISOString() }));
+  const o1 = await px('5', '--by', 'bob');
+  check('r4 review M7: a second person\'s pause.mjs does not overwrite a live pause', o1.code === 2 && JSON.parse(fs.readFileSync(P, 'utf8')).by === 'alice', o1.se);
+  const o2 = await px('off');
+  check('r4 review M7: "off" by someone else does not remove it', o2.code === 2 && fs.existsSync(P), o2.se);
+  const o3 = await px('off', '--by', 'alice');
+  check('r4 review M7: the owner can take it off', o3.code === 0 && !fs.existsSync(P), o3.se);
+  fs.writeFileSync(P, JSON.stringify({ by: 'alice', at: 'A1', until: new Date(Date.now() + 3600e3).toISOString() }));
+  const o4 = await px('off', '--force'); check('r4 review M7: --force overrides', o4.code === 0 && !fs.existsSync(P), o4.se); }
+// the BASE driver's own reconnect and resend path (call() in driver.mjs): a lease runs out, and a PAUSE lands
+const setW = (extra) => (dir) => { const st = path.join(dir, 'world.json'), w = JSON.parse(fs.readFileSync(st, 'utf8')); Object.assign(w, extra(dir)); fs.writeFileSync(st, JSON.stringify(w)); };
+{ const r = await drive({ w: world({ expireOn: 'gather' }), args: ['--ticks', '3'] });
+  check('base driver baseline: a lease that runs out is reconnected once and the action resent', sent(r, 'connect').length === 2 && sent(r, 'gather').length >= 2 && r.log.some((e) => e.event === 'reconnect')); }
+{ const r = await drive({ w: world({ expireOn: 'gather' }), args: ['--ticks', '3'], before: setW((d) => ({ pauseOnExpiry: path.join(d, 'PAUSE') })) });
+  check('r5 review: a PAUSE that lands as the lease runs out means the base driver does NOT reconnect', sent(r, 'connect').length === 1 && sent(r, 'gather').length === 1 && r.log.some((e) => e.event === 'wait' && /not reconnecting after the lease ran out/.test(e.why)), sent(r, 'connect').length + ' connects, ' + sent(r, 'gather').length + ' gathers'); }
+{ const r = await drive({ w: world({ expireOn: 'gather' }), args: ['--ticks', '3'], before: setW((d) => ({ pauseOnReconnect: path.join(d, 'PAUSE') })) });
+  check('r5 review: a PAUSE that lands while the base driver reconnects means the action is NOT resent, and the pause is then honoured', sent(r, 'connect').length === 2 && sent(r, 'gather').length === 1 && r.log.some((e) => e.event === 'wait' && /not resending gather after the reconnect/.test(e.why)) && r.log.some((e) => e.event === 'paused') && r.world.connected === false, sent(r, 'connect').length + ' connects, ' + sent(r, 'gather').length + ' gathers'); }
+// r5 review M3: a usage error (bad PAUSE_WAIT_SECONDS) must not lift or replace a live pause
+{ const d = tmp('pwait-'), P = path.join(d, 'PAUSE'), before = JSON.stringify({ by: 'alice', at: 'A9', until: new Date(Date.now() + 3600e3).toISOString() });
+  fs.writeFileSync(P, before);
+  const r = await new Promise((resolve) => execFile(process.execPath, [path.join(HERE, 'pause.mjs'), d, '5', '--by', 'alice'], { env: { ...process.env, PAUSE_WAIT_SECONDS: 'abc' } }, (err, so, se) => resolve({ code: err ? err.code : 0, se })));
+  check('r5 review M3: a bad PAUSE_WAIT_SECONDS exits 2 and leaves the live pause exactly as it was', r.code === 2 && fs.existsSync(P) && fs.readFileSync(P, 'utf8') === before, r.se); }
+// review H1 at guard level: a helper that answers {} to disconnect has not said it released
+{ const dir = tmp('silent-'), city = async (...a) => (a[0] === 'disconnect' ? {} : { connected: true });
+  const g = createGuard({ dir, runner: 'chase', city, log: () => {}, agentId: 'a1' }); await g.connect();
+  fs.writeFileSync(path.join(dir, 'PAUSE-chase'), JSON.stringify({ by: 'o', at: 'S1', until: new Date(Date.now() + 3600e3).toISOString() }));
+  await g.pauseStep();
+  check('guard: a disconnect answered with {} is released:false, not true', JSON.parse(fs.readFileSync(path.join(dir, 'RELEASED-chase'), 'utf8')).released === false && (await g.finish()) === false); }
+// real helper source: { disconnected: true, released: false } is the server saying it has no such session: nothing of ours is held
+{ const dir = tmp('nosess-'), events = [], city = async (...a) => (a[0] === 'disconnect' ? { disconnected: true, released: false } : { connected: true });
+  const g = createGuard({ dir, runner: 'chase', city, log: (o) => events.push(o), agentId: 'a1' }); await g.connect();
+  fs.writeFileSync(path.join(dir, 'PAUSE-chase'), JSON.stringify({ by: 'o', at: 'NS1', until: new Date(Date.now() + 3600e3).toISOString() }));
+  await g.pauseStep();
+  check('no-session: the City saying "disconnected, released:false" (it has no such session) means we hold nothing: released:true, and it says why', JSON.parse(fs.readFileSync(path.join(dir, 'RELEASED-chase'), 'utf8')).released === true && events.some((e) => e.how === 'no-session') && g.connected === false);
+  check('noSession matches only the exact shape; released:false alone, {} and a bare disconnected:true are still not a release', noSession({ disconnected: true, released: false }) && !noSession({ released: false }) && !noSession({}) && !noSession({ disconnected: true }) && !noSession({ disconnected: true, released: false, error: 'x' }) && !noSession(null)); }
+{ const r = await drive({ w: world({ disconnectNoSession: true }), args: ['--ticks', '1'] });
+  check('no-session at the end: the driver exits 0 (it holds nothing)', r.code === 0 && !r.log.some((e) => e.event === 'disconnect_failed')); }
+// the base driver has a run limit too
+{ const r = await drive({ w: world(), cfg: { maxRunHours: 0.001 }, args: ['--fast'] });
+  check('run limit: with maxRunHours set, a driver with no --ticks ends by itself, hands control back, says so and exits 0', r.code === 0 && r.log.some((e) => e.event === 'time_limit') && r.calls.at(-1) === 'disconnect' && /ran for its time limit/.test(r.stderr), `code ${r.code}`);
+  for (const bad of ['"Infinity"', 'null', '0', '721', '"24"']) { const x = await drive({ w: world(), cfg: { maxRunHours: JSON.parse(bad) }, args: ['--once'] }); check(`run limit: maxRunHours ${bad} is refused before anything connects`, x.code === 2 && sent(x, 'connect').length === 0, `code ${x.code}`); }
+  const f = path.join(tmp('lim-'), 'driver.json'); fs.writeFileSync(f, JSON.stringify({ agentId: 'a' }));
+  check('run limit: the default is 24 hours, never "no limit"', loadConfig(f, null, () => {}).maxRunHours === 24); }
+// review M5: "not connected" when we hold nothing is a release; when we think we hold it, it is not
+{ const dir = tmp('nh-'), city = async (...a) => (a[0] === 'disconnect' ? { error: 'not connected; run connect first' } : { connected: true });
+  const g = createGuard({ dir, runner: 'chase', city, log: () => {}, agentId: 'a1' });      // never connected: we hold nothing
+  fs.writeFileSync(path.join(dir, 'PAUSE-chase'), JSON.stringify({ by: 'o', at: 'N1', until: new Date(Date.now() + 3600e3).toISOString() }));
+  await g.pauseStep();
+  check('guard: pausing while holding nothing, the City says "not connected": that is released:true', JSON.parse(fs.readFileSync(path.join(dir, 'RELEASED-chase'), 'utf8')).released === true);
+  const dir2 = tmp('nh2-'), g2 = createGuard({ dir: dir2, runner: 'chase', city, log: () => {}, agentId: 'a1' }); await g2.connect();
+  fs.writeFileSync(path.join(dir2, 'PAUSE-chase'), JSON.stringify({ by: 'o', at: 'N2', until: new Date(Date.now() + 3600e3).toISOString() }));
+  await g2.pauseStep();
+  check('guard: but if we think we hold it and the City says "not connected", the states disagree: released:false', JSON.parse(fs.readFileSync(path.join(dir2, 'RELEASED-chase'), 'utf8')).released === false);
+  check('notHeld matches only "not connected"', notHeld({ error: 'not connected; run connect' }) && !notHeld({ error: 'Error: disconnect refused' }) && !notHeld(null)); }
+// review M3: names and quantities from the City's feed
+{ const merch = (name, q) => [{ name, source: 'outlet', offer: { acceptsItemId: 'crystal', acceptsQuantity: q, paysItemId: 'noodles', paysQuantity: 1 } }];
+  const hungry = { hunger: { state: 'hungry', value: 90 }, items: { crystal: 9 } };
+  const r1 = await drive({ w: world({ ...hungry, merchants: merch('--evil', 3) }), args: ['--ticks', '2'] });
+  check('feed args: a merchant name that looks like an option is never sent to the helper', sent(r1, 'trade').length === 0 && r1.log.some((e) => e.event === 'note' && /not a plain name or id/.test(e.note)));
+  const r2 = await drive({ w: world({ ...hungry, merchants: merch('Noodle Cart', -3) }), args: ['--ticks', '2'] });
+  check('feed args: a negative trade quantity is never sent', sent(r2, 'trade').length === 0);
+  const r3 = await drive({ w: world({ ...hungry, merchants: merch('Noodle Cart', 0) }), args: ['--ticks', '2'] });
+  check('feed args: a zero trade quantity is never sent', sent(r3, 'trade').length === 0); }
+// review M4: web addresses
+{ const bad = ['http://example.com/x', 'file:///etc/hosts', 'ftp://x.example.com/', 'https://user:pw@example.com/', 'not a url', 'javascript:alert(1)'];
+  check('checkUrl: https, or http only for this computer; nothing else', bad.every((u) => { try { checkUrl('u', u); return false; } catch { return true; } }) && checkUrl('u', 'https://example.com/a').host === 'example.com' && checkUrl('u', 'http://127.0.0.1:8080/x').port === '8080' && checkUrl('u', 'http://localhost/x').hostname === 'localhost');
+  const r = await drive({ w: world(), cfg: { words: { enabled: true, url: 'http://example.com/v1/chat/completions', model: 'm' } }, args: ['--once'] });
+  check('config: a model address that is plain http to another computer is refused before anything connects', r.code === 2 && sent(r, 'connect').length === 0); }
+// review low: pause.mjs argument handling
+{ const dir = tmp('pz-'), run = (args, env = {}) => new Promise((resolve) => execFile(process.execPath, [path.join(HERE, 'pause.mjs'), dir, ...args], { env: { ...process.env, ...env } }, (err, so, se) => resolve({ code: err ? err.code : 0, se })));
+  const a = await run(['5', '--runner']); check('pause.mjs: --runner with no name is an error, not the base PAUSE', a.code === 2 && !fs.existsSync(path.join(dir, 'PAUSE')));
+  const b = await run(['5'], { PAUSE_WAIT_SECONDS: 'abc' }); check('pause.mjs: a bad PAUSE_WAIT_SECONDS is refused and leaves no PAUSE behind', b.code === 2 && !fs.existsSync(path.join(dir, 'PAUSE')) && !fs.existsSync(path.join(dir, 'PAUSE.tmp'))); }
+// pause.mjs --runner, and it keeps waiting while the hand-back is retried
+{ const dir = tmp('pause-runner-');
+  const p = await new Promise((resolve) => execFile(process.execPath, [path.join(HERE, 'pause.mjs'), dir, '5', '--runner', 'chase'], { env: { ...process.env, PAUSE_WAIT_SECONDS: '1' } }, (err, so, se) => resolve({ code: err ? err.code : 0, se })));
+  check('pause.mjs --runner chase writes PAUSE-chase and not PAUSE', fs.existsSync(path.join(dir, 'PAUSE-chase')) && !fs.existsSync(path.join(dir, 'PAUSE')) && p.code === 1);
+  const off = await new Promise((resolve) => execFile(process.execPath, [path.join(HERE, 'pause.mjs'), dir, 'off', '--runner', 'chase'], (err) => resolve(err ? err.code : 0)));
+  check('pause.mjs off --runner chase removes only that pause', off === 0 && !fs.existsSync(path.join(dir, 'PAUSE-chase')));
+  for (const bad of ['Infinity', '1e999', '0x10']) { const r = await new Promise((resolve) => execFile(process.execPath, [path.join(HERE, 'pause.mjs'), dir, bad], (err) => resolve(err ? err.code : 0))); check(`pause.mjs refuses ${bad} minutes`, r === 2 && !fs.existsSync(path.join(dir, 'PAUSE'))); } }
+{ const dir = tmp('pause-retry-'), state = path.join(dir, 'world.json');
+  fs.writeFileSync(state, JSON.stringify(world({ failDisconnect: true })));
+  fs.writeFileSync(path.join(dir, 'driver.json'), JSON.stringify({ agentId: 'agent-test-1', tickSeconds: 60, jobs: ['pine_logs'] }));
+  const env = { ...process.env, MCITY_HELPER: path.join(HERE, 'fake-city.mjs'), FAKE_CITY_STATE: state };
+  const drv = spawn(process.execPath, [path.join(HERE, 'driver.mjs'), '--config', path.join(dir, 'driver.json'), '--fast', '--ticks', '600'], { env, stdio: 'ignore' });
+  await new Promise((r) => setTimeout(r, 800));
+  const prom = new Promise((resolve) => execFile(process.execPath, [path.join(HERE, 'pause.mjs'), dir, '5'], { env: { ...env, PAUSE_WAIT_SECONDS: '30' } }, (err, so) => resolve({ code: err ? err.code : 0, so })));
+  await new Promise((r) => setTimeout(r, 2500));
+  const rel1 = JSON.parse(fs.readFileSync(path.join(dir, 'RELEASED'), 'utf8'));
+  const w = JSON.parse(fs.readFileSync(state, 'utf8')); w.failDisconnect = false; fs.writeFileSync(state, JSON.stringify(w));
+  const res = await prom;
+  check('driver: RELEASED said released:false while the disconnect failed, then released:true once the retry worked, and pause.mjs waited for it', rel1.released === false && res.code === 0 && /control handed back/.test(res.so) && JSON.parse(fs.readFileSync(state, 'utf8')).connected === false);
+  drv.kill('SIGTERM'); await new Promise((r) => drv.on('exit', r)); }
+// shared validators
+{ check('strictNumber: finite numbers only, in range', (() => { for (const v of [Infinity, NaN, '5', null, 1e9]) { try { strictNumber('n', v, { min: 1, max: 100 }); return false; } catch {} } return strictNumber('n', 5, { min: 1, max: 100 }) === 5; })());
+  check('parseCliNumber: plain digits only, never "Infinity", exponents or hex', (() => { for (const v of ['Infinity', '1e999', '0x10', '', '-1', ' 5', undefined, '0']) { try { parseCliNumber('--n', v, { min: 0, max: 100, exclusiveMin: true }); return false; } catch {} } return parseCliNumber('--n', '2.5', { max: 100 }) === 2.5; })());
+  check('validTile: finite numbers in range and a plain space name, nothing else', validTile({ x: 1, y: 2, spaceId: 'central' })?.space === 'central' && [{ x: '1', y: 2 }, { x: NaN, y: 1 }, { x: 1e9, y: 1 }, { x: 1, y: 2, spaceId: 7 }, { x: 1, y: 2, spaceId: '../x' }, { x: 1, y: 2, spaceId: '' }, null, 5].every((p) => validTile(p) === null));
+  check('validSpace and checkAgentId', validSpace('central') === 'central' && validSpace('a b') === null && checkAgentId('user-agent-x1') && (() => { try { checkAgentId('-x'); } catch { return true; } return false; })()); }
+// the log rotates
+{ const dir = tmp('rot-'), log = makeLogger(dir, { maxBytes: 300, keep: 2, tag: 't' });
+  for (let i = 0; i < 40; i++) log({ event: 'x', i });
+  const names = fs.readdirSync(dir).filter((f) => f.startsWith('log.jsonl')).sort();
+  check('log rotation: log.jsonl is renamed at the limit, only `keep` old files survive, each line tagged', names.join() === 'log.jsonl,log.jsonl.1,log.jsonl.2' && fs.statSync(path.join(dir, 'log.jsonl')).size < 700 && JSON.parse(fs.readFileSync(path.join(dir, 'log.jsonl'), 'utf8').trim().split('\n')[0]).runner === 't'); }
+{ const r = await new Promise((resolve) => execFile(process.execPath, [path.join(HERE, 'driver.mjs'), '--version'], (err, so) => resolve(so)));
+  check('--version prints the driver version, and it is the one the docs name', r.trim() === `city-driver-starter ${DRIVER_VERSION}` && fs.readFileSync(path.join(HERE, '..', 'SKILL.md'), 'utf8').includes(DRIVER_VERSION) && fs.readFileSync(path.join(HERE, '..', 'CHANGELOG.md'), 'utf8').includes(DRIVER_VERSION)); }
+check('a LICENSE (Apache-2.0) ships with the skill and the SKILL.md names it', /Apache License\s+Version 2\.0/.test(fs.readFileSync(path.join(HERE, '..', 'LICENSE'), 'utf8')) && /license: Apache-2\.0/.test(fs.readFileSync(path.join(HERE, '..', 'SKILL.md'), 'utf8')));
+check('the troubleshooting guide names every log event the driver writes', (() => { const src = fs.readFileSync(path.join(HERE, 'driver.mjs'), 'utf8'), doc = fs.readFileSync(path.join(HERE, '..', 'references', 'troubleshooting.md'), 'utf8') + fs.readFileSync(path.join(HERE, '..', 'references', 'log-format.md'), 'utf8'); const ev = [...new Set([...src.matchAll(/event: '([a-z_]+)'/g)].map((m) => m[1]))]; const missing = ev.filter((e) => !doc.includes('`' + e + '`')); if (missing.length) console.log('  missing from docs:', missing.join(', ')); return missing.length === 0; })());
 
 // ---- words from a model (OpenAI-style and Ollama-style), never actions ----
 { const replies = ['I chopped 99 logs.', '', 'Carrying my first log; hunger is normal.', 'Carrying my first log; hunger is normal.'];
