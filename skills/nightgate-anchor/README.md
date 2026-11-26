@@ -10,6 +10,6 @@ Teaches an AI agent to anchor a record's sha256 on Midnight through NIGHTGATE, O
 | `scripts/call.mjs` | Call one MCP tool from a script with a long, progress-aware timeout (writes take minutes) |
 | `references/daily-ledger.md` | An unattended nightly anchor of an agent's day, step by step |
 
-**Needs:** Node 20+ (MCP) or 22.12+ (library), an ODATANO key (`oda_…`) for writes, a 128-hex seed per agent. Verification needs no key. Preprod.
+**Needs:** Node 22.12+ (both paths), an ODATANO key (`oda_…`) for writes, a 128-hex seed per agent. Verification needs no key. Preprod.
 
-**Status:** in development. Last full anchor + verify + one-character control passed on nightgate-mcp 0.24.0 against the hosted gateway 0.47.3 (2026-11-25, preprod sandbox vault); see the status table at the top of `SKILL.md`.
+**Status:** in development. Last full anchor + verify + one-character control passed on nightgate-mcp 0.24.0 against the hosted gateway 0.47.3 (2026-11-25, preprod sandbox vault). Pinned to nightgate-mcp 0.24.1 and nightgate-tx 0.26.1 on 2026-11-26: keyless verify and the ledger package check passed on them, the keyed anchor is still to run; see the status table at the top of `SKILL.md`.
