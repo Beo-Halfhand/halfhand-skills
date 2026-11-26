@@ -12,17 +12,17 @@ Write a fingerprint (sha256) of any record into a vault contract on Midnight, th
 
 ## Status, 2026-11-26 (read this first)
 
-NIGHTGATE is on 0.x versions and changes fast. The hosted gateway moved to **0.47.x on 2026-11-24/25** and renamed actions with no old names kept. **nightgate-mcp 0.24.0** (on npm 2026-11-25) was the first MCP release for it; anything older gets 404s. **0.24.1** (2026-11-26) refuses arguments it does not take, returns `anchorTxId`, and runs on nightgate-tx 0.26 (midnight-js moved to `@midnightntwrk` 5.0.3). 0.24.2 (same day) changes only `engines` and the README: the code is the same as 0.24.1.
+NIGHTGATE is on 0.x versions and changes fast. The hosted gateway moved to **0.47.x on 2026-11-24/25** and renamed actions with no old names kept. **nightgate-mcp 0.24.0** (on npm 2026-11-25) was the first MCP release for it; anything older gets 404s. **0.24.1** (2026-11-26) refuses arguments it does not take, returns `anchorTxId` from a content-root anchor, and runs on nightgate-tx 0.26 (midnight-js moved to `@midnightntwrk` 5.0.3). 0.24.2 (same day) changes only `engines` and the README: the code is the same as 0.24.1.
 
 | | Today | Checked how |
 |---|---|---|
 | **MCP `verify_attestation`** (nightgate-mcp 0.24.1) | **Works, no key needed**: a real record → `verified: true`; one with its root and schema → all four flags true; a made-up hash → `false`; a wrong root → `verified: false` | 2026-11-26, run against gateway 0.47.5, preprod |
 | **Verify a record, public route** (`/odata/v4/midnight-verify/verifyAttestation`) | **Works, no key needed**: same answers as the MCP | 2026-11-26, plain HTTP GET |
 | **Sponsor status** (MCP `get_board_status`) | **Ready**: 3 sponsors configured, 3 ready | 2026-11-26, nightgate-mcp 0.24.1, gateway 0.47.5, no key |
-| **MCP writes** (`anchor_document`) | **Works on 0.24.0**: one anchor on the sandbox vault landed (`status: succeeded`, `chainStatus: success`), verified true on the first try through the MCP and the public route; the one-char control said false on both. 0.24.1 changes the write path too (strict arguments, `anchorTxId`, nightgate-tx 0.26 with midnight-js 5.0.3), so its keyed run is still owed | 0.24.0: 2026-11-25, run with a key and a fresh seed, gateway 0.47.3. 0.24.1: source read |
+| **MCP writes** (`anchor_document`) | **Works on 0.24.1**: one anchor on the sandbox vault landed (`status: succeeded`, `chainStatus: success`), verified true on the first try through the MCP and the public route; the one-char control said false on both. Same result on 0.24.0 the day before. A plain-hash anchor does not return `anchorTxId` (only a content-root anchor does; not run) | 0.24.1: 2026-11-26, run with a key and a fresh seed, gateway 0.47.5, nightgate-tx 0.26.1. 0.24.0: 2026-11-25, gateway 0.47.3 |
 | **Library path** (nightgate-tx 0.26.1, what nightgate-mcp 0.24.1's `^0.26.0` resolves to) | Installs with one copy of each ledger package. 0.26.x over 0.25.3: midnight-js 5.0.1 → 5.0.3 under `@midnightntwrk`, and one fix to batched-call segment ordering | 2026-11-26, installed and source diffed; no transaction built |
 | nightgate-mcp **≤ 0.23.1** | **Broken against the hosted gateway**: `verify_attestation` → 404 `Invalid resource path "…verifyAttestationState"`; writes call `sponsorUnboundTransaction`, which no longer exists | 2026-11-25, run (verify) and read (writes) |
-| Last full anchor + verify + control that passed | nightgate-mcp **0.24.0**, 2026-11-25, gateway 0.47.3 (before that: 0.18.1, 2026-10-26) | Run |
+| Last full anchor + verify + control that passed | nightgate-mcp **0.24.1**, 2026-11-26, gateway 0.47.5 (before that: 0.24.0, 2026-11-25, gateway 0.47.3) | Run |
 
 **What depends on the sponsor:** every write (anchor, content root, deploy). Before any write, check `get_board_status` → `sponsorsReady` > 0. With no ready sponsor a job ends `SPONSOR_DUST_UNAVAILABLE`. Reads and verification never depend on it.
 
@@ -103,7 +103,7 @@ node scripts/call.mjs mcp.json nightgate verify_attestation "$(jq -c .check.args
 
 `call.mjs` passes the server only `PATH`, `HOME`, the npm/Node basics and variables named `ODATANO_*` or `NIGHTGATE_*` from your shell, then the `env` block from `mcp.json` on top. So the key can live in your shell instead of the file, and no other secret in your shell reaches the server. Run `npm i` in the folder that holds `call.mjs` (imports resolve from the script's folder). A rerun after `pending` or a timeout must reuse the same `idempotencyKey`.
 
-**Cost (measured 2026-11-25, 0.24.0, first run of a new seed):** one `anchor_document` = **15 metered calls** at 1 unit each: `sponsorUnbound` 1, `getJobStatus` reads, and the rest during the first-run setup. Verify, `get_board_status` and `get_usage` were free. **The gateway now has a daily free allowance** (`get_usage` → `freeToday.midnight`, 200 calls a day on 2026-11-25) that is used before the key's units: this anchor took 200 → 185 free and left `unitsLeft` unchanged. So measure with both `freeToday` and `unitsLeft`, not `unitsLeft` alone. `get_usage`'s `ledger` lists only the last 10 calls. Expect fewer calls on a warm second run (October, 0.18.1: about 3). Gateway 0.47 adds a read rate limit (600 a minute per caller).
+**Cost (measured 2026-11-25 on 0.24.0 and 2026-11-26 on 0.24.1, each the first run of a new seed):** one `anchor_document` = **14 to 15 metered calls** at 1 unit each: `sponsorUnbound` 1, `getJobStatus` reads, and the rest during the first-run setup. Verify, `get_board_status` and `get_usage` were free. **The gateway now has a daily free allowance** (`get_usage` → `freeToday.midnight`, an object: `limit` 200 calls a day and `left`) that is used before the key's units: the 0.24.0 anchor took 200 → 185 free, the 0.24.1 one 200 → 186, and neither moved `unitsLeft`. So measure with both `freeToday` and `unitsLeft`, not `unitsLeft` alone. `get_usage`'s `ledger` lists only the last 10 calls. Expect fewer calls on a warm second run (October, 0.18.1: about 3). Gateway 0.47 adds a read rate limit (600 a minute per caller).
 
 ## 3. Path B: library setup
 
@@ -183,12 +183,12 @@ Where the attester id comes from: the anchor's answer (`attesterId`), or `get_at
 
 ## 9. Versions this was checked against
 
-**2026-11-26, preprod, nightgate-mcp 0.24.1 (nightgate-tx 0.26.1 underneath) against gateway 0.47.5, no key:**
+**2026-11-26, preprod, nightgate-mcp 0.24.1 (nightgate-tx 0.26.1 underneath) against gateway 0.47.5 (first without a key, then one keyed run with a fresh seed):**
 - `get_board_status` → 3 sponsors configured, 3 ready, 7 s.
 - `verify_attestation` on the same real record as on 2026-11-25: `verified`/`attested` true; with its `contentRoot` + `schemaId` all four flags true; one hex char changed → all false; a wrong `contentRoot` → `verified: false`, `attested: true`, `contentRootOk: false`. The public route gave the same answers.
 - `verify_attestation` with `compiledArtifactRef` → refused, `compiledArtifactRef is renamed to contractName`. `anchor_document` with `sha256` → refused before anything was built, with two lines: `… expected string, received undefined at payloadHash` and `sha256 is renamed to payloadHash`.
 - Ledger packages: clean installs of nightgate-tx 0.26.0, of 0.26.1 and of nightgate-mcp 0.24.1 (which pulled 0.26.1) each hold one `@midnightntwrk/ledger-v9` (1.0.2) and one `@midnightntwrk/ledger-v8` (8.1.3).
-- Not run on 0.24.1: a keyed `anchor_document`.
+- Keyed run via `scripts/call.mjs` with an `idempotencyKey`, on the sandbox vault: `anchor_document` → `succeeded`, `chainStatus: success`, `txId` + `txHash`, 337 s (282 s of it first-run setup, 16 s proving, 30 s to settle); `verify_attestation` with the answer's `check.args` → `verified: true` on the first try, the public route the same; one hex char changed → `verified`/`attested` false on both. Cost: 14 metered calls, all from the daily free allowance (`freeToday.midnight.left` 200 → 186); `unitsLeft` unchanged. The answer's `seed` field describes the new seed file (`created`, `file`, `meaning`), not the seed itself.
 
 **2026-11-25 (afternoon), preprod, nightgate-mcp 0.24.0 against gateway 0.47.3 (clean folder, throwaway seed; first without a key, then one keyed run):**
 - `get_board_status` → 3 sponsors configured, 3 ready, first call, 11 s with the `npx` install.
