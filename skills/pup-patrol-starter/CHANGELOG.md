@@ -1,6 +1,18 @@
 # Changelog: pup-patrol-starter
 
-## 0.2.2 (unreleased, staged for review)
+## 0.2.3 (first public release)
+
+**Credit: kwigbo's rules and public run files, an outside audit of the starters (2026-11-20), and the outside reviews of the sibling Pig Chase starter's release.** Each fix has a selftest check that fails on 0.2.2.
+
+- It follows the dog's published lap now, and aims for the delay. 0.2.2 aimed at a spot behind where the dog had last been seen. Replayed in the game's recorded official runs, with the agent walking at the dog's own speed and a feed a few seconds old, that left the agent standing still between ticks until it was further back than the rules allow: it was never in a run. 0.2.3 reads `dog-lap.json` (next to the rules file, same host only), measures the dog's pace from the feed's own timestamps, and aims on the lap behind where the dog will be one tick from now. In the same replays it is in every run and is caught at the first turnaround (limits.md has the numbers). With no lap file it runs as before and says so.
+- The game is on Season 4. the-game.md names the new sections of the rules file; limits.md says the starter handles none of them.
+- Outside text is data (audit M9). SKILL.md tells the agent so. The runner drops agent names from the feed, cleans and cuts the dog's name and the map path before printing them, and `rules` labels them.
+- Every loop has a number for a limit (audit M8): a tick limit and an end time, no `Infinity`.
+- A read that says the agent was taken stops the run (exit 1, no reconnect); a lease that ran out on a read is reconnected at the next tick. Before, both were logged and the run went on to the end of `--minutes` sending nothing, and exited 0.
+- From the Pig Chase starter's 0.2.2: the size cap is counted while a body arrives; `--fast` and `--crash-after` need `CITY_STARTER_TEST=1`; after a pause lifts nothing is sent until the reconnect worked, and an unclear reconnect stops the run; a City skill update on connect stops it (exit 3); `--dry-run` says why when it decides nothing and exits 1; a negative tile is never sent; a feed that is not JSON is reported without its raw bytes; the self-test removes its temporary folder.
+- Docs: pause the base driver for longer than the tail runs; don't start the tail while you drive the agent by hand from the same City skill folder.
+
+## 0.2.2 (not released)
 
 **Credit: an outside review and two stranger runs of the 0.2.1 preview, started from fōmz's round 3 fixes.** Each fix has a selftest check that fails on 0.2.1.
 
@@ -10,16 +22,16 @@
 - Needs city-driver-starter **0.2.3**: no reconnect and no resend after a stop, the run limit or a pause; a PAUSE file holding `null` is still a pause; `pause.mjs` does not overwrite or remove someone else's pause.
 - Docs: a "Try it without a City" section (the fakes, their environment variables, where the call record is, the failure switches), `--minutes` described the way the code takes it, the README version, a note that the self-test takes 3 to 4 minutes, and what a PAUSE at start sends. The fake servers now say when their port is taken.
 
-## 0.2.1 (unreleased, staged for review)
+## 0.2.1 (not released)
 
 **Credit: fōmz's round 3 review of the sibling Pig Chase starter (2026-11-20).** Four more findings, each fixed with a selftest check that fails on 0.2.0:
 
 - A PAUSE that is already there at start is honoured before the first connect. The old runner connected, then paused, so the agent was taken for a moment it should never have been. Now the first connect comes after the pause check; with `PAUSE-tail` in place the agent is never connected at all.
 - No move after a stop or the end of `--minutes`. A SIGTERM, Ctrl-C or the duration limit that arrives while the dog feed is being read used to be followed by one more move. Every send now goes through one gate in the driver's guard (`canSend`), which checks the stop flag, the end time and a fresh pause immediately before sending, and again before a resend after a reconnect.
-- The dog reading must name its space. A reading with no `spaceId` skipped the same-space check, so the agent could be sent to chase while standing in another space (Forest, say). A feed reading with no valid space is now refused, and `decide()` waits on one.
+- The dog reading must name its space. A reading with no `spaceId` skipped the check that both are in the same space, so the agent could be sent to chase while standing in another space (Forest, say). A feed reading with no valid space is now refused, and `decide()` waits on one.
 - Needs city-driver-starter **0.2.2** (any 0.2.x loads): its guard has the `canSend` gate, and its own first connect is inside try/finally.
 
-## 0.2.0 (unreleased, staged for kwigbo's review)
+## 0.2.0 (not released)
 
 **Credit: fōmz's review of the sibling Pig Chase starter (2026-11-20).** Every point he raised applies here too and is fixed, each with a selftest check that fails on the old behaviour. The ones that start in the driver are in city-driver-starter 0.2.0.
 

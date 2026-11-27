@@ -5,14 +5,18 @@ Start with `tail -20 log.jsonl` (lines from this runner have `"runner":"tail"`) 
 | Exit code | Means |
 |---|---|
 | 0 | ended normally (time was up, Ctrl-C, SIGTERM) and control was handed back |
-| 1 | could not connect; **control was lost** (`control_lost`); the tail **crashed** (`crashed`); or the final disconnect **failed** (`disconnect_failed`); or `check` found a problem |
+| 1 | could not connect; **control was lost** (`control_lost`); the tail **crashed** (`crashed`); a reconnect's answer **could not be read** (`reconnect_unclear`); or the final disconnect **failed** (`disconnect_failed`); or `check` found a problem; or the rules file or the map could not be read; or `--dry-run` could decide nothing (a dead or stale feed, an unreadable agent) |
+| 3 | the City's skill updated itself (`skill_updated`): the tail handed control back and stopped. Re-read the City's SKILL.md, then start it again |
 | 2 | bad usage, config or `--minutes`, or **city-driver-starter is missing or the wrong version**. It says which, before connecting to anything |
 
 | What you see | Why | What to do |
 |---|---|---|
 | "city-driver-starter is not installed" or "is city-driver-starter X; this runner needs 0.2.x" | The pinned dependency is missing or the wrong version | Install 0.2.x: `git clone --depth 1 --branch v0.9.0 https://github.com/Beo-Halfhand/halfhand-skills`, copy `skills/city-driver-starter/scripts/driver.mjs` (and `pause.mjs`) next to `tail.mjs`, or set `CITY_DRIVER_FILE`. `node tail.mjs --version` shows what it found |
 | `control_lost`, exit 1 | Another controller has your agent (or a reconnect after your lease expired was refused) | Find it and stop it. The tail does not reconnect on purpose: that could fight it |
-| `lease_lost`, then `connected` | Your own lease expired; one reconnect is normal | Nothing |
+| `reconnect_unclear`, exit 1 | The reconnect after your lease ran out timed out or printed junk, so the tail can't tell whether it took control, and stops | If the next line is `disconnected`, the agent is free. If it is `disconnect_failed`, check the City before you connect by hand |
+| `lease_lost`, then `connected` | Your own lease expired (seen on a move, or on a read: `"on":"context"`); one reconnect is normal | Nothing |
+| `wait` with "not connected (the reconnect failed)" | A reconnect after a pause or a lost lease failed for a passing reason | Nothing was sent. It tries again each tick; if it goes on, read the `connect_failed` line |
+| `note` with "no lap file", or `check` says `note lap readable: not found` | The game's `dog-lap.json` could not be read from next to the rules file | The runner aims from the trail it has seen, which falls behind the dog (limits.md). Check `lapUrl`; look at the game's page |
 | `wait` with "stale feed" | The city feed's snapshot (its own `timestamp`) is older than `maxFeedAgeSeconds` by your clock: a cached copy, or your clock is wrong | Check your clock. Nothing was sent. Raise `maxFeedAgeSeconds` only if the feed really updates slowly |
 | `wait` with "the City says my agent is in X; the dog is in Y" | The City puts your agent in another space | Move it with the City skill (`travel-district`), then `check` |
 | `wait` with "cannot tell where it is" | Your agent is not in the city feed, and the City did not say which space it is in | Run `check`; read the agent with the City's helper |
@@ -31,4 +35,4 @@ Start with `tail -20 log.jsonl` (lines from this runner have `"runner":"tail"`) 
 
 ## The other lines this runner writes
 
-`start` (version, driver version, minutes, the rules it read) · `tick` (the dog's tile, yours, the gap) · `would` (a dry run: what it would send) · `act` (a move and the City's own outcome) · `config_ok` (a bad config is good again) · `stop` (the end, with `why` if it was a signal or lost control). `connected`, `disconnected`, `paused`, `released`, `resumed` and `connect_failed` are the driver's lines: see its log-format.md.
+`start` (version, driver version, minutes, the rules it read, whether it has the lap) · `tick` (the dog's tile, yours, the gap) · `would` (a dry run: what it would send) · `act` (a move and the City's own outcome) · `config_ok` (a bad config is good again) · `stop` (the end, with `why` if it was a signal or lost control). `connected`, `disconnected`, `paused`, `released`, `resumed` and `connect_failed` are the driver's lines: see its log-format.md.

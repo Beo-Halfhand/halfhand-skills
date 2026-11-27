@@ -11,9 +11,12 @@ const fail = (msg) => { save(w); process.stderr.write(msg + '\n'); process.exit(
 const w = load();
 const note = (c) => { w.calls.push(c); };
 note([cmd, ...args].join(' '));
-if (cmd === 'connect') { w.connects = (w.connects || 0) + 1; if (w.refuseConnect || (w.refuseConnectAfter != null && w.connects > w.refuseConnectAfter)) { fail('control refused: another controller has this agent'); } w.me.connected = true; save(w); if (w.connectJunk) { process.stdout.write('this is not json\n'); process.exit(0); } out({ connected: true }); }
+if (cmd === 'connect') { w.connects = (w.connects || 0) + 1; if (w.refuseConnect || (w.refuseConnectAfter != null && w.connects > w.refuseConnectAfter)) { fail('control refused: another controller has this agent'); } if (w.connectFailAfter != null && w.connects > w.connectFailAfter) { fail('the City answered HTTP 503'); } w.me.connected = true; save(w); if (w.connectJunk || (w.connectJunkAfter != null && w.connects > w.connectJunkAfter)) { process.stdout.write('this is not json\n'); process.exit(0); } out({ connected: true }); }
 else if (cmd === 'disconnect') { if (w.disconnectSilent) { w.me.connected = false; save(w); out({ disconnected: true }); process.exit(0); } if (w.failDisconnect) { save(w); fail('Error: disconnect refused'); } if (w.disconnectNoSession) { w.me.connected = false; save(w); out({ disconnected: true, released: false }); } else if (w.disconnectNotReleased) { save(w); out({ released: false }); } else { w.me.connected = false; save(w); out({ disconnected: true, released: true }); } }
 else if (cmd === 'context') {
+  w.contexts = (w.contexts || 0) + 1;
+  if (w.ctxControlLostAfter != null && w.contexts > w.ctxControlLostAfter) { save(w); fail('control_lost: another controller took this agent'); }
+  if (w.ctxLeaseLostAt != null && w.contexts === w.ctxLeaseLostAt) { w.me.connected = false; save(w); fail('direct-control lease expired; run connect again'); }
   out({ agent: { id: w.me.id, isPerformingJob: false, activeAction: w.me.target ? { kind: 'move-tile' } : null, activeModule: null, ...(w.ctxNoPosition ? {} : { position: { spaceId: w.ctxSpace ?? w.me.space } }) } });
 } else if (cmd === 'move-tile') {
   if (w.loseControlOn === 'move-tile') { save(w); fail('control_lost: another controller took this agent'); }

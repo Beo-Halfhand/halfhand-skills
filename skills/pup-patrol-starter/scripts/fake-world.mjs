@@ -9,6 +9,8 @@ export const RULES = { challenge: 'fake-tail', subject: { name: 'Test Patrol', s
 export const GRID = { space: 'central', w: 60, h: 40, runs: (() => { const r = []; for (let y = 0; y < 40; y++) for (let x = 0; x < 60; x++) r.push((x >= 24 && x < 28 && y >= 12 && y < 20) ? 0 : 1); const out = []; for (const v of r) { if (out.length && out.at(-1)[0] === v) out.at(-1)[1]++; else out.push([v, 1]); } return out; })() };
 const ROUTE = [[8, 8], [50, 8], [50, 32], [8, 32]];            // invented loop, clear of the blocked patch
 const STEP_MS = 6000, DOG_STEP = 9, ME_STEP = 12;
+/** The made-up dog's lap, as the made-up game publishes it: the corners of its loop (a real lap file lists many more tiles). */
+export const LAP = { name: 'Test Patrol', space: 'central', lap: [...ROUTE, [8, 20]] };
 
 export function fresh(opts = {}) {
   return {

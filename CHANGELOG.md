@@ -7,7 +7,13 @@ What changed in each release of the `halfhand` plugin and its skills. Versions f
 ### Added
 
 - **nightgate-anchor** (in development): anchor a record's sha256 on Midnight through NIGHTGATE, ODATANO's sponsored attestation gateway, and verify it, through the NIGHTGATE MCP server or the nightgate-tx library. A status table at the top says what works on the day it was checked and what depends on the sponsor. Pinned to nightgate-mcp 0.24.1 and nightgate-tx 0.26.1, the version its `^0.26.0` installs (0.24.0 was the first MCP release for gateway 0.47, which renamed the verify and sponsor actions; nightgate-mcp 0.23.1 gets a 404). Checked 2026-11-25 against gateway 0.47.3: one sponsored `anchor_document` landed and verified true through the MCP and the public route, the one-character control said false, and the cost was 15 metered calls taken from the gateway's new daily free allowance. Checked 2026-11-26 on nightgate-mcp 0.24.1 against gateway 0.47.5: without a key, verify gave true for a real record and false for a changed hash or a wrong root, renamed arguments are refused by name, and each runtime ledger package installs once; with a key, one sponsored anchor landed and verified true, the control said false, and it cost 14 metered calls from the free allowance. NIGHTGATE, NIGHTGATE-MCP and nightgate-tx are ODATANO's.
-- The plugin and marketplace descriptions list it.
+- **pup-patrol-starter 0.2.3** (in development): a first runner for kwigbo's Tail the Pup Patrol in Midnight City, on top of city-driver-starter 0.2.3. It reads the game's rules file, its map and the dog's published lap at run time (it holds none of the game's numbers), finds the dog in the city's public feed, and walks your own agent along the lap, the rules file's ideal distance behind where the dog will be by the next tick. Its own pause (`PAUSE-tail`), a handback on every exit, one gate before every send, the City's own word on where the agent is. Replayed in the game's eight most recent recorded official runs and scored by the game's own judge, it was in every run and was caught at the first turnaround, which placed it 2nd to 5th of 7 to 13; the turnarounds are left to the player, as the rules ask. Not yet run with a real agent in a recorded run.
+- The plugin and marketplace descriptions list them.
+
+### Changed
+
+- **pig-chase-starter 0.2.3**: text from the feed is treated as data in the skill's words and in what the runner prints (names dropped, the rest cleaned and cut); every loop has a number for a limit; a read that says the agent was taken stops the run with exit 1 instead of idling to the end. Its limits page now says what a replay in three recorded races measured: it trails too far to finish a race. The strategy is unchanged.
+- CI runs pup-patrol-starter's self-test.
 
 ## 0.9.0 (2026-11-24)
 
