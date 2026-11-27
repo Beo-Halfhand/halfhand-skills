@@ -1,0 +1,26 @@
+#!/usr/bin/env node
+// fake-city.mjs: a stand-in for the City's direct-control helper (mcity-control.mjs), for tests. It
+// understands connect, disconnect, context and move-tile, prints JSON like the real one, and keeps the
+// agent's place in the same world file the fake race feed reads. Use it with MCITY_HELPER=<this file>.
+import fs from 'node:fs';
+import { load, save, FILE } from './fake-world.mjs';
+
+const [cmd, ...args] = process.argv.slice(2);
+const out = (o) => console.log(JSON.stringify(o));
+const fail = (msg) => { save(w); process.stderr.write(msg + '\n'); process.exit(1); };   // like the real helper: errors go to stderr, exit 1
+const w = load();
+const note = (c) => { w.calls.push(c); };
+note([cmd, ...args].join(' '));
+if (cmd === 'connect') { w.connects = (w.connects || 0) + 1; if (w.refuseConnect || (w.refuseConnectAfter != null && w.connects > w.refuseConnectAfter)) { fail('control refused: another controller has this agent'); } w.me.connected = true; save(w); if (w.connectJunk) { process.stdout.write('this is not json\n'); process.exit(0); } out({ connected: true }); }
+else if (cmd === 'disconnect') { if (w.disconnectSilent) { w.me.connected = false; save(w); out({ disconnected: true }); process.exit(0); } if (w.failDisconnect) { save(w); fail('Error: disconnect refused'); } if (w.disconnectNoSession) { w.me.connected = false; save(w); out({ disconnected: true, released: false }); } else if (w.disconnectNotReleased) { save(w); out({ released: false }); } else { w.me.connected = false; save(w); out({ disconnected: true, released: true }); } }
+else if (cmd === 'context') {
+  out({ agent: { id: w.me.id, isPerformingJob: false, activeAction: w.me.target ? { kind: 'move-tile' } : null, activeModule: null, ...(w.ctxNoPosition ? {} : { position: { spaceId: w.ctxSpace ?? w.me.space } }) } });
+} else if (cmd === 'move-tile') {
+  if (w.loseControlOn === 'move-tile') { save(w); fail('control_lost: another controller took this agent'); }
+  if (w.expireOn === 'move-tile') { w.expireOn = null; w.me.connected = false; save(w); fail('direct-control lease expired; run connect again'); }
+  if (!w.me.connected) { fail('not connected'); }
+  const [x, y] = [Number(args[0]), Number(args[1])];
+  if (!Number.isFinite(x) || !Number.isFinite(y)) { fail('move-tile needs x and y'); }
+  w.me.target = { x, y }; save(w); out({ submitted: true, outcome: { status: 'pending' } });
+} else { fail(`fake helper does not know "${cmd}"`); }
+if (!['connect', 'disconnect', 'move-tile'].includes(cmd)) save(w);

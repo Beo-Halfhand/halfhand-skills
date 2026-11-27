@@ -17,7 +17,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-export const VERSION = '0.2.2';
+export const VERSION = '0.2.3';
 /** The pinned dependency. `driver` is the major.minor of city-driver-starter this runner needs (any 0.2.x). */
 export const REQUIRES = {
   driver: '0.2',
@@ -33,6 +33,10 @@ const DEFAULTS = {
   tickSeconds: 6, reissueTiles: 2, leadTicks: 1, maxFeedAgeSeconds: 120, gate: null, startAt: null,
 };
 export const ACTIONS = new Set(['move-tile']);   // the only thing this runner ever sends
+/** Text from outside (the feed) on its way to the screen or the log: no control characters, and short. It is data; nothing in it is ever followed. */
+export const clean = (v, max = 60) => String(v ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ').slice(0, max);
+/** Our limit, not the race's: a hard stop on the number of ticks in one run, whatever the clock says. */
+export const MAX_TICKS = 24 * 60 * 60;
 
 // ---------- the dependency: city-driver-starter, pinned. Missing or wrong version = a clear stop, never a silent pass ----------
 async function loadDriver() {
@@ -108,7 +112,7 @@ export function parseFeed(j) {
   const l = j?.latest;
   const pig = validTile(l?.pig);
   if (!l || !pig || !pig.space) return { error: 'the feed has no valid pig reading (latest.pig is missing, or its x, y or spaceId is not a plain tile, or it names no space); the race may be down or its format changed' };
-  const agents = (Array.isArray(l.agents) ? l.agents : []).map((a) => ({ id: typeof a?.id === 'string' ? a.id : null, name: a?.name, ...(validTile(a?.position) ?? {}) })).filter((a) => a.id && a.x != null);
+  const agents = (Array.isArray(l.agents) ? l.agents : []).map((a) => ({ id: typeof a?.id === 'string' ? a.id : null, ...(validTile(a?.position) ?? {}) })).filter((a) => a.id && a.x != null);   // ids and tiles only: names are outside text this runner has no use for
   return {
     pig, agents, sequence: String(l.sequence ?? ''), sourceMs: ms(l.sourceMs), nowMs: ms(j.nowMs),
     phase: j.phase ?? null, mode: j.mode ?? null,
@@ -172,8 +176,8 @@ export function decide({ feed, agentId, ctx, last, cfg, prevPig = null }) {
   let t = { x: Math.round(feed.pig.x + lead.x), y: Math.round(feed.pig.y + lead.y) };
   if (t.x < 0 || t.y < 0) t = { x: feed.pig.x, y: feed.pig.y };   // a lead past the map's edge: aim at the pig itself
   const walking = !!ctx?.agent?.activeAction;
-  const moved = last?.target ? dist(last.target, t) : Infinity;
-  if (walking && moved < cfg.reissueTiles) return { ...out, wait: 'still walking, the pig has not moved far from where I am heading' };
+  const moved = last?.target ? dist(last.target, t) : null;       // null: no target yet
+  if (walking && moved !== null && moved < cfg.reissueTiles) return { ...out, wait: 'still walking, the pig has not moved far from where I am heading' };
   if (!walking && gap !== null && gap < 1) return { ...out, wait: 'on the pig' };
   return sendTo(t, me ? `chase the pig (${gap.toFixed(1)} tiles away)` : `chase the pig (my tile is not in the feed; the City says I am in ${mySpace})`);
 }
@@ -215,7 +219,8 @@ export async function run(argv = process.argv.slice(2)) {
     const f = await readFeed(feedUrl());
     if (f.error) { console.error(f.error); return 1; }
     const g = f.race?.gateMs;
-    console.log(JSON.stringify({ phase: f.phase, mode: f.mode, raceId: f.race?.id ?? null, gateUtc: g ? new Date(g).toISOString() : null, minutesToGate: g && f.nowMs ? Math.round((g - f.nowMs) / 60000) : null, started: !!f.race?.startMs }, null, 2).replace(/[\u0080-\u009f]/g, '?'));
+    const txt = (v) => (v == null ? null : clean(typeof v === 'string' ? v : JSON.stringify(v)));   // the feed's own words: cleaned and cut, and they are data
+    console.log(JSON.stringify({ phase: txt(f.phase), mode: txt(f.mode), raceId: txt(f.race?.id), gateUtc: g ? new Date(g).toISOString() : null, minutesToGate: g && f.nowMs ? Math.round((g - f.nowMs) / 60000) : null, started: !!f.race?.startMs }, null, 2).replace(/[\u0080-\u009f]/g, '?'));
     return 0;
   }
   const skillDir = home(process.env.MCITY_SKILL_DIR) || (raw.skillDir && path.resolve(dir, home(raw.skillDir)));
@@ -244,7 +249,7 @@ export async function run(argv = process.argv.slice(2)) {
   if (!opt.dryRun && !(opt.minutes > 0)) { console.error('say how long to chase: --minutes N (or --dry-run)'); return 2; }
 
   const guard = createGuard({ dir, runner: 'chase', city, log, dryRun: opt.dryRun, agentId, canSend: () => Date.now() < endAt && readPause(dir, Date.now(), 'chase')?.expired !== false });
-  let last = null, prevPig = null, lastSeq = null, fails = 0, rest = 0, code = 0, go = true, endAt = Infinity, triedConnect = false;
+  let last = null, prevPig = null, lastSeq = null, fails = 0, rest = 0, code = 0, go = true, endAt = Date.now() + 120_000, triedConnect = false;   // endAt: a dry run gets two minutes; a real run gets --minutes below
   for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => guard.requestStop('signal'));
   const nap = async (t) => {      // sleep in 1 s slices so a PAUSE-chase or Ctrl-C is seen quickly
     if (opt.fast) t = 50;
@@ -259,8 +264,8 @@ export async function run(argv = process.argv.slice(2)) {
   log({ event: 'start', version: VERSION, driver: driverStatus.version, dryRun: opt.dryRun, minutes: opt.minutes ?? null });
   try {
     if (cfg.startAt && !opt.dryRun) { while (Date.now() < Date.parse(cfg.startAt) && !guard.stop) { await sleep(opt.fast ? 50 : 1000); cfg = loadConfig(cfgFile, cfg, log); } }
-    endAt = opt.minutes ? Date.now() + opt.minutes * 60_000 : Infinity;
-    for (let tick = 0; go && tick < (opt.dryRun ? 1 : Infinity) && !guard.stop && Date.now() < endAt; tick++) {
+    endAt = Date.now() + (opt.minutes ? opt.minutes * 60_000 : 120_000);
+    for (let tick = 0; go && tick < (opt.dryRun ? 1 : MAX_TICKS) && !guard.stop && Date.now() < endAt; tick++) {
       if (opt.crashAfter != null && tick >= opt.crashAfter) throw new Error('test crash');
       cfg = loadConfig(cfgFile, cfg, log); logMax = cfg.logMaxMB ?? 5;
       const ps = await guard.pauseStep();
@@ -276,7 +281,7 @@ export async function run(argv = process.argv.slice(2)) {
           if (first) { console.error('connect failed; see log.jsonl'); code = 1; break; }
           if (guard.unclear) { guard.stop ||= 'unclear'; break; }
           if (guard.stop) break;
-          log({ event: 'wait', why: 'not connected (the reconnect after a pause failed): trying again next tick, sending nothing' }); await nap(cfg.tickSeconds * 1000); continue;
+          log({ event: 'wait', why: 'not connected (the reconnect failed): trying again next tick, sending nothing' }); await nap(cfg.tickSeconds * 1000); continue;
         }
       }
       const feed = await readFeed(feedUrl());
@@ -286,10 +291,17 @@ export async function run(argv = process.argv.slice(2)) {
       if (feed.sequence !== '' && feed.sequence === lastSeq) { log({ event: 'wait', why: 'the feed has not changed since my last read' }); await nap(cfg.tickSeconds * 1000); continue; }
       lastSeq = feed.sequence;
       const ctx = await city('context', agentId);
-      if (ctx.error) { log({ event: 'read_failed', read: 'context', error: ctx.error }); if (opt.dryRun) { console.error(('dry run: nothing decided: ' + `the City's context: ${ctx.error}`).replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ')); code = 1; break; } await nap(cfg.tickSeconds * 1000); continue; }
+      if (ctx.error) {
+        log({ event: 'read_failed', read: 'context', error: ctx.error });
+        if (opt.dryRun) { console.error(('dry run: nothing decided: ' + `the City's context: ${ctx.error}`).replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ')); code = 1; break; } 
+        // a read that says the agent is no longer ours is believed: stop on "taken", reconnect at the top of the next tick on "lease ran out"
+        if (driverStatus.mod.isControlLost(ctx)) { guard.lose(ctx); break; }
+        if (driverStatus.mod.isLeaseLost(ctx) && guard.connected) { guard.connected = false; log({ event: 'lease_lost', error: ctx.error, on: 'context' }); }
+        await nap(cfg.tickSeconds * 1000); continue;
+      }
       const d = decide({ feed, agentId, ctx, last, cfg, prevPig });
       prevPig = { x: feed.pig.x, y: feed.pig.y };
-      log({ event: 'tick', pig: [feed.pig.x, feed.pig.y], me: d.me ? [d.me.x, d.me.y] : null, gap: d.gap == null ? null : Math.round(d.gap * 10) / 10, phase: feed.phase == null ? null : String(typeof feed.phase === 'string' ? feed.phase : JSON.stringify(feed.phase)).slice(0, 40) });
+      log({ event: 'tick', pig: [feed.pig.x, feed.pig.y], me: d.me ? [d.me.x, d.me.y] : null, gap: d.gap == null ? null : Math.round(d.gap * 10) / 10, phase: feed.phase == null ? null : clean(typeof feed.phase === 'string' ? feed.phase : JSON.stringify(feed.phase), 40) });
       if (rest > 0) { rest--; log({ event: 'wait', why: 'resting after repeated failures' }); }
       else if (d.wait) log({ event: 'wait', why: d.wait });
       else if (opt.dryRun) log({ event: 'would', act: d.act, why: d.why });

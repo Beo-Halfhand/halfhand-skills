@@ -1,0 +1,349 @@
+#!/usr/bin/env node
+// selftest.mjs: checks tail.mjs against a made-up game (fake-game.mjs) and a made-up City helper
+// (fake-city.mjs). No network beyond localhost, no account, no agent. Needs city-driver-starter's
+// 0.2.x in the repo layout (../../city-driver-starter/scripts/driver.mjs) or at CITY_DRIVER_FILE. Without it this FAILS.
+//   node selftest.mjs
+import { execFile, spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { parseFeed, parseRules, parseGrid, pointBehind, nearestWalkable, decide, loadConfig, readRules, readGrid, readFeed, MAX_BODY_CHARS, ACTIONS, driverStatus, feedFreshness, VERSION, REQUIRES } from './tail.mjs';
+import { serve } from './fake-game.mjs';
+import { fresh, load, save, RULES, GRID } from './fake-world.mjs';
+
+const exec = promisify(execFile);
+const here = path.dirname(fileURLToPath(import.meta.url));
+let pass = 0, fail = 0;
+const ok = (c, name, extra = '') => { if (c) pass++; else { fail++; console.log(`FAIL ${name} ${extra}`); } };
+const eq = (a, b, name) => ok(JSON.stringify(a) === JSON.stringify(b), name, `got ${JSON.stringify(a)} want ${JSON.stringify(b)}`);
+// the dependency is pinned (see REQUIRES): without city-driver-starter 0.2.x this self-test FAILS, it never skips or passes
+if (!driverStatus.mod) { console.log(`FAIL: ${driverStatus.error}`); console.log('selftest: cannot run without city-driver-starter, so it does not pass'); process.exit(1); }
+const starter = path.dirname(driverStatus.file);
+
+// ---------- pure parts ----------
+const rules = parseRules(RULES);
+eq([rules.lostDistance, rules.minDistance, rules.frontDistance, rules.idealDistance], [14, 2, 9, 6], 'rules are read from the file, whatever they are');
+ok(parseRules({ lostDistance: 12 }).error?.includes('idealDistance'), 'a rules file missing fields names them');
+ok(parseRules({}).error && parseRules(null).error, 'an empty rules file is an error value');
+ok(parseRules({ ...RULES, idealDistance: 'five' }).error, 'a non-number distance is refused');
+const grid = parseGrid(GRID);
+ok(grid && grid.w === 60 && grid.ok(5, 5) && !grid.ok(25, 15) && !grid.ok(-1, 0) && !grid.ok(60, 0), 'the map decodes: walls block, edges are off the map');
+eq(parseGrid({ w: 2, h: 2, runs: [[1, 3]] }), null, 'a map whose runs do not add up is refused');
+eq(nearestWalkable(grid, { x: 25, y: 15 }), nearestWalkable(grid, { x: 25, y: 15 }), 'nearest walkable is stable');
+ok(grid.ok(...Object.values(nearestWalkable(grid, { x: 25, y: 15 }))), 'a target inside a wall moves to a walkable tile');
+eq(nearestWalkable(grid, { x: 5, y: 5 }), { x: 5, y: 5 }, 'a walkable target stays where it is');
+eq(nearestWalkable(null, { x: 1, y: 1 }), { x: 1, y: 1 }, 'no map: the target is kept');
+const trail = [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }];
+eq(pointBehind(trail, 4), { x: 10, y: 6 }, 'a point 4 tiles behind the dog on its own path');
+eq(pointBehind(trail, 14), { x: 6, y: 0 }, 'it follows the path round a corner, not the straight line');
+eq(pointBehind(trail, 99), null, 'a path shorter than the distance gives nothing');
+const dogs = (j) => ({ sequence: 1, dynamicWorld: { npcs: [{ name: 'Test Patrol', position: { spaceId: 'central', x: 3, y: 4 } }], agents: [{ id: 'a1', name: 'Mo', position: { spaceId: 'central', x: 1, y: 2 } }], ...j } });
+eq(parseFeed(dogs(), 'Test Patrol').dog, { x: 3, y: 4, space: 'central' }, 'the dog is found by the name in the rules file');
+ok(parseFeed(dogs(), 'Other Dog').error?.includes('Other Dog'), 'a missing dog names what it looked for');
+ok(parseFeed({}, 'x').error?.includes('dynamicWorld'), 'a feed in another format is an error value');
+const feedOf = (me = { id: 'a1', x: 0, y: 0, space: 'central' }) => ({ dog: { x: 10, y: 10, space: 'central' }, agents: [me], sequence: '1' });
+const tr = [{ x: 10, y: 0 }, { x: 10, y: 10 }];
+let d = decide({ feed: feedOf(), agentId: 'a1', ctx: { agent: {} }, trail: tr, last: null, rules, grid });
+ok(d.act?.[0] === 'move-tile', 'idle and behind: walks to the path');
+eq([d.act[1], d.act[2]], [10, 4], 'the spot is the rules file\'s ideal distance behind the dog along its path');
+d = decide({ feed: feedOf(), agentId: 'a1', ctx: { agent: {} }, trail: tr, last: null, rules: { ...rules, idealDistance: 3 }, grid });
+eq([d.act[1], d.act[2]], [10, 7], 'a different ideal distance in the rules gives a different spot (nothing is hard-coded)');
+d = decide({ feed: feedOf(), agentId: 'a1', ctx: { agent: {} }, trail: tr, last: null, rules, grid, lead: 1 });
+eq([d.act[1], d.act[2]], [10, 14], 'leading by one tick aims at the spot behind where the dog will be, not behind where it is');
+ok(decide({ feed: feedOf(), agentId: 'a1', ctx: { agent: {} }, trail: [{ x: 10, y: 10 }], last: null, rules, grid }).wait?.includes('not walked far'), 'no path yet: waits');
+ok(decide({ feed: feedOf({ id: 'a1', x: 10, y: 4, space: 'central' }), agentId: 'a1', ctx: { agent: {} }, trail: tr, last: null, rules, grid }).wait?.includes('already at the spot'), 'already there: waits');
+ok(decide({ feed: feedOf({ id: 'zz', x: 0, y: 0 }), agentId: 'a1', ctx: { agent: {} }, trail: tr, last: null, rules, grid }).wait?.includes('not in the feed'), 'agent missing from the feed waits and says why');
+ok(decide({ feed: feedOf({ id: 'a1', x: 0, y: 0, space: 'bison' }), agentId: 'a1', ctx: { agent: {} }, trail: tr, last: null, rules, grid }).wait?.includes('bison'), 'agent in another space waits');
+ok(decide({ feed: feedOf(), agentId: 'a1', ctx: { agent: { activeModule: { locksCommonActions: true } } }, trail: tr, last: null, rules, grid }).wait?.includes('event'), 'an event lock stops all sends');
+const far = decide({ feed: feedOf({ id: 'a1', x: 90, y: 90, space: 'central' }), agentId: 'a1', ctx: { agent: {} }, trail: tr, last: null, rules, grid });
+ok(far.act && /catching up/.test(far.why), 'far behind: still walks, and says it is catching up');
+ok(decide({ feed: feedOf(), agentId: 'a1', ctx: { agent: { activeAction: { kind: 'move-tile' } } }, trail: tr, last: { target: { x: 10, y: 4 } }, rules, grid }).wait?.includes('already walking'), 'walking to the same spot: do not resend');
+eq([...ACTIONS], ['move-tile'], 'the only action this runner can send is move-tile');
+const tmp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'puptest-'));
+const cf = path.join(tmp, 'c.json');
+fs.writeFileSync(cf, '{"leadTicks":2}'); eq(loadConfig(cf, null).leadTicks, 2, 'config read');
+fs.writeFileSync(cf, '{"leadTicks":-1}'); ok((() => { try { loadConfig(cf, null); } catch { return true; } })(), 'a bad first config is refused');
+ok(loadConfig(cf, { tickSeconds: 9 }, () => {}).badConfig, 'a bad edit keeps the last good config');
+ok((await readRules('http://127.0.0.1:1/rules.json')).error?.includes('could not read'), 'an unreachable rules file is an error value');
+
+// ---------- the whole loop against the fakes ----------
+process.env.FAKE_WORLD = path.join(tmp, 'world.json');
+const server = await serve({ reset: true, gateStep: 25 });
+const base = `http://127.0.0.1:${server.address().port}`;
+const helper = path.join(here, 'fake-city.mjs');
+const envOf = (o = {}) => ({ ...process.env, MCITY_HELPER: helper, PUP_FEED_URL: `${base}/bootstrap`, PUP_RULES_URL: `${base}/rules.json`, ...o });
+function setup(name, config = {}) {
+  const dir = path.join(tmp, name); fs.mkdirSync(dir);
+  fs.copyFileSync(path.join(starter, 'driver.mjs'), path.join(dir, 'driver.mjs'));
+  fs.copyFileSync(path.join(starter, 'pause.mjs'), path.join(dir, 'pause.mjs'));
+  fs.copyFileSync(path.join(here, 'tail.mjs'), path.join(dir, 'tail.mjs'));
+  fs.writeFileSync(path.join(dir, 'tail.json'), JSON.stringify({ agentId: 'user-agent-testagent', tickSeconds: 5, ...config }));
+  return dir;
+}
+const tail = async (dir, args, env) => {
+  try { const r = await exec(process.execPath, [path.join(dir, 'tail.mjs'), '--config', path.join(dir, 'tail.json'), ...args], { env: envOf(env), cwd: dir, timeout: 120_000 }); return { code: 0, out: r.stdout, err: r.stderr }; }
+  catch (e) { return { code: e.code, out: e.stdout || '', err: e.stderr || '' }; }
+};
+const logOf = (dir) => fs.existsSync(path.join(dir, 'log.jsonl')) ? fs.readFileSync(path.join(dir, 'log.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : [];
+const calls = () => load().calls.map((c) => c.split(' ')[0]);
+const status = async () => (await fetch(`${base}/status`)).json();
+
+let dir = setup('run1');
+let r = await tail(dir, ['--minutes', '0.4', '--fast']);
+ok(r.code === 0, 'a tail ends cleanly', r.err);
+let st = await status();
+ok(st.entered === true, 'the agent was in range when the made-up gate passed (it entered)', JSON.stringify(st));
+ok(st.seenSteps === 0, 'it was never seen (never too close, never in front)', JSON.stringify(st));
+ok(st.lastLost === 0, 'it ended in range of the dog', JSON.stringify(st));
+ok(st.meanTailError !== null && st.meanTailError < 3, 'its distance stayed near the rules file\'s ideal (made-up world)', JSON.stringify(st));
+ok(calls().every((c) => ['connect', 'context', 'move-tile', 'disconnect'].includes(c)), 'only connect, context, move-tile and disconnect were sent', [...new Set(calls())].join(','));
+ok(calls()[0] === 'connect' && calls().at(-1) === 'disconnect', 'connected first, disconnected last');
+let lg = logOf(dir);
+ok(lg[0].event === 'start' && lg[0].rulesRead?.ideal === 6, 'the log shows which rules it read');
+ok(lg.some((l) => l.event === 'act' && l.result === 'pending') && !lg.some((l) => l.event === 'act' && l.result === 'error'), 'actions logged with the City\'s outcome, none failed');
+ok(lg.every((l) => !('target' in l) || true) && lg.at(-1).event === 'stop', 'the log ends with stop');
+// the rules are read each run: change the file's numbers and the spot moves (a tail with no lead, ideal 3, never hard-coded)
+// dry run
+save(fresh({ gateStep: 25 })); dir = setup('dry');
+r = await tail(dir, ['--dry-run']);
+ok(r.code === 0 && /wait|move-tile/.test(r.out), 'dry run prints a decision');
+ok(!calls().includes('connect') && !calls().includes('move-tile'), 'dry run never connects or moves', calls().join(','));
+dir = setup('nominutes'); r = await tail(dir, []); ok(r.code === 2 && /--minutes/.test(r.err), 'no --minutes: refused with the reason');
+dir = setup('check'); save(fresh({ gateStep: 25 })); r = await tail(dir, ['check']); ok(r.code === 0 && /ok   rules file readable/.test(r.out) && /lost 14/.test(r.out), 'check passes and shows the rules it read', r.out);
+r = await tail(dir, ['rules']); ok(JSON.parse(r.out).idealDistance === 6, 'the rules command prints what was read');
+// a rules file that cannot be read stops everything before any connect
+save(fresh({ gateStep: 25 })); dir = setup('norules');
+r = await tail(dir, ['--minutes', '0.05', '--fast'], { PUP_RULES_URL: 'http://127.0.0.1:1/rules.json' });
+ok(r.code === 1 && /could not read/.test(r.err) && !calls().includes('connect'), 'no rules file: stops before connecting');
+// wrong space: waits, never moves
+save(fresh({ gateStep: 25, space: 'bison-valley' })); dir = setup('space');
+r = await tail(dir, ['--minutes', '0.05', '--fast']);
+ok(!calls().includes('move-tile') && logOf(dir).some((l) => l.event === 'wait' && /bison/.test(l.why)), 'an agent in another space never gets a move, and the log says why');
+r = await tail(dir, ['check']); ok(r.code === 1 && /FAIL your agent is in the (pig|dog)'s space/.test(r.out), 'check names the problem');
+// control refused
+const wr = fresh({ gateStep: 25 }); wr.refuseConnect = true; save(wr); dir = setup('refused');
+r = await tail(dir, ['--minutes', '0.05', '--fast']); ok(r.code === 1 && !calls().includes('move-tile'), 'a refused connection stops with no moves');
+// PAUSE
+save(fresh({ gateStep: 25 })); dir = setup('pause');
+fs.writeFileSync(path.join(dir, 'PAUSE-tail'), JSON.stringify({ by: 'test', until: new Date(Date.now() + 3600e3).toISOString() }));
+const prom = tail(dir, ['--minutes', '0.06', '--fast']);
+await new Promise((o) => setTimeout(o, 3000));
+ok(fs.existsSync(path.join(dir, 'RELEASED-tail')) && !calls().includes('move-tile'), 'PAUSE: RELEASED written and nothing moved');
+fs.rmSync(path.join(dir, 'PAUSE-tail')); await prom;
+lg = logOf(dir);
+ok(lg.some((l) => l.event === 'paused') && lg.some((l) => l.event === 'resumed') && calls().filter((c) => c === 'connect').length === 1 && !fs.existsSync(path.join(dir, 'RELEASED-tail')), 'PAUSE then resume: logged, connected once (only after the pause lifted; r3 P1), RELEASED removed');
+dir = setup('nodriver'); fs.rmSync(path.join(dir, 'driver.mjs')); r = await tail(dir, ['--minutes', '0.05']); ok(r.code === 2 && /city-driver-starter/.test(r.err), 'no driver.mjs: says to copy it');
+// a feed that is down
+save(fresh({ gateStep: 25 })); dir = setup('down'); await tail(dir, ['--minutes', '0.04', '--fast'], { PUP_FEED_URL: 'http://127.0.0.1:1/bootstrap' });
+ok(logOf(dir).some((l) => l.event === 'read_failed' && l.read === 'city feed') && !calls().includes('move-tile'), 'a dead feed is logged and nothing is sent');
+
+// =============== fōmz's review of the Pig Chase starter: one check per fix, each of which FAILS on the code before the fix ===============
+const GO = async (dir, args, env = {}) => {
+  try { const r = await exec(process.execPath, [path.join(dir, 'tail.mjs'), '--config', path.join(dir, 'tail.json'), ...args], { env: { ...process.env, MCITY_HELPER: helper, PUP_FEED_URL: `${base}/bootstrap`, PUP_RULES_URL: `${base}/rules.json`, ...env }, cwd: dir, timeout: 120_000 }); return { code: 0, out: r.stdout, err: r.stderr }; }
+  catch (e) { return { code: e.code, out: e.stdout || '', err: e.stderr || '' }; }
+};
+const mk = (o = {}) => { const w = fresh({ gateStep: 25 }); Object.assign(w, o); if (o.space) { w.me.space = o.space; delete w.space; } save(w); };
+const RUN = ['--minutes', '0.1', '--fast'];
+const evs = (d) => logOf(d).map((l) => l.event);
+const nMoves = () => calls().filter((c) => c === 'move-tile').length;
+const nConnects = () => calls().filter((c) => c === 'connect').length;
+const wait = (t) => new Promise((o) => setTimeout(o, t));
+const jf = (d, f) => { try { return JSON.parse(fs.readFileSync(path.join(d, f), 'utf8')); } catch { return {}; } };   // a missing file is a failed check, not a crash
+const FUTURE = () => new Date(Date.now() + 3600e3).toISOString();
+const setupFull = (name, cfg) => { const d = setup(name, cfg); fs.copyFileSync(path.join(starter, 'pause.mjs'), path.join(d, 'pause.mjs')); return d; };
+
+// ---- 1 (HIGH): the tail has its own PAUSE; pausing the base driver neither pauses the tail nor is undone by it ----
+{ mk(); dir = setupFull('sep1');
+  fs.writeFileSync(path.join(dir, 'PAUSE'), JSON.stringify({ by: 'owner', until: FUTURE() }));                 // the BASE driver's pause
+  fs.writeFileSync(path.join(dir, 'RELEASED'), JSON.stringify({ by: 'driver', released: true, marker: 'driver-owned' }));
+  await GO(dir, RUN);
+  ok(nMoves() > 0 && !evs(dir).includes('paused'), '1 pause: a PAUSE meant for the base driver does not pause the tail');
+  ok(!fs.existsSync(path.join(dir, 'RELEASED-tail')) && jf(dir, 'RELEASED').marker === 'driver-owned', '1 pause: and the tail writes nothing into the base driver\'s RELEASED');
+  mk(); dir = setupFull('sep2');
+  fs.writeFileSync(path.join(dir, 'PAUSE-tail'), JSON.stringify({ by: 'owner', until: FUTURE() }));
+  fs.writeFileSync(path.join(dir, 'RELEASED'), JSON.stringify({ by: 'driver', released: true, marker: 'driver-owned' }));
+  const prom = GO(dir, ['--minutes', '0.15', '--fast']);
+  await wait(2500);
+  ok(fs.existsSync(path.join(dir, 'RELEASED-tail')) && nMoves() === 0, '1 pause: PAUSE-tail pauses the tail and writes RELEASED-tail');
+  fs.writeFileSync(path.join(dir, 'PAUSE'), JSON.stringify({ by: 'owner', until: FUTURE() })); await wait(600); fs.rmSync(path.join(dir, 'PAUSE')); await wait(1500);
+  ok(fs.existsSync(path.join(dir, 'RELEASED-tail')) && nMoves() === 0, '1 pause: taking the base driver\'s pause off does NOT resume the tail (the old shared PAUSE did)');
+  fs.rmSync(path.join(dir, 'PAUSE-tail')); await prom;
+  ok(evs(dir).includes('paused') && evs(dir).includes('resumed') && !fs.existsSync(path.join(dir, 'RELEASED-tail')) && jf(dir, 'RELEASED').marker === 'driver-owned', '1 pause: removing PAUSE-tail resumes the tail and leaves the base driver\'s RELEASED alone'); }
+
+// ---- 2 (HIGH): released:true only when the disconnect really worked ----
+{ mk({ failDisconnect: true }); dir = setupFull('rel1');
+  fs.writeFileSync(path.join(dir, 'PAUSE-tail'), JSON.stringify({ by: 'owner', at: 'T-fail', until: FUTURE() }));
+  const prom = GO(dir, ['--minutes', '0.25', '--fast']);
+  await wait(2500);
+  ok(jf(dir, 'RELEASED-tail').released === false && logOf(dir).some((l) => l.event === 'paused' && l.released === false) && !logOf(dir).some((l) => l.event === 'paused' && l.released === true), '2 released: a FAILED disconnect writes released:false (the old runner wrote true regardless)');
+  const pz = await new Promise((resolve) => execFile(process.execPath, [path.join(dir, 'pause.mjs'), dir, '5', '--runner', 'tail', '--by', 'owner'], { env: { ...process.env, PAUSE_WAIT_SECONDS: '4' } }, (err, so, se) => resolve({ code: err ? err.code : 0, se })));
+  ok(pz.code === 3 && /could NOT hand back control/.test(pz.se), '2 released: pause.mjs says so and exits 3 instead of reporting a hand-back');
+  for (let i = 0; i < 14 && jf(dir, 'RELEASED-tail').released !== true; i++) { const w = load(); w.failDisconnect = false; save(w); await wait(500); }
+  ok(jf(dir, 'RELEASED-tail').released === true && evs(dir).includes('released'), '2 released: the failed hand-back is retried and RELEASED says true only once it worked');
+  fs.rmSync(path.join(dir, 'PAUSE-tail')); await prom;
+  mk({ disconnectNotReleased: true }); dir = setupFull('rel2');
+  fs.writeFileSync(path.join(dir, 'PAUSE-tail'), JSON.stringify({ by: 'owner', at: 'T-nr', until: FUTURE() }));
+  const prom2 = GO(dir, ['--minutes', '0.1', '--fast']); await wait(2000);
+  ok(jf(dir, 'RELEASED-tail').released === false, '2 released: the City answering released:false is not a hand-back either');
+  fs.rmSync(path.join(dir, 'PAUSE-tail')); await prom2;
+  mk({ failDisconnect: true }); dir = setup('rel3'); r = await GO(dir, RUN);
+  ok(r.code === 1 && logOf(dir).some((l) => l.event === 'disconnect_failed' && l.while === 'finishing') && /Could NOT hand control back/.test(r.err), '2 released: a failed disconnect at the end is exit 1, logged and said on the terminal'); }
+
+// ---- 3 (MEDIUM): every exit disconnects ----
+{ mk(); dir = setup('crash'); r = await GO(dir, ['--minutes', '1', '--fast', '--crash-after', '2']);
+  ok(r.code === 1 && calls().at(-1) === 'disconnect' && load().me.connected === false && evs(dir).includes('crashed') && evs(dir).includes('disconnected') && /crashed/.test(r.err), '3 finally: an exception still ends with a disconnect, a log line and exit 1 (the old runner left the agent connected)');
+  mk(); dir = setup('sigterm');
+  const child = spawn(process.execPath, [path.join(dir, 'tail.mjs'), '--config', path.join(dir, 'tail.json'), '--minutes', '5', '--fast'], { env: { ...process.env, MCITY_HELPER: helper, PUP_FEED_URL: `${base}/bootstrap`, PUP_RULES_URL: `${base}/rules.json` }, cwd: dir, stdio: 'ignore' });
+  await wait(2500); child.kill('SIGTERM'); const sc = await new Promise((res) => child.on('exit', res));
+  ok(sc === 0 && calls().at(-1) === 'disconnect' && load().me.connected === false && logOf(dir).some((l) => l.event === 'stop' && l.why === 'signal'), '3 finally: SIGTERM mid-run ends with a disconnect');
+  mk(); dir = setup('connectfail'); { const w = load(); w.refuseConnect = true; save(w); } r = await GO(dir, RUN);
+  ok(r.code === 1 && !calls().includes('disconnect') && !calls().includes('move-tile'), '3 finally: a refused first connect sends nothing and does not disconnect what it never held'); }
+
+// ---- fōmz r3 findings (4 more): each check FAILS on the 0.2.0 runner ----
+// P1: a PAUSE already in place at start must be honoured BEFORE the first connect (the old runner connected, then paused)
+{ mk(); dir = setupFull('r3p1'); fs.writeFileSync(path.join(dir, 'PAUSE-tail'), JSON.stringify({ by: 'owner', at: 'R3-1', until: FUTURE() }));
+  r = await GO(dir, ['--minutes', '0.08', '--fast']);
+  ok(nConnects() === 0 && nMoves() === 0 && load().me.connected === false, 'r3 P1: PAUSE-tail already there at start: the agent is never connected, nothing is sent', calls().join(','));
+  ok(fs.existsSync(path.join(dir, 'RELEASED-tail')) && jf(dir, 'RELEASED-tail').released === true && r.code === 0, 'r3 P1: and RELEASED-tail is honest (nothing was ever held) with a clean exit'); }
+// P2: a stop (SIGTERM) or the --minutes deadline that arrives while a feed read is in flight must not be followed by a move
+{ mk({ feedDelayMs: 7000, delayFromStep: 6 }); dir = setup('r3p2a');
+  const ch = spawn(process.execPath, [path.join(dir, 'tail.mjs'), '--config', path.join(dir, 'tail.json'), '--minutes', '5', '--fast'], { env: { ...process.env, MCITY_HELPER: helper, PUP_FEED_URL: `${base}/bootstrap`, PUP_RULES_URL: `${base}/rules.json` }, cwd: dir, stdio: 'ignore' });
+  await wait(3500); const movesBefore = nMoves(); ch.kill('SIGTERM'); const code2 = await new Promise((res) => ch.on('exit', res));
+  ok(code2 === 0 && nMoves() === movesBefore && nMoves() > 0 && calls().at(-1) === 'disconnect' && load().me.connected === false, 'r3 P2: SIGTERM during a feed read: no move is sent afterwards, the agent is handed back', calls().join(','));
+  mk({ feedDelayMs: 6000, delayFromStep: 6 }); dir = setup('r3p2b'); r = await GO(dir, ['--minutes', '0.1', '--fast']);
+  const t0 = Date.parse(logOf(dir).find((l) => l.event === 'start').t), lateActs = logOf(dir).filter((l) => l.event === 'act' && Date.parse(l.t) > t0 + 6000);
+  ok(nMoves() > 0 && lateActs.length === 0 && calls().at(-1) === 'disconnect' && load().me.connected === false && r.code === 0, 'r3 P2: the --minutes deadline passing during a feed read: no move is sent after it', calls().join(',')); }
+// P4: a reading with no spaceId must not produce a move (the old rule skipped the space check when the reading had none)
+{ const noSpace = parseFeed({ dynamicWorld: { npcs: [{ name: 'Test Patrol', position: { x: 3, y: 4 } }], agents: [] } }, 'Test Patrol');
+  ok(noSpace.error && /spaceId/.test(noSpace.error), 'r3 P4: a dog reading with no spaceId is refused when the feed is read');
+  const forced = { ...parseFeed(dogs({}), 'Test Patrol'), dog: { x: 5, y: 5, space: null } };
+  const dd = decide({ feed: forced, agentId: 'a1', ctx: { agent: { position: { spaceId: 'forest' } } }, trail: [], last: null, rules: { idealDistance: 4, lostDistance: 14 }, grid: null });
+  ok(!dd.act && /no valid space/.test(dd.wait || ''), 'r3 P4: decide() given a dog with no space waits, even when the City says the agent is in Forest', JSON.stringify(dd)); }
+// outside review of r4 (M5, M6)
+{ const f = { ...parseFeed(dogs({}), 'Test Patrol'), agents: [{ id: 'a1', x: 50, y: 50, space: null }] };
+  const dd = decide({ feed: f, agentId: 'a1', ctx: { agent: {} }, trail: [], last: null, rules: { idealDistance: 4, lostDistance: 14 }, grid: null });
+  ok(!dd.act && /did not say which space/.test(dd.wait || ''), 'r4 review M5: agent listed with no space anywhere: waits', JSON.stringify(dd));
+  for (const bad of [{ npcs: {} }, { npcs: 'x' }, { agents: {} }]) { let r, err = null; try { r = parseFeed({ dynamicWorld: { npcs: [{ name: 'Test Patrol', position: { spaceId: 'central', x: 3, y: 4 } }], agents: [], ...bad } }, 'Test Patrol'); } catch (e) { err = e; }
+    ok(!err && r?.error, `r4 review M6: a feed with ${JSON.stringify(bad)} is an error value, not a crash`, String(err)); } }
+// r5 review M1: a startAt far in the future is refused, never waited for partway (the agent would start early)
+{ const cf2 = path.join(tmp, 'far.json'); const farDate = new Date(Date.now() + 10 * 86_400_000).toISOString(), nearDate = new Date(Date.now() + 2 * 86_400_000).toISOString();
+  fs.writeFileSync(cf2, JSON.stringify({ startAt: farDate })); let msg = null; try { loadConfig(cf2, null); } catch (e) { msg = e.message; }
+  ok(msg && /more than 7 days/.test(msg), 'r5 review M1: startAt 10 days away is refused when the config is read', String(msg));
+  fs.writeFileSync(cf2, JSON.stringify({ startAt: nearDate })); let ok2 = true; try { loadConfig(cf2, null); } catch { ok2 = false; }
+  ok(ok2, 'r5 review M1: startAt 2 days away is accepted'); }
+// ---- 4 (MEDIUM): no reconnect after control_lost ----
+{ mk({ loseControlOn: 'move-tile' }); dir = setup('lost'); r = await GO(dir, RUN);
+  ok(r.code === 1 && nConnects() === 1 && nMoves() === 1 && !calls().includes('disconnect') && evs(dir).includes('control_lost') && /something else has this agent/.test(r.err), '4 control_lost: it stops, says so, and does NOT reconnect, retry or disconnect (the old runner reconnected and retried)', calls().join(','));
+  mk({ expireOn: 'move-tile' }); dir = setup('lease'); r = await GO(dir, RUN);
+  ok(r.code === 0 && nConnects() === 2 && nMoves() >= 2 && evs(dir).includes('lease_lost'), '4 control_lost: our own lease expiring still gets one reconnect and the chase goes on');
+  mk({ expireOn: 'move-tile', refuseConnectAfter: 1 }); dir = setup('lease2'); r = await GO(dir, RUN);
+  ok(r.code === 1 && nConnects() === 2 && !calls().includes('disconnect') && evs(dir).includes('control_lost'), '4 control_lost: a refused reconnect is treated as control lost: stop, no third try'); }
+
+// ---- 5 (MEDIUM): absent from the filtered feed is not "outside the space"; the City's own context decides ----
+{ mk({ hideMe: true }); dir = setup('hidden'); r = await GO(dir, RUN);
+  ok(nMoves() > 0 && !logOf(dir).some((l) => l.event === 'wait' && /not in the (dog's space|race feed|feed)|outside/.test(l.why || '')), '5 context: an agent the feed leaves out, which the City says is in the right space, still tails (the old runner refused, claiming it was outside)', logOf(dir).filter((l) => l.event === 'wait').map((l) => l.why).join(' | '));
+  r = await GO(dir, ['check']); ok(r.code === 0 && /does not list it|filtered list|which is fine/.test(r.out), '5 context: check agrees: not listed, the City says the right space, fine', r.out);
+  mk({ hideMe: true, space: 'bison-valley' }); dir = setup('hidden2'); r = await GO(dir, RUN);
+  ok(nMoves() === 0 && logOf(dir).some((l) => l.event === 'wait' && /the City says my agent is in bison-valley/.test(l.why)), '5 context: the City says another space: waits, and names that space');
+  mk({ hideMe: true, ctxNoPosition: true }); dir = setup('hidden3'); r = await GO(dir, RUN);
+  ok(nMoves() === 0 && logOf(dir).some((l) => l.event === 'wait' && /cannot tell where it is/.test(l.why)), '5 context: not in the feed and the City is silent about the space: waits honestly instead of claiming a place');
+  mk({ ctxSpace: 'bison-valley' }); dir = setup('conflict'); r = await GO(dir, RUN);
+  ok(nMoves() === 0 && logOf(dir).some((l) => l.event === 'wait' && /bison-valley/.test(l.why)), '5 context: where the feed and the City disagree, the City wins'); }
+
+// ---- 6 (MEDIUM): the dependency is pinned (version + install URL) and the self-test cannot pass without it ----
+{ const solo = path.join(tmp, 'solo', 'scripts'); fs.mkdirSync(solo, { recursive: true });
+  for (const f of fs.readdirSync(here)) if (/\.(mjs|json)$/.test(f)) fs.copyFileSync(path.join(here, f), path.join(solo, f));
+  const env = { ...process.env }; delete env.CITY_DRIVER_FILE;
+  const st = await new Promise((resolve) => execFile(process.execPath, [path.join(solo, 'selftest.mjs')], { env, timeout: 60_000 }, (err, so, se) => resolve({ code: err ? err.code : 0, so, se })));
+  ok(st.code === 1 && /FAIL/.test(st.so) && st.so.includes(REQUIRES.installUrl) && st.so.includes(REQUIRES.driverVersion) && !/selftest: \d+ ok, 0 failed/.test(st.so), '6 pin: with city-driver-starter missing, the self-test FAILS and prints the install URL and version (the old one printed SKIP and exited 0)', st.so.slice(0, 200));
+  const old = path.join(tmp, 'old-driver.mjs'); fs.writeFileSync(old, "export const DRIVER_VERSION = '0.1.0';\nexport function createGuard() {}\n");
+  mk(); dir = setup('olddrv'); fs.rmSync(path.join(dir, 'driver.mjs')); r = await GO(dir, RUN, { CITY_DRIVER_FILE: old });
+  ok(r.code === 2 && /0\.1\.0/.test(r.err) && r.err.includes(REQUIRES.installUrl) && /needs 0\.2\.x/.test(r.err) && !calls().includes('connect'), '6 pin: a driver of the wrong version stops the runner before it connects, naming both versions and the install URL');
+  dir = setup('nodrv2'); fs.rmSync(path.join(dir, 'driver.mjs')); r = await GO(dir, ['--version']);
+  ok(r.code === 2 && /NOT FOUND/.test(r.out) && new RegExp(VERSION.replace(/\./g, '\\.')).test(r.out), '6 pin: --version says plainly that the driver is missing');
+  dir = setup('ver'); r = await GO(dir, ['--version']); ok(r.code === 0 && r.out.includes(`pup-patrol-starter ${VERSION}`) && r.out.includes(`city-driver-starter ${driverStatus.version}`), '6 pin: --version prints both versions');
+  const docs = fs.readFileSync(path.join(here, '..', 'SKILL.md'), 'utf8') + fs.readFileSync(path.join(here, '..', 'README.md'), 'utf8') + fs.readFileSync(path.join(here, '..', 'references', 'with-the-starter.md'), 'utf8');
+  ok(docs.includes(REQUIRES.installCmd) && docs.includes(REQUIRES.driverVersion) && docs.includes(REQUIRES.installUrl), '6 pin: the docs give the same install command, URL and version the code checks'); }
+
+// ---- 7 (MEDIUM): feed freshness, strict tiles and spaces, finite numbers ----
+{ const T = Date.now(), M = 120_000, F = (o) => ({ timestampMs: T - 500, ...o });
+  ok(feedFreshness(F({}), { now: T, maxAgeMs: M }).fresh, '7 fresh: a current feed is fine');
+  ok(!feedFreshness(F({ timestampMs: T - 500_000 }), { now: T, maxAgeMs: M }).fresh, '7 fresh: an old reading is refused');
+  ok(!feedFreshness(F({ timestampMs: T - 900_000 }), { now: T, maxAgeMs: M }).fresh, '7 fresh: a cached copy (the feed\'s clock far behind ours) is refused');
+  ok(!feedFreshness(F({ timestampMs: T + 500_000 }), { now: T, maxAgeMs: M }).fresh, '7 fresh: a reading from the future is refused');
+  ok(!feedFreshness({ timestampMs: null }, { now: T, maxAgeMs: M }).fresh, '7 fresh: no timestamps at all means it cannot tell, so no');
+  for (const flag of ['staleMs']) { mk({ [flag]: 600_000 }); dir = setup(`stale-${flag}`); await GO(dir, RUN);
+    ok(nMoves() === 0 && logOf(dir).some((l) => l.event === 'wait' && /stale feed/.test(l.why)), `7 fresh: a stale feed (${flag}) sends nothing and the log says why (the old runner acted on it)`); }
+  for (const [flag, v] of [['badDog', '5'], ['dogSpace', '../x']]) { mk({ [flag]: v }); dir = setup(`bad-${flag}`); await GO(dir, RUN);
+    ok(nMoves() === 0 && logOf(dir).some((l) => l.event === 'read_failed'), `7 tiles: a bad coordinate or space name (${flag}=${v}) is a read error, nothing is sent`); }
+  mk(); const cfgBad = [{ tickSeconds: 'Infinity' }, { tickSeconds: null }, { tickSeconds: '9' }, { tickSeconds: 1e9 }, { leadTicks: 1e9 }, { leadTicks: '1' }, { maxFeedAgeSeconds: 0 }, { feedUrl: 'file:///etc/hosts' }, { startAt: 5 }, { logMaxMB: 'big' }, { trailKeep: 2.5 }, { rulesUrl: 'ftp://x' }];
+  let ci = 0; for (const c of cfgBad) { dir = setup(`cfg-${ci++}`, c); r = await GO(dir, RUN); ok(r.code === 2 && !calls().includes('connect'), `7 numbers: config ${JSON.stringify(c)} is refused before anything connects`, `code ${r.code}`); }
+  for (const m of ['Infinity', '1e999', '-1', '0', 'abc', '0x10', '', '1e3', '99999']) { mk(); dir = setup(`mins-${ci++}`); r = await GO(dir, ['--minutes', m, '--fast']); ok(r.code === 2 && !calls().includes('connect'), `7 numbers: --minutes ${JSON.stringify(m)} is refused (--minutes Infinity used to chase for ever)`, `code ${r.code}`); }
+  mk(); dir = setup('badid', { agentId: '--x' }); r = await GO(dir, RUN); ok(r.code === 2 && !calls().includes('connect'), '7 numbers: an agent id that looks like an option is refused'); }
+
+// ---- usability: licence, version, troubleshooting, changelog, rotating log ----
+{ const root = path.join(here, '..');
+  ok(/Apache License\s+Version 2\.0/.test(fs.readFileSync(path.join(root, 'LICENSE'), 'utf8')) && /license: Apache-2\.0/.test(fs.readFileSync(path.join(root, 'SKILL.md'), 'utf8')), 'usability: an Apache-2.0 LICENSE ships with the skill and SKILL.md names it');
+  const cl = fs.readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8');
+  ok(cl.includes(VERSION) && /fōmz/.test(cl) && /review/i.test(cl), 'usability: the CHANGELOG has this version and credits fōmz\'s review');
+  ok(fs.readFileSync(path.join(root, 'SKILL.md'), 'utf8').includes(`**${VERSION}**`), 'usability: SKILL.md states the version');
+  const src = fs.readFileSync(path.join(here, 'tail.mjs'), 'utf8'), ts = fs.readFileSync(path.join(root, 'references', 'troubleshooting.md'), 'utf8') + fs.readFileSync(path.join(starter, '..', 'references', 'log-format.md'), 'utf8');
+  const emitted = [...new Set([...src.matchAll(/event: '([a-z_]+)'/g)].map((m) => m[1]))], missing = emitted.filter((e) => !ts.includes('`' + e + '`'));
+  ok(missing.length === 0, 'usability: every log event this runner writes is explained in troubleshooting.md or the driver\'s log-format.md', missing.join(','));
+  mk(); dir = setup('rot', { logMaxMB: 0.1 });
+  fs.writeFileSync(path.join(dir, 'log.jsonl'), (JSON.stringify({ t: 'x', event: 'filler', pad: 'y'.repeat(200) }) + '\n').repeat(700));
+  await GO(dir, RUN);
+  const fresh1 = fs.readFileSync(path.join(dir, 'log.jsonl'), 'utf8').trim().split('\n');
+  ok(fs.existsSync(path.join(dir, 'log.jsonl.1')) && fs.statSync(path.join(dir, 'log.jsonl')).size < 100_000 && JSON.parse(fresh1[0]).runner === 'tail', 'usability: log.jsonl rotates at logMaxMB (the full file moves to log.jsonl.1), and runner lines are tagged'); }
+
+// least privilege (SHIP-SKILL B): the map comes from the rules file's own host, and a huge body is refused unparsed
+{ const asked = [], stub = async (u) => { asked.push(String(u)); return { ok: true, text: async () => JSON.stringify({ w: 1, h: 1, runs: [[1, 1]] }) }; };
+  const rl = { gridPath: 'grid.json' };
+  ok(!!(await readGrid('https://rules.example.com/a/rules.json', rl, { fetchImpl: stub })) && asked.at(-1) === 'https://rules.example.com/a/grid.json', 'B: a relative map path is read from the rules file\'s own host');
+  asked.length = 0;
+  ok((await readGrid('https://rules.example.com/rules.json', { gridPath: 'https://elsewhere.example.net/grid.json' }, { fetchImpl: stub })) === null && asked.length === 0, 'B: a rules file that points at another host is NOT followed (nothing is fetched)');
+  ok((await readGrid('https://rules.example.com/rules.json', { gridPath: '//elsewhere.example.net/grid.json' }, { fetchImpl: stub })) === null && asked.length === 0, 'B: nor a protocol-relative one');
+  const big = async () => ({ ok: true, text: async () => 'x'.repeat(MAX_BODY_CHARS + 1) });
+  ok((await readFeed('https://x.example.com/f', 'Dog', { fetchImpl: big })).error?.includes('refusing to read'), 'B: a feed over the size cap is refused unparsed');
+  ok((await readRules('https://x.example.com/r', { fetchImpl: big })).error?.includes('refusing to read'), 'B: and so is a rules file'); }
+
+// =============== second pass: the outside review of this branch (H1, H2, M1, M2, M4 and low items) ===============
+{ // H1: a helper that answers disconnect without saying released:true has not released
+  mk({ disconnectSilent: true }); dir = setupFull('silent'); r = await GO(dir, RUN);
+  ok(r.code === 1 && logOf(dir).some((l) => l.event === 'disconnect_failed' && l.while === 'finishing'), 'H1 a disconnect answered without released:true is a failed hand-back (exit 1), not a release');
+  mk({ disconnectSilent: true }); dir = setupFull('silent2');
+  fs.writeFileSync(path.join(dir, 'PAUSE-tail'), JSON.stringify({ by: 'owner', at: 'T-silent', until: FUTURE() }));
+  const ps = GO(dir, ['--minutes', '0.1', '--fast']); await wait(2000);
+  ok(jf(dir, 'RELEASED-tail').released === false, 'H1 and RELEASED-tail says released:false for it'); fs.rmSync(path.join(dir, 'PAUSE-tail')); await ps;
+  // H2: a connect that took control and then printed junk is handed back
+  mk({ connectJunk: true }); dir = setup('junk'); r = await GO(dir, RUN);
+  ok(r.code === 1 && calls().includes('disconnect') && load().me.connected === false && evs(dir).includes('connect_unclear') && !calls().includes('move-tile'), 'H2 a connect whose answer cannot be read (it took control, then printed junk) is handed back at once and nothing is sent', calls().join(','));
+  // M1: --minutes is not overrun by a long tickSeconds
+  mk(); dir = setup('longtick', { tickSeconds: 3600 }); const t0 = Date.now(); r = await GO(dir, ['--minutes', '0.05']);
+  ok(r.code === 0 && Date.now() - t0 < 20_000, 'M1 --minutes 0.05 with tickSeconds 3600 ends in seconds, not an hour', `${Date.now() - t0} ms`);
+  // M4: web addresses are https (or this computer), and a redirect is an error
+  for (const bad of ['http://example.com/api/live', 'file:///etc/hosts', 'https://u:p@example.com/x']) { mk(); dir = setup(`url-${bad.length}`, { feedUrl: bad }); r = await GO(dir, RUN); ok(r.code === 2 && !calls().includes('connect'), `M4 feedUrl ${bad} is refused before anything connects`); }
+  mk(); dir = setup('url2'); r = await GO(dir, RUN, { PUP_FEED_URL: 'http://example.com/x' }); ok(r.code === 2 && !calls().includes('connect'), 'M4 the environment override is checked the same way');
+  { let seen = null; await readFeed('https://x.example.com/f?token=SECRET', 'Dog', { fetchImpl: async (u, o) => { seen = o; return { ok: false, status: 500 }; } }); ok(seen?.redirect === 'error', 'M4 feeds are read with redirects refused, so a redirect cannot steer the agent'); }
+  // M2 / low
+  { const base2 = feedOf(); const tr2 = [{ x: 10, y: 8 }, { x: 19, y: 8 }];
+    const clamped = decide({ feed: base2, agentId: 'a1', ctx: { agent: {} }, trail: tr2, last: null, rules, grid, lead: 20 });
+    ok(clamped.act && clamped.act[1] <= 40, 'M2 the lead is clamped: a big last step times 20 does not aim 180 tiles ahead (it would be off the map)'); }
+  // review M2: no map means no moves unless you say so
+  mk(); dir = setup('nomap'); r = await GO(dir, RUN, { PUP_RULES_URL: `${base}/rules-nomap.json` });
+  ok(r.code === 1 && !calls().includes('connect') && /map could not be read/.test(r.err), 'M2 with no readable map the runner will not move (it used to aim blind)');
+  mk(); dir = setup('nomap2', { allowNoMap: true }); r = await GO(dir, RUN, { PUP_RULES_URL: `${base}/rules-nomap.json` });
+  ok(nMoves() > 0, 'M2 allowNoMap:true is the explicit opt-in');
+  ok(parseRules({ lostDistance: 5, spot: { minDistance: 1, frontDistance: 3 }, idealDistance: 2 }).error?.includes('subject.name'), 'low a rules file with no dog name is refused (a null name could match an npc called null)');
+  // log lines never carry a query string (a token in a URL)
+  ok(!JSON.stringify(await readRules('http://127.0.0.1:1/r?token=SECRET')).includes('SECRET'), 'low a read error does not echo a query string');
+}
+
+// the runner holds none of the game's published numbers
+const src = fs.readFileSync(path.join(here, 'tail.mjs'), 'utf8').replace(/\/\/.*$/gm, '');
+ok(!/\b(12|19|62|27|33|110|99|94|1\.8|0\.1)\b/.test(src), 'tail.mjs holds none of the game\'s published numbers');
+server.close();
+console.log(`selftest: ${pass} ok, ${fail} failed`);
+process.exitCode = fail ? 1 : 0;

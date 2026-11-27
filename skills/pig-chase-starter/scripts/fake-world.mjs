@@ -50,10 +50,10 @@ export function feedJson(w, { pig, people }) {
   const practice = Object.values(w.board).filter((e) => e.samples >= 3).map((e) => ({ id: e.id, agentId: e.agentId, name: e.name, startMs: e.startMs, lastMs: e.lastMs, samples: e.samples, mean: e.sum / e.samples, durationMs: e.lastMs - e.startMs, eligible: e.samples >= MIN_SAMPLES && e.missed <= 1, missed: e.missed, worstDistance: e.worst }))
     .sort((a, b) => a.mean - b.mean);
   return {
-    schema: 1, revision: w.step, nowMs: w.nowMs - (w.oldNowMs ?? 0), mode: 'LIVE PRACTICE', phase: 'PRACTICE',
+    schema: 1, revision: w.step, nowMs: w.nowMs - (w.oldNowMs ?? 0), mode: w.modeText ?? 'LIVE PRACTICE', phase: w.phaseText ?? 'PRACTICE',
     latest: { sourceMs: w.nowMs - (w.staleSourceMs ?? 0), fetchedMs: w.nowMs, sequence: String(1000 + w.step), pig: { spaceId: w.pigSpace ?? 'central', x: w.badPig ?? pig.x, y: pig.y },
       agents: people.filter((a) => !(w.hideMe && a.id === w.me.id)).map((a) => ({ id: a.id, name: a.name, position: { spaceId: w.me.id === a.id ? w.me.space : 'central', x: a.x, y: a.y } })) },
     error: null, practice, recentRuns: [],
-    race: w.race ? { id: w.race.id, gateMs: w.race.gateMs, startMs: w.race.startMs } : null,
+    race: w.race ? { id: w.raceIdText ?? w.race.id, gateMs: w.race.gateMs, startMs: w.race.startMs } : null,
   };
 }

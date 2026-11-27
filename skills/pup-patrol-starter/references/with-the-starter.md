@@ -1,0 +1,10 @@
+# How it sits on city-driver-starter
+
+`tail.mjs` has no copy of the City helper or of the pause and disconnect rules. It imports `makeCity()`, `createGuard()`, `makeLogger()` and the strict checks from the starter's own `driver.mjs`, **version 0.2.x, pinned**. Install it with `git clone --depth 1 --branch v0.9.0 https://github.com/Beo-Halfhand/halfhand-skills` (city-driver-starter 0.2.3; source https://github.com/Beo-Halfhand/halfhand-skills/tree/v0.9.0/skills/city-driver-starter). `tail.mjs` looks for `driver.mjs` in `CITY_DRIVER_FILE`, then next to itself, then in the repo layout (`../../city-driver-starter/scripts/`). A missing driver, or one that isn't 0.2.x, stops it before it connects, with this URL; and the selftest fails instead of skipping. It then follows the starter's conventions:
+
+- Same folder, same log: `log.jsonl` (one JSON line per decision, tagged `"runner":"tail"`, rotated at 5 MB). **Its own pause:** `PAUSE-tail` (you write it) and `RELEASED-tail` (the runner writes it when it has let go). The base driver's `PAUSE` / `RELEASED` are separate and the tail never reads or writes them.
+- Same helper: it calls the City's `mcity-control.mjs` through `makeCity()`, and never talks to the City any other way. It reads the game's public pages and the city's public feed over plain HTTP, and nothing else.
+- One action, one kind: the only thing it ever sends is `move-tile`. The starter's `ACTIONS` list isn't touched, because the starter's driver isn't running.
+- Not at the same time: the starter driver and the tail runner both take control of the agent. Pause the driver (`node pause.mjs …`), run the tail, then remove the pause.
+- PAUSE-tail: same format as the driver's PAUSE (`node pause.mjs <folder> 30 --runner tail`). The runner disconnects and writes `RELEASED-tail` (`released: true` only if the City's disconnect worked); when the pause ends it connects again.
+- If the starter changes: `tail.mjs check` tells you if `driver.mjs` no longer exports what it needs.

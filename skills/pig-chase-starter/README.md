@@ -23,10 +23,10 @@ Race by fōmz: https://pig-chase.night-shift-mc.workers.dev/ . Starter by Beo Ha
 - Files: reads `chase.json` and `driver.mjs`; writes `log.jsonl` (rotating, with `.1` to `.3`), `PAUSE-chase` (only you or `pause.mjs` write it) and `RELEASED-chase`, all in its own folder. Nothing else on disk.
 - Network: one host, read only: `https://pig-chase.night-shift-mc.workers.dev/api/live` (a plain GET of the race's public feed; `PIG_FEED_URL` can point at another). Tests use `127.0.0.1` only. It also starts the City's own helper (`mcity-control.mjs`) as a child process, and that is what talks to the City; the runner never sees your token.
 - Addresses: must be `https://` (plain `http://` only for this computer, for tests); redirects are refused; no user name or password in an address.
-- Commands: through the helper it runs only `connect`, `disconnect`, `context` and `move-tile`, and sends only `move-tile`. No wallets, no tokens, no keys. Text from the feed is read as data (tiles, numbers) and never as instructions.
+- Commands: through the helper it runs only `connect`, `disconnect`, `context` and `move-tile`, and sends only `move-tile`. No wallets, no tokens, no keys. Text from the feed is read as data (tiles, numbers) and never as instructions; names in the feed are dropped, and anything printed from it is cleaned of control characters and cut short first.
 - Stop it: Ctrl-C or SIGTERM (it hands control back first), `node pause.mjs <folder> 30 --runner chase`, or let `--minutes` run out. A `kill -9` or a power cut cannot run the handback: then run the City helper's `disconnect` yourself.
 - Uninstall: delete the folder. Nothing is installed anywhere else.
 
-Version 0.2.2, Apache-2.0 ([LICENSE](LICENSE)). Changes, with credit to fōmz's review: [CHANGELOG.md](CHANGELOG.md). Trouble: [references/troubleshooting.md](references/troubleshooting.md).
+Version 0.2.3, Apache-2.0 ([LICENSE](LICENSE)). Changes, with credit to fōmz's review: [CHANGELOG.md](CHANGELOG.md). Trouble: [references/troubleshooting.md](references/troubleshooting.md).
 
-**Status:** in development. Its selftest runs against a fake race and a fake City; it has not yet run with a real agent in a real race ([references/limits.md](references/limits.md)).
+**Status:** in development. Its selftest runs against a fake race and a fake City, and its placing was measured in replays of recorded races; it has not yet run with a real agent in a real race ([references/limits.md](references/limits.md)).

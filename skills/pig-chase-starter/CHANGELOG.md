@@ -1,5 +1,14 @@
 # Changelog: pig-chase-starter
 
+## 0.2.3
+
+**Credit: an outside audit of the starters (2026-11-20), and the fourth outside review of the 0.9.0 release.** Each fix has a selftest check that fails on 0.2.2. The strategy is unchanged.
+
+- Outside text is data (audit M9). SKILL.md tells the agent so. The runner drops agent names from the feed, and `next` cleans and cuts the feed's `phase`, `mode` and race id before printing them.
+- Every loop has a number for a limit (audit M8): a tick limit and an end time, no `Infinity`.
+- A read that says the agent was taken stops the run (exit 1, no reconnect); a lease that ran out on a read is reconnected at the next tick (review L1). Before, both were logged and the run went on to the end of `--minutes` sending nothing, and exited 0.
+- limits.md says what a replay in three recorded races measured: the starter trails too far to finish a race. It said before that it would finish behind the leaders.
+
 ## 0.2.2 (2026-11-24, first public release, in halfhand-skills 0.9.0)
 
 **Credit: an outside review and two stranger runs of 0.2.1, started from fōmz's round 3 fixes.** Each fix has a selftest check that fails on 0.2.1.
