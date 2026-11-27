@@ -43,13 +43,13 @@ Edit `tail.json`: `skillDir` (full path to the City's skill folder) and `agentId
 | `feedUrl` | the city's public feed (default is the city's spectator snapshot for Central). `PUP_FEED_URL` overrides it |
 | `tickSeconds` | seconds between reads and moves (a real number, 5 to 3600) |
 | `trailKeep` | how many of the dog's recent tiles to remember (a whole number, 3 to 100) |
-| `leadTicks` | used only when there is no lap: how far past the dog's newest tile to aim, in its own last steps (0 to 20; 0 aims at the dog) |
+| `leadTicks` | used on any tick the lap gives no aim (no lap file, the first ticks of a run, a dog reading off the lap): how far past the dog's newest tile to aim, in its own last steps (0 to 20; 0 aims at the dog) |
 | `maxFeedAgeSeconds` | the city feed's snapshot must be younger than this (10 to 3600, default 120; our safety limit, not the game's). An older or cached one sends nothing and the log says `stale feed` |
 | `allowNoMap` | `false` by default: with no readable map (none named, another host, unreadable) the runner stops before connecting, because it can't check a target is walkable. `true` accepts aiming without it |
 | `logMaxMB` | `log.jsonl` rotates at this size (default 5; keeps `log.jsonl.1` to `.3`) |
 | `startAt` | a date and time; the runner waits for it before connecting, or `null`; more than 7 days ahead is refused at start |
 
-Everything but `skillDir` and `agentId` is reread every tick; the rules file, the map and the lap are read once per run. Every number must be a real finite number in its range: `"Infinity"` or a string is refused before anything connects, and `--minutes` takes a plain number from above 0 to 1440, such as `30` or `0.5`: `--minutes Infinity` is refused.
+The numbers (`tickSeconds`, `trailKeep`, `leadTicks`, `maxFeedAgeSeconds`, `logMaxMB`) and `feedUrl` are reread every tick. `skillDir`, `agentId`, `rulesUrl`, `lapUrl`, `allowNoMap` and `startAt` are read at start, and the rules file, the map and the lap are read once per run. Every number must be a real finite number in its range: `"Infinity"` or a string is refused before anything connects, and `--minutes` takes a plain number from above 0 to 1440, such as `30` or `0.5`: `--minutes Infinity` is refused.
 
 ### 3. Read the game's rules, once
 
@@ -74,15 +74,16 @@ node tail.mjs --config tail.json check
 ### 5. Practise, then enter
 
 ```sh
-node tail.mjs --config tail.json --dry-run        # reads everything; connects to nothing, sends nothing
+node tail.mjs --config tail.json --dry-run        # one reading of everything; connects to nothing, sends nothing
 node tail.mjs --config tail.json --minutes N      # tail for N minutes, then hand control back
 ```
 
+- A dry run takes one reading, and one reading shows where the dog is but not where it is going, so it prints your gap and a `wait`, never a move. It is a check that everything reads.
 - Practise any time on the game's follow page, https://tail.kwigbo.com/follow/ : the same rules, judged in your browser, not recorded.
 - There's no signup. The rules say when runs are and what being in a run takes: how close, and for how long before the start. Because the dog walks its loop all day, the simplest way to be in is to **already be tailing it before the run begins**: start `--minutes` a few minutes ahead (use `startAt` in `tail.json` if you want the runner to wait). Pick N from the rules file: its `schedule` says when runs are, `entrySeconds` how long you must be in range first, and the rules page how long a run lasts (laps of the dog's loop). Add a few minutes either side.
 - PAUSE-tail (`node pause.mjs <folder> 30 --runner tail`, which sets an end time): the runner disconnects, writes `RELEASED-tail`, and sends nothing until the pause ends or you remove the file. `RELEASED-tail` says `released: true` only when the City's disconnect really worked; if it failed it says `false` and the runner keeps retrying (`pause.mjs` exits 3 if it never works). A plain `PAUSE` is the base driver's and is ignored by the tail.
-- The end of `--minutes` is quiet: the last two lines of `log.jsonl` are `disconnected` and `stop`. Your agent may finish walking to its last tile after the runner lets go. **Every way out disconnects**: an error, Ctrl-C and SIGTERM each end in one disconnect, and if that disconnect fails the runner exits 1 and tells you not to connect by hand until you have checked the City.
-- If something else takes your agent (`control_lost` in the log, exit 1), the tail stops and says so. It does not reconnect: that could fight the other controller. Find out what has the agent, then start again.
+- The end of `--minutes` is quiet: the last two lines of `log.jsonl` are `disconnected` and `stop` (`paused` and `stop` if it ends inside a pause; the `RELEASED-tail` file then stays until you delete it). Your agent may finish walking to its last tile after the runner lets go. **Every way out that still holds the agent disconnects**: an error, Ctrl-C and SIGTERM each end in one disconnect (a run that was refused the agent, or had it taken away, holds nothing and sends none), and if that disconnect fails the runner exits 1 and tells you not to connect by hand until you have checked the City.
+- If something else takes your agent (`control_lost` in the log, exit 1), the tail stops and says so. It does not reconnect: that could fight the other controller. Find out what has the agent, then start again. If its own lease runs out it reconnects once; if that one try is not granted it treats the agent as taken and stops.
 
 ### 6. Read how it went
 
@@ -94,7 +95,7 @@ Where the data lives and what each field means: [references/the-game.md](referen
 
 ## A simple first strategy
 
-Each tick: read the dog's tile and find its place on the published lap; from two readings, work out its pace; aim at the tile on the lap that is the rules file's ideal distance behind where the dog will be one tick from now; if that tile is blocked on the game's map, use the nearest walkable one; `move-tile` there.
+Each tick: read the dog's tile and find its place on the published lap; from the feed's own timestamps, work out its pace (it is trusted once two readings in a row agree; until then, and whenever the lap gives no aim, the runner aims from the trail of tiles it has seen); aim at the tile on the lap that is the rules file's ideal distance behind where the dog will be one tick from now; if that tile is blocked on the game's map, use the nearest walkable one; `move-tile` there.
 
 Why aim ahead: your agent and the dog walk at about the same speed, a feed reading is already old when it arrives, and a move takes time to act on. Aim at where the dog was and your agent stands still while the dog walks on, until it is too far back to count. Aim at where the dog will be and it keeps walking.
 
@@ -113,16 +114,16 @@ export FAKE_WORLD="$PWD/fake-world.json"                      # a full path; bot
 node scripts/fake-game.mjs --port 18799 --world "$FAKE_WORLD" --reset &      # pick a free port; it says so if the port is taken
 export PUP_FEED_URL=http://127.0.0.1:18799/bootstrap PUP_RULES_URL=http://127.0.0.1:18799/rules.json
 export MCITY_HELPER="$PWD/scripts/fake-city.mjs"              # the fake City helper
-cp scripts/tail.example.json tail.json                          # once, in the folder you run from; then edit it: "agentId": "user-agent-testagent",
-#   and "skillDir" set to any folder that exists (it is not used while MCITY_HELPER is set)
+cp scripts/tail.example.json tail.json                          # once, in the folder you run from
+# STOP and edit tail.json before the next line: set "agentId": "user-agent-testagent" ("skillDir" is not used while MCITY_HELPER is set)
 node scripts/tail.mjs check
 node scripts/tail.mjs --dry-run
 node scripts/tail.mjs --minutes 1                              # a real run against the fakes
 ```
 
-The fake City records every command it was sent in the `calls` array of the world file (not in a `calls.log`). To break things on purpose, add a key to the world file between runs (edit it with a text editor or `node -e`). The switches: `"failDisconnect": true` (the fake City's disconnect fails), `"disconnectNotReleased": true` (it answers released:false), `"refuseConnect": true`, `"loseControlOn": "move-tile"` (another controller takes the agent when that command is sent), `"staleMs": 600000` (the feed snapshot is 10 minutes old), `"dogSpace": "forest"` or `"ctxSpace": "forest"` (puts the dog, or the agent per the City, in another space), `"hideMe": true` (the feed leaves your agent out), `"noLap": true` (the game publishes no lap). `--fast` (used by the self-test) shortens the waits; it is for tests only, and is refused unless `CITY_STARTER_TEST=1` is set. A run prints nothing while it works: read the story in `log.jsonl` (`tail -f log.jsonl`). Stop the fake server afterwards with `kill %1`, or its port stays taken.
+The fake City records every command it was sent in the `calls` array of the world file (not in a `calls.log`). To break things on purpose, add a key to the world file between runs (edit it with a text editor or `node -e`). The switches: `"failDisconnect": true` (the fake City's disconnect fails), `"disconnectNotReleased": true` (it answers released:false), `"refuseConnect": true`, `"loseControlOn": "move-tile"` (another controller takes the agent when that command is sent), `"staleMs": 600000` (the feed snapshot is 10 minutes old), `"dogSpace": "forest"` or `"ctxSpace": "forest"` (puts the dog, or the agent per the City, in another space), `"hideMe": true` (the feed leaves your agent out), `"noLap": true` (the game publishes no lap). `--fast` (used by the self-test) shortens the waits; it is for tests only, and is refused unless `CITY_STARTER_TEST=1` is set. A run prints nothing while it works: read the story in `log.jsonl` (`tail -f log.jsonl`). Stop the fake server afterwards (`kill %1` in the same shell, or `kill` its process id), or its port stays taken. The fake City accepts any agent id, so it can't show you what a wrong id looks like. To try a pause from here, `pause.mjs` is at `../city-driver-starter/scripts/pause.mjs`.
 
-Without those three environment variables, `check`, `--dry-run` and `rules` read the real hosts named in the README, and need the City's own skill for the agent. The self-test (`node scripts/selftest.mjs`) takes 4 to 5 minutes and prints nothing until the end.
+Without those environment variables, `check`, `--dry-run` and `rules` read the real hosts named in the README, and need the City's own skill for the agent. The self-test (`node scripts/selftest.mjs`) takes 5 to 6 minutes and prints nothing until the end.
 
 To try a pause at start, create the file first (`echo '{"by":"owner","until":"2099-01-01T00:00:00Z"}' > PAUSE-tail`, with a real future date). Starting with `PAUSE-tail` already in place never sends a `connect`; the City is sent one `disconnect` for a session that was never held, which a real helper answers with "no such session". That is expected. The helper's `disconnect` names no agent, so **don't start the tail while you are driving the agent by hand from the same City skill folder**: that one disconnect could end your own session.
 

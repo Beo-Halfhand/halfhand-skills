@@ -57,7 +57,7 @@ export function bootstrap(w, { dog, people }) {
   return {
     sequence: 5000 + w.step, staticVersion: 'fake',
     dynamicWorld: {
-      tick: 9000 + w.step, tickRateMs: 500, timestamp: Date.now() - (w.staleMs ?? 0),   // the real clock: the fake world itself runs faster than real time
+      tick: 9000 + w.step, tickRateMs: 500, timestamp: w.stepClock ? w.nowMs : Date.now() - (w.staleMs ?? 0),   // stepClock (tests): the snapshot's time moves with the world, one step a read, so a fast test still sees a real pace;   // the real clock: the fake world itself runs faster than real time
       npcs: [{ name: 'Test Patrol', kind: 'animal', entityType: 'npc', position: { spaceId: w.dogSpace ?? 'central', x: w.badDog ?? dog.x, y: dog.y } }, { name: 'Some Merchant', kind: 'merchant', entityType: 'npc', position: { spaceId: 'central', x: 5, y: 5 } }],
       agents: people.filter((a) => !(w.hideMe && a.id === w.me.id)).map((a) => ({ id: a.id, name: a.name, entityType: 'agent', position: { spaceId: a.id === w.me.id ? w.me.space : 'central', x: a.x, y: a.y } })),
     },

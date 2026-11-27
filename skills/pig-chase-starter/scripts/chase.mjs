@@ -34,9 +34,9 @@ const DEFAULTS = {
 };
 export const ACTIONS = new Set(['move-tile']);   // the only thing this runner ever sends
 /** Text from outside (the feed) on its way to the screen or the log: no control characters, and short. It is data; nothing in it is ever followed. */
-export const clean = (v, max = 60) => String(v ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ').slice(0, max);
+export const clean = (v, max = 60) => String(v ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g, ' ').slice(0, max);   // control, zero-width and text-direction characters
 /** Our limit, not the race's: a hard stop on the number of ticks in one run, whatever the clock says. */
-export const MAX_TICKS = 24 * 60 * 60;
+export const MAX_TICKS = 20_000;       // a day of the shortest ticks, and a little over
 
 // ---------- the dependency: city-driver-starter, pinned. Missing or wrong version = a clear stop, never a silent pass ----------
 async function loadDriver() {
@@ -117,7 +117,6 @@ export function parseFeed(j) {
     pig, agents, sequence: String(l.sequence ?? ''), sourceMs: ms(l.sourceMs), nowMs: ms(j.nowMs),
     phase: j.phase ?? null, mode: j.mode ?? null,
     race: j.race ? { gateMs: ms(j.race.gateMs), startMs: ms(j.race.startMs), id: j.race.id ?? null } : null,
-    board: Array.isArray(j.practice) ? j.practice : [],
   };
 }
 export const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -229,9 +228,11 @@ export async function run(argv = process.argv.slice(2)) {
   if (!agentId) { console.error('set "agentId" in the config (or MCITY_AGENT_ID)'); return 2; }
   try { checkAgentId(agentId); } catch (e) { console.error(e.message); return 2; }
   const city = makeCity({ helper, cwd: path.dirname(path.dirname(helper)) });
+  // the helper's answer is outside data too: anything but an object is an error value, never a crash
+  const readCtx = async () => { const c = await city('context', agentId); return c && typeof c === 'object' && !Array.isArray(c) ? c : { error: 'the City helper answered the context read with something that is not an object' }; };
 
   if (opt.cmd === 'check') {
-    const f = await readFeed(feedUrl()), ctx = await city('context', agentId);
+    const f = await readFeed(feedUrl()), ctx = await readCtx();
     const me = f.agents?.find((a) => a.id === agentId);
     const ctxSpace = driverStatus.mod.validSpace(ctx?.agent?.position?.spaceId);
     const fresh = f.error ? null : feedFreshness(f, { maxAgeMs: maxAgeMs() });
@@ -240,7 +241,7 @@ export async function run(argv = process.argv.slice(2)) {
     const rows = [['city-driver-starter', true, `${driverStatus.version} (needs ${REQUIRES.driver}.x)`],
       ['race feed readable', !f.error, f.error || `pig at ${f.pig.x},${f.pig.y}`],
       ['race feed is current', fresh ? fresh.fresh : false, f.error ? 'no feed' : fresh.fresh ? 'ok' : fresh.why],
-      ['City helper reads your agent', !ctx.error, ctx.error || 'ok'],
+      ['City helper reads your agent', !ctx.error, ctx.error ? clean(ctx.error, 200) : 'ok'],
       ['your agent is in the pig\'s space (the City\'s word)', sameSpace, mySpace ? (sameSpace ? (me ? `at ${me.x},${me.y}` : `the City says ${mySpace}; the race feed does not list it (it is a filtered list), which is fine`) : `the City says ${mySpace}, the pig is in ${f.pig?.space ?? '?'}: move it with the City skill`) : 'the City did not say which space it is in'],
       ['gate set (optional)', cfg.gate != null, cfg.gate ? 'yes' : 'not set: fine for practice; set it from the rules page for a race']];
     for (const [n, ok, why] of rows) console.log(`${ok ? 'ok  ' : n.includes('optional') ? 'note' : 'FAIL'} ${n}: ${why}`);
@@ -249,7 +250,7 @@ export async function run(argv = process.argv.slice(2)) {
   if (!opt.dryRun && !(opt.minutes > 0)) { console.error('say how long to chase: --minutes N (or --dry-run)'); return 2; }
 
   const guard = createGuard({ dir, runner: 'chase', city, log, dryRun: opt.dryRun, agentId, canSend: () => Date.now() < endAt && readPause(dir, Date.now(), 'chase')?.expired !== false });
-  let last = null, prevPig = null, lastSeq = null, fails = 0, rest = 0, code = 0, go = true, endAt = Date.now() + 120_000, triedConnect = false;   // endAt: a dry run gets two minutes; a real run gets --minutes below
+  let last = null, prevPig = null, lastSeq = null, fails = 0, rest = 0, code = 0, go = true, endAt = Date.now() + 120_000, triedConnect = false, leaseRetry = false;   // endAt: a dry run gets two minutes; a real run gets --minutes below
   for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => guard.requestStop('signal'));
   const nap = async (t) => {      // sleep in 1 s slices so a PAUSE-chase or Ctrl-C is seen quickly
     if (opt.fast) t = 50;
@@ -270,17 +271,19 @@ export async function run(argv = process.argv.slice(2)) {
       cfg = loadConfig(cfgFile, cfg, log); logMax = cfg.logMaxMB ?? 5;
       const ps = await guard.pauseStep();
       if (ps === 'paused') { if (opt.dryRun) { console.error('dry run: PAUSE-chase is in place, so nothing was decided'); break; } await nap(5000); continue; }
-      if (ps === 'resume-failed') { await nap(cfg.tickSeconds * 1000); continue; }
+      if (ps === 'resume-failed') { triedConnect = true; await nap(cfg.tickSeconds * 1000); continue; }
       if (ps === 'resumed') { last = null; prevPig = null; lastSeq = null; }
       // the first connect comes AFTER the pause check: a PAUSE-chase that is already there at start means the agent is never taken
       // and after a pause lifted with a failed reconnect, nothing is read or sent until it connects again (review 3 of 0.9.0, M1/L1)
-      if (!opt.dryRun && !guard.connected) {
+      if (!opt.dryRun && (!guard.connected || leaseRetry)) {
         if (guard.stop) break;
-        const first = !triedConnect; triedConnect = true;
+        const first = !triedConnect, afterLease = leaseRetry; triedConnect = true; leaseRetry = false;
         if (!(await guard.connect())) {
           if (first) { console.error('connect failed; see log.jsonl'); code = 1; break; }
           if (guard.unclear) { guard.stop ||= 'unclear'; break; }
           if (guard.stop) break;
+          // our lease ran out and the ONE reconnect was not granted: as on a move, that is "something else has it". Stop; never keep knocking
+          if (afterLease) { guard.lose({ error: 'the reconnect after a lost lease was not granted' }); break; }
           log({ event: 'wait', why: 'not connected (the reconnect failed): trying again next tick, sending nothing' }); await nap(cfg.tickSeconds * 1000); continue;
         }
       }
@@ -290,13 +293,14 @@ export async function run(argv = process.argv.slice(2)) {
       if (!fr.fresh) { log({ event: 'wait', why: `stale feed: ${fr.why}. Sending nothing` }); if (opt.dryRun) { console.error(('dry run: nothing decided: ' + `stale feed: ${fr.why}`).replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ')); code = 1; break; } await nap(cfg.tickSeconds * 1000); continue; }
       if (feed.sequence !== '' && feed.sequence === lastSeq) { log({ event: 'wait', why: 'the feed has not changed since my last read' }); await nap(cfg.tickSeconds * 1000); continue; }
       lastSeq = feed.sequence;
-      const ctx = await city('context', agentId);
+      const ctx = await readCtx();
       if (ctx.error) {
         log({ event: 'read_failed', read: 'context', error: ctx.error });
         if (opt.dryRun) { console.error(('dry run: nothing decided: ' + `the City's context: ${ctx.error}`).replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ')); code = 1; break; } 
         // a read that says the agent is no longer ours is believed: stop on "taken", reconnect at the top of the next tick on "lease ran out"
         if (driverStatus.mod.isControlLost(ctx)) { guard.lose(ctx); break; }
-        if (driverStatus.mod.isLeaseLost(ctx) && guard.connected) { guard.connected = false; log({ event: 'lease_lost', error: ctx.error, on: 'context' }); }
+        // `connected` is left as it is, so the way out still sends its disconnect if this was only a passing error that reads like a lost lease
+        if (driverStatus.mod.isLeaseLost(ctx) && guard.connected && !leaseRetry) { leaseRetry = true; log({ event: 'lease_lost', error: ctx.error, on: 'context' }); }
         await nap(cfg.tickSeconds * 1000); continue;
       }
       const d = decide({ feed, agentId, ctx, last, cfg, prevPig });
@@ -311,7 +315,7 @@ export async function run(argv = process.argv.slice(2)) {
         const r = await guard.act(...d.act);
         if (r.skipped) continue;      // the guard refused the send (a stop, the time limit or a pause came up while reading); the loop head decides what is next
         const o = r.outcome || {}, result = r.error ? 'error' : o.status || 'unknown';
-        log(r.error ? { event: 'act', act: d.act, why: d.why, result, error: r.error } : { event: 'act', act: d.act, why: d.why, submitted: r.submitted === true, result, ...(o.reason ? { reason: o.reason } : {}) });
+        log(r.error ? { event: 'act', act: d.act, why: d.why, result, error: r.error } : { event: 'act', act: d.act, why: d.why, submitted: r.submitted === true, result: clean(result, 40), ...(o.reason ? { reason: clean(o.reason, 200) } : {}) });
         if (guard.stop) break;
         if (result === 'failed' || result === 'error') { if (++fails >= 3) { fails = 0; rest = 3; log({ event: 'backoff', ticks: 3 }); } } else fails = 0;
         if (result !== 'failed' && result !== 'error') last = { target: d.target };

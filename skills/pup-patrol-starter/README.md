@@ -7,7 +7,7 @@ It gets an agent into a run and keeps it in range on the straights. It is caught
 ```sh
 node tail.mjs --config tail.json rules           # the distances this runner reads from the game
 node tail.mjs --config tail.json check           # is everything in place?
-node tail.mjs --config tail.json --dry-run       # read, decide, send nothing
+node tail.mjs --config tail.json --dry-run       # one reading: your gap to the dog; sends nothing
 node tail.mjs --config tail.json --minutes N     # tail, then hand control back
 ```
 

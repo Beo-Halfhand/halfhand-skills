@@ -8,8 +8,9 @@
 - The game is on Season 4. the-game.md names the new sections of the rules file; limits.md says the starter handles none of them.
 - Outside text is data (audit M9). SKILL.md tells the agent so. The runner drops agent names from the feed, cleans and cuts the dog's name and the map path before printing them, and `rules` labels them.
 - Every loop has a number for a limit (audit M8): a tick limit and an end time, no `Infinity`.
-- A read that says the agent was taken stops the run (exit 1, no reconnect); a lease that ran out on a read is reconnected at the next tick. Before, both were logged and the run went on to the end of `--minutes` sending nothing, and exited 0.
+- A read that says the agent was taken stops the run (exit 1, no reconnect); a lease that ran out on a read gets one reconnect at the next tick, and if that is not granted the run stops as control lost. Before, both were logged and the run went on to the end of `--minutes` sending nothing, and exited 0.
 - From the Pig Chase starter's 0.2.2: the size cap is counted while a body arrives; `--fast` and `--crash-after` need `CITY_STARTER_TEST=1`; after a pause lifts nothing is sent until the reconnect worked, and an unclear reconnect stops the run; a City skill update on connect stops it (exit 3); `--dry-run` says why when it decides nothing and exits 1; a negative tile is never sent; a feed that is not JSON is reported without its raw bytes; the self-test removes its temporary folder.
+- From an outside review of this release: the lap aim waits until two paces in a row agree and is dropped when it would land far ahead of the dog (a wrong first place on a street the lap passes twice, or an old reading, could send the agent past the dog); a snapshot no newer than the last one is skipped; the helper's own error text and the City's `reason` are cleaned before they are printed or logged; a helper answer that is not an object is an error, not a crash.
 - Docs: pause the base driver for longer than the tail runs; don't start the tail while you drive the agent by hand from the same City skill folder.
 
 ## 0.2.2 (not released)

@@ -35,9 +35,9 @@ const DEFAULTS = {
   tickSeconds: 6, trailKeep: 8, leadTicks: 1, maxFeedAgeSeconds: 120, startAt: null,
 };
 /** Text from outside (the feed, the rules file) on its way to the screen or the log: no control characters, and short. It is data; nothing in it is ever followed. */
-export const clean = (v, max = 80) => String(v ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ').slice(0, max);
+export const clean = (v, max = 80) => String(v ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g, ' ').slice(0, max);   // control, zero-width and text-direction characters
 /** Our limit, not the game's: a hard stop on the number of ticks in one run, whatever the clock says. */
-export const MAX_TICKS = 24 * 60 * 60;
+export const MAX_TICKS = 20_000;       // a day of the shortest ticks, and a little over
 export const ACTIONS = new Set(['move-tile']);   // the only thing this runner ever sends
 
 // ---------- the dependency: city-driver-starter, pinned. Missing or wrong version = a clear stop, never a silent pass ----------
@@ -71,7 +71,7 @@ export function loadConfig(file, last, log = () => {}) {
     if (cfg.startAt != null && Date.parse(cfg.startAt) > Date.now() + 7 * 86_400_000) throw new Error('startAt is more than 7 days away: start the runner closer to the time (a long wait is refused, not cut short, so the agent never starts early)');
     for (const k of ['feedUrl', 'rulesUrl']) D().checkUrl(k, cfg[k]);
     if (typeof cfg.lapUrl !== 'string' || !cfg.lapUrl || cfg.lapUrl.length > 300) throw new Error('lapUrl must be a file name or an address (it is read from the same host as rulesUrl)');
-    if (/^[a-z][a-z0-9+.-]*:/i.test(cfg.lapUrl)) D().checkUrl('lapUrl', cfg.lapUrl);
+    if (/^[a-z][a-z0-9+.-]*:/i.test(cfg.lapUrl)) { D().checkUrl('lapUrl', cfg.lapUrl); if (new URL(cfg.lapUrl).origin !== new URL(cfg.rulesUrl).origin) throw new Error('lapUrl must be on the same host as rulesUrl (or just a file name next to it)'); }
     if (cfg.allowNoMap !== undefined && typeof cfg.allowNoMap !== 'boolean') throw new Error('allowNoMap must be true or false');
     if (last?.badConfig) log({ event: 'config_ok' });
     return cfg;
@@ -158,6 +158,8 @@ export async function readLap(rulesUrl, lapUrl, opts) {
 }
 /** Our limit, not the game's: a dog reading further than this from every tile of the lap is "not on the lap". */
 export const OFF_LAP_TILES = 3;
+/** Our limit, not the game's: the furthest along the lap, in steps, an aim may be put ahead of the last dog reading. Past it (an old reading, a wrong pace) the lap gives no aim. */
+export const MAX_AHEAD_STEPS = 40;
 /**
  * Where on the lap is this tile? The lap passes some streets twice (in and back out), so with a last known place
  * (`near`, and `expect` steps walked since) it takes the match nearest to where the dog should be by now; with none, the nearest tile.
@@ -182,25 +184,29 @@ export function locate(loop, tile, near = null, expect = 0) {
  * second (measured, never assumed). `st` is the runner's memory; a jump or a reading off the lap forgets the pace.
  */
 export function trackDog(st, loop, feed) {
-  if (!loop || feed.timestampMs == null) { st.idx = null; st.pace = null; return; }
+  if (!loop || feed.timestampMs == null) { st.idx = null; st.pace = null; st.steady = false; return; }
   const secs = st.at != null ? (feed.timestampMs - st.at) / 1000 : null;
   const i = locate(loop, feed.dog, st.idx ?? null, st.idx != null && st.pace != null && secs > 0 ? st.pace * secs : 0);
-  if (i == null) { st.idx = null; st.pace = null; st.at = null; return; }
+  if (i == null) { st.idx = null; st.pace = null; st.at = null; st.steady = false; return; }
+  if (st.at != null && !(secs > 0)) return;       // not newer than the last reading used: keep the place we have
   if (st.idx != null && secs > 0 && secs <= 120) {
-    const walked = (i - st.idx + loop.length) % loop.length, pace = walked / secs;
+    const walked = (i - st.idx + loop.length) % loop.length, pace = walked / secs, before = st.pace;
     st.pace = pace <= 10 ? pace : null;           // faster than any walk: a jump, not a pace
-  }
+    // one pair of readings can be wrong (the first place on a street the lap passes twice is a guess): the pace counts once two in a row agree
+    st.steady = st.pace != null && before != null && Math.abs(st.pace - before) <= 0.5 * Math.max(st.pace, before);
+  } else { st.pace = null; st.steady = false; }
   st.idx = i; st.at = feed.timestampMs;
 }
 /**
  * The tile to walk to: on the dog's lap, the rules file's ideal distance (a straight line, as the game measures it) behind where
  * the dog will be one tick from now. A feed reading is already old when it arrives and a move takes a tick to act on; aiming at
- * where the dog WAS leaves the agent standing still while the dog walks on. Null when the place or the pace is not known yet.
+ * where the dog WAS leaves the agent standing still while the dog walks on. Null when the place is not known, the pace has not settled, or the aim would be too far ahead.
  */
 export function lapAim(st, loop, rules, { now = Date.now(), tickSeconds }) {
-  if (!loop || st.idx == null || st.pace == null || st.at == null) return null;
-  const age = Math.min(Math.max(0, (now - st.at) / 1000), 600);
-  const L = loop.length, ahead = Math.min(Math.round(st.pace * (age + tickSeconds)), Math.floor(L / 2));
+  if (!loop || st.idx == null || st.pace == null || st.at == null || !st.steady) return null;
+  const age = Math.max(0, (now - st.at) / 1000);
+  const L = loop.length, ahead = Math.round(st.pace * (age + tickSeconds));
+  if (ahead > MAX_AHEAD_STEPS || ahead > L / 2) return null;       // too far to trust: the caller aims from the trail instead
   const dogThen = loop[(st.idx + ahead) % L];
   for (let back = 1; back < L / 2; back++) {
     const t = loop[(st.idx + ahead - back + L * 2) % L];
@@ -288,7 +294,7 @@ export function decide({ feed, agentId, ctx, trail, last, rules, grid, lead = 0,
   if (me && dist(t, me) < 1) return { ...out, wait: 'already at the spot behind the dog' };
   if (last?.target && dist(last.target, t) < 1 && ctx?.agent?.activeAction) return { ...out, wait: 'already walking to that spot' };
   const where = me ? `now ${gap.toFixed(1)} away${gap > rules.lostDistance ? ', beyond the game\'s lost distance: catching up' : ''}` : `my tile is not in the feed; the City says I am in ${mySpace}`;
-  return { ...out, act: ['move-tile', t.x, t.y], target: t, why: `walk to the dog's ${aim ? 'lap' : 'path'} ${rules.idealDistance} tiles behind ${aim ? 'where it will be next tick' : 'it'} (${where})` };
+  return { ...out, act: ['move-tile', t.x, t.y], target: t, why: `walk to the dog's ${aim ? 'lap' : 'path'} ${rules.idealDistance} tiles behind ${aim ? 'where it will be next tick' : lead > 0 ? 'where its last step points' : 'it'} (${where})` };
 }
 
 // ---------- the loop ----------
@@ -335,9 +341,11 @@ export async function run(argv = process.argv.slice(2)) {
   if (!agentId) { console.error('set "agentId" in the config (or MCITY_AGENT_ID)'); return 2; }
   try { checkAgentId(agentId); } catch (e) { console.error(e.message); return 2; }
   const city = makeCity({ helper, cwd: path.dirname(path.dirname(helper)) });
+  // the helper's answer is outside data too: anything but an object is an error value, never a crash
+  const readCtx = async () => { const c = await city('context', agentId); return c && typeof c === 'object' && !Array.isArray(c) ? c : { error: 'the City helper answered the context read with something that is not an object' }; };
 
   if (opt.cmd === 'check') {
-    const f = await readFeed(urls().feed, rules.dogName), ctx = await city('context', agentId);
+    const f = await readFeed(urls().feed, rules.dogName), ctx = await readCtx();
     const me = f.agents?.find((a) => a.id === agentId);
     const ctxSpace = driverStatus.mod.validSpace(ctx?.agent?.position?.spaceId);
     const fresh = f.error ? null : feedFreshness(f, { maxAgeMs: maxAgeMs() });
@@ -347,7 +355,7 @@ export async function run(argv = process.argv.slice(2)) {
       ['rules file readable', true, `distances read live: lost ${rules.lostDistance}, ideal ${rules.idealDistance}`],
       ['city feed readable, dog found', !f.error, f.error || `dog at ${f.dog.x},${f.dog.y}`],
       ['city feed is current', fresh ? fresh.fresh : false, f.error ? 'no feed' : fresh.fresh ? 'ok' : fresh.why],
-      ['City helper reads your agent', !ctx.error, ctx.error || 'ok'],
+      ['City helper reads your agent', !ctx.error, ctx.error ? clean(ctx.error, 200) : 'ok'],
       ['your agent is in the dog\'s space (the City\'s word)', sameSpace, mySpace ? (sameSpace ? (me ? `at ${me.x},${me.y}` : `the City says ${mySpace}; the feed does not list it, which is fine`) : `the City says ${mySpace}, the dog is in ${f.dog?.space ?? '?'}: move it with the City skill`) : 'the City did not say which space it is in'],
       ['map readable', !!grid, grid ? `${grid.w}x${grid.h}` : 'not found: the runner will aim without checking the tile is walkable'],
       ['lap readable', !!loop, loop ? `${loop.length} steps` : 'not found (the dog\'s published lap, next to the rules file): the runner will aim from the trail it has seen, which falls behind the dog (limits.md)']];
@@ -358,8 +366,8 @@ export async function run(argv = process.argv.slice(2)) {
   if (!opt.dryRun && !(opt.minutes > 0)) { console.error('say how long to tail: --minutes N (or --dry-run)'); return 2; }
 
   const guard = createGuard({ dir, runner: 'tail', city, log, dryRun: opt.dryRun, agentId, canSend: () => Date.now() < endAt && readPause(dir, Date.now(), 'tail')?.expired !== false });
-  let last = null, lastSeq = null, fails = 0, rest = 0, code = 0, go = true, endAt = Date.now() + 120_000, triedConnect = false;   // endAt: a dry run gets two minutes; a real run gets --minutes below
-  const trail = [], st = {};      // st: the dog's place and pace on its lap
+  let last = null, lastSeq = null, fails = 0, rest = 0, code = 0, go = true, endAt = Date.now() + 120_000, triedConnect = false, leaseRetry = false;   // endAt: a dry run gets two minutes; a real run gets --minutes below
+  const trail = [], st = {}; let lastTs = null;      // st: the dog's place and pace on its lap
   const forget = () => { trail.length = 0; for (const k of Object.keys(st)) delete st[k]; };
   for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => guard.requestStop('signal'));
   const nap = async (t) => {      // sleep in 1 s slices so a PAUSE-tail or Ctrl-C is seen quickly
@@ -382,17 +390,19 @@ export async function run(argv = process.argv.slice(2)) {
       cfg = loadConfig(cfgFile, cfg, log); logMax = cfg.logMaxMB ?? 5;
       const ps = await guard.pauseStep();
       if (ps === 'paused') { if (opt.dryRun) { console.error('dry run: PAUSE-tail is in place, so nothing was decided'); break; } await nap(5000); continue; }
-      if (ps === 'resume-failed') { await nap(cfg.tickSeconds * 1000); continue; }
-      if (ps === 'resumed') { forget(); last = null; lastSeq = null; }
+      if (ps === 'resume-failed') { triedConnect = true; await nap(cfg.tickSeconds * 1000); continue; }
+      if (ps === 'resumed') { forget(); last = null; lastSeq = null; lastTs = null; }
       // the first connect comes AFTER the pause check: a PAUSE-tail that is already there at start means the agent is never taken
       // and after a pause lifted with a failed reconnect, nothing is read or sent until it connects again
-      if (!opt.dryRun && !guard.connected) {
+      if (!opt.dryRun && (!guard.connected || leaseRetry)) {
         if (guard.stop) break;
-        const first = !triedConnect; triedConnect = true;
+        const first = !triedConnect, afterLease = leaseRetry; triedConnect = true; leaseRetry = false;
         if (!(await guard.connect())) {
           if (first) { console.error('connect failed; see log.jsonl'); code = 1; break; }
           if (guard.unclear) { guard.stop ||= 'unclear'; break; }
           if (guard.stop) break;
+          // our lease ran out and the ONE reconnect was not granted: as on a move, that is "something else has it". Stop; never keep knocking
+          if (afterLease) { guard.lose({ error: 'the reconnect after a lost lease was not granted' }); break; }
           log({ event: 'wait', why: 'not connected (the reconnect failed): trying again next tick, sending nothing' }); await nap(cfg.tickSeconds * 1000); continue;
         }
       }
@@ -400,18 +410,21 @@ export async function run(argv = process.argv.slice(2)) {
       if (feed.error) { log({ event: 'read_failed', read: 'city feed', error: feed.error }); if (opt.dryRun) { console.error(clean('dry run: nothing decided: ' + feed.error, 300)); code = 1; break; } await nap(cfg.tickSeconds * 1000); continue; }
       const fr = feedFreshness(feed, { maxAgeMs: maxAgeMs() });
       if (!fr.fresh) { log({ event: 'wait', why: `stale feed: ${fr.why}. Sending nothing` }); if (opt.dryRun) { console.error(clean('dry run: nothing decided: ' + `stale feed: ${fr.why}`, 300)); code = 1; break; } await nap(cfg.tickSeconds * 1000); continue; }
+      if (lastTs != null && feed.timestampMs <= lastTs) { log({ event: 'wait', why: 'the feed sent a snapshot no newer than the last one I used' }); await nap(cfg.tickSeconds * 1000); continue; }
+      lastTs = feed.timestampMs;
       if (feed.sequence !== '' && feed.sequence === lastSeq) { log({ event: 'wait', why: 'the feed has not changed since my last read' }); await nap(cfg.tickSeconds * 1000); continue; }
       lastSeq = feed.sequence;
       if (trail.length && dist(trail.at(-1), feed.dog) > JUMP_TILES) { forget(); log({ event: 'wait', why: 'the dog jumped far in one reading; starting its path again' }); }
       if (!trail.length || dist(trail.at(-1), feed.dog) > 0) { trail.push({ x: feed.dog.x, y: feed.dog.y }); if (trail.length > cfg.trailKeep) trail.shift(); }
-      const ctx = await city('context', agentId);
+      const ctx = await readCtx();
       trackDog(st, loop, feed);
       if (ctx.error) {
         log({ event: 'read_failed', read: 'context', error: ctx.error });
         if (opt.dryRun) { console.error(clean('dry run: nothing decided: ' + `the City's context: ${ctx.error}`, 300)); code = 1; break; } 
         // a read that says the agent is no longer ours is believed: stop on "taken", reconnect at the top of the next tick on "lease ran out"
         if (driverStatus.mod.isControlLost(ctx)) { guard.lose(ctx); break; }
-        if (driverStatus.mod.isLeaseLost(ctx) && guard.connected) { guard.connected = false; log({ event: 'lease_lost', error: ctx.error, on: 'context' }); }
+        // `connected` is left as it is, so the way out still sends its disconnect if this was only a passing error that reads like a lost lease
+        if (driverStatus.mod.isLeaseLost(ctx) && guard.connected && !leaseRetry) { leaseRetry = true; log({ event: 'lease_lost', error: ctx.error, on: 'context' }); }
         await nap(cfg.tickSeconds * 1000); continue;
       }
       const d = decide({ feed, agentId, ctx, trail, last, rules, grid, lead: cfg.leadTicks, aim: lapAim(st, loop, rules, { tickSeconds: cfg.tickSeconds }) });
@@ -425,7 +438,7 @@ export async function run(argv = process.argv.slice(2)) {
         const r = await guard.act(...d.act);
         if (r.skipped) continue;      // the guard refused the send (a stop, the time limit or a pause came up while reading); the loop head decides what is next
         const o = r.outcome || {}, result = r.error ? 'error' : o.status || 'unknown';
-        log(r.error ? { event: 'act', act: d.act, why: d.why, result, error: r.error } : { event: 'act', act: d.act, why: d.why, submitted: r.submitted === true, result, ...(o.reason ? { reason: o.reason } : {}) });
+        log(r.error ? { event: 'act', act: d.act, why: d.why, result, error: r.error } : { event: 'act', act: d.act, why: d.why, submitted: r.submitted === true, result: clean(result, 40), ...(o.reason ? { reason: clean(o.reason, 200) } : {}) });
         if (guard.stop) break;
         if (result === 'failed' || result === 'error') { if (++fails >= 3) { fails = 0; rest = 3; log({ event: 'backoff', ticks: 3 }); } } else { fails = 0; last = { target: d.target }; }
       }

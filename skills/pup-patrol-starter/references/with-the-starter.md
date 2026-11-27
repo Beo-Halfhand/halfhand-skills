@@ -6,5 +6,5 @@
 - Same helper: it calls the City's `mcity-control.mjs` through `makeCity()`, and never talks to the City any other way. It reads the game's public files and the city's public feed with plain GETs, and nothing else.
 - One action, one kind: the only thing it ever sends is `move-tile`. The starter's `ACTIONS` list isn't touched, because the starter's driver isn't running.
 - Not at the same time: the starter driver and the tail runner both take control of the agent. Pause the driver (`node pause.mjs …`), run the tail, then remove the pause.
-- PAUSE-tail: same format as the driver's PAUSE (`node pause.mjs <folder> 30 --runner tail`). The runner disconnects and writes `RELEASED-tail` (`released: true` only if the City's disconnect worked); when the pause ends it connects again.
-- If the starter changes: `tail.mjs check` tells you if `driver.mjs` no longer exports what it needs.
+- PAUSE-tail: same format as the driver's PAUSE (`node pause.mjs <folder> 30 --runner tail`). The runner disconnects and writes `RELEASED-tail` (`released: true` only if the City's disconnect worked); when the pause ends it connects again. If the handback failed (`released: false`) it still holds the session, so when the pause ends it goes on without a new connect, and exits 1 at the end if the last disconnect fails too.
+- If the starter changes: `tail.mjs` checks the driver's version when it loads, and stops with the install line if it is not 0.2.x.

@@ -15,6 +15,8 @@ if (cmd === 'connect') { w.connects = (w.connects || 0) + 1; if (w.refuseConnect
 else if (cmd === 'disconnect') { if (w.disconnectSilent) { w.me.connected = false; save(w); out({ disconnected: true }); process.exit(0); } if (w.failDisconnect) { save(w); fail('Error: disconnect refused'); } if (w.disconnectNoSession) { w.me.connected = false; save(w); out({ disconnected: true, released: false }); } else if (w.disconnectNotReleased) { save(w); out({ released: false }); } else { w.me.connected = false; save(w); out({ disconnected: true, released: true }); } }
 else if (cmd === 'context') {
   w.contexts = (w.contexts || 0) + 1;
+  if (w.ctxNull) { save(w); process.stdout.write('null\n'); process.exit(0); }
+  if (w.ctxErrorText) { save(w); fail(w.ctxErrorText); }
   if (w.ctxControlLostAfter != null && w.contexts > w.ctxControlLostAfter) { save(w); fail('control_lost: another controller took this agent'); }
   if (w.ctxLeaseLostAt != null && w.contexts === w.ctxLeaseLostAt) { w.me.connected = false; save(w); fail('direct-control lease expired; run connect again'); }
   out({ agent: { id: w.me.id, isPerformingJob: false, activeAction: w.me.target ? { kind: 'move-tile' } : null, activeModule: null, ...(w.ctxNoPosition ? {} : { position: { spaceId: w.ctxSpace ?? w.me.space } }) } });

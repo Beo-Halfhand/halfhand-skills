@@ -18,7 +18,7 @@ Not in a live run. In a replay: the starter's own aiming code was dropped into t
 - It was in the run every time (8 of 8).
 - It was caught every time, 80 to 134 seconds in, at the first turnaround.
 - That placed it between 2nd and 5th of the 7 to 13 agents in each run, because most agents in those runs were caught or lost too.
-- With a feed 5 seconds old it was still in 7 of 8.
+- With a feed 5 seconds old, or a tick of 10 seconds, it was still in all 8.
 - Without the lap file (aiming from the trail it has seen, as versions before 0.2.3 did) it was never in a run: it settled further behind the dog than the rules allow.
 
 A replay is a model. It assumes your agent walks as fast as the dog and that the City takes the shortest path; a live run may differ. Check your own run on the game's page.
@@ -26,7 +26,7 @@ A replay is a model. It assumes your agent walks as fast as the dog and that the
 ## Where it can be wrong
 
 - It's a copy. The feed shows the dog at one moment; by the time your agent acts the dog has moved. The runner allows for the age of the reading and one tick; the game's judge reads every tick (see the-game.md).
-- The pace is a guess. It comes from the last two readings. A dog that stops, or a reading that arrives out of order, makes the next aim wrong for a tick.
+- The pace is a guess. It comes from the feed's timestamps and is trusted once two readings in a row agree. For the first ticks of a run, after a pause, when the dog stops, or when a reading is so old that the aim would be far ahead, the lap gives no aim and the runner aims from the trail for that tick, which falls behind.
 - The lap can change. It is one recorded lap. If the dog's path changes and the file doesn't, the runner follows the old one; a dog reading that is not on the lap falls back to the trail for that tick. With no lap file at all, `check` says so and the runner aims from the trail, which falls behind.
 - The snapshot is large and each read costs bandwidth. It reads once per tick. A snapshot older than `maxFeedAgeSeconds` (its own `timestamp` against your clock) is not acted on, so keep your computer's clock right.
 - The rules change by season. The runner rereads the file at the start of each run only. A run that straddles a change keeps the old numbers; `rules` shows what it read.
@@ -37,7 +37,8 @@ A replay is a model. It assumes your agent walks as fast as the dog and that the
 
 ## Tested
 
-- Against an invented game and an invented City helper, with no network: `scripts/selftest.mjs`, including a pause of its own, a failed handback, a crash and SIGTERM, lost control (on a move and on a read), an agent the feed leaves out, a stale feed, bad coordinates, rules, laps and numbers, a missing dependency, a dead feed or rules file, a missing lap, an agent in the wrong space, a different rules file giving a different spot, hostile text in the feed and the rules file, and `--dry-run` sending nothing.
+- Against an invented game and an invented City helper, with no network: `scripts/selftest.mjs`, including a pause of its own, a failed handback, a crash and SIGTERM, lost control (on a move and on a read), a lease that ran out and was not given back, a helper that answers nonsense, an agent the feed leaves out, a stale feed, bad coordinates, rules, laps and numbers, a missing dependency, a dead feed or rules file, a missing lap, an agent in the wrong space, a different rules file giving a different spot, hostile text in the feed and the rules file, and `--dry-run` sending nothing.
+- A run whose feed keeps time with its world, where the moves come from the lap.
 - A follower on a clock the test controls, at the dog's own speed with a late feed: with the lap it stays inside the lost distance; from the trail alone it doesn't.
 - Read only against the game's real public files and the city's real public feed: the field shapes in [the-game.md](the-game.md).
 - In replays of recorded runs, as above.

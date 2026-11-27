@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { parseFeed, parseRules, parseGrid, parseLap, locate, trackDog, lapAim, readLap, clean, dist, MAX_TICKS, pointBehind, nearestWalkable, decide, loadConfig, readRules, readGrid, readFeed, MAX_BODY_CHARS, ACTIONS, driverStatus, feedFreshness, VERSION, REQUIRES } from './tail.mjs';
+import { parseFeed, parseRules, parseGrid, parseLap, locate, trackDog, lapAim, readLap, clean, dist, MAX_TICKS, MAX_AHEAD_STEPS, pointBehind, nearestWalkable, decide, loadConfig, readRules, readGrid, readFeed, MAX_BODY_CHARS, ACTIONS, driverStatus, feedFreshness, VERSION, REQUIRES } from './tail.mjs';
 import { serve } from './fake-game.mjs';
 import { fresh, load, save, RULES, GRID, LAP } from './fake-world.mjs';
 process.env.CITY_STARTER_TEST = '1';   // lets the children take the test-only flags (--fast, --crash-after)
@@ -239,7 +239,7 @@ const setupFull = (name, cfg) => { const d = setup(name, cfg); fs.copyFileSync(p
 { mk({ loseControlOn: 'move-tile' }); dir = setup('lost'); r = await GO(dir, RUN);
   ok(r.code === 1 && nConnects() === 1 && nMoves() === 1 && !calls().includes('disconnect') && evs(dir).includes('control_lost') && /something else has this agent/.test(r.err), '4 control_lost: it stops, says so, and does NOT reconnect, retry or disconnect (the old runner reconnected and retried)', calls().join(','));
   mk({ expireOn: 'move-tile' }); dir = setup('lease'); r = await GO(dir, RUN);
-  ok(r.code === 0 && nConnects() === 2 && nMoves() >= 2 && evs(dir).includes('lease_lost'), '4 control_lost: our own lease expiring still gets one reconnect and the chase goes on');
+  ok(r.code === 0 && nConnects() === 2 && nMoves() >= 2 && evs(dir).includes('lease_lost'), '4 control_lost: our own lease expiring still gets one reconnect and the tail goes on');
   mk({ expireOn: 'move-tile', refuseConnectAfter: 1 }); dir = setup('lease2'); r = await GO(dir, RUN);
   ok(r.code === 1 && nConnects() === 2 && !calls().includes('disconnect') && evs(dir).includes('control_lost'), '4 control_lost: a refused reconnect is treated as control lost: stop, no third try'); }
 
@@ -361,10 +361,24 @@ const setupFull = (name, cfg) => { const d = setup(name, cfg); fs.copyFileSync(p
   trackDog(st, loop, { dog: { x: 10, y: 8 }, timestampMs: 1_000_000 }); ok(st.idx === 2 && st.pace == null, 'one reading gives a place and no pace yet');
   eq(lapAim(st, loop, rules, { now: 1_000_000, tickSeconds: 6 }), null, 'no pace yet: no aim from the lap');
   trackDog(st, loop, { dog: { x: 22, y: 8 }, timestampMs: 1_006_000 }); ok(st.idx === 14 && st.pace === 2, 'two readings give the pace in steps a second');
-  eq(lapAim(st, loop, rules, { now: 1_006_000, tickSeconds: 6 }), { x: 28, y: 8 }, 'the aim is the ideal distance behind where the dog will be one tick from now');
-  eq(lapAim(st, loop, rules, { now: 1_009_000, tickSeconds: 6 }), { x: 34, y: 8 }, 'an older reading aims further on: the delay is counted');
-  eq(lapAim(st, loop, { ...rules, idealDistance: 3 }, { now: 1_006_000, tickSeconds: 6 }), { x: 31, y: 8 }, 'a different ideal distance in the rules moves the aim');
-  trackDog(st, loop, { dog: { x: 30, y: 25 }, timestampMs: 1_012_000 }); ok(st.idx == null && st.pace == null && lapAim(st, loop, rules, { tickSeconds: 6 }) === null, 'a dog reading off the lap forgets the place and the pace');
+  eq(lapAim(st, loop, rules, { now: 1_006_000, tickSeconds: 6 }), null, 'one pace is not trusted yet: still no aim from the lap');
+  trackDog(st, loop, { dog: { x: 22, y: 8 }, timestampMs: 1_005_000 }); ok(st.idx === 14 && st.at === 1_006_000, 'outside review L8: a snapshot older than the last one used changes nothing');
+  trackDog(st, loop, { dog: { x: 34, y: 8 }, timestampMs: 1_012_000 }); ok(st.idx === 26 && st.pace === 2 && st.steady === true, 'two paces in a row that agree: the pace is settled');
+  eq(lapAim(st, loop, rules, { now: 1_012_000, tickSeconds: 6 }), { x: 40, y: 8 }, 'the aim is the ideal distance behind where the dog will be one tick from now');
+  eq(lapAim(st, loop, rules, { now: 1_015_000, tickSeconds: 6 }), { x: 44, y: 8 }, 'an older reading aims further on (here round the corner, so the spot is further along the street): the delay is counted');
+  eq(lapAim(st, loop, { ...rules, idealDistance: 3 }, { now: 1_012_000, tickSeconds: 6 }), { x: 43, y: 8 }, 'a different ideal distance in the rules moves the aim');
+  eq(lapAim(st, loop, rules, { now: 1_012_000 + 30_000, tickSeconds: 6 }), null, `outside review M1: a reading 30 s old would put the aim more than ${MAX_AHEAD_STEPS} steps ahead, so the lap gives no aim`);
+  { // outside review M1, scenario A: the runner starts while the dog is on its way back out of a street the lap passes twice
+    const inOut = parseLap({ lap: [[0, 0], [50, 0], [50, 30], [50, 0], [90, 0], [90, 40], [45, 40], [0, 40]] }), s2 = {};
+    trackDog(s2, inOut, { dog: { x: 50, y: 20 }, timestampMs: 2_000_000 });     // placed on the way IN (the first match); it is really on the way out
+    trackDog(s2, inOut, { dog: { x: 50, y: 8 }, timestampMs: 2_006_000 });      // can only be the way out: reads as a pace far above the real one
+    ok(s2.pace > 4 && lapAim(s2, inOut, rules, { now: 2_006_000, tickSeconds: 6 }) === null, `outside review M1: a pace from a wrongly placed first reading (${s2.pace?.toFixed(1)} steps a second, really 2) gives NO aim`);
+    trackDog(s2, inOut, { dog: { x: 54, y: 0 }, timestampMs: 2_012_000 });
+    ok(lapAim(s2, inOut, rules, { now: 2_012_000, tickSeconds: 6 }) === null, 'outside review M1: and none on the next tick either, while the two paces disagree');
+    trackDog(s2, inOut, { dog: { x: 66, y: 0 }, timestampMs: 2_018_000 });
+    const a = lapAim(s2, inOut, rules, { now: 2_018_000, tickSeconds: 6 });
+    ok(a && a.y === 0 && a.x > 66 && a.x <= 66 + MAX_AHEAD_STEPS, `outside review M1: once two paces agree the aim is back, on the dog's street and within the limit (${JSON.stringify(a)})`); }
+  trackDog(st, loop, { dog: { x: 30, y: 25 }, timestampMs: 1_018_000 }); ok(st.idx == null && st.pace == null && lapAim(st, loop, rules, { tickSeconds: 6 }) === null, 'a dog reading off the lap forgets the place and the pace');
   trackDog(st, loop, { dog: { x: 10, y: 8 }, timestampMs: null }); ok(st.idx == null, 'a feed with no timestamp gives no place');
   const d1 = decide({ feed: feedOf(), agentId: 'a1', ctx: { agent: {} }, trail: tr, last: null, rules, grid, aim: { x: 10, y: 16 } });
   eq(d1.act, ['move-tile', 10, 16], 'decide walks to the lap aim when there is one');
@@ -383,7 +397,7 @@ const setupFull = (name, cfg) => { const d = setup(name, cfg); fs.copyFileSync(p
       pending = pending.filter((p) => { if (p.at <= t) { target = p.target; return false; } return true; });
       if (target) { if (me.x !== target.x) me.x += Math.sign(target.x - me.x); else if (me.y !== target.y) me.y += Math.sign(target.y - me.y); if (me.x === target.x && me.y === target.y) target = null; }
       hist.push({ dog, me: { ...me } });
-      if (k >= 5 && k % 12 === 5) {
+      if (k >= 5 && k % 12 === 5) {   // every 6 s
         const seen = hist[k - 5], feed = { dog: { ...seen.dog, space: 'central' }, agents: [{ id: 'a1', ...seen.me, space: 'central' }], sequence: String(k), timestampMs: 5_000_000 + t - 2500 };
         if (!trail.length || dist(trail.at(-1), feed.dog) > 0) { trail.push({ x: feed.dog.x, y: feed.dog.y }); if (trail.length > 8) trail.shift(); }
         if (useLap) trackDog(st, loop, feed);
@@ -448,9 +462,24 @@ ok(decide({ feed: feedOf(), agentId: 'a1', ctx: { agent: {} }, trail: tr, last: 
 { const env = { ...process.env }; delete env.CITY_STARTER_TEST;
   const r = await exec(process.execPath, [path.join(here, 'tail.mjs'), '--fast', '--version'], { env }).then(() => ({ code: 0 }), (e) => ({ code: e.code, err: e.stderr }));
   ok(r.code === 2 && /self-test only/.test(r.err), '--fast is refused without CITY_STARTER_TEST=1'); }
+// outside review M2: the lap aim inside the real loop. The fake feed's time moves with its world here, so the pace can be measured
+{ mk({ stepClock: true }); const dir = setupFull('lap-loop', { maxFeedAgeSeconds: 3600 }); const r = await GO(dir, ['--minutes', '0.1', '--fast']);
+  const acts = logOf(dir).filter((l) => l.event === 'act');
+  ok(r.code === 0 && acts.some((l) => /the dog's lap/.test(l.why)), `outside review M2: in a real run the moves come from the lap (${acts.filter((l) => /the dog's lap/.test(l.why)).length} of ${acts.length})`);
+  ok(acts.length > 2 && !/the dog's lap/.test(acts[0].why), 'and the first move, before the pace has settled, comes from the trail'); }
+// outside review L1: a lease that ran out on a read gets ONE reconnect; if that is not granted the tail stops, it does not keep knocking
+{ mk({ ctxLeaseLostAt: 3, connectFailAfter: 1 }); const dir = setupFull('ctx-lease-fail'); const r = await GO(dir, ['--minutes', '0.2', '--fast']);
+  ok(r.code === 1 && evs(dir).includes('control_lost') && nConnects() === 2 && !logOf(dir).some((l) => l.event === 'wait' && /not connected/.test(l.why)), `outside review L1: lease lost on a read, reconnect refused: stops as control lost with exit 1 after ONE try (connects ${nConnects()}, exit ${r.code})`); }
+// outside review L3, L4, L7: the helper's own words are cleaned, and an answer that is not an object is an error, not a crash
+{ ok(!/[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/.test(clean('Rex\u202e\u2066\u200b evil\ufeff')), 'outside review L4: clean() also strips zero-width and text-direction characters');
+  mk({ ctxErrorText: 'boom \u001b[2J\u0007 ' + 'z'.repeat(400) }); let dir = setup('ctx-esc'); let r = await tail(dir, ['check']);
+  ok(r.code === 1 && !/[\u001b\u0007]/.test(r.out) && r.out.length < 1500, 'outside review L3: check prints the helper\'s error cleaned and cut');
+  mk({ ctxNull: true }); dir = setup('ctx-null'); r = await tail(dir, ['check']);
+  ok(r.code === 1 && /not an object/.test(r.out) && !/TypeError/.test(r.err), 'outside review L7: a helper that answers null fails check with a reason, not a stack trace', r.err.slice(0, 200));
+  r = await GO(dir, ['--minutes', '0.05', '--fast']); ok(r.code === 0 && !evs(dir).includes('crashed') && logOf(dir).some((l) => l.event === 'read_failed' && /not an object/.test(l.error)), `outside review L7: and a run logs it and goes on reading (exit ${r.code})`); }
 // M8 of the 2026-11-20 outside audit: every loop has a limit that is a number
 { const code = fs.readFileSync(path.join(here, 'tail.mjs'), 'utf8').replace(/\/\/.*$/gm, '').replace(/'(?:[^'\\\n]|\\.)*'/g, "''");
-  ok(!/\bInfinity\b/.test(code) && Number.isInteger(MAX_TICKS) && MAX_TICKS > 0, 'M8: no loop in tail.mjs is bounded by Infinity (a tick limit and an end time, both numbers)'); }
+  ok(!/\bInfinity\b/.test(code) && Number.isInteger(MAX_TICKS) && MAX_TICKS > 0, 'M8: the run loop in tail.mjs has a tick limit and an end time, both numbers, and the word Infinity is nowhere in the code'); }
 const src = fs.readFileSync(path.join(here, 'tail.mjs'), 'utf8').replace(/\/\/.*$/gm, '');
 ok(!/\b(12|19|62|27|33|110|99|94|1\.8|0\.1)\b/.test(src), 'tail.mjs holds none of the game\'s published numbers');
 server.close();

@@ -368,9 +368,19 @@ const setupFull = (name, cfg) => { const d = setup(name, cfg); fs.copyFileSync(p
   const o = JSON.parse(r.out);
   ok(r.code === 0 && [o.phase, o.mode, o.raceId].every((v) => typeof v === 'string' && v.length <= 60 && !/[\u0000-\u001f\u007f-\u009f]/.test(v)), 'M9: `next` prints the feed\'s phase, mode and race id cleaned and cut', r.out.slice(0, 200));
   for (const doc of ['SKILL.md', 'README.md']) ok(/never (as )?instructions/i.test(fs.readFileSync(path.join(here, '..', doc), 'utf8')), `M9: ${doc} says outside text is data, never instructions`); }
+// outside review of 0.2.3: one reconnect after a lease lost on a read (L1, L2); the helper's words cleaned (L3, L4); a null answer is an error (L7)
+{ mk({ ctxLeaseLostAt: 3, connectFailAfter: 1 }); const dir = setupFull('ctx-lease-fail'); const r = await GO(dir, ['--minutes', '0.2', '--fast']);
+  const nc = calls().filter((c) => c === 'connect').length;
+  ok(r.code === 1 && evs(dir).includes('control_lost') && nc === 2 && !logOf(dir).some((l) => l.event === 'wait' && /not connected/.test(l.why)), `0.2.3 review L1: lease lost on a read, reconnect refused: stops as control lost with exit 1 after ONE try (connects ${nc}, exit ${r.code})`); }
+{ ok(!/[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/.test(clean('Rex\u202e\u2066\u200b evil\ufeff')), '0.2.3 review L4: clean() also strips zero-width and text-direction characters');
+  mk({ ctxErrorText: 'boom \u001b[2J\u0007 ' + 'z'.repeat(400) }); let dir = setup('ctx-esc'); let r = await GO(dir, ['check']);
+  ok(r.code === 1 && !/[\u001b\u0007]/.test(r.out) && r.out.length < 1500, '0.2.3 review L3: check prints the helper\'s error cleaned and cut');
+  mk({ ctxNull: true }); dir = setup('ctx-null'); r = await GO(dir, ['check']);
+  ok(r.code === 1 && /not an object/.test(r.out) && !/TypeError/.test(r.err), '0.2.3 review L7: a helper that answers null fails check with a reason, not a stack trace', r.err.slice(0, 200));
+  r = await GO(dir, ['--minutes', '0.05', '--fast']); ok(r.code === 0 && !evs(dir).includes('crashed') && logOf(dir).some((l) => l.event === 'read_failed' && /not an object/.test(l.error)), `0.2.3 review L7: and a run logs it and goes on reading (exit ${r.code})`); }
 // M8: every loop has a limit that is a number
 { const code = fs.readFileSync(path.join(here, 'chase.mjs'), 'utf8').replace(/\/\/.*$/gm, '').replace(/'(?:[^'\\\n]|\\.)*'/g, "''");
-  ok(!/\bInfinity\b/.test(code) && Number.isInteger(MAX_TICKS) && MAX_TICKS > 0, 'M8: no loop in chase.mjs is bounded by Infinity (a tick limit and an end time, both numbers)'); }
+  ok(!/\bInfinity\b/.test(code) && Number.isInteger(MAX_TICKS) && MAX_TICKS > 0, 'M8: the run loop in chase.mjs has a tick limit and an end time, both numbers, and the word Infinity is nowhere in the code'); }
 // 0.9.0 review, L1: a read that says the agent was taken is believed: stop, exit 1, no reconnect
 { mk({ ctxControlLostAfter: 2 }); const dir = setupFull('ctx-lost'); const r = await GO(dir, ['--minutes', '0.2', '--fast']);
   ok(r.code === 1 && evs(dir).includes('control_lost') && calls().filter((c) => c === 'connect').length === 1 && /something else has this agent/.test(r.err), `0.9.0 L1: control lost on a read stops the chase with exit 1 and no reconnect (exit ${r.code})`); }
