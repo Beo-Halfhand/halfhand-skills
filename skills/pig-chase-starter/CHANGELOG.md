@@ -6,8 +6,8 @@
 
 - Outside text is data (audit M9). SKILL.md tells the agent so. The runner drops agent names from the feed, and `next` cleans and cuts the feed's `phase`, `mode` and race id before printing them.
 - Every loop has a number for a limit (audit M8): a tick limit and an end time, no `Infinity`.
-- A read that says the agent was taken stops the run (exit 1, no reconnect); a lease that ran out on a read gets one reconnect at the next tick, and if that is not granted the run stops as control lost (review L1).
-- From an outside review of this release: the helper's own error text and the City's `reason` are cleaned before they are printed or logged; a helper answer that is not an object is an error, not a crash; the unused copy of the practice board (names included) is no longer kept. Before, both were logged and the run went on to the end of `--minutes` sending nothing, and exited 0.
+- A read that says the agent was taken stops the run (exit 1, no reconnect); a lease that ran out on a read gets one reconnect at the next tick, and if that is not granted the run stops as control lost (review L1). Before, both were logged and the run went on to the end of `--minutes` sending nothing, and exited 0.
+- From an outside review of this release: the helper's own error text is cleaned before `check` prints it, and the City's `reason` before it is logged (the `error` in a `read_failed` or failed `act` log line is still the helper's own text, cut but not cleaned); a helper answer that is not an object is an error, not a crash; the unused copy of the practice board (names included) is no longer kept.
 - limits.md says what a replay in three recorded races measured: the starter trails too far to finish a race. It said before that it would finish behind the leaders.
 
 ## 0.2.2 (2026-11-24, first public release, in halfhand-skills 0.9.0)

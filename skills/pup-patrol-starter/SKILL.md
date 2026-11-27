@@ -41,9 +41,9 @@ Edit `tail.json`: `skillDir` (full path to the City's skill folder) and `agentId
 | `rulesUrl` | the game's rules file (default `https://tail.kwigbo.com/rules.json`). `PUP_RULES_URL` overrides it. The map file named in `map.grid` is read relative to this address |
 | `lapUrl` | the dog's lap file (default `dog-lap.json`, read relative to `rulesUrl` and only from the same host). `PUP_LAP_URL` overrides it. With no readable lap the runner still runs, aiming from the trail it has seen, and says so (limits.md says what that costs) |
 | `feedUrl` | the city's public feed (default is the city's spectator snapshot for Central). `PUP_FEED_URL` overrides it |
-| `tickSeconds` | seconds between reads and moves (a real number, 5 to 3600) |
+| `tickSeconds` | seconds between reads and moves (a real number, 5 to 3600). The lap aim only reaches a limited way ahead of the dog: with a long tick, or an old feed, it is dropped and the runner aims from the trail instead (the `act` line then says "path", not "lap"; limits.md) |
 | `trailKeep` | how many of the dog's recent tiles to remember (a whole number, 3 to 100) |
-| `leadTicks` | used on any tick the lap gives no aim (no lap file, the first ticks of a run, a dog reading off the lap): how far past the dog's newest tile to aim, in its own last steps (0 to 20; 0 aims at the dog) |
+| `leadTicks` | used on any tick the lap gives no aim (no lap file, the first ticks of a run, a dog reading off the lap): how far past the dog's newest tile to aim, in its own last steps (0 to 20; 0 aims behind where the dog is now) |
 | `maxFeedAgeSeconds` | the city feed's snapshot must be younger than this (10 to 3600, default 120; our safety limit, not the game's). An older or cached one sends nothing and the log says `stale feed` |
 | `allowNoMap` | `false` by default: with no readable map (none named, another host, unreadable) the runner stops before connecting, because it can't check a target is walkable. `true` accepts aiming without it |
 | `logMaxMB` | `log.jsonl` rotates at this size (default 5; keeps `log.jsonl.1` to `.3`) |
