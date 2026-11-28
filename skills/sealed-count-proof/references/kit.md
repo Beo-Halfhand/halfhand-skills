@@ -7,7 +7,7 @@ cd kit
 npm ci --ignore-scripts         # compact-runtime 0.21.0 and zkir-v3 3.2.1, from the lockfile, for Compact 0.36.1 output
 npm run compile:example         # compact compile +0.36.1 --skip-zk, for both examples (tally and goal)
 npm test                        # 73 tests (32 for tally, 41 for goal), about 8 s
-npm run sweep:example           # 29 mutants for tally, then 99 for goal: 6 to 15 min in all
+npm run sweep:example           # 29 mutants for tally, then 99 for goal: about 20 min in all on a busy machine (measured 19 and 26), less on an idle one
 ```
 
 Needs Node 22+ and the Compact compiler 0.36.1 installed (`compact update 0.36.1 --no-set-default` leaves your default compiler alone; the scripts ask for `+0.36.1` by name). No network after the install, no keys, no proof server.

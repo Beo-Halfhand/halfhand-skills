@@ -58,7 +58,7 @@ The kit: checked on 28 November 2026 with Compact 0.36.1, compact-runtime 0.21.0
 | `run-dice-tests.mjs <folder>` (fresh clone at `e5ce2d1`) | `tests: 72 passed, 0 failed, 0 skipped, of 72` | install 2 s, compile 13 s, tests 9 s |
 | `run-dice-tests.mjs <folder> --mutants` | the above, then `99 mutants · 99 caught · 0 alive · 0 didn't apply` | sweep about 11 min |
 | kit: `npm run compile:example && npm test` | 73 of 73 (tally 32, goal 41) | about 8 s after the compile |
-| kit: `npm run sweep:example` | tally: `29 mutants · 28 caught · 1 equivalent · 0 alive · 0 didn't apply`, `PASS`; then goal: `99 mutants · 98 caught · 1 equivalent · 0 alive · 0 didn't apply`, `PASS` | about 1 min, then 5 to 14 min |
+| kit: `npm run sweep:example` | tally: `29 mutants · 28 caught · 1 equivalent · 0 alive · 0 didn't apply`, `PASS`; then goal: `99 mutants · 98 caught · 1 equivalent · 0 alive · 0 didn't apply`, `PASS` | about 1.5 min, then 19 min (26 in a Linux container), both on a machine busy with other jobs; not timed on an idle one |
 
 The equivalent mutant in the goal sweep is `an opening for an unsealed slot may be used`: an unsealed slot reads as zero bytes, which no opening hashes to, so the seal check alone refuses it. Two more were marked equivalent at first and the sweep caught them, because a test names the message it expects; the marks were wrong and came off.
 
