@@ -11,7 +11,9 @@
 //   finish      anyone: once every slot has answered, or the window has closed
 //
 // Simplified on purpose. A real contract also names each slot's holder when the round opens (so nobody can take a slot first), keys
-// everything by round, and decides what silence means. hall-cage's dice-proof.compact shows all of that.
+// everything by round, and decides what silence means. hall-cage's dice-proof.compact shows all of that. Because slots here are
+// open to anyone and sealing comes before the first proven step, a starting state with seals planted in it can't be told from
+// honest ones: read a deployment's state before you seal in it.
 
 pragma language_version 0.28;
 
@@ -52,9 +54,16 @@ export pure circuit countOf(values: Vector<5, Uint<8>>, t: Uint<8>): Uint<8> {
   return fold((n, v) => (n + (v == t ? 1 : 0)) as Uint<8>, 0 as Uint<8>, values);
 }
 
+// The bounds on a deployment. The chain does not run the constructor (a deployment carries its starting state, with no proof of
+// how it was made), so the constructor's use of this only stops an honest deployer's mistakes. `ask` runs it again on what is
+// really on the ledger, inside a proof, before any count can be proven.
+export pure circuit checkSetup(answer: Uint<64>, slack: Uint<64>): [] {
+  assert(slack >= 30 && slack <= 300, "the clock slack must be 30 s to 5 min");
+  assert(answer >= 120 && answer <= 3600, "the answer window must be 2 min to 1 h");
+}
+
 constructor(askerId: Bytes<32>, answer: Uint<64>, slack: Uint<64>) {
-  assert(disclose(slack) >= 30 && disclose(slack) <= 300, "the clock slack must be 30 s to 5 min");
-  assert(disclose(answer) >= 120 && disclose(answer) <= 3600, "the answer window must be 2 min to 1 h");
+  checkSetup(disclose(answer), disclose(slack));
   asker = disclose(askerId);
   answerSecs = disclose(answer);
   clockSlack = disclose(slack);
@@ -84,6 +93,8 @@ export circuit ask(t: Uint<8>, now: Uint<64>): [] {
   const n = checkedNow(now);
   assert(phase == Phase.sealing, "the question has already been asked");
   assert(sealedCount.read() >= 1, "nothing is sealed");
+  checkSetup(answerSecs, clockSlack);
+  assert(total.read() == 0 && answeredCount.read() == 0, "the deployment starts with answers in it");
   phase = Phase.asked;
   target = disclose(t);
   // The slack is added so a back-dated `now` can't eat into the window.

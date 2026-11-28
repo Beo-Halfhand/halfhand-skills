@@ -4,6 +4,10 @@ What changed in each release of the `halfhand` plugin and its skills. Versions f
 
 ## Unreleased
 
+### Added
+
+- **sealed-count-proof**: a second kind of proof, a sum against a goal. `example/goal.compact` in the kit: four members each seal one amount, with a proof that it is no more than a cap; a named auditor is handed the openings off chain and proves `met` (some of the sealed amounts reach the goal) or `notMet` (all of them fall short); silence ends the round `unproven`. One bit goes public, and which slots a `met` proof used stays private. The goal must be more than the cap and no more than three times it, and `met` needs enough sealers, so neither result says anything about one member's amount. 38 tests at the three levels and a 73-mutant sweep. An outside security review found no false `met` or `notMet`; its findings (what `met` gave away with three sealers, bounds that only the constructor checked, four gaps in the tests) are fixed. `references/goal.md` says who sees what, what each result means and what it gives away. Simulator and circuit checker only; not run on a chain.
+
 ### Changed
 
 - **sealed-count-proof** and **capped-cage** run on the current stack again. The kit and the race harness are ported to the Compact compiler 0.36.1 with compact-runtime 0.21.0 (and zkir-v3 3.2.1 for the kit's circuit checker). Both now stand on one shared file, `sim.mjs`, the simulated chain, shipped byte for byte in each skill; the repo's check fails if the two differ. The "does not run on the current stack" lines are gone.
@@ -11,8 +15,9 @@ What changed in each release of the `halfhand` plugin and its skills. Versions f
   - Replaying a transaction (`land`) now declares no deleted bytes. The runtime treats that number as a floor, and the old large value made every replay fail.
   - The kit runs each circuit check in a thread of its own and says whether the checker refused a transaction or stopped on it. zkir-v3 stops dead on a transaction that doesn't have the circuit's shape, where zkir-v2 answered no.
   - `npm test` names the test files, so it works on Node 22 as well as newer.
+  - Both examples check their deployment's bounds again in a proven circuit (`ask` in tally, `start` in goal). A deployment carries its starting state with no proof of the constructor, so constructor asserts alone bind only an honest deployer. The skill's step 6 said otherwise and is corrected.
   - hall-cage at the pinned commit is still an 0.31.1 build, and its runners still need that compiler.
-- Both have a lockfile, and CI runs both (the kit with its mutant sweep) on a compiler fetched at a fixed version and checked against a sha256 (`tools/ci-compact.sh`).
+- Both have a lockfile, and CI runs both (the kit with its mutant sweeps) on a compiler fetched at a fixed version and checked against a sha256 (`tools/ci-compact.sh`).
 
 ## 0.10.0 (2026-11-28)
 

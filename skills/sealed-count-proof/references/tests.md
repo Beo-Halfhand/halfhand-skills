@@ -43,7 +43,7 @@ hall-cage's level-2 and level-3 tests, at [T L987–L1120](https://github.com/Be
 | **Privacy scan** | Serialize the public part of what was built (inputs, outputs, public transcript) and the ledger, and search for the secret's hex. Then search the **private** part and require the secret there, so a scan that finds nothing anywhere fails | `a shut cup: its seed appears nowhere public` ([T L875](https://github.com/Beo-Halfhand/hall-cage/blob/e5ce2d1f2a657cb00fce8e9a8828a5e5f3a4d614/test/dice-proof.test.mjs#L875)) | `a hand stays private` |
 | **Plain-JavaScript mirror** | The hashes and counting rewritten with `node:crypto` only, compared with the pure circuits on random inputs, bit for bit. Clients and pages can then compute seals without Midnight code, and test vectors stay honest | `plain JavaScript matches the circuits, bit for bit` (T L840), `the vectors the Worker tests against are current` (T L855) | `plain JavaScript matches the circuits, bit for bit` |
 | **Stale builds** | Build a transaction, change the state, then land it with `land()`: the chain replays its public transcript against the state of the moment | `a stale build can't land` (T L922), `the same-block case` (T L898) | `same block: ... all land, in any order`, `an answer built in time but landing after the window`, `two finishes built at once`, `why Counters` |
-| **Mutant sweep** | Change one rule at a time, recompile, run every test against it; each mutant must make a test fail | `scripts/dice-mutants.mjs`: 99 mutants | `mutants.mjs` + `example/mutations.json`: 24 mutants |
+| **Mutant sweep** | Change one rule at a time, recompile, run every test against it; each mutant must make a test fail | `scripts/dice-mutants.mjs`: 99 mutants | `mutants.mjs` + `example/tally-mutations.json`: 29 mutants (and `goal-mutations.json`: 73) |
 
 The scan can only look for things that are unlikely to appear by chance: a 32-byte nonce or seed, not a small value like a die. Small values are hidden by the nonce in the seal, not by the scan.
 
@@ -57,10 +57,12 @@ The kit: checked on 28 November 2026 with Compact 0.36.1, compact-runtime 0.21.0
 |---|---|---|
 | `run-dice-tests.mjs <folder>` (fresh clone at `e5ce2d1`) | `tests: 72 passed, 0 failed, 0 skipped, of 72` | install 2 s, compile 13 s, tests 9 s |
 | `run-dice-tests.mjs <folder> --mutants` | the above, then `99 mutants · 99 caught · 0 alive · 0 didn't apply` | sweep about 11 min |
-| kit: `npm run compile:example && npm test` | 30 of 30 | about 3 s after the compile |
-| kit: `npm run sweep:example` | `24 mutants · 23 caught · 1 equivalent · 0 alive · 0 didn't apply`, `PASS` | about 50 s |
+| kit: `npm run compile:example && npm test` | 70 of 70 (tally 32, goal 38) | about 6 s after the compile |
+| kit: `npm run sweep:example` | tally: `29 mutants · 28 caught · 1 equivalent · 0 alive · 0 didn't apply`, `PASS`; then goal: `73 mutants · 72 caught · 1 equivalent · 0 alive · 0 didn't apply`, `PASS` | about 1 min, then 4 to 8 min |
 
-The one equivalent mutant in the kit is `answer before the question`: `answerBy` is 0 until the question is asked, so the window check already refuses an early answer. The first run of the sweep also found a real hole: no test checked that a sealed slot can't be sealed again, which would let anyone overwrite another's seal. The test `a sealed slot can't be sealed again, by anyone` was added, and the sweep now catches it. That is what the sweep is for.
+The equivalent mutant in the goal sweep is `an opening for an unsealed slot may be used`: an unsealed slot reads as zero bytes, which no opening hashes to, so the seal check alone refuses it. Two more were marked equivalent at first and the sweep caught them, because a test names the message it expects; the marks were wrong and came off.
+
+The one equivalent mutant in the tally sweep is `answer before the question`: `answerBy` is 0 until the question is asked, so the window check already refuses an early answer. The first run of the sweep also found a real hole: no test checked that a sealed slot can't be sealed again, which would let anyone overwrite another's seal. The test `a sealed slot can't be sealed again, by anyone` was added, and the sweep now catches it. That is what the sweep is for.
 
 ## When something fails
 

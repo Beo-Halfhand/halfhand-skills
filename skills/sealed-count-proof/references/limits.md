@@ -4,7 +4,7 @@ The proof says one thing: *this count comes from the values sealed here*. Everyt
 
 | Gap | Why | In the dice proof |
 |---|---|---|
-| **Each owner's count is public** | Each owner proves their own count, so no single prover needs everyone's secrets. Publishing only a total would need one prover holding them all | By design |
+| **Each owner's count is public** | Each owner proves their own count, so no single prover needs everyone's secrets. Publishing only a total would need one prover holding them all. When that is the better trade, the kit's second example does it: a named auditor is handed the openings and proves whether the sum reached a goal ([goal.md](goal.md)) | By design |
 | **One value per party = the value is public** | If a party seals one value and the question is about it (a yes/no vote), their count *is* their value. Counting this way gives "sealed until the count", not a secret ballot | Not the dice proof's case (five dice, a count of one face). For secrecy, slots must be unlinkable to people, or use another design |
 | **Who may seal** | The proof says the count matches the seal, not that the sealer was entitled to the slot | Player seats are named by a key hash when the round opens; the house decides who sits |
 | **Where the secret was made** | The proof can't tell whether the page or app that generated the seed was honest. A changed page could read it | The player's seed is made by a page the house serves. A wallet or open-source client would close it |
@@ -17,6 +17,7 @@ The proof says one thing: *this count comes from the values sealed here*. Everyt
 | **Windows against each other** | Bounds on each window don't bound one against another | An hour for the house and two minutes for players would be legal; v2 caps the house's window at twice the players' |
 | **Late checks** | A seal checked only when it's used can be posted and then never answer | A seal made for another deployment is accepted at `commitCup` and can never answer; v2 checks it at sealing ("Fix A") |
 | **Zeros** | Refusing the literal zero doesn't refuse the hash of a zero key | v2 refuses `houseId == keyId(0)` and holders equal to `keyId(0)` |
+| **The deployment** | A deployment carries its starting state, with no proof that the constructor made it (read in the ledger's source; not tried on a live chain). Constructor asserts bind an honest deployer only | The dice proof's window bounds are asserted in its constructor. A player's page should read the deployed windows before sealing. The kit's two examples check their bounds again in a proven circuit (`ask`, `start`) |
 | **Not audited** | Three rounds of independent adversarial review shaped v1; none found a false count or false dice landing. That isn't an audit | Preprod, test NIGHT only |
 
 Writing these down is part of the job: a review that lists the properties without the gaps overstates what the proof gives.

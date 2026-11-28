@@ -246,6 +246,30 @@ test('the deployment: windows outside the bounds are refused', async () => {
   assert.equal(await refused(() => deploy(120n, 30n)), false);
 });
 
+// The chain does not run the constructor: a deployment carries its starting state, with no proof of how it was made.
+test('a deployment made around the constructor\'s checks cannot be asked: the real ask refuses it, and so does the circuit', async () => {
+  const real = () => new mod.Contract(witnesses);
+  for (const [answer, slack, why] of [[1n, SLACK, /answer window/], [86400n, SLACK, /answer window/], [ANSWER, 1n, /clock slack/], [ANSWER, 3000n, /clock slack/]]) {
+    const w = await makeWorld({ build: cheat, witnesses, args: [P.keyId(asker.sk), answer, slack] });   // the constructor with its asserts taken out
+    const a = owner(0);
+    await w.buildWith(real(), a, 'seal', a.slot, sealOf(w, a)).then((tx) => w.land(tx));
+    assert.ok(await refused(() => w.buildWith(real(), asker, 'ask', 3n, w.now), why), String(why));
+    assert.equal(await ck.refuses('ask', await cheatOn(w, asker, 'ask', 3n, w.now)), 'refused', String(why));
+  }
+});
+
+test('a deployment that starts with a total or an answer count already in it cannot be asked', { timeout: 120_000 }, async () => {
+  // A changed constructor stands for a starting state written by hand. It is compiled from the real source, so this runs in the sweep too.
+  const first = '  asker = disclose(askerId);';
+  for (const plant of ['  total.increment(5);\n', '  answeredCount.increment(1);\n']) {
+    const planted = (await compileChanged(SOURCE, first, plant + first)).module;
+    const w = await makeWorld({ build: planted, witnesses, args: [P.keyId(asker.sk), ANSWER, SLACK] });
+    const a = owner(0);
+    await w.buildWith(new mod.Contract(witnesses), a, 'seal', a.slot, sealOf(w, a)).then((tx) => w.land(tx));
+    assert.ok(await refused(() => w.buildWith(new mod.Contract(witnesses), asker, 'ask', 3n, w.now), /starts with answers in it/), plant.trim());
+  }
+});
+
 test('plain JavaScript matches the circuits, bit for bit', async () => {
   const w = await world();
   for (let i = 0; i < 200; i++) {

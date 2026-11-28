@@ -1,6 +1,6 @@
 ---
 name: sealed-count-proof
-description: Design, build or review a Midnight (Compact) contract where several parties each seal private values on chain and later prove a count over them (how many match a public question) without showing the values, and the chain adds the counts itself. Uses the public hall-cage dice proof as the worked example (sealed dice, a count proven with 1s wild, the verdict computed on chain) and ships a small generic example contract with a test kit. Covers the seal (domain tag, random nonce, slot, round and contract address), fair randomness nobody can grind (named seals, the house seed sealed first, a salt from every seal), the proof circuit, adding counts with Counters, silence and time windows, and testing at three levels (the contract's own refusals, a cheat's client through the circuit checker, a changed circuit against the real one), plus a privacy scan, a plain-JavaScript mirror and a mutant sweep. Use it for sealed hands, dice, ballots, bids or inventories where a count must be trusted unseen. No chain, no keys.
+description: Design, build or review a Midnight (Compact) contract where several parties each seal private values on chain and later prove something about them without showing them: a count (how many match a public question), or whether a sum of sealed amounts reached a goal, with one yes or no public and a named auditor making the proof. Uses the public hall-cage dice proof as the worked example and ships two small example contracts with a test kit for Compact 0.36.1. Covers the seal (domain tag, random nonce, slot, round, contract address), fair randomness nobody can grind, the proof circuit, adding counts with Counters, silence and time windows, what each proof gives away, and testing at three levels (the contract's own refusals, a cheat's client through the circuit checker, a changed circuit against the real one), plus a privacy scan, a plain-JavaScript mirror and a mutant sweep. Use it for sealed hands, dice, ballots, bids, inventories or savings goals where a count or total must be trusted unseen. No chain, no keys.
 ---
 
 # sealed-count-proof
@@ -13,7 +13,8 @@ The worked example is the dice proof in [hall-cage](https://github.com/Beo-Halfh
 |---|---|
 | The pattern, piece by piece, each with the lines in the dice proof that do it | [references/pattern.md](references/pattern.md) |
 | Testing it: the three levels of "refused", the privacy scan, the plain-JavaScript mirror, stale builds, the mutant sweep | [references/tests.md](references/tests.md) |
-| A small generic contract (`tally`) and a test kit for **your** contract, on Compact 0.36.1: 30 tests and a 24-mutant sweep that pass | [`scripts/kit/`](scripts/kit/), [references/kit.md](references/kit.md) |
+| A small generic contract (`tally`) and a test kit for **your** contract, on Compact 0.36.1: 70 tests and two mutant sweeps that pass | [`scripts/kit/`](scripts/kit/), [references/kit.md](references/kit.md) |
+| A second kind of proof: did a group's sealed amounts reach a goal? One yes or no goes public, the amounts never do, and a named auditor makes the proof. Example contract `goal`, with its tests and sweep | [references/goal.md](references/goal.md), [`scripts/kit/example/goal.compact`](scripts/kit/example/goal.compact) |
 | What the proof does **not** settle: what stays trusted | [references/limits.md](references/limits.md) |
 | A map of the dice proof's files at the pin, and the words used in them | [references/hall-cage.md](references/hall-cage.md) |
 | Running hall-cage's dice tests (no chain, no keys) | [`scripts/run-dice-tests.mjs`](scripts/run-dice-tests.mjs) |
@@ -23,6 +24,7 @@ The worked example is the dice proof in [hall-cage](https://github.com/Beo-Halfh
 ## When to use
 
 - Several parties hold private values, and a count, tally or "does anyone have more than N" must be trusted without revealing the values: card or dice games, sealed ballots, sealed-bid thresholds, private inventories, attestations.
+- A group's private amounts must be shown to reach a goal (or not) without showing any one of them: a savings group's target, pledges that unlock a purchase. That is the sum kind, in [references/goal.md](references/goal.md). The steps below are written for the count; the seal, the windows, the three test levels and the sweep carry over unchanged.
 - You're reviewing such a contract and need to ask: can a party change their values after seeing others? Can anyone pick their own random values? Can a party lie about their count? Can the operator? What does silence do?
 - You need tests that show a cheat is refused by the circuit, not just by the client's own code.
 
@@ -30,7 +32,7 @@ The worked example is the dice proof in [hall-cage](https://github.com/Beo-Halfh
 
 ### 1. Decide what's sealed, what's public, and when the question is fixed
 
-Write down: the owner of each sealed value, the question and **when** it becomes known, and exactly what goes public. In this pattern **each owner's count is public**, and that is by design: each owner proves their own count, so no single prover holds everyone's secrets. A design that publishes only the total (or only yes/no) needs one prover to know every secret, which is what this pattern exists to avoid.
+Write down: the owner of each sealed value, the question and **when** it becomes known, and exactly what goes public. In this pattern **each owner's count is public**, and that is by design: each owner proves their own count, so no single prover holds everyone's secrets. A design that publishes only the total (or only yes/no) needs one prover to know every secret, which is what this pattern exists to avoid. When that trade is the right one, because the amounts must stay off the chain and the group can name someone to see them, use the sum kind in [references/goal.md](references/goal.md).
 
 **If each party seals one value and the question is about that value, the count *is* the value.** A yes/no ballot counted this way publishes every vote at counting time, linked to its slot: it gives *sealed until the count*, not a secret ballot. For secrecy, the slots themselves must be unlinkable to people (for example anonymous membership proofs), or use another design. Say this in the review whenever a party has one value.
 
@@ -85,7 +87,7 @@ Prove the claimed count equals the computed one, rather than computing a count a
 
 ### 6. Decide what silence means, and fix the clock
 
-- **Windows fixed at deployment**, inside bounds the constructor asserts, so the operator can't shorten them for one round. hall-cage's v2 design adds bounds between windows too ([limits.md](references/limits.md)).
+- **Windows fixed at deployment**, in `sealed ledger` fields, so nobody can shorten them for one round. **The constructor's own bounds are not enough**: a deployment carries its starting state with no proof of how it was made, so constructor asserts only stop an honest deployer's mistakes. Check the bounds again in the first proven circuit, before anything depends on them (the kit's examples do, in `ask` and `start`), and have each party's client read the deployed values before sealing. hall-cage's v2 design adds bounds between windows too ([limits.md](references/limits.md)).
 - **A declared `now`**: the circuit checks `blockTimeGte(now)` and `blockTimeLt(now + slack)`. Add the slack to every deadline the caller sets, or back-dating eats into the other side's window.
 - **Who answers first**: in the dice proof, the house's seats answer in their own window before the players, so the house can't read a player's count and then decide to go quiet.
 - **What silence costs**: decide per seat. The dice proof: a silent bidder or caller loses; a silent house seat loses for the house; any other silent seat that could change the result voids the round; a house that never opens its seed can be voided by anyone, and that counts against it on chain.

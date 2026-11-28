@@ -47,7 +47,7 @@ jobs:
           npm ci --ignore-scripts --no-audit --no-fund
           npm run compile:example
           npm test
-      - name: sealed-count-proof kit and its mutant sweep (simulator and circuit checker, no chain, no keys)
+      - name: sealed-count-proof kit and its two mutant sweeps (simulator and circuit checker, no chain, no keys)
         working-directory: skills/sealed-count-proof/scripts/kit
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
