@@ -7,8 +7,8 @@
 //   met      some of the sealed amounts add up to the goal or more (so the total does too)
 //   notMet   all of the sealed amounts add up to less than the goal
 //
-// If the auditor proves neither in time, anyone can end the round as "unproven". The auditor can stay silent; it cannot make
-// either statement false. It sees every amount it was handed. This is the "a named auditor sees" kind of sum; it does not hide
+// If the auditor proves neither in time, or too few members sealed for a result to say nothing about any one of them, anyone
+// can end the round as "unproven". The auditor can stay silent; it cannot make either statement false. It sees every amount it was handed. This is the "a named auditor sees" kind of sum; it does not hide
 // amounts from the auditor.
 //
 //   start        the organiser's key: sealing opens, and both windows are fixed from here
@@ -20,9 +20,12 @@
 // The goal, the cap, the members, the auditor and the window lengths are fixed at deployment, before anyone seals. A goal that
 // could be set or changed afterwards would let its setter search for the total, one yes or no at a time.
 //
-// The chain does not run the constructor: a deployment carries its starting state and no proof of how it was made. So the
-// constructor's checks only stop an honest deployer's mistakes. `start` makes the same checks again, on what is really on the
-// ledger, inside a proof, and nobody can seal before `start` has landed.
+// The chain does not run the constructor: a deployment carries its starting state and no proof of how it was made. Any ledger
+// value can be planted there, the phase included, so no circuit can rely on an earlier one having run. Every circuit that
+// seals or decides therefore checks the deployment's bounds again itself, on what is really on the ledger, inside its proof;
+// a proof counts an amount only if it is no more than the cap; and a proof needs the seal count to match the seals. What no
+// circuit can tell is a seal planted at a slot from one its member made. That takes reading the deployment's first state,
+// which is public: see references/goal.md, "The deployment is not proven".
 
 pragma language_version 0.28;
 
@@ -105,14 +108,24 @@ circuit checkedNow(now: Uint<64>): Uint<64> {
   return n;
 }
 
+// The deployment's bounds, checked on the ledger's own values. `start`, `seal` and both proofs run it, because a starting
+// state can be written by hand to skip any of them.
+circuit setupChecked(): [] {
+  assert(holders.member(0) && holders.member(1) && holders.member(2) && holders.member(3), "a slot has no member");
+  checkSetup(organiser, auditor, [holders.lookup(0), holders.lookup(1), holders.lookup(2), holders.lookup(3)], goal, maxEach, sealSecs, proveSecs, clockSlack);
+}
+// The same, for a round that says it is under way: its two deadlines must be the ones `start` would have set together.
+circuit roundChecked(): [] {
+  setupChecked();
+  assert(proveBy == sealBy + proveSecs, "the deadlines on the ledger don't fit together");
+}
+
 export circuit start(now: Uint<64>): [] {
   assert(keyId(organiserKey()) == organiser, "organiser only");
   const n = checkedNow(now);
   assert(phase == Phase.waiting, "the round has already started");
-  // The deployment is checked here, where a proof enforces it: its bounds, its members, and that nothing was sealed or decided
-  // in the starting state.
-  assert(holders.member(0) && holders.member(1) && holders.member(2) && holders.member(3), "a slot has no member");
-  checkSetup(organiser, auditor, [holders.lookup(0), holders.lookup(1), holders.lookup(2), holders.lookup(3)], goal, maxEach, sealSecs, proveSecs, clockSlack);
+  setupChecked();
+  // A round starts empty: nothing sealed or decided in the starting state.
   assert(sealedCount.read() == 0 && !commits.member(0) && !commits.member(1) && !commits.member(2) && !commits.member(3), "the deployment starts with seals in it");
   assert(result == Result.none, "the deployment starts with a result in it");
   phase = Phase.sealing;
@@ -126,6 +139,7 @@ export circuit seal(slot: Uint<8>, commit: Bytes<32>): [] {
   const s = disclose(slot);
   const c = disclose(commit);
   assert(phase == Phase.sealing, "sealing is not open");
+  roundChecked();
   assert(blockTimeLt(sealBy), "too late: sealing has closed");
   assert(s < 4, "no such slot");
   assert(keyId(memberKey()) == holders.lookup(s), "this slot belongs to another member");
@@ -144,37 +158,45 @@ circuit sealAt(slot: Uint<8>): Bytes<32> {
 // What a slot adds to proveMet. Every slot's seal is read whether it is used or not, and nothing is read from the ledger
 // under a private condition, so what the chain sees says nothing about which slots are used. (The compiler holds you to
 // this: a ledger read inside a branch on a witness value is refused as an undeclared disclosure.)
-circuit used(slot: Uint<8>, o: Opening, use: Boolean, self: Bytes<32>): Uint<64> {
+// The cap is checked again here: a seal that came through `seal` is already under it, one planted in the starting state may not be.
+circuit used(slot: Uint<8>, o: Opening, use: Boolean, self: Bytes<32>, cap: Uint<64>): Uint<64> {
   const c = sealAt(slot);
   assert(!use || (c != default<Bytes<32>> && commitOf(o, slot, self) == c), "an opening used is not the one sealed at its slot");
+  assert(!use || o.amount <= cap, "an amount used is over the cap");
   return use ? o.amount : 0;
 }
 // What a slot adds to proveNotMet: every sealed slot counts, and its opening must be the sealed one.
-circuit every(slot: Uint<8>, o: Opening, self: Bytes<32>): Uint<64> {
+circuit every(slot: Uint<8>, o: Opening, self: Bytes<32>, cap: Uint<64>): Uint<64> {
   const c = sealAt(slot);
   const there = c != default<Bytes<32>>;
   assert(!there || commitOf(o, slot, self) == c, "an opening is not the one sealed at its slot");
+  assert(!there || o.amount <= cap, "a sealed amount is over the cap");
   return there ? o.amount : 0;
 }
 // Proving waits for sealing to close, so the moment of the proof says nothing about who sealed last or how much.
 circuit provingOpen(): [] {
   assert(keyId(auditorKey()) == auditor, "auditor only");
   assert(phase == Phase.sealing, "nothing to prove");
+  roundChecked();
   assert(sealedCount.read() == 4 || blockTimeGte(sealBy), "members can still seal");
   assert(blockTimeLt(proveBy), "too late: the proving window has closed");
+  const sealers = (commits.member(0) ? 1 : 0) + (commits.member(1) ? 1 : 0) + (commits.member(2) ? 1 : 0) + (commits.member(3) ? 1 : 0);
+  assert(sealedCount.read() == sealers, "the seal count on the ledger doesn't match the seals");
+  // Which slots sealed is public. With too few of them a result would say how much each sealer put in at least: with three
+  // sealers and a goal of three times the cap, "met" would mean exactly the cap each. So a result needs the goal to be
+  // reachable without any one of the members who sealed. The rule covers "not met" too: if only "met" were barred, a round
+  // ending "unproven" where "not met" was open would say the same thing.
+  assert(goal + maxEach <= sealers * maxEach, "too few members sealed for a result that keeps their amounts private");
 }
 
 // The one place the amounts enter. Only "met" leaves.
 export circuit proveMet(): [] {
   provingOpen();
   const os = openings();
-  // Which slots sealed is public. With too few of them, "met" would say how much each sealer put in at least: with three
-  // sealers and a goal of three times the cap, exactly the cap each. So "met" needs the goal to be reachable without any one
-  // of the members who sealed; otherwise the round can only end "not met" or "unproven".
-  assert(goal + maxEach <= sealedCount.read() * maxEach, "too few members sealed for \"met\" to keep their amounts private");
   const us = uses();
   const self = kernel.self().bytes;
-  const sum = used(0, os[0], us[0], self) + used(1, os[1], us[1], self) + used(2, os[2], us[2], self) + used(3, os[3], us[3], self);
+  const cap = maxEach;
+  const sum = used(0, os[0], us[0], self, cap) + used(1, os[1], us[1], self, cap) + used(2, os[2], us[2], self, cap) + used(3, os[3], us[3], self, cap);
   assert(sum >= goal, "the amounts used do not reach the goal");
   phase = Phase.done;
   result = Result.met;
@@ -184,7 +206,8 @@ export circuit proveNotMet(): [] {
   provingOpen();
   const os = openings();
   const self = kernel.self().bytes;
-  const sum = every(0, os[0], self) + every(1, os[1], self) + every(2, os[2], self) + every(3, os[3], self);
+  const cap = maxEach;
+  const sum = every(0, os[0], self, cap) + every(1, os[1], self, cap) + every(2, os[2], self, cap) + every(3, os[3], self, cap);
   assert(sum < goal, "the sealed amounts reach the goal");
   phase = Phase.done;
   result = Result.notMet;

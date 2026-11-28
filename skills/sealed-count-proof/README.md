@@ -11,11 +11,11 @@ Teaches an AI agent to design, build or review a Midnight (Compact) contract whe
 | `references/goal.md` | The second kind of proof: a group's sealed amounts against a goal, one yes or no public, a named auditor |
 | `references/limits.md` | What a count proof does not settle |
 | `references/hall-cage.md` | The dice proof's files at the pin, and the words used in them |
-| `scripts/kit/` | `sim.mjs` (the simulated chain, the same file as in capped-cage), `kit.mjs` (circuit checker, cheat and changed builds), `mutants.mjs` (the sweep), and `example/` (two contracts: `tally`, a count, 32 tests and 29 mutations; `goal`, a sum against a goal with a named auditor, 38 tests and 73 mutations) |
+| `scripts/kit/` | `sim.mjs` (the simulated chain, the same file as in capped-cage), `kit.mjs` (circuit checker, cheat and changed builds), `mutants.mjs` (the sweep), and `example/` (two contracts: `tally`, a count, 32 tests and 29 mutations; `goal`, a sum against a goal with a named auditor, 41 tests and 99 mutations) |
 | `scripts/run-dice-tests.mjs` | Clones hall-cage at the pin and runs the dice tests, optionally the mutant sweep (no chain, no keys) |
 
 **Needs:** nothing to read the skill. For the kit: Node 22+ and the Compact compiler 0.36.1 (it installs compact-runtime 0.21.0 and zkir-v3 3.2.1 from its lockfile). For the hall-cage runner: git, pnpm 10 and the Compact compiler 0.31.1 as the default, because the pinned build is older. No wallet, no endpoints, no keys.
 
-**Runs on the current stack:** the kit passes on Compact 0.36.1 with compact-runtime 0.21.0 (70 tests and two mutant sweeps, 102 mutants), on Node 22 and 26, and CI runs it. It has not been run on a chain. hall-cage's dice tests at the pin are an 0.31.1 build and run with that compiler.
+**Runs on the current stack:** the kit passes on Compact 0.36.1 with compact-runtime 0.21.0 (73 tests and two mutant sweeps, 128 mutants), on Node 22 and 26, and CI runs it. It has not been run on a chain. hall-cage's dice tests at the pin are an 0.31.1 build and run with that compiler.
 
 **Status:** in development. See the table in the [halfhand-skills README](https://github.com/Beo-Halfhand/halfhand-skills#skills).

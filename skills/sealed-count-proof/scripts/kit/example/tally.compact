@@ -56,7 +56,10 @@ export pure circuit countOf(values: Vector<5, Uint<8>>, t: Uint<8>): Uint<8> {
 
 // The bounds on a deployment. The chain does not run the constructor (a deployment carries its starting state, with no proof of
 // how it was made), so the constructor's use of this only stops an honest deployer's mistakes. `ask` runs it again on what is
-// really on the ledger, inside a proof, before any count can be proven.
+// really on the ledger, inside a proof. That holds for a deployment that starts in the sealing phase. A starting state written
+// by hand can skip `ask` altogether (phase already "asked", a total already counted): nobody else can have sealed in such a
+// deployment, so whoever made it holds every hand, and its "result" is theirs alone. Read a deployment's first state before
+// you seal in it or believe its result; references/limits.md, "The deployment".
 export pure circuit checkSetup(answer: Uint<64>, slack: Uint<64>): [] {
   assert(slack >= 30 && slack <= 300, "the clock slack must be 30 s to 5 min");
   assert(answer >= 120 && answer <= 3600, "the answer window must be 2 min to 1 h");

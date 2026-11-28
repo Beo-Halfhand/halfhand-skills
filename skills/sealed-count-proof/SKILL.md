@@ -13,7 +13,7 @@ The worked example is the dice proof in [hall-cage](https://github.com/Beo-Halfh
 |---|---|
 | The pattern, piece by piece, each with the lines in the dice proof that do it | [references/pattern.md](references/pattern.md) |
 | Testing it: the three levels of "refused", the privacy scan, the plain-JavaScript mirror, stale builds, the mutant sweep | [references/tests.md](references/tests.md) |
-| A small generic contract (`tally`) and a test kit for **your** contract, on Compact 0.36.1: 70 tests and two mutant sweeps that pass | [`scripts/kit/`](scripts/kit/), [references/kit.md](references/kit.md) |
+| A small generic contract (`tally`) and a test kit for **your** contract, on Compact 0.36.1: 73 tests and two mutant sweeps that pass | [`scripts/kit/`](scripts/kit/), [references/kit.md](references/kit.md) |
 | A second kind of proof: did a group's sealed amounts reach a goal? One yes or no goes public, the amounts never do, and a named auditor makes the proof. Example contract `goal`, with its tests and sweep | [references/goal.md](references/goal.md), [`scripts/kit/example/goal.compact`](scripts/kit/example/goal.compact) |
 | What the proof does **not** settle: what stays trusted | [references/limits.md](references/limits.md) |
 | A map of the dice proof's files at the pin, and the words used in them | [references/hall-cage.md](references/hall-cage.md) |
@@ -87,7 +87,7 @@ Prove the claimed count equals the computed one, rather than computing a count a
 
 ### 6. Decide what silence means, and fix the clock
 
-- **Windows fixed at deployment**, in `sealed ledger` fields, so nobody can shorten them for one round. **The constructor's own bounds are not enough**: a deployment carries its starting state with no proof of how it was made, so constructor asserts only stop an honest deployer's mistakes. Check the bounds again in the first proven circuit, before anything depends on them (the kit's examples do, in `ask` and `start`), and have each party's client read the deployed values before sealing. hall-cage's v2 design adds bounds between windows too ([limits.md](references/limits.md)).
+- **Windows fixed at deployment**, in `sealed ledger` fields, so nobody can shorten them for one round. **The constructor's own bounds are not enough**: a deployment carries its starting state with no proof of how it was made, so constructor asserts only stop an honest deployer's mistakes. Any ledger value can be planted in that starting state, the phase included, so a later circuit can't rely on an earlier one having run. Check the bounds again inside every circuit that seals or decides (the `goal` example does), and have each party's client read the deployment's first state and its verifier keys before sealing ([references/goal.md](references/goal.md), "The deployment is not proven"). hall-cage's v2 design adds bounds between windows too ([limits.md](references/limits.md)).
 - **A declared `now`**: the circuit checks `blockTimeGte(now)` and `blockTimeLt(now + slack)`. Add the slack to every deadline the caller sets, or back-dating eats into the other side's window.
 - **Who answers first**: in the dice proof, the house's seats answer in their own window before the players, so the house can't read a player's count and then decide to go quiet.
 - **What silence costs**: decide per seat. The dice proof: a silent bidder or caller loses; a silent house seat loses for the house; any other silent seat that could change the result voids the round; a house that never opens its seed can be voided by anyone, and that counts against it on chain.

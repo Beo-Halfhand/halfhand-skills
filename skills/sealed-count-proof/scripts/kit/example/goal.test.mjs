@@ -6,6 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeWorld, makeChecker, cheatBuild, compileChanged, refused, bytes32, hex, hasBytes, publicPart, privatePart, scan } from '../kit.mjs';
+import { sampleContractAddress } from '@midnight-ntwrk/compact-runtime';
 import * as J from './goal-mirror.mjs';
 
 const HERE = new URL('.', import.meta.url).pathname;
@@ -16,7 +17,7 @@ const mod = await import(`${BUILD}/contract/index.js`);
 const { pureCircuits: P, Phase, Result } = mod;
 const ck = makeChecker(BUILD);
 
-const GOAL = 1500n, CAP = 1000n, SEALING = 600n, PROVING = 600n, SLACK = 60n;
+const GOAL = 1500n, CAP = 1000n, SEALING = 600n, PROVING = 900n, SLACK = 60n;   // two different windows, so a test notices one used for the other
 const ZERO = new Uint8Array(32);
 const BLANK = { nonce: ZERO, amount: 0n };
 const witnesses = {
@@ -85,32 +86,47 @@ test('a slot nobody sealed adds nothing, to either proof, once the sealing windo
   a.w.wait(SLACK + SEALING);
   await a.w.call(auditor(a.aud, a.ms, { have: [0, 1, 2] }), 'proveMet');
   assert.equal(a.w.state().result, Result.met);
+  for (const who of [[1, 2, 3], [0, 2, 3], [0, 1, 3]]) {          // whichever slot stays empty
+    const r = await sealed({ amounts: [600, 600, 600, 600] }, who);
+    r.w.wait(SLACK + SEALING);
+    await r.w.call(auditor(r.aud, r.ms, { have: who }), 'proveMet');
+    assert.equal(r.w.state().result, Result.met, `sealers ${who}`);
+  }
   const b = await sealed({ amounts: [300, 300, 300, 1000] }, [0, 1, 2]);
   b.w.wait(SLACK + SEALING);
   await b.w.call(auditor(b.aud, b.ms, { have: [0, 1, 2] }), 'proveNotMet');   // the unsealed 1000 is not anyone's amount
   assert.equal(b.w.state().result, Result.notMet);
 });
 
-test('"met" needs enough sealers that it says nothing about any one of them; with too few the round ends "not met" or "unproven"', async () => {
-  const a = await sealed({ goal: 3000n, amounts: [1000, 1000, 1000, 0] }, [0, 1, 2]);   // three sealers, and the goal is three caps
-  a.w.wait(SLACK + SEALING);
-  const aa = auditor(a.aud, a.ms, { have: [0, 1, 2] });
-  assert.ok(await refused(() => a.w.build(aa, 'proveMet'), /too few members sealed/), '"met" would say each of the three sealed exactly the cap');
-  assert.equal(await ck.refuses('proveMet', await cheatOn(a.w, aa, 'proveMet')), 'refused');
-  assert.ok(await refused(() => a.w.build(aa, 'proveNotMet'), /reach the goal/));
-  a.w.wait(PROVING);
-  await a.w.call(NOBODY, 'finish');
-  assert.equal(a.w.state().result, Result.unproven);
-  const b = await sealed({}, [0, 1]);                              // two sealers, 700 + 500, goal 1500
-  b.w.wait(SLACK + SEALING);
-  await b.w.call(auditor(b.aud, b.ms, { have: [0, 1] }), 'proveNotMet');
-  assert.equal(b.w.state().result, Result.notMet);
-  const c = await sealed({ amounts: [1000, 500, 0, 0] }, [0, 1]);   // two sealers reach 1500 between them: "met" would put a floor of 500 under each
-  c.w.wait(SLACK + SEALING);
-  assert.ok(await refused(() => c.w.build(auditor(c.aud, c.ms, { have: [0, 1] }), 'proveMet'), /too few members sealed/));
-  const d = await sealed({ goal: 3000n, amounts: [1000, 1000, 1000, 0] });               // all four seal: fine
-  await d.w.call(auditor(d.aud, d.ms), 'proveMet');
-  assert.equal(d.w.state().result, Result.met);
+test('a result needs enough sealers that it says nothing about any one of them; with too few, the round can only end "unproven", whatever was sealed', async () => {
+  // Three sealers and a goal of three caps: "met" would say each sealed exactly the cap. And if only "met" were barred, a
+  // round ending "unproven" where "not met" was open would say the same. So both proofs are refused, for every set of amounts.
+  for (const amounts of [[1000, 1000, 1000, 0], [1000, 1000, 999, 0], [0, 0, 0, 0]]) {
+    const { w, aud, ms } = await sealed({ goal: 3000n, amounts }, [0, 1, 2]);
+    w.wait(SLACK + SEALING);
+    const a = auditor(aud, ms, { have: [0, 1, 2] });
+    assert.ok(await refused(() => w.build(a, 'proveMet'), /too few members sealed/), `met, ${amounts}`);
+    assert.ok(await refused(() => w.build(a, 'proveNotMet'), /too few members sealed/), `not met, ${amounts}`);
+    assert.equal(await ck.refuses('proveMet', await cheatOn(w, a, 'proveMet')), 'refused');
+    assert.equal(await ck.refuses('proveNotMet', await cheatOn(w, a, 'proveNotMet')), 'refused');
+    w.wait(PROVING);
+    await w.call(NOBODY, 'finish');
+    assert.equal(w.state().result, Result.unproven);
+  }
+  const two = await sealed({ amounts: [1000, 500, 0, 0] }, [0, 1]);   // two sealers against a goal of 1500: a floor of 500 under each
+  two.w.wait(SLACK + SEALING);
+  assert.ok(await refused(() => two.w.build(auditor(two.aud, two.ms, { have: [0, 1] }), 'proveMet'), /too few members sealed/));
+  assert.ok(await refused(() => two.w.build(auditor(two.aud, two.ms, { have: [0, 1] }), 'proveNotMet'), /too few members sealed/));
+  const edge = await sealed({ goal: 2001n, amounts: [1000, 1000, 1, 0] }, [0, 1, 2]);     // one over two caps: "met" would say each of the three sealed at least 1
+  edge.w.wait(SLACK + SEALING);
+  assert.ok(await refused(() => edge.w.build(auditor(edge.aud, edge.ms, { have: [0, 1, 2] }), 'proveMet'), /too few members sealed/));
+  assert.ok(await refused(() => edge.w.build(auditor(edge.aud, edge.ms, { have: [0, 1, 2] }), 'proveNotMet'), /too few members sealed/));
+  const three = await sealed({ goal: 2000n, amounts: [1000, 1000, 5, 0] }, [0, 1, 2]);   // a goal of two caps: three sealers are enough
+  three.w.wait(SLACK + SEALING);
+  await three.w.call(auditor(three.aud, three.ms, { have: [0, 1, 2] }), 'proveMet');
+  const four = await sealed({ goal: 3000n, amounts: [1000, 1000, 1000, 0] });               // all four seal: a goal of three caps is fine
+  await four.w.call(auditor(four.aud, four.ms), 'proveMet');
+  assert.equal(four.w.state().result, Result.met);
 });
 
 test('silence is "unproven": anyone ends the round after the proving window, and not before', async () => {
@@ -143,7 +159,10 @@ test('proving waits for sealing to close, so the moment of the proof says nothin
   await seal(w, ms[3]);
   await w.build(auditor(aud, ms), 'proveMet');                  // all four sealed: no need to wait for the clock
   const late = await sealed({}, [0, 1, 2]);
-  late.w.wait(SLACK + SEALING);
+  late.w.wait(SLACK + SEALING - 1n);                            // one second before sealing closes: still too early
+  assert.ok(await refused(() => late.w.build(auditor(late.aud, late.ms, { have: [0, 1, 2] }), 'proveMet'), /members can still seal/));
+  assert.ok(await refused(() => late.w.build(auditor(late.aud, late.ms, { have: [0, 1, 2] }), 'proveNotMet'), /members can still seal/));
+  late.w.wait(1n);
   await late.w.build(auditor(late.aud, late.ms, { have: [0, 1, 2] }), 'proveMet');
 });
 
@@ -169,6 +188,14 @@ test('met: the amounts used must be the sealed ones, from sealed slots, and must
   assert.ok(await refused(() => w.build(moved, 'proveMet'), /not the one sealed at its slot/), 'one member\'s opening counted at another slot');
   const unused = { ...honest, openings: [...honest.openings.slice(0, 3), { nonce: bytes32(), amount: 1000n }] };   // slot 3 is filled in but not used
   assert.ok(await refused(() => w.build(unused, 'proveMet'), /do not reach the goal/), 'an opening that is not used adds nothing');
+});
+
+test('one short of the goal is not met, by the contract or by the circuit', async () => {
+  const { w, aud, ms } = await sealed({ amounts: [700, 500, 299, 0] });                // 1499 against a goal of 1500
+  assert.ok(await refused(() => w.build(auditor(aud, ms), 'proveMet'), /do not reach the goal/));
+  assert.equal(await ck.refuses('proveMet', await cheatOn(w, auditor(aud, ms), 'proveMet')), 'refused');
+  await w.call(auditor(aud, ms), 'proveNotMet');
+  assert.equal(w.state().result, Result.notMet);
 });
 
 test('exactly the goal is met, and is not "not met"', async () => {
@@ -265,7 +292,8 @@ test('the deployment: windows, cap, goal and roles outside the bounds are refuse
   assert.ok(await refused(() => deploy({ proving: 119n }), /proving window/));
   assert.ok(await refused(() => deploy({ proving: 604801n }), /proving window/));
   assert.ok(await refused(() => deploy({ cap: 0n, goal: 1n }), /cap on one amount/));
-  assert.ok(await refused(() => deploy({ cap: 1000000000001n }), /cap on one amount/));
+  assert.ok(await refused(() => deploy({ cap: 1000000000001n, goal: 1000000000002n }), /cap on one amount/));
+  assert.equal(await refused(() => deploy({ cap: 1000000000000n, goal: 1000000000001n })), false, 'the largest cap is allowed');
   assert.ok(await refused(() => deploy({ goal: 0n }), /goal must be/));
   assert.ok(await refused(() => deploy({ goal: CAP }), /goal must be/), 'a goal no more than the cap: "not met" would put a ceiling under the cap on every amount');
   assert.ok(await refused(() => deploy({ goal: 3n * CAP + 1n }), /goal must be/), 'a goal that three members could not reach');
@@ -315,16 +343,86 @@ test('a deployment that starts with seals, a count or a result already in it can
   const args = [P.keyId(org.sk), P.keyId(bytes32()), [1, 2, 3, 4].map(() => P.keyId(bytes32())), GOAL, CAP, SEALING, PROVING, SLACK];
   const first = '  holders.insert(0, disclose(members[0]));';
   const cases = [
-    ['  sealedCount.increment(4);\n' + first, /starts with seals in it/],        // "not met" could then be proven over nothing
-    ['  commits.insert(2, pad(32, "planted"));\n' + first, /starts with seals in it/],
-    ['  result = Result.met;\n' + first, /starts with a result in it/],
+    ['  sealedCount.increment(1);\n' + first, /starts with seals in it/],        // one is enough
+    ...[0, 1, 2, 3].map((i) => [`  commits.insert(${i}, pad(32, "planted"));\n` + first, /starts with seals in it/]),
+    ...['met', 'notMet', 'unproven'].map((r) => [`  result = Result.${r};\n` + first, /starts with a result in it/]),
     ['', /a slot has no member/],
   ];
   for (const [to, why] of cases) {
     const planted = (await compileChanged(SOURCE, first, to)).module;
     const w = await makeWorld({ build: planted, witnesses, args });
-    assert.ok(await refused(() => w.buildWith(new mod.Contract(witnesses), org, 'start', w.now), why), String(why));
+    assert.ok(await refused(() => w.buildWith(new mod.Contract(witnesses), org, 'start', w.now), why), `${to.split('\n')[0].trim()} ${why}`);
   }
+});
+
+test('a starting state that says the round is already under way skips start, so sealing and proving check the deployment themselves', { timeout: 120_000 }, async () => {
+  const real = () => new mod.Contract(witnesses);
+  const T0 = 1_900_000_000n, SEAL_BY = T0 + SLACK + SEALING, PROVE_BY = SEAL_BY + PROVING;
+  const setup = '  checkSetup(disclose(organiserId), disclose(auditorId), disclose(members), disclose(target), disclose(cap), disclose(sealing), disclose(proving), disclose(slack));';
+  const under = (more = '', proveBy = PROVE_BY) => `  phase = Phase.sealing; sealBy = ${SEAL_BY}; proveBy = ${proveBy};\n${more}`;
+  const people = (amounts = [700, 500, 400, 300]) => { const aud = { sk: bytes32() }; const ms = amounts.map((a, i) => ({ sk: bytes32(), slot: BigInt(i), opening: { nonce: bytes32(), amount: BigInt(a) } })); return { aud, ms }; };
+  // `first`: what goes in as the constructor's first argument. The planted-seal case below passes a seal there for its changed constructor to plant.
+  const world = async (ctor, { goal = GOAL, cap = CAP, first = () => P.keyId(bytes32()), amounts } = {}) => {
+    const { aud, ms } = people(amounts);
+    const address = sampleContractAddress();
+    const w = await makeWorld({ build: (await compileChanged(SOURCE, setup, ctor)).module, witnesses, time: T0, address, args: [first(ms, new Uint8Array(Buffer.from(address, 'hex'))), P.keyId(aud.sk), ms.map((m) => P.keyId(m.sk)), goal, cap, SEALING, PROVING, SLACK] });
+    return { w, aud, ms };
+  };
+  const sealWith = (w, c, m) => w.buildWith(c, m, 'seal', m.slot, sealOf(w, m));
+
+  // A goal under the cap, which the constructor would have refused: "not met" would say every amount is under half the cap.
+  const a = await world(under(), { goal: 500n });
+  assert.ok(await refused(() => sealWith(a.w, real(), a.ms[0]), /goal must be/), 'a member\'s own client refuses to seal there');
+  assert.equal(await ck.refuses('seal', await sealWith(a.w, new cheat.Contract(witnesses), a.ms[0])), 'refused');
+  a.w.wait(SLACK + SEALING);
+  assert.ok(await refused(() => a.w.buildWith(real(), auditor(a.aud, a.ms, { have: [] }), 'proveNotMet'), /goal must be/));
+  assert.ok(await refused(() => a.w.buildWith(real(), auditor(a.aud, a.ms, { have: [] }), 'proveMet'), /goal must be/));
+
+  // In bounds, but a seal of exactly the goal, 1500 against a cap of 1000, is already at slot 0. It could reach the goal alone.
+  const big = { nonce: bytes32(), amount: GOAL };
+  const b = await world(setup + '\n' + under('  commits.insert(0, disclose(organiserId));\n  sealedCount.increment(1);\n'), { first: (_ms, self) => P.commitOf(big, 0n, self) });
+  b.ms[0].opening = big;
+  assert.equal(hex(b.w.state().commits.lookup(0n)), hex(sealOf(b.w, b.ms[0])), 'the planted seal is the one the test can open');
+  for (const m of b.ms.slice(1)) assert.equal(b.w.land(await sealWith(b.w, real(), m)), true);
+  const lone = auditor(b.aud, b.ms, { have: [0] });
+  assert.ok(await refused(() => b.w.buildWith(real(), lone, 'proveMet'), /over the cap/));
+  assert.equal(await ck.refuses('proveMet', await cheatOn(b.w, lone, 'proveMet')), 'refused');
+  assert.ok(await refused(() => b.w.buildWith(real(), auditor(b.aud, b.ms), 'proveNotMet'), /a sealed amount is over the cap/), 'nor can it be counted towards "not met"');
+  assert.ok(await refused(() => b.w.buildWith(real(), auditor(b.aud, b.ms, { have: [1, 2, 3] }), 'proveMet'), /do not reach the goal/), 'the three real seals are 1200');
+  // The same with a planted seal one over the cap and a total under the goal: it can't be counted towards "not met" either.
+  const over = { nonce: bytes32(), amount: CAP + 1n };
+  const b2 = await world(setup + '\n' + under('  commits.insert(0, disclose(organiserId));\n  sealedCount.increment(1);\n'), { first: (_ms, self) => P.commitOf(over, 0n, self), amounts: [0, 100, 100, 100] });
+  b2.ms[0].opening = over;
+  for (const m of b2.ms.slice(1)) assert.equal(b2.w.land(await sealWith(b2.w, real(), m)), true);
+  assert.ok(await refused(() => b2.w.buildWith(real(), auditor(b2.aud, b2.ms), 'proveNotMet'), /a sealed amount is over the cap/), '1301 in all, with 1001 at one slot');
+  assert.equal(await ck.refuses('proveNotMet', await cheatOn(b2.w, auditor(b2.aud, b2.ms), 'proveNotMet')), 'refused');
+
+  // Deadlines that start could not have set together: a proving deadline too early, and one that never comes.
+  for (const proveBy of [SEAL_BY, PROVE_BY + 1_000_000n]) {
+    const c = await world(setup + '\n' + under('', proveBy));
+    assert.ok(await refused(() => sealWith(c.w, real(), c.ms[0]), /deadlines on the ledger don't fit/), `seal, proveBy ${proveBy}`);
+    assert.equal(await ck.refuses('seal', await sealWith(c.w, new cheat.Contract(witnesses), c.ms[0])), 'refused');
+    c.w.wait(SLACK + SEALING);
+    for (const proof of ['proveMet', 'proveNotMet']) assert.ok(await refused(() => c.w.buildWith(real(), auditor(c.aud, c.ms, { have: [] }), proof), /deadlines on the ledger don't fit/), `${proof}, proveBy ${proveBy}`);
+  }
+
+  // A seal count that is not the number of seals: one real seal would make it look as if all four had sealed.
+  const d = await world(setup + '\n' + under('  sealedCount.increment(3);\n'));
+  assert.equal(d.w.land(await sealWith(d.w, real(), d.ms[0])), true);
+  assert.ok(await refused(() => d.w.buildWith(real(), auditor(d.aud, d.ms, { have: [0] }), 'proveNotMet'), /doesn't match the seals/));
+  assert.equal(await ck.refuses('proveNotMet', await cheatOn(d.w, auditor(d.aud, d.ms, { have: [0] }), 'proveNotMet')), 'refused');
+});
+
+test('what no circuit can stop: a starting state that already says "done, met". Only the missing proof transaction shows it', { timeout: 120_000 }, async () => {
+  const first = '  holders.insert(0, disclose(members[0]));';
+  const planted = (await compileChanged(SOURCE, first, '  phase = Phase.done; result = Result.met;\n' + first)).module;
+  const org = { sk: bytes32() }, aud = { sk: bytes32() };
+  const w = await makeWorld({ build: planted, witnesses, args: [P.keyId(org.sk), P.keyId(aud.sk), [1, 2, 3, 4].map(() => P.keyId(bytes32())), GOAL, CAP, SEALING, PROVING, SLACK] });
+  assert.equal(w.state().result, Result.met, 'the ledger says met, and nothing was ever proven');
+  const real = new mod.Contract(witnesses);
+  assert.ok(await refused(() => w.buildWith(real, org, 'start', w.now), /already started/));
+  assert.ok(await refused(() => w.buildWith(real, { sk: aud.sk }, 'proveMet'), /nothing to prove/));
+  assert.ok(await refused(() => w.buildWith(real, NOBODY, 'finish'), /nothing to finish/));
 });
 
 // ---------- the same block, and late landings ----------

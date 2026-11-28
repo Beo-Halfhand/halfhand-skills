@@ -6,8 +6,8 @@
 cd kit
 npm ci --ignore-scripts         # compact-runtime 0.21.0 and zkir-v3 3.2.1, from the lockfile, for Compact 0.36.1 output
 npm run compile:example         # compact compile +0.36.1 --skip-zk, for both examples (tally and goal)
-npm test                        # 70 tests (32 for tally, 38 for goal), about 6 s
-npm run sweep:example           # 29 mutants for tally, then 73 for goal: 5 to 9 min in all
+npm test                        # 73 tests (32 for tally, 41 for goal), about 8 s
+npm run sweep:example           # 29 mutants for tally, then 99 for goal: 6 to 15 min in all
 ```
 
 Needs Node 22+ and the Compact compiler 0.36.1 installed (`compact update 0.36.1 --no-set-default` leaves your default compiler alone; the scripts ask for `+0.36.1` by name). No network after the install, no keys, no proof server.
@@ -24,7 +24,7 @@ Needs Node 22+ and the Compact compiler 0.36.1 installed (`compact update 0.36.1
 | `example/tally-mirror.mjs` | its hashes and count in plain JavaScript |
 | `example/tally.test.mjs` | 32 tests across the three levels and the four checks, plus the deployment bounds (in the constructor and again in `ask`) and the kit's own guards |
 | `example/tally-mutations.json` | 29 changes, each of which a test must catch (one marked equivalent, with the reason) |
-| `example/goal.compact`, `goal-mirror.mjs`, `goal.test.mjs`, `goal-mutations.json` | the second example, a sum against a goal with a named auditor: 38 tests and 73 changes (one marked equivalent). Read [goal.md](goal.md) first |
+| `example/goal.compact`, `goal-mirror.mjs`, `goal.test.mjs`, `goal-mutations.json` | the second example, a sum against a goal with a named auditor: 41 tests and 99 changes (one marked equivalent). Read [goal.md](goal.md) first |
 
 ## Using it on your contract
 
@@ -32,7 +32,7 @@ Start from the example nearer to yours: `tally` if each party proves something a
 
 1. **Compile** with `compact compile +0.36.1 --skip-zk <yours>.compact <kit>/managed/<name>`. The build has to be in a folder where Node finds `@midnight-ntwrk/compact-runtime` (under the kit, or a project with it installed). Your `.compact` source can be anywhere: `compileChanged` and `mutants.mjs` write their builds under `<kit>/managed/`. `--skip-zk` skips proving keys; the `.zkir` files the checker needs are still written.
 2. **Match the runtime to the compiler.** Compact 0.36.1's output checks for compact-runtime **0.21.0** when imported, and its circuits are ZKIR v3, which `@midnightntwrk/zkir-v3` checks. Another compiler names another runtime, and `sim.mjs` is written for this one: the runtime's functions changed between 0.16.0 and 0.21.0 and may change again.
-3. **Check the deployment in a proof.** The chain doesn't run your constructor: a deployment carries its starting state and no proof. Put every bound in one pure circuit, call it from the constructor, and call it again on the ledger's values in the first circuit a privileged party must run (both examples do: `checkSetup`). Test it with a world deployed by the cheat build (`makeWorld({ build: cheat, … })`) and the real contract's circuits run on it (`w.buildWith(new real.Contract(witnesses), …)`).
+3. **Check the deployment in every proof.** The chain doesn't run your constructor: a deployment carries its starting state and no proof, and any ledger value can be planted there, the phase included. Put every bound in one pure circuit, call it from the constructor, and call it again on the ledger's values in every circuit that seals or decides (`goal` does; `tally` only in `ask`, and says what that leaves open). Test it two ways: a world deployed by the cheat build (`makeWorld({ build: cheat, … })`) with the real contract's circuits run on it (`w.buildWith(new real.Contract(witnesses), …)`), and a first state written by hand, which a changed constructor stands for (`compileChanged`; see `a starting state that says the round is already under way…` in `goal.test.mjs`).
 4. **World and witnesses.** `await makeWorld({ build, witnesses, args })`. A caller's private state is whatever your witnesses read: `{ sk }`, `{ hand }`, `{ seed }`. Give each party its own object. **Every circuit is async with this runtime**, so `build`, `buildWith` and `call` return promises: `await` each one. `land` and `state` answer at once.
 5. **Level 1.** `assert.ok(await refused(() => w.build(who, 'circuit', ...args), /the assert's message/))` for each rule. Give the regex: without it, a refusal for another reason (a wrong argument type) passes too. A misspelt circuit name, or a `TypeError` in the test, is thrown on instead of counting as refused. The same call covers the constructor's bounds: `await refused(() => makeWorld({ ..., args: [bad] }), /message/)`. **Don't drop the `await`**: an unawaited `refused(...)` is an object, which `assert.ok` takes for a yes. The kit catches this: the process ends with an error naming the first one.
 6. **Level 2.** `const cheat = await cheatBuild(BUILD)`, then `await w.buildWith(new cheat.Contract(witnesses), who, 'circuit', ...)` builds almost anything; `await ck.refuses('circuit', built)` with `const ck = makeChecker(BUILD)`. Start with the control: `ck.passes` on an honest transaction built through the cheat's code. `refuses` and `passes` throw (rather than pass) when the circuit has no `.zkir` file, the transaction was built with another circuit, or you passed a build you didn't await. **One gap:** a cheat that needs a map entry that isn't there (`lookup` of a missing key) can't be built, because the runtime throws `expected a cell, received null` with or without asserts. Those rules stay at level 1, unless you build the transcript by hand.
