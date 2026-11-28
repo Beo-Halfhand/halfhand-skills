@@ -2,6 +2,18 @@
 
 What changed in each release of the `halfhand` plugin and its skills. Versions follow the plugin version in `.claude-plugin/plugin.json`. Releases are tagged from `v0.7.0` on.
 
+## Unreleased
+
+### Changed
+
+- **sealed-count-proof** and **capped-cage** run on the current stack again. The kit and the race harness are ported to the Compact compiler 0.36.1 with compact-runtime 0.21.0 (and zkir-v3 3.2.1 for the kit's circuit checker). Both now stand on one shared file, `sim.mjs`, the simulated chain, shipped byte for byte in each skill; the repo's check fails if the two differ. The "does not run on the current stack" lines are gone.
+  - Circuits are async with this runtime: `build`, `call` and `refused` are awaited. A `refused(...)` left unawaited ends the run with an error, because it would otherwise pass any assert.
+  - Replaying a transaction (`land`) now declares no deleted bytes. The runtime treats that number as a floor, and the old large value made every replay fail.
+  - The kit runs each circuit check in a thread of its own and says whether the checker refused a transaction or stopped on it. zkir-v3 stops dead on a transaction that doesn't have the circuit's shape, where zkir-v2 answered no.
+  - `npm test` names the test files, so it works on Node 22 as well as newer.
+  - hall-cage at the pinned commit is still an 0.31.1 build, and its runners still need that compiler.
+- Both have a lockfile, and CI runs both (the kit with its mutant sweep) on a compiler fetched at a fixed version and checked against a sha256 (`tools/ci-compact.sh`).
+
 ## 0.10.0 (2026-11-28)
 
 Two new skills, both **in development**, and an update to pig-chase-starter. Both race starters run their self-tests in CI.

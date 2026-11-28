@@ -36,6 +36,24 @@ jobs:
         run: node skills/pig-chase-starter/scripts/selftest.mjs
       - name: pup-patrol-starter self-test (fake game and City; needs city-driver-starter 0.2.x, fails without it)
         run: node skills/pup-patrol-starter/scripts/selftest.mjs
+      - name: Compact compiler 0.36.1 (fixed versions, each checked against its sha256)
+        run: |
+          bash tools/ci-compact.sh "$RUNNER_TEMP/compact"
+          echo "$RUNNER_TEMP/compact/bin" >> "$GITHUB_PATH"
+          echo "COMPACT_DIRECTORY=$RUNNER_TEMP/compact/toolchain" >> "$GITHUB_ENV"
+      - name: capped-cage race harness (simulator, no chain, no keys)
+        working-directory: skills/capped-cage/scripts/harness
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run compile:example
+          npm test
+      - name: sealed-count-proof kit and its mutant sweep (simulator and circuit checker, no chain, no keys)
+        working-directory: skills/sealed-count-proof/scripts/kit
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run compile:example
+          npm test
+          npm run sweep:example
       - name: gitleaks (history and tree)
         run: |
           curl -sSfL https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz | tar -xz gitleaks

@@ -5,6 +5,7 @@
 //   3. relative links in every .md file resolve
 //   4. no secrets or setup details in tracked files (prints file:line and the rule, never the match)
 //   5. every commit author and committer uses a GitHub noreply address
+//   6. files that ship in more than one skill are the same bytes in each
 // Optional: LEAK_TERMS=<file outside the repo>, one case-insensitive regex per line, for your own
 // names, hosts and ids. Exit 0 clean, 1 findings.
 import { execFileSync } from 'node:child_process';
@@ -107,6 +108,17 @@ try {
   const ids = git('log', '--all', '--format=%ae%n%ce').split('\n').filter(Boolean);
   for (const e of new Set(ids)) if (!/@users\.noreply\.github\.com$/.test(e)) bad('git history', 'a commit author or committer is not a GitHub noreply address');
 } catch { /* not a git checkout */ }
+
+// 6. shared files: each skill is copied on its own, so a file two skills need ships in both, and must not drift
+const SHARED = [
+  ['skills/capped-cage/scripts/harness/sim.mjs', 'skills/sealed-count-proof/scripts/kit/sim.mjs'],
+];
+for (const [first, ...rest] of SHARED) {
+  const read = (f) => (fs.existsSync(path.join(ROOT, f)) ? fs.readFileSync(path.join(ROOT, f)) : null);
+  const a = read(first);
+  if (!a) { bad(first, 'a shared file is missing'); continue; }
+  for (const f of rest) { const b = read(f); if (!b) bad(f, 'a shared file is missing'); else if (!a.equals(b)) bad(f, `differs from ${first}: the two must be the same bytes`); }
+}
 
 if (problems.length) { console.log(problems.join('\n')); console.log(`\ncheck: ${problems.length} problem(s)`); process.exit(1); }
 console.log(`check: clean (${skills.length} skill(s), ${files.length} file(s)${extra.length ? `, ${extra.length} private term(s)` : ''})`);

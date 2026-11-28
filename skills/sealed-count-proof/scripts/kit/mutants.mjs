@@ -17,6 +17,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { COMPILER } from './sim.mjs';
 
 const USAGE = 'usage: node mutants.mjs <contract.compact> <mutations.json> <test file> [--only <text>]';
 const argv = process.argv.slice(2);
@@ -43,7 +44,7 @@ function build(text, dir) {
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
   writeFileSync(path.join(dir, path.basename(source)), text);
-  execFileSync('compact', ['compile', '--skip-zk', path.join(dir, path.basename(source)), path.join(dir, 'build')], { stdio: 'pipe' });
+  execFileSync('compact', ['compile', `+${COMPILER}`, '--skip-zk', path.join(dir, path.basename(source)), path.join(dir, 'build')], { stdio: 'pipe' });
   return path.join(dir, 'build');
 }
 const runTests = (buildDir) => spawnSync('node', ['--test', testFile], { encoding: 'utf8', timeout: TIMEOUT, env: { ...process.env, BUILD: buildDir, SWEEP: '1' } });

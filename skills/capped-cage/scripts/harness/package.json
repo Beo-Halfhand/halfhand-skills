@@ -3,12 +3,12 @@
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
-  "description": "The race harness for code compiled by compactc 0.31.1, which checks for compact-runtime 0.16.0. Another compiler needs the runtime it checks for: see references/race-harness.md.",
+  "description": "The race harness: a simulated chain (sim.mjs) for code compiled by the Compact compiler 0.36.1, which needs compact-runtime 0.21.0. See references/race-harness.md.",
   "scripts": {
-    "compile:example": "compact compile --skip-zk example/pot.compact example/managed/pot",
-    "test": "node --test example/"
+    "compile:example": "compact compile +0.36.1 --skip-zk example/pot.compact example/managed/pot",
+    "test": "node --test example/*.test.mjs"
   },
   "dependencies": {
-    "@midnight-ntwrk/compact-runtime": "0.16.0"
+    "@midnight-ntwrk/compact-runtime": "0.21.0"
   }
 }

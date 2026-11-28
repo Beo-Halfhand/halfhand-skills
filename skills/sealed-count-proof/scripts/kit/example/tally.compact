@@ -13,7 +13,7 @@
 // Simplified on purpose. A real contract also names each slot's holder when the round opens (so nobody can take a slot first), keys
 // everything by round, and decides what silence means. hall-cage's dice-proof.compact shows all of that.
 
-pragma language_version 0.23;
+pragma language_version 0.28;
 
 import CompactStandardLibrary;
 

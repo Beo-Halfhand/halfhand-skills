@@ -7,13 +7,13 @@ description: Design, build or review a Midnight (Compact) contract where several
 
 **What it is.** Each party seals some private values on chain (a hand of dice, a ballot, a bid, a stock count). Later, a public question is asked ("how many 4s?", "how many yes?"), and each party answers with a zero-knowledge proof that says: *this count comes from the values I sealed*. Only the count goes on chain. The chain adds the counts and states the result, so nobody's word decides it, the operator's included.
 
-The worked example is the dice proof in [hall-cage](https://github.com/Beo-Halfhand/hall-cage) (Apache-2.0): `contracts/dice-proof.compact` (8 circuits) and `test/dice-proof.test.mjs` (72 tests), read at the pinned commit **`e5ce2d1`**. It runs Cup & Claim, a bluffing dice game, on Midnight Preprod. This skill explains it and links to it; it doesn't copy it.
+The worked example is the dice proof in [hall-cage](https://github.com/Beo-Halfhand/hall-cage) (Apache-2.0): `contracts/dice-proof.compact` (8 circuits) and `test/dice-proof.test.mjs` (72 tests), read at the pinned commit **`e5ce2d1`**. It runs Cup & Claim, a bluffing dice game, on Midnight Preprod. This skill explains it and links to it; it doesn't copy it. The code at the pin is an older build (Compact 0.31.1, compact-runtime 0.16.0). The kit that ships here runs on the current compiler, 0.36.1 with compact-runtime 0.21.0.
 
 | You get | Where |
 |---|---|
 | The pattern, piece by piece, each with the lines in the dice proof that do it | [references/pattern.md](references/pattern.md) |
 | Testing it: the three levels of "refused", the privacy scan, the plain-JavaScript mirror, stale builds, the mutant sweep | [references/tests.md](references/tests.md) |
-| A small generic contract (`tally`) and a test kit for **your** contract, 29 tests and a 24-mutant sweep that pass | [`scripts/kit/`](scripts/kit/), [references/kit.md](references/kit.md) |
+| A small generic contract (`tally`) and a test kit for **your** contract, on Compact 0.36.1: 30 tests and a 24-mutant sweep that pass | [`scripts/kit/`](scripts/kit/), [references/kit.md](references/kit.md) |
 | What the proof does **not** settle: what stays trusted | [references/limits.md](references/limits.md) |
 | A map of the dice proof's files at the pin, and the words used in them | [references/hall-cage.md](references/hall-cage.md) |
 | Running hall-cage's dice tests (no chain, no keys) | [`scripts/run-dice-tests.mjs`](scripts/run-dice-tests.mjs) |
@@ -75,7 +75,7 @@ assert(disclose(countOf(h.values, target) == n), "not this slot's count");   // 
 answers.insert(s, n);                                              // only the count goes on chain
 ```
 
-Prove the claimed count equals the computed one, rather than computing a count and publishing it, so the public input is the claim and the circuit is the check. Optionally add a "show" circuit with the same seal check that puts the values on chain (the dice proof's `showCup`). Keep the counting arithmetic in **pure** circuits so anyone can run it off chain. hall-cage wraps each witness-derived comparison in `disclose()` to mark the one bit the assert reveals; compactc 0.31.1 also accepts it without (checked), so treat it as documentation, not a compiler requirement.
+Prove the claimed count equals the computed one, rather than computing a count and publishing it, so the public input is the claim and the circuit is the check. Optionally add a "show" circuit with the same seal check that puts the values on chain (the dice proof's `showCup`). Keep the counting arithmetic in **pure** circuits so anyone can run it off chain. hall-cage wraps each witness-derived comparison in `disclose()` to mark the one bit the assert reveals; Compact 0.36.1 also accepts it without, as 0.31.1 did (checked), so treat it as documentation, not a compiler requirement: the compiler won't stop a leak through an assert, the privacy scan has to.
 
 ### 5. Add on chain, with no one's word
 
@@ -94,9 +94,9 @@ Prove the claimed count equals the computed one, rather than computing a count a
 
 Copy [`scripts/kit/`](scripts/kit/) and follow [references/kit.md](references/kit.md). The levels ([references/tests.md](references/tests.md)):
 
-1. **The contract's own code refuses** (`refused(() => w.build(...), /the assert's message/)`). Necessary, and proves nothing about a cheat. Rules that read a map entry which isn't there stay at this level: even the cheat build throws at the lookup, so there is no transaction to check.
+1. **The contract's own code refuses** (`await refused(() => w.build(...), /the assert's message/)`; circuits are async with this runtime, and the kit ends the run with an error if a `refused` is not awaited). Necessary, and proves nothing about a cheat. Rules that read a map entry which isn't there stay at this level: even the cheat build throws at the lookup, so there is no transaction to check.
 2. **A cheat's client**: the compiled JavaScript with every assert removed builds the bad transaction anyway, and the **circuit checker** over the real circuit's ZKIR must refuse it. Start with a control: the honest transaction passes through the cheat's code.
-3. **A changed circuit**: a changed source, really compiled, builds it; the checker over the **real** circuit must refuse it. Include a control: the changed build still passes the real checker on a circuit it didn't change.
+3. **A changed circuit**: a changed source, really compiled, builds it; the checker over the **real** circuit must refuse it. Include a control: the changed build still passes the real checker on a circuit it didn't change. The checker has two ways of not accepting, a no (`'refused'`) and stopping dead on a transaction that doesn't fit the circuit at all (`'crashed'`); the kit tells you which, and a crash shows less than a no.
 
 Plus: a **privacy scan** (the secret is absent from the public part of what was built, and present in the private part, so the scan works), a **plain-JavaScript mirror** matched bit for bit, **stale builds** (built in time, landed late), and the **mutant sweep** (`mutants.mjs`): delete or change one rule at a time and require a test to fail. A surviving mutant is a hole in the tests, or a change that can't matter, and it must say which (`"equivalent": "<why>"`).
 
@@ -106,7 +106,7 @@ A proof of a count proves that count, and nothing about the page that made the s
 
 ### 9. (Optional) Run the dice proof's own tests
 
-No chain and no keys; the network is used only for the GitHub clone and npm. Needs git, Node 22+, pnpm 10 and the Compact compiler 0.31.1. From your own work folder:
+No chain and no keys; the network is used only for the GitHub clone and npm. Needs git, Node 22+, pnpm 10 and the Compact compiler **0.31.1 as your default** while it runs (`compact update 0.31.1`): the pinned build is older than the kit. From your own work folder:
 
 ```sh
 node <this skill>/scripts/run-dice-tests.mjs hall-cage-e5ce2d1              # clone, compile, 72 tests: about 30 s
@@ -120,7 +120,8 @@ It ends with `PASS: ...` and exit 0, or `FAILED: ...` with the reason. A skipped
 - **No chain.** Everything here runs in the simulator and the circuit checker. Don't deploy the example, or the dice proof, to decide anything of value: neither is audited.
 - **Link the pinned commit, not `main`.** Line numbers and test names are for `e5ce2d1`.
 - **Never ship a seal without a random nonce or seed**, and never let the operator choose a party's seed. Generate it on the party's own device.
-- **Don't claim a refusal you only tested at level 1.** Say which level each test reaches.
+- **Don't claim a refusal you only tested at level 1.** Say which level each test reaches, and for level 3 whether the checker refused or crashed.
+- **Check Compact facts by compiling and running them**, on the compiler you use. What this skill says about the compiler and the runtime was checked that way for 0.36.1 and 0.21.0; both change between versions.
 - **Don't publish secrets in tests or logs**: the kit's privacy scan prints nothing it finds.
 
 ## What to report

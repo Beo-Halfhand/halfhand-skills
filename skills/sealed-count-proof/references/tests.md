@@ -10,7 +10,14 @@ A count proof is only as good as the cheats it has been shown to refuse. hall-ca
 | 2. A cheat's client | the compiled JavaScript with every assert made a no-op (`cheatBuild`), so it builds whatever it's asked | the **circuit checker** over the real circuit's ZKIR | The circuit itself enforces the rule, whatever the client's code does |
 | 3. A house running its own circuit | a changed `.compact` source, really compiled (`compileChanged`), builds with its own rules | the checker over the **real** circuit's ZKIR | A changed circuit's transcript doesn't satisfy the real circuit, which is all the chain's verifier keys know |
 
-The checker is `check` from `@midnight-ntwrk/zkir-v2` over `proofDataIntoSerializedPreimage(...)` from compact-runtime: it decides whether what was built (inputs, outputs, public transcript, private values) satisfies the circuit, with no proving keys. hall-cage's tests call it the check the proof server runs before proving. A compile with `--skip-zk` writes the `.zkir` files it needs.
+The checker is `check` from `@midnightntwrk/zkir-v3` (hall-cage at the pin: `@midnight-ntwrk/zkir-v2`) over `proofDataIntoSerializedPreimage(...)` from compact-runtime: it decides whether what was built (inputs, outputs, public transcript, private values) satisfies the circuit, with no proving keys. hall-cage's tests call it the check the proof server runs before proving. A compile with `--skip-zk` writes the `.zkir` files it needs.
+
+**Two ways of saying no.** With zkir-v3 3.2.1 the checker doesn't accept a bad transaction in one of two ways, and the kit's `refuses` tells you which:
+
+- `'refused'`: it answered no. The values don't satisfy the circuit. Every level-2 test in the kit's example ends this way, and three of its four level-3 tests.
+- `'crashed'`: it stopped without answering (a WebAssembly trap). This happens when the transaction doesn't have the circuit's shape at all. In the example, a changed circuit with the seal check taken out reads the ledger fewer times than the real one, and the checker stops on its transaction.
+
+No proof can be made either way, since the same check runs before proving. But a crash shows less than a no: it says the transaction doesn't fit, not which rule it broke. Assert the one you expect (the example does, in `EXPECT_HOW`), and say which in your report. With zkir-v2 both cases were a plain refusal.
 
 **Controls.** A refusal means something only if the honest case passes the same way:
 - Level 2 starts with `checker: first, the honest answer passes, through the cheat's code too` ([hall-cage T L987](https://github.com/Beo-Halfhand/hall-cage/blob/e5ce2d1f2a657cb00fce8e9a8828a5e5f3a4d614/test/dice-proof.test.mjs#L987)).
@@ -40,18 +47,18 @@ hall-cage's level-2 and level-3 tests, at [T L987–L1120](https://github.com/Be
 
 The scan can only look for things that are unlikely to appear by chance: a 32-byte nonce or seed, not a small value like a die. Small values are hidden by the nonce in the seal, not by the scan.
 
-**Trailing zero bytes.** With compact-runtime 0.16.0, a `Bytes<32>` that ends in `0x00` appears in the built proof data without its trailing zeros. A search for the full hex then misses it: about 1 run in 256 for a random secret, which fails the "the scan works" check, and in the public part it could hide a real leak. Search with the kit's `hasBytes(text, secret)`, which drops the trailing zeros from the needle. The kit's test `the scan still finds a secret that ends in zero bytes` pins this. hall-cage's privacy test (T L875) searches the full hex the same way, so it likely has the same 1-in-256 flake; that hasn't been reproduced there.
+**Trailing zero bytes.** With compact-runtime 0.21.0 (and 0.16.0 before it), a `Bytes<32>` that ends in `0x00` appears in the built proof data without its trailing zeros. A search for the full hex then misses it: about 1 run in 256 for a random secret, which fails the "the scan works" check, and in the public part it could hide a real leak. Search with the kit's `hasBytes(text, secret)`, which drops the trailing zeros from the needle. The kit's test `the scan still finds a secret that ends in zero bytes` pins this. hall-cage's privacy test (T L875) searches the full hex the same way, so it likely has the same 1-in-256 flake; that hasn't been reproduced there.
 
 ## Expected results
 
-Checked on Node 26, pnpm 10.32.1, Compact 0.31.1, macOS arm64, on 13 November 2026.
+The kit: checked on 28 November 2026 with Compact 0.36.1, compact-runtime 0.21.0 and zkir-v3 3.2.1, on Node 26 (macOS arm64) and Node 22 (Linux arm64 and x86_64, in a container). The hall-cage runner: checked on 13 November 2026 with Node 26, pnpm 10.32.1 and Compact 0.31.1, and run again on 28 November 2026 (72 of 72; the sweep was not repeated).
 
 | Run | Result | Time |
 |---|---|---|
 | `run-dice-tests.mjs <folder>` (fresh clone at `e5ce2d1`) | `tests: 72 passed, 0 failed, 0 skipped, of 72` | install 2 s, compile 13 s, tests 9 s |
 | `run-dice-tests.mjs <folder> --mutants` | the above, then `99 mutants · 99 caught · 0 alive · 0 didn't apply` | sweep about 11 min |
-| kit: `npm run compile:example && node --test example/` | 29 of 29 | under 3 s after the compile |
-| kit: `npm run sweep:example` | `24 mutants · 23 caught · 1 equivalent · 0 alive · 0 didn't apply`, `PASS` | about 35 s |
+| kit: `npm run compile:example && npm test` | 30 of 30 | about 3 s after the compile |
+| kit: `npm run sweep:example` | `24 mutants · 23 caught · 1 equivalent · 0 alive · 0 didn't apply`, `PASS` | about 50 s |
 
 The one equivalent mutant in the kit is `answer before the question`: `answerBy` is 0 until the question is asked, so the window check already refuses an early answer. The first run of the sweep also found a real hole: no test checked that a sealed slot can't be sealed again, which would let anyone overwrite another's seal. The test `a sealed slot can't be sealed again, by anyone` was added, and the sweep now catches it. That is what the sweep is for.
 
@@ -59,10 +66,15 @@ The one equivalent mutant in the kit is `answer before the question`: `answerBy`
 
 | Message | Cause | Fix |
 |---|---|---|
-| `the default Compact compiler is X; the pinned build needs 0.31.1` | another compiler is the default | `compact update 0.31.1` (or install it and set it as default) |
+| `the default Compact compiler is X; the pinned build needs 0.31.1` (the hall-cage runner) | another compiler is the default | `compact update 0.31.1`. The kit doesn't mind: it asks for `+0.36.1` by name |
+| `compact compile +0.36.1` fails with a missing version (the kit) | compiler 0.36.1 isn't installed | `compact update 0.36.1 --no-set-default` |
 | `pnpm X: the lockfile at the pin is pnpm 10's` | pnpm 9 or 11 | `corepack use pnpm@10` |
-| `Cannot find package '@midnight-ntwrk/compact-runtime'` from a `contract/index.js` | the build is in a folder where Node can't find the runtime | compile into a folder under the kit (or your project) that has `node_modules` with compact-runtime 0.16.0. `compileChanged` and `mutants.mjs` already build under `<kit>/managed/`, wherever the source is |
-| `checkRuntimeVersion` error on import | compiler and runtime don't match | compactc 0.31.1 output checks for compact-runtime 0.16.0; another compiler needs the version its output names |
+| `Cannot find package '@midnight-ntwrk/compact-runtime'` from a `contract/index.js` | the build is in a folder where Node can't find the runtime | compile into a folder under the kit (or your project) that has `node_modules` with compact-runtime 0.21.0. `compileChanged` and `mutants.mjs` already build under `<kit>/managed/`, wherever the source is |
+| `checkRuntimeVersion` error on import | compiler and runtime don't match | Compact 0.36.1 output checks for compact-runtime 0.21.0 (0.31.1 output for 0.16.0); another compiler needs the version its output names |
+| every `land` returns false, even for a transaction built a moment ago | the replay declares more deleted bytes than the transaction deletes, which this runtime rejects as `ran out of gas budget` | use the kit's `sim.mjs` unchanged: its replay declares none. If you wrote your own replay, set `bytesDeleted` to 0 |
+| `N refused(...) call(s) were never awaited` and exit 1 | a `refused(...)` without `await` in a test | add the `await`: without it the check never ran |
+| `the checker gave no answer for <circuit> in 60 s` | the checker's thread hung | a fault, not a refusal: run that one test alone and report it |
+| `not a built transaction but a promise of one` | a `w.build(...)` passed on without `await` | await it |
 | `the change no longer applies` | the source changed under a mutation or changed-circuit test | update the `from` text; the sweep reports these as "didn't apply" |
 | `the tests fail against the unchanged contract` (sweep) | the baseline is red | fix the tests first; a caught mutant means nothing otherwise |
 | `the checker accepted this <circuit>` | a level-2 or level-3 test found the circuit doesn't enforce the rule | the rule is only in the client, or the test is wrong: read the circuit |

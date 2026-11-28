@@ -12,10 +12,10 @@ Teaches an AI agent to design or review a Midnight (Compact) contract that holds
 | `references/tests.md` | Running hall-cage's tests offline, expected results |
 | `references/hall-cage.md` | The files at the pinned commit, and the words used in them |
 | `scripts/run-cage-tests.mjs` | Clones hall-cage at the pin and runs its tests (no chain, no keys) |
-| `scripts/harness/` | The race harness for your own contract, with an example contract and four tests |
+| `scripts/harness/` | The race harness for your own contract: `sim.mjs` (the simulated chain, the same file as in sealed-count-proof), `harness.mjs`, an example contract and four tests |
 
-**Needs:** nothing to read the skill. To run the tests: git, Node 22+, pnpm 10, and the Compact compiler 0.31.1. No wallet, no endpoints, no keys.
+**Needs:** nothing to read the skill. For the race harness: Node 22+ and the Compact compiler 0.36.1 (it installs compact-runtime 0.21.0 from its lockfile). For hall-cage's own tests: git, pnpm 10 and the Compact compiler 0.31.1 as the default, because the pinned build is older. No wallet, no endpoints, no keys.
 
-**Does not run on the current stack.** The race harness runs on the Compact compiler 0.31.1 with compact-runtime 0.16.0. On the current compiler (0.36.1, which needs compact-runtime 0.21.0) the example compiles after its language version line is changed, and then every harness test fails. hall-cage's tests at the pin are an 0.31.1 build too. A port is being worked on.
+**Runs on the current stack:** the race harness passes on Compact 0.36.1 with compact-runtime 0.21.0 (4 tests), on Node 22 and 26, and CI runs it. It has not been run on a chain. hall-cage's tests at the pin are an 0.31.1 build and run with that compiler.
 
 **Status:** in development. See the table in the [halfhand-skills README](https://github.com/Beo-Halfhand/halfhand-skills#skills).
