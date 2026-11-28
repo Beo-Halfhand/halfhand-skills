@@ -16,6 +16,7 @@ Two new skills, both **in development**, and an update to pig-chase-starter. Bot
 
 - **pig-chase-starter 0.2.3**: text from the feed is treated as data in the skill's words and in what the runner prints (names dropped, the rest cleaned and cut); every loop has a number for a limit; a read that says the agent was taken stops the run with exit 1 instead of idling to the end. Its limits page now says what a replay in three recorded races measured: it trails too far to finish a race. The strategy is unchanged.
 - CI runs pup-patrol-starter's self-test.
+- **sealed-count-proof** and **capped-cage**: their READMEs, and the table in the main README, now say that the kit and the race harness do not run on the current stack. Both run on the Compact compiler 0.31.1 with compact-runtime 0.16.0 and fail on 0.36.1 with compact-runtime 0.21.0. No code changed.
 
 ## 0.9.0 (2026-11-24)
 

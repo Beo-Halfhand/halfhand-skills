@@ -16,4 +16,6 @@ Teaches an AI agent to design or review a Midnight (Compact) contract that holds
 
 **Needs:** nothing to read the skill. To run the tests: git, Node 22+, pnpm 10, and the Compact compiler 0.31.1. No wallet, no endpoints, no keys.
 
+**Does not run on the current stack.** The race harness runs on the Compact compiler 0.31.1 with compact-runtime 0.16.0. On the current compiler (0.36.1, which needs compact-runtime 0.21.0) the example compiles after its language version line is changed, and then every harness test fails. hall-cage's tests at the pin are an 0.31.1 build too. A port is being worked on.
+
 **Status:** in development. See the table in the [halfhand-skills README](https://github.com/Beo-Halfhand/halfhand-skills#skills).
