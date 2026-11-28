@@ -2,7 +2,9 @@
 
 What changed in each release of the `halfhand` plugin and its skills. Versions follow the plugin version in `.claude-plugin/plugin.json`. Releases are tagged from `v0.7.0` on.
 
-## Unreleased
+## 0.10.0 (2026-11-28)
+
+Two new skills, both **in development**, and an update to pig-chase-starter. Both race starters run their self-tests in CI.
 
 ### Added
 
