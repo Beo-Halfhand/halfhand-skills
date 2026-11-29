@@ -9,7 +9,7 @@ The code is `world()` in [`test/attacks.test.mjs`](https://github.com/Beo-Halfha
 | Verb | Does | Changes the state? |
 |---|---|---|
 | `build(who, circuit, ...args)` | runs the compiled circuit as `who` (their private state supplies the `secretKey()` witness) against the current state and block time. Returns the result, including the public transcript and its effects. Throws if an `assert` fails, which is the "refused when built" case | no |
-| `call(who, circuit, ...args)` | `build`, then adopt its resulting state: built and landed at once | yes |
+| `call(who, circuit, ...args)` | `build`, then `land` it at once; throws if the chain would refuse it | yes |
 | `land(built)` | replays `built`'s public transcript and effects against the **current** state with `QueryContext.runTranscript`, within the budget it declared when it was built. Returns `true` if it applied, `false` if the chain would reject it now | yes, if it applied |
 
 Plus `at(t)` to move the block clock, and read helpers (`bal`, `seat`, `state`).
@@ -83,12 +83,13 @@ cp -R <this skill>/scripts/harness my-cage-tests && cd my-cage-tests
 npm ci --ignore-scripts          # compact-runtime 0.21.0, from the lockfile, for Compact 0.36.1 output
 npm run compile:example          # compact compile +0.36.1: pot, allowance and match with --skip-zk; goal with keys (about 5 s)
 npm test                         # 47 tests (pot 6, allowance 24, match 17), about 3 s
+npm run test:sim                 # 3 tests of the simulator itself: two calls to one callee in one transaction
 npm run sweep:example            # the mutant sweeps for allowance (48) and match (28): about 4 min (139 s and 117 s, measured 29 November on a busy machine)
 ```
 
 Needs Node 22+ and the Compact compiler 0.36.1 installed (`compact update 0.36.1 --no-set-default` leaves your default compiler alone; the scripts ask for `+0.36.1` by name).
 
-Checked 29 November 2026 with Compact 0.36.1 and compact-runtime 0.21.0, on Node 26 (macOS arm64) and Node 22 (Linux, in a container: 22.23.5, arm64 and x86_64, a clean install from the README's quick start): 47 of 47 pass, and both sweeps catch every mutant. The examples are [`pot`](../scripts/harness/example/pot.compact) (the smallest: I1 and the races), [`allowance`](../scripts/harness/example/allowance.compact) (an operator spending under a cap, with the two switches: [allowance.md](allowance.md)) and [`match`](../scripts/harness/example/match.compact) (a pot that pays out on a sealed-count verdict: [match.md](match.md)).
+Checked 29 November 2026 with Compact 0.36.1 and compact-runtime 0.21.0, on Node 26 (macOS arm64) and Node 22 (Linux, in a container: 22.23.5, arm64 and x86_64, a clean install from the README's quick start): 47 of 47 pass (and the simulator's own 3), and both sweeps catch every mutant except one marked equivalent with the reason. The examples are [`pot`](../scripts/harness/example/pot.compact) (the smallest: I1 and the races), [`allowance`](../scripts/harness/example/allowance.compact) (an operator spending under a cap, with the two switches: [allowance.md](allowance.md)) and [`match`](../scripts/harness/example/match.compact) (a pot that pays out on a sealed-count verdict: [match.md](match.md)).
 
 The first compile with keys fetches the proving parameters it needs from Midnight's server into `~/.cache/midnight/zk-params` (the compiler's key generator checks each file against a hash it carries).
 
@@ -110,6 +111,6 @@ For your contract: compile it with `--skip-zk` into a folder, then `await makeWo
 - **One landing per transaction.** Landing it again, or landing a `call()` result, returns false, as the chain refuses a repeat. A transaction built on one world can't land on another. Time to live and dismissal aren't modelled.
 - **Token holdings, unshielded only.** Each contract starts with none (the ledger refuses a deploy that carries a balance) and gains and loses what each landed call's effects say; a call that would send more than its contract then holds is refused (`call` throws, `land` returns false), and the kernel's balance checks see the holdings. `w.holdings()` reads them, `moneyOf(tx)` says what a call received and sent where. Shielded coins are not modelled.
 - **Refused, or a mistake.** `land` returns false for what the chain would refuse (a stale read, the budget, money it can't cover, a repeat). It throws for a mistake in the test: something that is not a built transaction, a copy of one, or one built on another world.
-- **Two calls to one callee in one transaction.** When a transaction calls the same contract twice, the runtime builds the second call on its cached view of that contract, so a balance check there sees the holdings from before the first call. `build` can then refuse a transaction the chain would accept; it can't pass one falsely, because `land` gives each call the holdings at its own turn. The examples never call one contract twice.
+- **Two calls to one callee in one transaction.** When a transaction calls the same contract twice, the runtime builds the second call on its cached view of that contract, so a balance check there sees the holdings from before the first call. `build` can then refuse a transaction the chain would accept, or pass one it would refuse (a payment out, then a balance check the payment made false). `land` replays each call with the holdings at its own turn and refuses the second kind, and `call` lands through `land`, so neither lets it through ([`sim/sim.test.mjs`](../scripts/harness/example/sim/sim.test.mjs) shows it). The examples never call one contract twice.
 - **What the simulator can't show: addresses.** You choose a world's address freely, so a test can build a first state that names its own address, which no real deployment can (the address is the hash of the deploy, first state included). The allowance example's defence against planted entries rests on that hash; no test can show it, and none passes because of it.
 - **Your clock.** `at(t)` sets block time for everything after it. The real chain's clock only goes up; keep tests that way, or you're testing something the chain can't do.

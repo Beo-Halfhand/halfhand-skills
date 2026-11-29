@@ -60,7 +60,7 @@ The kit: checked on 29 November 2026 with Compact 0.36.1, compact-runtime 0.21.0
 | `run-dice-tests.mjs <folder>` (fresh clone at `e5ce2d1`) | `tests: 72 passed, 0 failed, 0 skipped, of 72` | install 2 s, compile 13 s, tests 9 s |
 | `run-dice-tests.mjs <folder> --mutants` | the above, then `99 mutants · 99 caught · 0 alive · 0 didn't apply` | sweep about 11 min |
 | kit: `npm run compile:example && npm test` | 77 of 77 (tally 33, goal 44) | about 15 s after the compile |
-| kit: `npm run sweep:example` | tally: `29 mutants · 29 caught · 0 equivalent · 0 alive · 0 broken`, `PASS`; then goal: `127 mutants · 123 caught · 4 equivalent · 0 alive · 0 broken`, `PASS` | 84 to 87 s, then 1895 s (29 November, macOS, on a machine running other jobs; goal had 114 mutants then) |
+| kit: `npm run sweep:example` | tally: `29 mutants · 29 caught · 0 equivalent · 0 alive · 0 broken`, `PASS`; then goal: `127 mutants · 123 caught · 4 equivalent · 0 alive · 0 broken`, `PASS` | 82 s, then 2370 s (29 November, macOS, on a machine running other jobs) |
 
 The four equivalent mutants in the goal sweep: the sixth review's `fits ternary else branch` (the else side runs only when the guard beside it is already false) and `finish checks bounds only after the clock` (both asserts must pass either way); and `an opening for an unsealed slot may be used` (an unsealed slot reads as zero bytes, which no opening hashes to, so the seal check alone refuses it), and the fourth review's `setup check misses an empty slot 3` (a lookup of a slot with no member fails the circuit by itself). Two more were marked equivalent at first and the sweep caught them, because a test names the message it expects; the marks were wrong and came off.
 

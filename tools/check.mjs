@@ -132,9 +132,14 @@ for (const [first, ...rest] of SHARED) {
 const short = (t) => crypto.createHash('sha256').update(String(t).replace(/\s+/g, ' ').trim()).digest('hex').slice(0, 6);
 const reqs = new Map();
 for (const f of files.filter((x) => /^skills\/[^/]+\/README\.md$/.test(x))) {
-  fs.readFileSync(path.join(ROOT, f), 'utf8').split('\n').forEach((l, i) => {
+  const lines = fs.readFileSync(path.join(ROOT, f), 'utf8').split('\n');
+  lines.forEach((l, i) => {
     const m = l.match(/^- \*\*([A-Z]{2,5}-\d{2,3})\*\*\s+`([0-9a-f]{6})`\s+(.+)$/);
-    if (!m) return;
+    if (!m) {
+      if (/^\s*-\s+(\*\*)?`?[A-Z]{2,5}-\d{2,3}\b/.test(l)) bad(`${f}:${i + 1}`, 'looks like a guarantee but is not written - **ID** `hash` text (six lower-case hex digits), so it is not checked');
+      return;
+    }
+    if (/^\s+\S/.test(lines[i + 1] ?? '')) bad(`${f}:${i + 2}`, `${m[1]} goes on past its line: only the first line is hashed, so keep a guarantee on one line`);
     if (reqs.has(m[1])) bad(`${f}:${i + 1}`, `guarantee id ${m[1]} is used twice`);
     if (short(m[3]) !== m[2]) bad(`${f}:${i + 1}`, `${m[1]} says ·${m[2]} but its text hashes to ·${short(m[3])}: the text changed. Update the hash, then re-check every test that names ${m[1]} against the new text`);
     reqs.set(m[1], short(m[3]));
@@ -143,6 +148,8 @@ for (const f of files.filter((x) => /^skills\/[^/]+\/README\.md$/.test(x))) {
 for (const f of files.filter((x) => /^skills\/.+\.test\.mjs$/.test(x))) {
   fs.readFileSync(path.join(ROOT, f), 'utf8').split('\n').forEach((l, i) => {
     if (/\b[A-Z]{2,5}-\d{2,3}·[0-9a-f]{6}\b/.test(l)) bad(`${f}:${i + 1}`, 'names a guarantee as ID·hash: write it ID@hash, or it is not checked');
+    for (const m of l.matchAll(/\b[A-Z]{2,5}-\d{2,3}@[0-9A-Za-z]*/g)) if (!/^[A-Z]{2,5}-\d{2,3}@[0-9a-f]{6}$/.test(m[0])) bad(`${f}:${i + 1}`, `names a guarantee as ${m[0]}: the hash is six lower-case hex digits, or it is not checked`);
+    if (/\bcovers:/.test(l) && !/\b[A-Z]{2,5}-\d{2,3}@[0-9a-f]{6}\b/.test(l)) bad(`${f}:${i + 1}`, 'a covers: line that names no guarantee as ID@hash, so it is not checked');
     for (const m of l.matchAll(/\b([A-Z]{2,5}-\d{2,3})@([0-9a-f]{6})\b/g)) {
       if (!reqs.has(m[1])) bad(`${f}:${i + 1}`, `names ${m[1]}, which no README defines`);
       else if (reqs.get(m[1]) !== m[2]) bad(`${f}:${i + 1}`, `names ${m[1]}@${m[2]}, but that guarantee's text has changed (now @${reqs.get(m[1])}): re-check the test against it, then update the tag`);
@@ -152,7 +159,9 @@ for (const f of files.filter((x) => /^skills\/.+\.test\.mjs$/.test(x))) {
 
 // 8. held-out tests: only a spec reviewer's commit may touch them
 try {
-  for (const chunk of git('log', '--format=%x01%H%n%B%x02', '--name-only').split('\x01').slice(1)) {
+  // --no-renames: a rename out of held-out/ lists its old path too. dense-combined: a merge lists the files its
+  // resolution changed (differs from every parent), so an edit made while merging is seen; a clean merge lists none.
+  for (const chunk of git('log', '--no-renames', '--diff-merges=dense-combined', '--format=%x01%H%n%B%x02', '--name-only').split('\x01').slice(1)) {
     const [head, names = ''] = chunk.split('\x02');
     const sha = head.split('\n')[0];
     const touched = names.split('\n').map((n) => n.trim()).filter((n) => /^skills\/[^/]+\/held-out\//.test(n));

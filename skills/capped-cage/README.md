@@ -69,7 +69,7 @@ To use it: copy `scripts/harness/` into your project, change the contract, and k
 
 ## Runs on the current stack
 
-Measured on 29 November 2026: Compact compiler 0.36.1 (language 0.28), compact-runtime 0.21.0, Compact tool 0.5.3, on Node 26.12.1 (macOS arm64) and Node 22 (Linux, in a container: 22.23.5, arm64 and x86_64, a clean install from the quick start below). These are the versions Midnight's compatibility matrix lists for Mainnet, Preview and Preprod. 47 tests pass and both sweeps catch every mutant. CI runs the tests. hall-cage's own tests at the pinned commit are an older build (compiler 0.31.1) and run with that compiler.
+Measured on 29 November 2026: Compact compiler 0.36.1 (language 0.28), compact-runtime 0.21.0, Compact tool 0.5.3, on Node 26.12.1 (macOS arm64) and Node 22 (Linux, in a container: 22.23.5, arm64 and x86_64, a clean install from the quick start below). These are the versions Midnight's compatibility matrix lists for Mainnet, Preview and Preprod. 47 tests pass (and 3 of the simulator itself, `npm run test:sim`), and both sweeps catch every mutant except one marked equivalent with the reason. CI runs the tests. hall-cage's own tests at the pinned commit are an older build (compiler 0.31.1) and run with that compiler.
 
 ## Files
 

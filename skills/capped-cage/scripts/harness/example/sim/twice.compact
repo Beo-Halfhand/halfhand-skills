@@ -1,0 +1,17 @@
+// A test fixture for the simulator, not an example: one transaction that calls bank.compact twice, a payment and then a
+// balance check that the payment makes false. The chain refuses it; sim/sim.test.mjs checks the simulator does too.
+pragma language_version 0.28;
+import CompactStandardLibrary;
+contract Bank { circuit pay(to: UserAddress, a: Uint<64>): []; circuit has(a: Uint<64>): Boolean; }
+export sealed ledger bank: Bank;
+export ledger ok: Boolean;
+constructor(b: Bank) { bank = disclose(b); }
+export circuit go(to: UserAddress): [] {
+  bank.pay(disclose(to), 60);
+  assert(bank.has(100), "bank short");
+  ok = true;
+}
+export circuit check(): [] {
+  assert(bank.has(100), "bank short");
+  ok = true;
+}

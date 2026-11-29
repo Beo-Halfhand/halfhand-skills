@@ -174,14 +174,13 @@ export async function makeWorld({ build, witnesses, args = [], deployer = {}, ad
       Object.defineProperty(r, TX_ID, { value: ++txCount, enumerable: false });
       return r;
     },
-    /** Build and land at once. */
+    /**
+     * Build and land at once: build, then land() it on the state of the moment, with its own budget and each call's holdings
+     * at its turn. Throws if the chain would refuse it (w.lastLandError says why too), so a test can't pass on build alone.
+     */
     async call(who, circuit, ...a) {
       const r = await w.build(who, circuit, ...a);
-      const money = holdingsAfter(r.trace);
-      if (money.error) throw new Error(`the chain would refuse this ${circuit}: ${money.error}`);
-      for (const e of r.trace) worldAt(e).setState(e.finalQueryContext.state);
-      for (const [x, h] of money.next) x.holdings = h;
-      landed.add(r[TX_ID]);
+      if (!w.land(r)) throw new Error(`the chain would refuse this ${circuit}: ${w.lastLandError}`);
       return r;
     },
     /**
@@ -263,17 +262,6 @@ export async function makeWorld({ build, witnesses, args = [], deployer = {}, ad
       h.set(k, have - v);
     }
     return { holdings: h };
-  };
-  // Each contract's holdings after a transaction's calls, in order.
-  const holdingsAfter = (trace) => {
-    const next = new Map();
-    for (const e of trace) {
-      const x = worldAt(e);
-      const m = moveMoney(next.get(x) ?? x.holdings, e, x === self ? 'this contract' : e.contractAddress);
-      if (m.error) return { error: m.error };
-      next.set(x, m.holdings);
-    }
-    return { next };
   };
   const worldAt = (e) => {
     const a = e.contractAddress ?? address;

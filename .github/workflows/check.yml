@@ -12,6 +12,8 @@ jobs:
         with: { node-version: 22 }
       - name: skill lint and leak grep
         run: node tools/check.mjs
+      - name: the check's own self-test (rules 7 and 8, in a temporary git repo)
+        run: node tools/check-selftest.mjs
       - name: city-driver-starter self-test (fake City, no network)
         run: node skills/city-driver-starter/scripts/selftest.mjs
       - name: honest-agent-guards self-test (no model, no network)
@@ -47,6 +49,7 @@ jobs:
           npm ci --ignore-scripts --no-audit --no-fund
           npm run compile:example
           npm test
+          npm run test:sim
           npm run test:held-out
           npm run sweep:example
       - name: sealed-count-proof kit, the held-out tests and two mutant sweeps (simulator and circuit checker, no chain, no keys)

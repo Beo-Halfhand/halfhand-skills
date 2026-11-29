@@ -465,7 +465,7 @@ test('a starting state that says the round is already under way skips start, so 
   assert.equal((await low.w.buildWith(real(), NOBODY, 'outcome')).result.started, false, 'a sealBy below the windows themselves');
   assert.ok(await refused(() => sealWith(low.w, real(), low.ms[0]), /later than any start could have set/), 'and seal refuses it for that reason, not for an arithmetic fault');
   const waiting = await world(setup + `\n  sealBy = ${SEAL_BY}; proveBy = ${PROVE_BY};\n`);   // still "waiting", with deadlines that fit
-  assert.equal((await waiting.w.buildWith(real(), NOBODY, 'outcome')).result.started, false, 'a round still waiting reads as not started, whatever its deadlines say (review 6, H2)');
+  assert.equal((await waiting.w.buildWith(real(), NOBODY, 'outcome')).result.started, false, 'a round still waiting reads as not started, whatever its deadlines say (review 6)');
 });
 
 // covers: SCP-11@173e8b
@@ -594,7 +594,7 @@ test('the amounts change nothing the chain sees but the seals themselves: two ro
   const pairs = [[[700, 500, 400, 300], [1000, 0, 999, 1]], [[300, 300, 300, 300], [0, 1, 499, 999]]];
   let nonces;
   do nonces = [0, 1, 2, 3].map(() => bytes32());
-  while (pairs.flat(2).length && pairs.some((pair) => pair.some((amounts) => amounts.some((a, i) => P.commitOf({ nonce: nonces[i], amount: BigInt(a) }, BigInt(i), self).at(-1) === 0))));
+  while (pairs.some((pair) => pair.some((amounts) => amounts.some((a, i) => P.commitOf({ nonce: nonces[i], amount: BigInt(a) }, BigInt(i), self).at(-1) === 0))));
   const run = async (amounts) => {
     const w = await makeWorld({ build: mod, witnesses, address, args: [P.keyId(org.sk), P.keyId(aud.sk), sks.map((k) => P.keyId(k)), GOAL, CAP, SEALING, PROVING, SLACK] });
     await w.call(org, 'start', w.now);
