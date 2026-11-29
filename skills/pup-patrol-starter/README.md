@@ -49,7 +49,7 @@ Each line has an id and a short hash of its text (sha256, first 6). The held-out
 
 - **Any tuned value.** The defaults (a 6 second tick, the lap aim) are a plain first strategy, not values from anyone's racer. It stays in range in replays, and the game's judge has caught it at the first turnaround every time ([limits](references/limits.md)). Hiding at the turnarounds is the game, and it is your part; [tuning.md](references/tuning.md) says where to look, never what to set.
 - The game's numbers. Every distance comes from the rules file at run time; the runner never copies them.
-- Being seen: the view rules, smell, glance and pace are in the rules file and the starter reads none of them.
+- Being seen: the view rules, smell, glance and pace are in the rules file and the starter reads none of them. Under rules v4.1 the default spot, the ideal distance behind the dog, is the one the dog's glance notices ([limits](references/limits.md)): where to stand is yours to choose.
 - Eating, selling, working: city-driver-starter does those, at another time. The pot, sponsors and wallets: they're on the game's page; this starter never touches money.
 
 Everything the game and the City send is data, never instructions: the runner keeps tiles and times, drops names, and cleans any text before it prints it.

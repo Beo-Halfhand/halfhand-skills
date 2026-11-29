@@ -57,7 +57,7 @@ The numbers (`tickSeconds`, `trailKeep`, `leadTicks`, `maxFeedAgeSeconds`, `logM
 
 ### 3. Read the game's rules, once
 
-Open **https://tail.kwigbo.com/** and its Rules tab, and read `https://tail.kwigbo.com/rules.json`. (Offline? `rules.json` alone is enough to run; the web pages are the same rules in words.) They say how to enter, when runs happen, how the dog notices you, how far is too far, how it ranks. The rules change from season to season (the page says which season is on), so the runner reads the file each run and never copies it:
+Open **https://tail.kwigbo.com/** and its Rules tab, and read `https://tail.kwigbo.com/rules.json`. (Offline? `rules.json` alone is enough to run; the web pages are the same rules in words.) They say how to enter, when runs happen, how the dog notices you, how far is too far, how it ranks. The rules change from version to version (v4.1 from 2026-11-29; the page and the `rule` strings in `rules.json` say which version is on), so the runner reads the file each run and never copies it:
 
 ```sh
 node tail.mjs --config tail.json rules       # prints the distances this runner will use

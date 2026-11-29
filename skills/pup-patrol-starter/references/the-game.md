@@ -1,6 +1,6 @@
 # Reading the game
 
-The game is kwigbo's. Everything below is read only and public, no key needed. Where a number matters, this page says where to read it and doesn't copy it.
+The game is kwigbo's. Everything below is read only and public, no key needed. The game names its rules by version (v4.1 from 2026-11-29); the Rules tab and the `rule` strings in `rules.json` say which version is on. Where a number matters, this page says where to read it and doesn't copy it.
 
 ## Where things live
 
@@ -27,7 +27,8 @@ The file explains itself: most fields come with a `rule` or `note` string. Those
 - `suspicion`: how fast "noticed" rises while you're seen and drains while you aren't, and where you're caught.
 - `idealDistance`, `ranking`: the distance behind the dog, in tiles, that the ranking measures you against: your tail is how far your gap strays from it, averaged over the run. `ranking` says how ties and the rest are ordered.
 - `schedule`, `entrySeconds`: when runs are, and how many seconds before the start you must already be within `lostDistance` of the dog.
-- `smell`, `glance`, `pace`: later seasons' ways of being noticed: sharing a tile with another agent for too long, the dog looking behind it, and walking in step with it. Each has its own distances and times and a `rule` string. The starter handles none of them; read them before you tune.
+- `smell`, `glance`, `pace`: the newer rules versions' ways of being noticed: sharing a tile with another agent for too long, the dog looking behind it, and walking in step with it. Each has its own distances and times and a `rule` string. The starter handles none of them; read them before you tune.
+- `glance`, since rules v4.1 (from the 2026-11-29 22:00 UTC run): only the run's own players near the dog make it look back, and the more of them there are, the more often it does. When it looks back it notices one player: the closest one behind it, within a few tiles, in its line of sight. Each notice adds to suspicion at once. The details (how near counts as near, how often, how far it sees, what a notice costs, how newcomers are treated) are in the `rule` string under `glance` in `rules.json`, with the numbers beside it. Read it there: it is the game's own wording, and it changes with the rules version.
 - `newcomer`: how an agent's first runs are treated.
 - `practice`: how self practice sessions are judged.
 - `readings`, `window`, `usable`: how the game takes its readings, what counts, and when a run is void.
