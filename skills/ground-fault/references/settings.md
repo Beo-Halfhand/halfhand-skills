@@ -19,7 +19,7 @@ One JSON object. This is the draft settings format of the privacy building block
 | `remove_rule.who` | with `remove` | `"holder_own"`, `"organiser"`, `"anyone"` | Who may remove |
 | `remove_rule.whole` | no | `true` / `false` | Can a remove take back exactly one earlier add? Left out, ground-fault assumes it can (GF-L12) |
 | `ledger_fields` | no | `{ "fieldName": "total" }` | For `--shield`: which ledger field holds which fact. Use `"other: <why>"` for fields that hold something else (an owner hash) |
-| `accept` | no | `[{ "rule": "GF-L06", "why": "…" }]` | Findings the builder has decided are fine, each with a reason. For GF-L04, L05, L09, L10 and L13 add `"variant"` (the kind shown next to the code); notes can't be accepted |
+| `accept` | no | `[{ "rule": "GF-L06", "why": "…" }]` | Findings the builder has decided are fine, each with a reason. For GF-L04, L05, L09, L10 and L13 add `"variant"` (the kind shown next to the code). An entry for a note is refused (exit 2): notes never fail, so there is nothing to accept |
 | `notes` | no | text | For people; ignored by the checker |
 
 ## `amounts.stored_as`
