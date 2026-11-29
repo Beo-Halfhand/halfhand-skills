@@ -1,0 +1,21 @@
+{
+  "settings": "disclosure-kit/0",
+  "name": "Warehouse counts (fixed)",
+  "unit": "cases",
+  "holders": { "max": 8 },
+  "rounds": { "min_per_round": 3 },
+  "operations": ["add", "remove"],
+  "circuits": "one",
+  "amounts": { "max": 2000, "stored_as": "commitment" },
+  "ids": "per_round",
+  "public": [
+    { "fact": "total", "when": "round_end" },
+    { "fact": "at_most_cap", "when": "round_end", "goal_set": "before", "asks": 1 }
+  ],
+  "sees_amounts": "auditor",
+  "remove_rule": { "who": "organiser" },
+  "accept": [
+    { "rule": "GF-L04", "why": "The shift lead needs to know which shift went over the shelf cap; that bound on one shift's total is the point." }
+  ],
+  "notes": "The same warehouse after ground-fault: totals per shift with at least 3 movers, one circuit for in and out, a fresh pseudonym per shift."
+}

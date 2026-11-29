@@ -2,6 +2,12 @@
 
 What changed in each release of the `halfhand` plugin and its skills. Versions follow the plugin version in `.claude-plugin/plugin.json`. Releases are tagged from `v0.7.0` on.
 
+## Unreleased
+
+### Added
+
+- **ground-fault** (in development): a leak checker for Midnight contract designs that keep amounts hidden and publish chosen facts. Reads a settings file (`disclosure-kit/0`) or a midnight-examples SPEC card and says what anyone reading the chain can work out, alone and in combination, with the setting that fixes each finding. The sum facts are solved exactly on a small worst-case model; goals, caps, ranges and "everyone paid" by rule. Prints the "Accepted leaks" section of a SPEC card, and compares a design with midnight-shield's disclosure map when given one. Self-test with a planted leak for every rule, a mutant sweep, and held-out tests written from the README by a separate reviewer. CI runs the self-test and the held-out tests.
+
 ## 0.10.0 (2026-11-28)
 
 Two new skills, both **in development**, and an update to pig-chase-starter. Both race starters run their self-tests in CI.

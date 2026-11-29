@@ -1,0 +1,260 @@
+#!/usr/bin/env node
+// selftest.mjs: a planted leak for every rule, clean designs that must pass, and bad input that must be refused.
+// No network, no files written. Exit 0 all pass, 1 any failure.
+//   GF_DIR=<folder> node selftest.mjs   runs the same checks against another copy of the checker (the mutant sweep)
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const dir = process.env.GF_DIR ? path.resolve(process.env.GF_DIR) : here;
+const gf = await import(pathToFileURL(path.join(dir, 'ground-fault.mjs')));
+const { Span, determined } = await import(pathToFileURL(path.join(dir, 'span.mjs')));
+const CLI = path.join(dir, 'ground-fault.mjs');
+const EXAMPLES = path.join(here, '..', 'examples');
+
+let pass = 0, fail = 0;
+const t = (name, ok) => { if (ok) pass++; else { fail++; console.log(`FAIL ${name}`); } };
+
+const base = () => ({
+  settings: 'disclosure-kit/0', name: 'clean base', unit: 'cans',
+  holders: { max: 10 }, rounds: { min_per_round: 3 }, operations: ['add', 'remove'], circuits: 'one',
+  amounts: { max: 1000, stored_as: 'commitment' }, ids: 'per_round',
+  public: [{ fact: 'total', when: 'round_end' }], sees_amounts: 'organiser', remove_rule: { who: 'organiser' },
+});
+const run = (patch, opts) => { const s = base(); patch && patch(s); return gf.check(s, opts); };
+const has = (r, code, sev) => r.findings.some((f) => f.code === code && (!sev || f.severity === sev) && !f.accepted);
+const codes = (r) => r.findings.filter((f) => f.severity !== 'note').map((f) => f.code);
+const setFact = (s, f) => { s.public = s.public.filter((x) => x.fact !== f.fact); s.public.push(f); };
+const cli = (args) => spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8', env: {} });
+const tmp = (name, text) => { const d = fs.mkdtempSync(path.join(fs.realpathSync(process.env.TMPDIR || '/tmp'), 'gf-')); const f = path.join(d, name); fs.writeFileSync(f, text); return f; };
+
+// ── the solver itself ──
+{
+  const s = new Span(3);
+  t('span: a sum of two does not fix either', (s.add([1, 1, 0]), !s.contains([1, 0, 0])));
+  t('span: adding the first fixes the second', (s.add([1, 0, 0]), s.contains([0, 1, 0])));
+  t('span: the third stays free', !s.contains([0, 0, 1]));
+  t('span: rank counts independent rows only', (s.add([2, 2, 0]), s.rank === 2));
+  t('determined: prefix sums fix each step', determined(3, [[1, 0, 0], [1, 1, 0], [1, 1, 1]], 2));
+  t('determined: a total of three fixes none', !determined(3, [[1, 1, 1]], 0));
+  t('span: exact with large coefficients', (() => { const x = new Span(2); x.add([3, 7]); x.add([6, 15]); return x.contains([0, 1]); })());
+}
+
+// ── clean design ──
+{
+  const r = run();
+  t('clean base: exit 0', r.exit === 0);
+  t('clean base: only notes', codes(r).length === 0);
+  t('clean base: timing note present', has(r, 'GF-N01', 'note'));
+}
+
+// covers: GF-01@46eb36
+{
+  const r = run((s) => setFact(s, { fact: 'total', when: 'every_change' }));
+  t('GF-01 total every change → L01 leak', has(r, 'GF-L01', 'leak') && r.exit === 1);
+  const r2 = run((s) => { s.rounds = null; s.operations = ['add']; delete s.circuits; delete s.remove_rule; setFact(s, { fact: 'total', when: 'every_change' }); });
+  t('GF-01 add-only pool, total every change → L01', has(r2, 'GF-L01', 'leak'));
+  t('GF-01 round-end total with 3 actors → no L01', !has(run(), 'GF-L01'));
+  const pool = gf.validate({ ...base(), rounds: null, operations: ['add'], circuits: undefined, remove_rule: undefined, holders: { max: 4 }, public: [{ fact: 'total', when: 'every_change' }] });
+  t('GF-01 every change is found, the last one included', gf.solve(pool).length === 4);
+  const lone = run((s) => { s.holders.max = 1; s.rounds = null; s.operations = ['add']; delete s.circuits; delete s.remove_rule; setFact(s, { fact: 'total', when: 'every_change' }); });
+  t('GF-01 a single change published as a total → L01', has(lone, 'GF-L01', 'leak'));
+}
+
+// covers: GF-02@283852
+{
+  const r1 = run((s) => { s.rounds.min_per_round = 1; });
+  t('GF-02 round of one → L02 leak', has(r1, 'GF-L02', 'leak'));
+  t('GF-02 round of one → not reported as L01', !has(r1, 'GF-L01'));
+  const r2 = run((s) => { s.rounds.min_per_round = 2; });
+  t('GF-02 round of two → L11 (member)', has(r2, 'GF-L11', 'leak'));
+  t('GF-02 round of two → no outsider L02', !has(r2, 'GF-L02'));
+  const r3 = run((s) => { s.rounds.min_per_round = 3; });
+  t('GF-02 round of three → neither', !has(r3, 'GF-L02') && !has(r3, 'GF-L11'));
+  const r4 = run((s) => { s.holders.max = 1; s.rounds = null; setFact(s, { fact: 'total', when: 'once' }); });
+  t('GF-02 a single holder, total once → L02', has(r4, 'GF-L02', 'leak'));
+  const r5 = run((s) => { s.rounds.min_per_round = 1; s.operations = ['add']; delete s.circuits; delete s.remove_rule; });
+  t('GF-02 add-only round of one → L02', has(r5, 'GF-L02', 'leak'));
+}
+
+// covers: GF-03@47dad6
+{
+  const rev = (n, max) => (s) => { s.holders.max = max; s.rounds = null; setFact(s, { fact: 'total', when: 'once' }); setFact(s, { fact: 'amount', holders: n }); };
+  t('GF-03 total + 3 of 4 revealed → L03', has(run(rev(3, 4)), 'GF-L03', 'leak'));
+  t('GF-03 total + 2 of 4 revealed → no L03', !has(run(rev(2, 4)), 'GF-L03'));
+  t('GF-03 total + 3 of 5 revealed → no L03', !has(run(rev(3, 5)), 'GF-L03'));
+  t('GF-03 total + 99 of 100 revealed → L03', has(run(rev(99, 100)), 'GF-L03', 'leak'));
+  t('GF-03 total + 98 of 100 revealed → no L03', !has(run(rev(98, 100)), 'GF-L03'));
+  const both = gf.validate({ ...base(), holders: { max: 4 }, rounds: { min_per_round: 4 }, operations: ['add'], circuits: undefined, remove_rule: undefined, public: [{ fact: 'total', when: 'round_end' }, { fact: 'amount', holders: 3 }] });
+  t('GF-03 the last hidden amount is found in every round', gf.solve(both).length === 2);
+  t('GF-03 all revealed → nothing solved (it is on purpose)', !has(run(rev('all', 4)), 'GF-L03'));
+  t('GF-03 reveals without a total → no L03', !has(run((s) => { s.holders.max = 4; s.public = [{ fact: 'amount', holders: 3 }]; }), 'GF-L03'));
+}
+
+// covers: GF-04@a46bb1
+{
+  for (const st of ['counter', 'public_value', 'shielded_coin', 'unshielded']) t(`GF-04 stored_as ${st} → L07`, has(run((s) => { s.amounts.stored_as = st; }), 'GF-L07', 'leak'));
+  for (const st of ['commitment', 'ciphertext']) t(`GF-04 stored_as ${st} → no L07`, !has(run((s) => { s.amounts.stored_as = st; }), 'GF-L07'));
+  t('GF-04 unshielded says who paid', run((s) => { s.amounts.stored_as = 'unshielded'; }).findings.some((f) => f.code === 'GF-L07' && /who paid/.test(f.what)));
+  t('GF-04 public storage with no public facts still → L07', has(run((s) => { s.amounts.stored_as = 'counter'; s.public = []; }), 'GF-L07'));
+  t('GF-04 counter above 65535 → L08 limit', has(run((s) => { s.amounts = { max: 65536, stored_as: 'counter' }; }), 'GF-L08', 'limit'));
+  t('GF-04 counter at 65535 → no L08', !has(run((s) => { s.amounts = { max: 65535, stored_as: 'counter' }; }), 'GF-L08'));
+  t('GF-04 commitment above 65535 → no L08', !has(run((s) => { s.amounts.max = 1e6; }), 'GF-L08'));
+}
+
+// covers: GF-05@a03d56
+{
+  for (const name of ['at_least_goal', 'at_most_cap']) {
+    const g = (o) => (s) => setFact(s, { fact: name, when: 'once', goal_set: 'before', asks: 1, ...o });
+    t(`GF-05 ${name} set after → L04 leak`, has(run(g({ goal_set: 'after' })), 'GF-L04', 'leak'));
+    t(`GF-05 ${name} asked twice → L04 narrows`, has(run(g({ asks: 2 })), 'GF-L04', 'narrows'));
+    t(`GF-05 ${name} every change → L04 narrows`, has(run(g({ when: 'every_change' })), 'GF-L04', 'narrows'));
+    t(`GF-05 ${name} every round → L04 narrows`, has(run(g({ when: 'round_end' })), 'GF-L04', 'narrows'));
+    t(`GF-05 ${name} once, fixed, one ask → no L04`, !has(run(g({})), 'GF-L04'));
+  }
+  const rg = (o) => (s) => setFact(s, { fact: 'in_range', when: 'once', bounds_set: 'before', asks: 1, ...o });
+  t('GF-05 range bounds after → L05 leak', has(run(rg({ bounds_set: 'after' })), 'GF-L05', 'leak'));
+  t('GF-05 range asked 3 times → L05 narrows', has(run(rg({ asks: 3 })), 'GF-L05', 'narrows'));
+  t('GF-05 range fixed, one ask → no L05', !has(run(rg({})), 'GF-L05'));
+}
+
+// covers: GF-06@8f86e7
+{
+  t('GF-06 separate add/remove circuits → L06', has(run((s) => { s.circuits = 'separate'; }), 'GF-L06', 'narrows'));
+  t('GF-06 one circuit → no L06', !has(run(), 'GF-L06'));
+  t('GF-06 add only, separate → no L06', !has(run((s) => { s.operations = ['add']; s.circuits = 'separate'; delete s.remove_rule; }), 'GF-L06'));
+}
+
+// covers: GF-07@e520be
+{
+  const p = (o) => (s) => setFact(s, { fact: 'everyone_paid', when: 'round_end', per_slot: false, ...o });
+  t('GF-07 per-slot paid → L09 leak', has(run(p({ per_slot: true })), 'GF-L09', 'leak'));
+  t('GF-07 named holders, group paid → L09 leak', has(run((s) => { p({})(s); s.ids = 'named'; }), 'GF-L09', 'leak'));
+  t('GF-07 group paid every change → L09 narrows', has(run(p({ when: 'every_change' })), 'GF-L09', 'narrows'));
+  t('GF-07 group paid at round end, pseudonyms → no L09', !has(run(p({})), 'GF-L09'));
+  t('GF-07 named holders → L10 leak', has(run((s) => { s.ids = 'named'; }), 'GF-L10', 'leak'));
+  t('GF-07 per-contract pseudonyms → L10 narrows', has(run((s) => { s.ids = 'per_contract'; }), 'GF-L10', 'narrows'));
+  t('GF-07 per-contract + holder removes own → says it ties removes to adds',
+    run((s) => { s.ids = 'per_contract'; s.remove_rule.who = 'holder_own'; }).findings.some((f) => f.code === 'GF-L10' && /ties each remove/.test(f.why)));
+  for (const id of ['per_round', 'per_action']) t(`GF-07 ids ${id} → no L10`, !has(run((s) => { s.ids = id; }), 'GF-L10'));
+}
+
+// covers: GF-08@d76a3d
+{
+  t('GF-08 nobody + total → D01', has(run((s) => { s.sees_amounts = 'nobody'; }), 'GF-D01', 'design'));
+  t('GF-08 nobody + goal only → D01', has(run((s) => { s.sees_amounts = 'nobody'; s.public = [{ fact: 'at_least_goal', when: 'once', goal_set: 'before', asks: 1 }]; }), 'GF-D01'));
+  t('GF-08 nobody + ciphertext + total → D01', has(run((s) => { s.sees_amounts = 'nobody'; s.amounts.stored_as = 'ciphertext'; }), 'GF-D01'));
+  t('GF-08 nobody + only per-holder range → no D01', !has(run((s) => { s.sees_amounts = 'nobody'; s.public = [{ fact: 'in_range', when: 'once', bounds_set: 'before', asks: 1 }]; }), 'GF-D01'));
+  t('GF-08 organiser + total → no D01', !has(run(), 'GF-D01'));
+}
+
+// covers: GF-09@7c34ab
+{
+  const s = gf.validate(base()), m = gf.buildModel(s);
+  const fake = [{ target: { round: 0, holder: m.H - 1, kind: 'change', op: 'add' }, need: ['amounts'], audience: 'outsider' }];
+  const out = gf.linearFindings(s, m, fake);
+  t('GF-09 a solved amount with no named rule → L00 leak', out.some((f) => f.code === 'GF-L00' && f.severity === 'leak'));
+  t('GF-09 nothing solved → no linear finding', gf.linearFindings(s, m, []).length === 0);
+}
+
+// covers: GF-10@3e9ebd
+{
+  t('GF-10 clean example exits 0', cli([path.join(EXAMPLES, 'savings-circle.json')]).status === 0);
+  t('GF-10 leaky example exits 1', cli([path.join(EXAMPLES, 'warehouse-counts.json')]).status === 1);
+  t('GF-10 fixed example exits 0', cli([path.join(EXAMPLES, 'warehouse-counts-fixed.json')]).status === 0);
+  const typo = { ...base(), min_per_rnd: 3 };
+  const r = cli([tmp('typo.json', JSON.stringify(typo))]);
+  t('GF-10 unknown key → exit 2 naming it', r.status === 2 && /min_per_rnd/.test(r.stderr) && r.stdout === '');
+  const nested = base(); nested.rounds.minimum = 3;
+  t('GF-10 unknown nested key → exit 2', cli([tmp('n.json', JSON.stringify(nested))]).status === 2);
+  t('GF-10 bad value → exit 2', (() => { const x = base(); x.amounts.stored_as = 'plain'; const q = cli([tmp('v.json', JSON.stringify(x))]); return q.status === 2 && /stored_as/.test(q.stderr); })());
+  t('GF-10 not JSON → exit 2', cli([tmp('bad.json', '{ nope')]).status === 2);
+  t('GF-10 missing file → exit 2', cli([path.join(EXAMPLES, 'no-such.json')]).status === 2);
+  t('GF-10 no arguments → exit 2', cli([]).status === 2);
+  t('GF-10 unknown option → exit 2', cli(['--frobnicate', path.join(EXAMPLES, 'savings-circle.json')]).status === 2);
+  t('GF-10 wrong format tag → exit 2', (() => { const x = base(); x.settings = 'disclosure-kit/9'; return cli([tmp('f.json', JSON.stringify(x))]).status === 2; })());
+  t('GF-10 round_end without rounds → exit 2', (() => { const x = base(); x.rounds = null; return cli([tmp('r.json', JSON.stringify(x))]).status === 2; })());
+  t('GF-10 remove without remove_rule → exit 2', (() => { const x = base(); delete x.remove_rule; return cli([tmp('rr.json', JSON.stringify(x))]).status === 2; })());
+  t('GF-10 fact listed twice → exit 2', (() => { const x = base(); x.public.push({ fact: 'total', when: 'once' }); return cli([tmp('d.json', JSON.stringify(x))]).status === 2; })());
+  t('GF-10 accept without a reason → exit 2', (() => { const x = base(); x.accept = [{ rule: 'GF-L06', why: '' }]; return cli([tmp('a.json', JSON.stringify(x))]).status === 2; })());
+  t('GF-10 accept of an unknown rule → exit 2', (() => { const x = base(); x.accept = [{ rule: 'GF-L99', why: 'because' }]; return cli([tmp('a2.json', JSON.stringify(x))]).status === 2; })());
+  const acc = run((s) => { s.circuits = 'separate'; s.accept = [{ rule: 'GF-L06', why: 'members want to see in and out' }]; });
+  t('GF-10 accepted finding → exit 0', acc.exit === 0);
+  t('GF-10 accepted finding keeps its reason', acc.findings.some((f) => f.code === 'GF-L06' && f.accepted === 'members want to see in and out'));
+  const two = run((s) => { s.circuits = 'separate'; s.ids = 'named'; s.accept = [{ rule: 'GF-L06', why: 'members want it' }]; });
+  t('GF-10 accepting one rule leaves the other failing', two.exit === 1 && two.failing === 1);
+  const stale = run((s) => { s.accept = [{ rule: 'GF-L06', why: 'members want it' }]; });
+  t('GF-10 stale accept → note, exit 0', stale.exit === 0 && stale.findings.some((f) => f.code === 'GF-N04'));
+  t('GF-10 notes alone never fail', run().exit === 0);
+}
+
+// covers: GF-11@c5bcc8
+{
+  const leaky = path.join(EXAMPLES, 'warehouse-counts.json');
+  const r = cli([leaky, '--format', 'spec']);
+  t('GF-11 spec output has the heading', /^### Accepted leaks/m.test(r.stdout));
+  t('GF-11 spec output omits open findings', !/GF-L01|GF-L06/.test(r.stdout));
+  t('GF-11 spec output says on stderr that some were left out', /not accepted/.test(r.stderr) && r.status === 1);
+  const ok = cli([path.join(EXAMPLES, 'warehouse-counts-fixed.json'), '--format', 'spec']);
+  t('GF-11 spec output lists the accepted finding with its reason', /GF-L04/.test(ok.stdout) && /shift lead/.test(ok.stdout) && ok.status === 0);
+  t('GF-11 spec output lists notes', /GF-N01/.test(ok.stdout));
+  t('GF-11 every listed line is a bullet', ok.stdout.split('\n').filter((l) => /\(GF-/.test(l)).every((l) => l.startsWith('- ')));
+  const j = JSON.parse(cli([leaky, '--format', 'json']).stdout);
+  t('GF-11 json output carries the findings', j.tool === 'ground-fault' && Array.isArray(j.findings) && j.failing === 4);
+}
+
+// covers: GF-12@2f3265
+{
+  const map = (d) => ({ tool: 'midnight-shield', version: '0.6.1', disclosures: d });
+  const w = (target, sources, protection = 'raw', circuit = 'deposit') => ({ circuit, via: 'ledger write', target, sources, protection, loc: { line: 12 }, file: 'c.compact' });
+  const withFields = (f) => (s) => { s.ledger_fields = f; };
+  t('GF-12 unlisted raw field → S01', has(run(withFields({}), { shield: map([w('secretSum', ['param:amount'])]) }), 'GF-S01', 'leak'));
+  t('GF-12 unlisted hashed field → no S01', !has(run(withFields({}), { shield: map([w('tag', ['witness:sk'], 'hash')]) }), 'GF-S01'));
+  t('GF-12 field mapped to a fact not public → S01', has(run(withFields({ cnt: 'count' }), { shield: map([w('cnt', ['param:n'])]) }), 'GF-S01'));
+  t('GF-12 round-end total written from an argument → S02', has(run(withFields({ roundTotal: 'total' }), { shield: map([w('roundTotal', ['param:amount'])]) }), 'GF-S02', 'leak'));
+  t('GF-12 round-end total written from ledger values → no S02', !has(run(withFields({ roundTotal: 'total' }), { shield: map([w('roundTotal', ['ledger:pending'], 'public', 'closeRound')]) }), 'GF-S02'));
+  t('GF-12 every-change total written from an argument → no S02', !has(run((s) => { s.ledger_fields = { t: 'total' }; setFact(s, { fact: 'total', when: 'every_change' }); }, { shield: map([w('t', ['param:amount'])]) }), 'GF-S02'));
+  t('GF-12 "other:" field is listed → no S01', !has(run(withFields({ owner: 'other: a hash of the organiser key' }), { shield: map([w('owner', ['witness:sk'])]) }), 'GF-S01'));
+  t('GF-12 not a midnight-shield file → exit 2', cli([path.join(EXAMPLES, 'savings-circle.json'), '--shield', tmp('s.json', '{"tool":"other","disclosures":[]}')]).status === 2);
+  t('GF-12 a clean shield map passes', cli([path.join(EXAMPLES, 'savings-circle.json'), '--shield', tmp('s2.json', JSON.stringify(map([])))]).status === 0);
+}
+
+// covers: GF-13@823a7d
+{
+  const card = (fields, circuits, accepted = '- Timing is public.') => `# SPEC — Test\n\n## Public ledger fields\n\n| Field | Type | Written by | Why public |\n|---|---|---|---|\n${fields}\n\n## Circuits\n\n| Circuit | Caller | Args | Effect | Asserts |\n|---|---|---|---|---|\n${circuits}\n\n## Accepted leaks\n\n${accepted}\n`;
+  const C = (text) => gf.check(text);
+  const deposit = '| `deposit` | anyone | `amount: Uint<64>` | adds to the stock | — |';
+  t('GF-13 Counter written from a number → L07', has(C(card('| `stock` | `Counter` | `deposit` | shown |', deposit)), 'GF-L07', 'leak'));
+  t('GF-13 Counter written with no number → no L07', !has(C(card('| `calls` | `Counter` | `ping` | shown |', '| `ping` | anyone | — | increments `calls` | — |')), 'GF-L07'));
+  t('GF-13 Map of numbers written from a number → L07', has(C(card('| `balances` | `Map<Bytes<32>, Uint<64>>` | `deposit` | shown |', deposit)), 'GF-L07'));
+  t('GF-13 Map of Opaque (contains "Uint" in a string) → no L07', !has(C(card('| `blobs` | `Map<Bytes<32>, Opaque<"Uint8Array">>` | `deposit` | shown |', deposit)), 'GF-L07'));
+  t('GF-13 running total written from a number → L01', has(C(card('| `totalRaised` | `Uint<64>` | `deposit` | shown |', deposit)), 'GF-L01'));
+  t('GF-13 coin-holding field written from a coin → L07', has(C(card('| `pot` | `Map<Bytes<32>, QualifiedShieldedCoinInfo>` | `tip` | spend later |', '| `tip` | anyone | `coin: ShieldedCoinInfo` | stores it | — |')), 'GF-L07'));
+  const both = '| `deposit` | anyone | `amount: Uint<64>` | adds | — |\n| `withdraw` | owner | `amount: Uint<64>` | removes | — |';
+  t('GF-13 add and remove circuits → L06', has(C(card('| `owner` | `Bytes<32>` | constructor | auth |', both)), 'GF-L06', 'narrows'));
+  t('GF-13 add circuits only → no L06', !has(C(card('| `owner` | `Bytes<32>` | constructor | auth |', '| `deposit` | anyone | `amount: Uint<64>` | adds | — |\n| `topUp` | anyone | `amount: Uint<64>` | adds | — |')), 'GF-L06'));
+  t('GF-13 "transferOwnership" is not a remove', !has(C(card('| `owner` | `Bytes<32>` | constructor | auth |', deposit + '\n| `transferOwnership` | owner | `pk: Bytes<32>` | sets owner | — |')), 'GF-L06'));
+  t('GF-13 "payout" is a remove, not an add', has(C(card('| `owner` | `Bytes<32>` | constructor | auth |', deposit + '\n| `payout` | owner | — | pays | — |')), 'GF-L06'));
+  t('GF-13 "withdraw_all" is a remove', has(C(card('| `owner` | `Bytes<32>` | constructor | auth |', deposit + '\n| `withdraw_all` | owner | — | empties | — |')), 'GF-L06'));
+  t('GF-13 Accepted leaks naming both circuits → accepted', C(card('| `owner` | `Bytes<32>` | constructor | auth |', both, '- When `deposit` and `withdraw` calls happen is public.')).exit === 0);
+  t('GF-13 naming only one of them → still open', C(card('| `owner` | `Bytes<32>` | constructor | auth |', both, '- Deposits are public.')).exit === 1);
+  t('GF-13 a 2-letter name in prose does not accept', has(C(card('| `no` | `Counter` | `deposit` | shown |', deposit, '- There is no secret here.')), 'GF-L07'));
+  t('GF-13 a 2-letter name in backticks accepts', !has(C(card('| `no` | `Counter` | `deposit` | shown |', deposit, '- `no` shows each amount.')), 'GF-L07'));
+  t('GF-13 card without the sections → exit 2', cli([tmp('x.md', '# Not a card\n\nhello\n')]).status === 2);
+  t('GF-13 --shield with a card → exit 2', cli([tmp('c.md', card('| `owner` | `Bytes<32>` | constructor | auth |', deposit)), '--shield', tmp('m.json', '{"tool":"midnight-shield","disclosures":[]}')]).status === 2);
+}
+
+// covers: GF-14@f354d3
+{
+  const src = ['ground-fault.mjs', 'span.mjs'].map((f) => fs.readFileSync(path.join(dir, f), 'utf8')).join('\n');
+  const imports = [...src.matchAll(/^import .* from '([^']+)';$/gm)].map((m) => m[1]).sort();
+  t('GF-14 imports only fs, url and the solver', JSON.stringify([...new Set(imports)]) === JSON.stringify(['./span.mjs', 'node:fs', 'node:url']));
+  t('GF-14 no dynamic import, require, fetch or process spawning', !/\bimport\s*\(|\brequire\s*\(|\bfetch\s*\(|child_process|node:net|node:http|\bspawn|(?<![.\w])exec(?:File)?(?:Sync)?\s*\(/.test(src));
+  t('GF-14 no file writes', !/\b(?:writeFile|appendFile|createWriteStream|mkdir|rm|unlink|rename)(?:Sync)?\s*\(/.test(src));
+  t('GF-14 reads no environment', !/process\.env/.test(src));
+}
+
+console.log(`${fail ? 'FAILED' : 'ok'}: ${pass} passed, ${fail} failed`);
+process.exitCode = fail ? 1 : 0;

@@ -1,0 +1,18 @@
+{
+  "settings": "disclosure-kit/0",
+  "name": "Warehouse counts",
+  "unit": "cases",
+  "holders": { "max": 8 },
+  "rounds": { "min_per_round": 3 },
+  "operations": ["add", "remove"],
+  "circuits": "separate",
+  "amounts": { "max": 2000, "stored_as": "commitment" },
+  "ids": "per_contract",
+  "public": [
+    { "fact": "total", "when": "every_change" },
+    { "fact": "at_most_cap", "when": "every_change", "goal_set": "before", "asks": 1 }
+  ],
+  "sees_amounts": "auditor",
+  "remove_rule": { "who": "organiser" },
+  "notes": "A first draft: stock in and out at one warehouse, with the shelf total public after every move. ground-fault finds what this gives away; warehouse-counts-fixed.json is the version after the fixes."
+}

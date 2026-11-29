@@ -1,0 +1,101 @@
+# ground-fault skill
+
+**Any quantity, any unit.** Money, rice, cases off a truck, chips in a pot, items on a shelf. Before you build a Midnight (Compact) contract that keeps amounts hidden and publishes only some facts about them, ground-fault reads the design and tells you, in plain words, what anyone reading the chain can still work out: from each public fact alone, and from all of them together.
+
+It catches the leaks that compile, pass their tests and look private. A total published after every change gives away every change. A round that closes with one person gives away that person's amount. A total plus every amount but one gives away the last. A goal you can ask about twice gives away the total. Separate `add` and `remove` circuits show which happened and when. For each finding it says what leaks, why, and the setting that fixes it.
+
+| File | For |
+|---|---|
+| `SKILL.md` | The agent: when to use it, the steps, what to report |
+| `scripts/ground-fault.mjs` | The checker. No dependencies. Reads a settings file or a SPEC card; prints findings, JSON, or the "Accepted leaks" section of a SPEC card |
+| `scripts/span.mjs` | Exact linear algebra (whole numbers, no rounding) used to decide whether the public facts pin an amount down |
+| `scripts/selftest.mjs` | A planted leak for every rule, clean designs that must pass, bad input that must be refused |
+| `scripts/mutants.mjs` | Breaks the checker on purpose, one change at a time, and checks the self-test notices each one |
+| `examples/` | A savings circle, a warehouse (before and after the fixes), a game pot |
+| `references/settings.md` | The settings file, key by key |
+| `references/rules.md` | Each rule: what it catches, why, the fix, what it misses |
+| `held-out/` | Tests written from this README alone by a reviewer who didn't build the checker |
+
+**Needs:** Node 20 or newer. Nothing else: no install, no network, no keys, no chain.
+
+**Status:** in development. See the table in the [halfhand-skills README](https://github.com/Beo-Halfhand/halfhand-skills#skills).
+
+## Quick start (5 minutes)
+
+```bash
+cd skills/ground-fault
+node scripts/ground-fault.mjs examples/warehouse-counts.json         # a first draft: 4 findings, exit 1
+node scripts/ground-fault.mjs examples/warehouse-counts-fixed.json   # after the fixes: exit 0
+node scripts/selftest.mjs                                            # every rule against a planted leak
+```
+
+Then copy an example, describe your own design in it (`references/settings.md` explains each key) and run it again. When a finding is fine for your use, accept it in the settings with a reason:
+
+```json
+"accept": [ { "rule": "GF-L06", "why": "Members want to see when money comes in and goes out." } ]
+```
+
+Accepted findings stop failing the run and move to the "Accepted" list. When every finding is fixed or accepted, print the section your SPEC card needs:
+
+```bash
+node scripts/ground-fault.mjs my-design.json --format spec   # an "### Accepted leaks" section, mnkit card format
+node scripts/ground-fault.mjs my-design.json --format json   # the same findings for a script or CI
+```
+
+It also reads a [midnight-examples](https://github.com/midnightntwrk/midnight-examples) SPEC card directly (`node scripts/ground-fault.mjs SPEC.md`). And if you use [midnight-shield](https://github.com/efforthye/midnight-shield) on the real contract, it compares that contract with your settings:
+
+```bash
+midnight-shield contracts/ --print disclosures --format json > shield.json   # you run midnight-shield yourself
+node scripts/ground-fault.mjs my-design.json --shield shield.json
+```
+
+## Examples
+
+- **Savings circle** (`examples/savings-circle.json`, unit: shillings). Twelve members put in what they can each month. The group learns only whether the year's goal was met and whether everyone paid each month; the organiser sees each amount. Result: clean, with two notes (timing is public; the organiser sees amounts).
+- **Warehouse counts** (`examples/warehouse-counts.json`, unit: cases). Stock in and out, with the shelf total public after every move. Result: every single move can be worked out, the cap's yes/no shows which move went over, in and out are told apart by circuit name, and one mover's moves link together. `warehouse-counts-fixed.json` publishes per shift (at least 3 movers), uses one circuit for in and out, and a fresh pseudonym per shift; it accepts that the cap shows which shift went over.
+- **Game pot** (`examples/game-pot.json`, unit: chips). Buy-ins kept on a public Counter. Result: every buy-in is public, and a 100,000-chip buy-in doesn't fit in one Counter step.
+
+## What it guarantees
+
+- **GF-01** `46eb36` A total published after every change is reported as a leak of each change (GF-L01).
+- **GF-02** `283852` A round that can close with one actor, with its total public, is reported as a leak of that actor's amount (GF-L02); with two actors, as a leak to a member who knows their own amount (GF-L11); with three or more, as neither.
+- **GF-03** `47dad6` A public total with every actor's amount but one revealed is reported as a leak of the last one (GF-L03); with two or more hidden, it is not.
+- **GF-04** `a46bb1` Amounts kept on a public Counter, written in the clear, held as coins by the contract, or paid unshielded are reported as public (GF-L07), and a Counter with amounts above 65,535 as a step limit (GF-L08).
+- **GF-05** `a03d56` A goal or cap set after amounts are in is reported as a leak of the total; one asked more than once, or published after every change or every round, as narrowing it (GF-L04). Range bounds the same way (GF-L05).
+- **GF-06** `8f86e7` Separate circuits for adds and removes are reported as showing the direction and time of each change (GF-L06).
+- **GF-07** `e520be` "Everyone paid" per slot or with named holders is reported as showing who paid (GF-L09); named holders as showing who did each action, and pseudonyms kept for the life of the contract as linking one holder's actions (GF-L10).
+- **GF-08** `d76a3d` A public total, goal or cap when nobody may see the amounts is reported as a design that can't be built as written (GF-D01).
+- **GF-09** `7c34ab` Any single amount the public facts pin down that no named rule explains is still reported (GF-L00).
+- **GF-10** `3e9ebd` It exits 0 only when every leak, narrows, limit and design finding is accepted with a reason; 1 otherwise; 2 when the input can't be read, naming the bad key or value, unknown keys included.
+- **GF-11** `c5bcc8` `--format spec` prints a SPEC card "Accepted leaks" section that lists accepted findings and notes, and never an open finding.
+- **GF-12** `2f3265` With `--shield`, a field midnight-shield shows written in the clear that the settings don't list is reported (GF-S01), and so is a total written from a call's own argument when the settings say it is public only at round end or once (GF-S02).
+- **GF-13** `823a7d` A SPEC card's Counter, map and running-total fields written from a number argument, its coin-holding fields, and its separate add and remove circuits are reported; a finding whose fields and circuits are all named in the card's Accepted leaks counts as accepted.
+- **GF-14** `f354d3` It reads only the files it is given, writes only to standard output and standard error, starts no process and opens no connection.
+
+## What it can't do
+
+- **It checks the design, not the code.** It believes the settings: if they say a round needs 3 actors, it assumes the contract enforces that. `--shield` narrows the gap for what midnight-shield can see; nothing here proves the contract matches the settings.
+- **It reasons about sums and revealed amounts exactly, and about yes/no facts by rule.** Totals and revealed amounts are linear facts, solved exactly on a small worst-case model (up to 12 holders, two rounds, the smallest round the settings allow). Goals, caps, ranges and "everyone paid" are yes/no facts; for those it knows the leaks listed under GF-05 and GF-07, not every possible inference.
+- **It doesn't know what an outsider already knows.** Prices, a member who talks, a shop's opening hours. It models two observers: anyone reading the chain, and one member who knows their own amounts.
+- **Timing and metadata are noted, not analysed.** When calls land, how many there are, fee payment and network metadata can link actions to people. It says so (GF-N01) and leaves it there.
+- **SPEC cards are read by their words.** It finds Counters, maps, running totals and add/remove circuit names from the tables; a card that describes things differently gets fewer findings. A settings file is the precise input.
+- **It is not an audit.** It covers the leaks listed here.
+
+## What it touches
+
+Reads the design file and, with `--shield`, one JSON file. Writes only to the terminal. No network, no child processes, no keys, no chain. Uninstall: delete the folder.
+
+## Troubleshooting
+
+| You see | Do |
+|---|---|
+| `ground-fault: settings: unknown key "…"` (exit 2) | A typo or a key from a newer format. `references/settings.md` lists the keys. |
+| `"round_end" needs a "rounds" setting` | Add `"rounds": { "min_per_round": 3 }`, or publish `"once"` or `"every_change"`. |
+| `--shield: expected the JSON from midnight-shield` | Run midnight-shield with `--print disclosures --format json`; the file must start `{ "tool": "midnight-shield"`. |
+| `SPEC card: needs "Public ledger fields" and "Circuits" sections` | The card isn't in the midnight-examples format; describe the design in a settings file instead. |
+| A NOTE says `accept lists GF-…, which found nothing` | The design changed and that acceptance is stale; remove it. |
+| `internal error` (exit 2) | A bug in ground-fault. The design is not judged; please report it with the settings file. |
+
+## License
+
+Apache-2.0, like the rest of this repo.

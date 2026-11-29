@@ -1,0 +1,486 @@
+#!/usr/bin/env node
+// ground-fault: reads a contract design and says, in plain words, what anyone reading the chain can work out from
+// what it makes public, alone and in combination. Any quantity, any unit.
+//
+//   node ground-fault.mjs <design.json | SPEC.md> [--format text|json|spec] [--shield <midnight-shield.json>]
+//
+// A design is a settings file (format "disclosure-kit/0", see references/settings.md) or a midnight-examples SPEC
+// card. --shield compares a settings file with midnight-shield's disclosure map of the real contract
+// (`midnight-shield <dir> --print disclosures --format json`, which you run yourself).
+// Exit 0: nothing found that the design hasn't accepted. 1: findings not accepted. 2: the input can't be read.
+// Offline: reads the files named, writes only to stdout and stderr, starts no process, opens no connection.
+import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { Span } from './span.mjs';
+
+export const VERSION = '0.1.0';
+export const FORMAT = 'disclosure-kit/0';
+export const COUNTER_STEP_MAX = 65535;
+
+const FAILS = new Set(['leak', 'narrows', 'limit', 'design']);
+const ORDER = { design: 0, leak: 1, narrows: 2, limit: 3, note: 4 };
+const LABEL = { design: 'DESIGN', leak: 'LEAK', narrows: 'NARROWS', limit: 'LIMIT', note: 'NOTE' };
+
+export class InputError extends Error {}
+const bad = (msg) => { throw new InputError(msg); };
+
+// ── settings ────────────────────────────────────────────────────────────────
+const STORED = ['commitment', 'ciphertext', 'counter', 'public_value', 'shielded_coin', 'unshielded'];
+export const PUBLIC_STORAGE = new Set(['counter', 'public_value', 'shielded_coin', 'unshielded']);
+const FACTS = ['total', 'count', 'at_least_goal', 'at_most_cap', 'in_range', 'everyone_paid', 'amount'];
+const WHEN = ['every_change', 'round_end', 'once'];
+const IDS = ['named', 'per_contract', 'per_round', 'per_action'];
+const TOP = ['settings', 'name', 'unit', 'holders', 'rounds', 'operations', 'circuits', 'amounts', 'ids', 'public',
+  'sees_amounts', 'remove_rule', 'ledger_fields', 'accept', 'notes'];
+const FACT_KEYS = {
+  total: ['when'], count: ['when'], amount: ['holders'],
+  at_least_goal: ['when', 'goal_set', 'asks'], at_most_cap: ['when', 'goal_set', 'asks'],
+  in_range: ['when', 'bounds_set', 'asks'], everyone_paid: ['when', 'per_slot'],
+};
+export const CODES = ['GF-L00', 'GF-L01', 'GF-L02', 'GF-L03', 'GF-L04', 'GF-L05', 'GF-L06', 'GF-L07', 'GF-L08',
+  'GF-L09', 'GF-L10', 'GF-L11', 'GF-D01', 'GF-N01', 'GF-N02', 'GF-N03', 'GF-N04', 'GF-S01', 'GF-S02'];
+
+const isObj = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
+const isInt = (x, min) => Number.isSafeInteger(x) && x >= min;
+function keysOnly(obj, allowed, where) {
+  for (const k of Object.keys(obj)) if (!allowed.includes(k)) bad(`${where}: unknown key "${k}" (allowed: ${allowed.join(', ')})`);
+}
+function oneOf(v, allowed, where) {
+  if (!allowed.includes(v)) bad(`${where}: ${JSON.stringify(v)} is not one of ${allowed.join(', ')}`);
+}
+
+/** Checks a settings object and returns it with defaults filled in. Throws InputError naming the bad key. */
+export function validate(s) {
+  if (!isObj(s)) bad('the settings file must hold one JSON object');
+  keysOnly(s, TOP, 'settings');
+  if (s.settings !== FORMAT) bad(`settings: "settings" must be "${FORMAT}" (got ${JSON.stringify(s.settings)})`);
+  for (const k of ['name', 'unit']) if (s[k] !== undefined && (typeof s[k] !== 'string' || !s[k].trim())) bad(`${k}: must be a non-empty string`);
+  if (!isObj(s.holders)) bad('holders: required, e.g. { "max": 12 }');
+  keysOnly(s.holders, ['max'], 'holders');
+  if (!isInt(s.holders.max, 1)) bad('holders.max: must be a whole number, 1 or more');
+  if (s.rounds !== undefined && s.rounds !== null) {
+    if (!isObj(s.rounds)) bad('rounds: must be an object like { "min_per_round": 3 }, or left out');
+    keysOnly(s.rounds, ['min_per_round'], 'rounds');
+    if (!isInt(s.rounds.min_per_round, 1)) bad('rounds.min_per_round: must be a whole number, 1 or more');
+  }
+  if (!Array.isArray(s.operations) || !s.operations.length) bad('operations: required, ["add"] or ["add", "remove"]');
+  for (const [i, o] of s.operations.entries()) oneOf(o, ['add', 'remove'], `operations[${i}]`);
+  if (new Set(s.operations).size !== s.operations.length) bad('operations: listed twice');
+  if (!s.operations.includes('add')) bad('operations: must include "add"');
+  const removes = s.operations.includes('remove');
+  if (removes) oneOf(s.circuits, ['one', 'separate'], 'circuits (required when "remove" is an operation)');
+  else if (s.circuits !== undefined) oneOf(s.circuits, ['one', 'separate'], 'circuits');
+  if (!isObj(s.amounts)) bad('amounts: required, e.g. { "max": 500, "stored_as": "commitment" }');
+  keysOnly(s.amounts, ['max', 'stored_as'], 'amounts');
+  if (!isInt(s.amounts.max, 1)) bad('amounts.max: must be a whole number, 1 or more');
+  oneOf(s.amounts.stored_as, STORED, 'amounts.stored_as');
+  oneOf(s.ids, IDS, 'ids');
+  if (!Array.isArray(s.public)) bad('public: required, a list of facts (it may be empty: [])');
+  const seen = new Set();
+  s.public.forEach((f, i) => {
+    const w = `public[${i}]`;
+    if (!isObj(f)) bad(`${w}: must be an object like { "fact": "total", "when": "round_end" }`);
+    oneOf(f.fact, FACTS, `${w}.fact`);
+    if (seen.has(f.fact)) bad(`${w}: the fact "${f.fact}" is listed twice; give it once`);
+    seen.add(f.fact);
+    keysOnly(f, ['fact', ...FACT_KEYS[f.fact]], w);
+    if (FACT_KEYS[f.fact].includes('when')) {
+      oneOf(f.when, WHEN, `${w}.when`);
+      if (f.when === 'round_end' && !s.rounds) bad(`${w}.when: "round_end" needs a "rounds" setting`);
+    }
+    if (f.fact === 'at_least_goal' || f.fact === 'at_most_cap') {
+      oneOf(f.goal_set, ['before', 'after'], `${w}.goal_set`);
+      if (!isInt(f.asks, 1)) bad(`${w}.asks: how many times the question is answered; a whole number, 1 or more`);
+    }
+    if (f.fact === 'in_range') {
+      oneOf(f.bounds_set, ['before', 'after'], `${w}.bounds_set`);
+      if (!isInt(f.asks, 1)) bad(`${w}.asks: how many times the question is answered; a whole number, 1 or more`);
+    }
+    if (f.fact === 'everyone_paid' && typeof f.per_slot !== 'boolean') bad(`${w}.per_slot: must be true or false`);
+    if (f.fact === 'amount' && f.holders !== 'all' && !isInt(f.holders, 0)) bad(`${w}.holders: "all", or how many holders have their amounts made public`);
+    if (f.fact === 'amount' && isInt(f.holders, 0) && f.holders > s.holders.max) bad(`${w}.holders: ${f.holders} is more than holders.max (${s.holders.max})`);
+  });
+  oneOf(s.sees_amounts, ['nobody', 'organiser', 'auditor'], 'sees_amounts');
+  if (removes) {
+    if (!isObj(s.remove_rule)) bad('remove_rule: required when "remove" is an operation, e.g. { "who": "holder_own" }');
+    keysOnly(s.remove_rule, ['who'], 'remove_rule');
+    oneOf(s.remove_rule.who, ['holder_own', 'organiser', 'anyone'], 'remove_rule.who');
+  } else if (s.remove_rule !== undefined) bad('remove_rule: only used when "remove" is an operation');
+  if (s.ledger_fields !== undefined) {
+    if (!isObj(s.ledger_fields)) bad('ledger_fields: must map a ledger field name to the fact it holds');
+    for (const [k, v] of Object.entries(s.ledger_fields)) {
+      if (typeof v !== 'string' || !(FACTS.includes(v) || /^other:\s*\S/.test(v))) bad(`ledger_fields.${k}: must be a fact name (${FACTS.join(', ')}) or "other: <why it is public>"`);
+    }
+  }
+  if (s.accept !== undefined) {
+    if (!Array.isArray(s.accept)) bad('accept: must be a list of { "rule": "GF-L06", "why": "..." }');
+    s.accept.forEach((a, i) => {
+      if (!isObj(a)) bad(`accept[${i}]: must be { "rule": ..., "why": ... }`);
+      keysOnly(a, ['rule', 'why'], `accept[${i}]`);
+      oneOf(a.rule, CODES, `accept[${i}].rule`);
+      if (typeof a.why !== 'string' || a.why.trim().length < 3) bad(`accept[${i}].why: say why this is acceptable (a sentence)`);
+    });
+  }
+  if (s.notes !== undefined && typeof s.notes !== 'string') bad('notes: must be a string');
+  return { ...s, unit: s.unit || 'units', name: s.name || 'unnamed design', rounds: s.rounds || null, accept: s.accept || [] };
+}
+
+const fact = (s, name) => s.public.find((f) => f.fact === name);
+
+// ── the model: hidden changes as unknowns, public facts as linear equations ─────
+const LETTER = (i) => String.fromCharCode(65 + i);
+
+/** Builds a small worst-case model of the design: a few holders, up to two rounds, every operation once per actor. */
+export function buildModel(s) {
+  const amt = fact(s, 'amount');
+  const revealed = !amt ? 0 : amt.holders === 'all' ? Infinity : amt.holders;
+  // Sums and revealed amounts behave the same for 3 revealed holders as for 300, and for 4 hidden ones as for 400,
+  // so the model keeps at most 3 revealed and 4 hidden holders: small enough to solve exactly, large enough to show
+  // every leak these facts can make. Revealed holders come first; the smallest round is made of hidden holders.
+  const real = Math.min(revealed, s.holders.max);
+  const shown = Math.min(real, 3), hidden = Math.min(s.holders.max - real, 4);
+  const H = shown + hidden;
+  const insider = H - 1;                                    // a member who knows their own changes
+  const rounds = [];
+  if (s.rounds) {
+    const k = Math.min(s.rounds.min_per_round, H);
+    rounds.push(Array.from({ length: k }, (_, j) => H - k + j));   // the smallest round the design allows
+    rounds.push(Array.from({ length: H }, (_, j) => j));            // then everyone
+  } else rounds.push(Array.from({ length: H }, (_, j) => j));
+  const ops = s.operations.includes('remove') ? ['add', 'remove'] : ['add'];
+  const unknowns = [];
+  rounds.forEach((actors, r) => actors.forEach((h) => ops.forEach((op) => unknowns.push({ round: r, holder: h, op }))));
+  const n = unknowns.length;
+  const row = (pred) => unknowns.map((u) => (pred(u) ? (u.op === 'remove' ? -1 : 1) : 0));
+  const one = (i) => unknowns.map((_, j) => (j === i ? 1 : 0));
+  const families = {};
+  if (PUBLIC_STORAGE.has(s.amounts.stored_as)) families.storage = unknowns.map((_, i) => one(i));
+  const total = fact(s, 'total');
+  if (total) {
+    if (total.when === 'every_change') families.total = unknowns.map((_, i) => row((u) => unknowns.indexOf(u) <= i));
+    else if (total.when === 'round_end') families.total = rounds.map((_, r) => row((u) => u.round <= r));
+    else families.total = [row(() => true)];
+  }
+  if (shown > 0) families.amounts = unknowns.flatMap((u, i) => (u.holder < shown ? [one(i)] : []));
+  const own = unknowns.flatMap((u, i) => (u.holder === insider ? [one(i)] : []));
+  const targets = unknowns.map((u, i) => ({ ...u, kind: 'change', vec: one(i) }));
+  if (ops.length === 2) rounds.forEach((actors, r) => actors.forEach((h) => targets.push({ round: r, holder: h, kind: 'net',
+    vec: unknowns.map((u) => (u.round === r && u.holder === h ? (u.op === 'remove' ? -1 : 1) : 0)) })));
+  return { n, unknowns, rounds, families, own, targets, H, shown, insider,
+    describe: `${H} holders; ${rounds.length === 2 ? `2 rounds, the first with ${rounds[0].length} actor${rounds[0].length === 1 ? '' : 's'} (the fewest the settings allow)` : 'one pool, no rounds'}; ${ops.join(' and ')} once per actor per round` };
+}
+
+const spanOf = (n, rows) => { const s = new Span(n); for (const r of rows) s.add(r); return s; };
+function subsets(list) {   // every non-empty subset, smallest first
+  const out = [];
+  for (let m = 1; m < 1 << list.length; m++) out.push(list.filter((_, i) => m & (1 << i)));
+  return out.sort((a, b) => a.length - b.length);
+}
+const describeTarget = (t, m) => {
+  const who = `holder ${LETTER(t.holder)}`;
+  const when = m.rounds.length === 2 ? ` in round ${t.round + 1}` : '';
+  return t.kind === 'net' ? `${who}'s net change${when}` : `${who}'s ${t.op}${when}`;
+};
+
+/** Which hidden values the public facts pin down exactly, and which facts it takes. */
+export function solve(s, m = buildModel(s)) {
+  const fams = Object.keys(m.families);
+  const spans = new Map(subsets(fams).map((sub) => [sub.join('+'), { sub, span: spanOf(m.n, sub.flatMap((f) => m.families[f])) }]));
+  const all = fams.length ? spans.get(fams.join('+')).span : spanOf(m.n, []);
+  const withOwn = spanOf(m.n, [...fams.flatMap((f) => m.families[f]), ...m.own]);
+  const out = [];
+  for (const t of m.targets) {
+    if (t.holder < m.shown) continue;                              // made public on purpose
+    if (all.contains(t.vec)) {
+      const need = [...spans.values()].find(({ span }) => span.contains(t.vec)).sub;
+      out.push({ target: t, need, audience: 'outsider' });
+    } else if (t.holder !== m.insider && withOwn.contains(t.vec)) out.push({ target: t, need: [...fams, 'own'], audience: 'member' });
+  }
+  return out;
+}
+
+// ── findings ──────────────────────────────────────────────────────────────────
+const F = (code, severity, what, why, fix, extra = {}) => ({ code, severity, what, why, fix, ...extra });
+
+/** Turns solved values into findings. `results` defaults to solve(s, m); tests pass their own to reach GF-L00. */
+export function linearFindings(s, m, results = solve(s, m)) {
+  const total = fact(s, 'total');
+  const groups = new Map();
+  for (const r of results) {
+    const need = r.need.join('+');
+    let code;
+    if (r.audience === 'member') code = 'GF-L11';
+    else if (r.need.includes('storage')) code = 'GF-L07';
+    else if (need === 'total' && total) code = total.when === 'every_change' ? 'GF-L01' : 'GF-L02';
+    else if (need === 'amounts+total' || need === 'total+amounts') code = 'GF-L03';
+    else code = 'GF-L00';
+    if (!groups.has(code)) groups.set(code, { need: new Set(), examples: [] });
+    const g = groups.get(code);
+    r.need.forEach((x) => g.need.add(x));
+    g.examples.push(describeTarget(r.target, m));
+  }
+  const u = s.unit, out = [];
+  const ex = (code) => { const e = groups.get(code).examples; return `In the model (${m.describe}): ${e.slice(0, 3).join('; ')}${e.length > 3 ? `; and ${e.length - 3} more` : ''}.`; };
+  if (groups.has('GF-L07')) {
+    const how = { counter: 'a Counter\'s increment and decrement amounts are arguments to a ledger operation, and those are public',
+      public_value: 'each amount is written to the ledger in the clear',
+      shielded_coin: 'the contract holds each coin, and a coin the contract can spend later is stored whole, value included',
+      unshielded: 'an unshielded payment shows its amount and the payer\'s address' }[s.amounts.stored_as];
+    out.push(F('GF-L07', 'leak', `Anyone can read every single amount in ${u}${s.amounts.stored_as === 'unshielded' ? ', and who paid it' : ''}.`,
+      `amounts.stored_as is "${s.amounts.stored_as}": ${how}. ${ex('GF-L07')}`,
+      'Store each amount as a commitment ("stored_as": "commitment") and publish only the facts you choose.'));
+  }
+  if (groups.has('GF-L01')) out.push(F('GF-L01', 'leak', `Anyone can work out every single change in ${u}.`,
+    `The total is public after every change, so each change is the difference between two totals. ${ex('GF-L01')}`,
+    'Publish the total at the end of each round ("when": "round_end") and set rounds.min_per_round to 3 or more.'));
+  if (groups.has('GF-L02')) out.push(F('GF-L02', 'leak', `Anyone can work out what one actor added or removed, in ${u}.`,
+    `${s.rounds ? `A round may close with only ${s.rounds.min_per_round} actor${s.rounds.min_per_round === 1 ? '' : 's'}, and its total` : 'With a single holder, the total'} is then that actor's own amount. ${ex('GF-L02')}`,
+    'Set rounds.min_per_round to 3 or more, so a round with fewer actors publishes nothing (the contract must enforce this).'));
+  if (groups.has('GF-L03')) out.push(F('GF-L03', 'leak', `Anyone can work out the one amount that isn't revealed, in ${u}.`,
+    `The total is public and every other actor's amount is revealed, so the last one is the total minus the rest. ${ex('GF-L03')}`,
+    'Keep at least 3 actors\' amounts hidden in every published total: reveal fewer amounts, or stop publishing the total.'));
+  if (groups.has('GF-L11')) out.push(F('GF-L11', 'leak', `A member who knows their own amount can work out another member's amount, in ${u}.`,
+    `A published total covers only two actors, so each one subtracts their own amount from it. ${ex('GF-L11')}`,
+    'Set rounds.min_per_round to 3 or more.'));
+  if (groups.has('GF-L00')) out.push(F('GF-L00', 'leak', `Anyone can work out single amounts by combining the public facts (${[...groups.get('GF-L00').need].join(', ')}).`,
+    `No one fact gives it away; together they do. ${ex('GF-L00')}`,
+    'Publish fewer of these facts, or publish them less often, until no single amount can be solved for.'));
+  return out;
+}
+
+function ruleFindings(s) {
+  const u = s.unit, out = [];
+  const removes = s.operations.includes('remove');
+  for (const name of ['at_least_goal', 'at_most_cap']) {
+    const f = fact(s, name);
+    if (!f) continue;
+    const word = name === 'at_least_goal' ? 'goal' : 'cap';
+    if (f.goal_set === 'after') out.push(F('GF-L04', 'leak', `Anyone can find the total in ${u}, by asking again with a different ${word}.`,
+      `The ${word} can be set after amounts are in, so each yes/no halves the range the total can be in.`,
+      `Fix the ${word} before anyone adds ("goal_set": "before") and answer it once ("asks": 1).`));
+    else if (f.asks > 1) out.push(F('GF-L04', 'narrows', `Anyone can narrow down the total in ${u}: ${f.asks} answers give up to ${f.asks} bits about it.`,
+      `The ${word} question is answered ${f.asks} times.`, `Answer it once ("asks": 1).`));
+    if (f.when === 'every_change') out.push(F('GF-L04', 'narrows', `Anyone can tell which change crossed the ${word}, and that it was at least the gap left before it.`,
+      `The yes/no is public after every change, so the change where it flips is the one that crossed.`,
+      `Publish it at the end of each round, or once at the close ("when": "round_end" or "once").`));
+    else if (f.when === 'round_end') out.push(F('GF-L04', 'narrows', `Anyone can tell in which round the total crossed the ${word}, which bounds that round's total in ${u}.`,
+      `The yes/no is public at the end of every round.`, `Publish it once at the close ("when": "once"), or accept it.`));
+  }
+  const range = fact(s, 'in_range');
+  if (range) {
+    if (range.bounds_set === 'after') out.push(F('GF-L05', 'leak', `Anyone can find a holder's amount in ${u}, by asking again with different bounds.`,
+      'The bounds can be set after the amount is sealed, so each answer halves where it can be.',
+      'Fix the bounds before anyone seals ("bounds_set": "before") and answer once ("asks": 1).'));
+    else if (range.asks > 1) out.push(F('GF-L05', 'narrows', `Anyone can narrow down a holder's amount in ${u}: ${range.asks} answers give up to ${range.asks} bits.`,
+      `The range question is answered ${range.asks} times.`, 'Answer it once ("asks": 1).'));
+  }
+  if (removes && s.circuits === 'separate') out.push(F('GF-L06', 'narrows', 'Anyone can tell whether each change was an add or a remove, and when it happened.',
+    'Adds and removes go through different circuits, and the circuit each transaction calls is public (the indexer shows its entry point).',
+    'Use one circuit for both directions ("circuits": "one"), with the sign kept inside the proof.'));
+  if (s.amounts.stored_as === 'counter' && s.amounts.max > COUNTER_STEP_MAX) out.push(F('GF-L08', 'limit',
+    `Amounts up to ${s.amounts.max} ${u} can't go through a Counter in one step.`,
+    `Counter increment and decrement take a Uint<16>: at most ${COUNTER_STEP_MAX} per call. Splitting into several calls shows roughly how large each amount is.`,
+    `Lower amounts.max to ${COUNTER_STEP_MAX} or less, or store amounts as commitments.`));
+  const paid = fact(s, 'everyone_paid');
+  if (paid) {
+    if (paid.per_slot || s.ids === 'named') out.push(F('GF-L09', 'leak', 'Anyone can see who has paid and who has not.',
+      paid.per_slot ? 'Each slot\'s paid/not paid is public.' : 'Holders are named, so each payment shows whose it is.',
+      'Publish one yes/no for the whole group ("per_slot": false) and use pseudonyms ("ids": "per_round").'));
+    if (paid.when === 'every_change') out.push(F('GF-L09', 'narrows', 'Anyone can tell when the last payment landed.',
+      'The yes/no is public after every change, so it turns true at the last payment.',
+      'Publish it at the end of the round ("when": "round_end").'));
+  }
+  if (s.ids === 'named') out.push(F('GF-L10', 'leak', 'Anyone can see who did each action.',
+    'Each holder has a public name or slot, so every add' + (removes ? ' and remove' : '') + ' is tied to a person.',
+    'Use pseudonyms ("ids": "per_round" or "per_action") and keep the roster off the chain.'));
+  else if (s.ids === 'per_contract') out.push(F('GF-L10', 'narrows', 'Anyone can link all of one holder\'s actions to each other (not to a person).',
+    `A holder uses the same pseudonym for the life of the contract${removes && s.remove_rule.who === 'holder_own' ? ', and removing their own amount ties each remove to their adds' : ''}.`,
+    'Use "ids": "per_round" (or "per_action"), so actions in different rounds can\'t be linked.'));
+  const total = fact(s, 'total'), goal = fact(s, 'at_least_goal'), cap = fact(s, 'at_most_cap');
+  if (s.sees_amounts === 'nobody' && (total || goal || cap) && !PUBLIC_STORAGE.has(s.amounts.stored_as)) out.push(F('GF-D01', 'design',
+    'This design can\'t be built as written: a fact about the total is public, but nobody may see the amounts.',
+    s.amounts.stored_as === 'ciphertext' ? 'With encrypted amounts, whoever holds the key can decrypt each one.'
+      : 'To prove a total over hidden amounts, someone must hold every opening, or the holders must hide their amounts behind masks that cancel (a protocol this kit doesn\'t build).',
+    'Name who sees the amounts ("sees_amounts": "organiser" or "auditor"), or drop the public total, goal and cap.'));
+  out.push(F('GF-N01', 'note', 'Anyone can see when each call lands, how many calls there are, and which circuit each one calls.',
+    'Block times, transaction counts and circuit names are public for every contract.', 'Nothing to set; plan for it.'));
+  if (s.sees_amounts !== 'nobody') out.push(F('GF-N02', 'note', `The ${s.sees_amounts} sees every single amount.`,
+    'They hold the openings the proofs are made from.', 'Choose who that is with care; it is the price of a total nobody else sees.'));
+  if (s.amounts.stored_as === 'ciphertext') out.push(F('GF-N02', 'note', 'Whoever holds the decryption key can read each change, not only the total.',
+    'Each change\'s ciphertext is in its transaction, so it can be decrypted on its own.', 'Treat the key holder as seeing every amount.'));
+  const count = fact(s, 'count');
+  if (count && total && count.when === total.when) out.push(F('GF-N03', 'note', `Anyone can work out the average change per call, in ${u}.`,
+    'The count and the total are both public at the same moments.', 'Nothing to set if the average is fine to share.'));
+  return out;
+}
+
+// ── midnight-shield comparison ─────────────────────────────────────────────────
+export function shieldFindings(s, map) {
+  if (!isObj(map) || map.tool !== 'midnight-shield' || !Array.isArray(map.disclosures)) bad('--shield: expected the JSON from `midnight-shield <dir> --print disclosures --format json` ({ "tool": "midnight-shield", "disclosures": [...] })');
+  const fields = s.ledger_fields || {};
+  const out = [];
+  const where = (d) => `${d.file || '?'}:${d.loc && d.loc.line ? d.loc.line : '?'}`;
+  for (const d of map.disclosures) {
+    if (!isObj(d) || d.via !== 'ledger write' || !d.target) continue;
+    const mapped = fields[d.target];
+    if (!mapped) {
+      if (d.protection === 'raw') out.push(F('GF-S01', 'leak', `The contract writes "${d.target}" in the clear, and the settings don't list it.`,
+        `midnight-shield: circuit ${d.circuit} writes ${(d.sources || []).join(', ') || 'a private value'} to ${d.target} (${where(d)}).`,
+        `Add "${d.target}" to ledger_fields with the fact it holds, or stop writing it.`));
+      continue;
+    }
+    if (FACTS.includes(mapped) && !fact(s, mapped)) out.push(F('GF-S01', 'leak', `The contract makes "${d.target}" public, but its fact "${mapped}" isn't in the settings' public list.`,
+      `midnight-shield: circuit ${d.circuit} writes it (${where(d)}).`, `Add "${mapped}" to public, or stop writing the field.`));
+    const f = fact(s, mapped);
+    const fromArg = (d.sources || []).some((x) => typeof x === 'string' && x.startsWith('param:'));
+    if (f && ['total', 'count'].includes(mapped) && f.when !== 'every_change' && fromArg && d.protection !== 'commit' && d.protection !== 'hash') out.push(F('GF-S02', 'leak',
+      `The contract updates "${d.target}" from a call's own argument, but the settings say the ${mapped} is public only ${f.when === 'once' ? 'once' : 'at round end'}.`,
+      `midnight-shield: circuit ${d.circuit} writes ${(d.sources || []).join(', ')} to it (${where(d)}). If that circuit runs on every change, each change is public.`,
+      'Write the field only in the circuit that closes the round, or set "when": "every_change" and read GF-L01.'));
+  }
+  return out;
+}
+
+// ── SPEC cards (midnight-examples format) ──────────────────────────────────────
+function sections(md) {
+  const out = new Map();
+  let cur = null;
+  for (const line of String(md).split('\n')) {
+    const h = /^#{2,4}\s+(.+?)\s*$/.exec(line);
+    if (h) { cur = h[1].toLowerCase(); out.set(cur, []); continue; }
+    if (cur) out.get(cur).push(line);
+  }
+  return out;
+}
+function table(lines) {
+  const rows = (lines || []).filter((l) => /^\s*\|/.test(l)).map((l) => l.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim()));
+  return rows.filter((r) => !r.every((c) => /^:?-{2,}:?$/.test(c) || c === '')).slice(1);   // drop the header and the rule
+}
+const names = (cell) => [...String(cell).matchAll(/`([^`]+)`/g)].map((m) => m[1].replace(/\(.*$/, '').trim());
+const strip = (x) => String(x).replace(/`/g, '').trim();
+const NUMERIC = /:\s*(?:Uint\s*<|Field\b)/;          // an argument typed as a number
+// Circuit names are split into words (camelCase, snake_case, digits) and a name counts as an add or a remove when one
+// of its words starts with one of these, so "addFunds" and "withdraw_all" match but "transferOwnership" doesn't.
+const ADD_WORDS = ['add', 'deposit', 'contribute', 'tip', 'mint', 'increment', 'credit', 'fund', 'pay', 'give', 'donate', 'stock', 'receive', 'put', 'buy'];
+const REMOVE_WORDS = ['remove', 'withdraw', 'burn', 'decrement', 'debit', 'spend', 'take', 'redeem', 'refund', 'claim', 'pick', 'ship', 'sell', 'cash', 'payout'];
+const words = (name) => String(name).replace(/([a-z0-9])([A-Z])/g, '$1 $2').split(/[^A-Za-z]+/).filter(Boolean).map((w) => w.toLowerCase());
+const kind = (w) => (REMOVE_WORDS.some((x) => w.startsWith(x)) ? 'remove' : ADD_WORDS.some((x) => w.startsWith(x)) ? 'add' : null);   // "payout" is a remove
+const isKind = (k) => (name) => words(name).some((w) => kind(w) === k);
+const ADD = { test: isKind('add') }, REMOVE = { test: isKind('remove') };
+const TOTALISH = /total|sum|pool|balance|supply|raised|volume|pot|stock|reserve|tally/i;
+
+export function cardFindings(md) {
+  const sec = sections(md);
+  const get = (k) => [...sec.entries()].find(([h]) => h.startsWith(k))?.[1];
+  const fieldsT = get('public ledger fields'), circT = get('circuits');
+  if (!fieldsT || !circT) bad('SPEC card: needs "Public ledger fields" and "Circuits" sections (the midnight-examples card format)');
+  const circuits = new Map(table(circT).map((r) => [strip(r[0]).replace(/\(.*$/, ''), { args: strip(r[2] ?? ''), effect: strip(r[3] ?? '') }]));
+  const accepted = (get('accepted leaks') || []).filter((l) => /^\s*[-*]\s+\S/.test(l)).join('\n');
+  // A finding counts as written down when the card's Accepted leaks name each field or circuit it is about: in
+  // backticks, or (for names of 3 letters or more) as the start of a word, so "tips" names `tip`. Names of 1 or 2
+  // letters, like "no", must be in backticks, or ordinary prose would match.
+  const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const mentions = (name) => accepted.includes(`\`${name}\``) || (name.length >= 3 && new RegExp(`\\b${esc(name)}`, 'i').test(accepted));
+  const out = [];
+  for (const r of table(fieldsT)) {
+    const field = strip(r[0]), type = strip(r[1] ?? ''), writers = names(r[2] ?? '');
+    const withArgs = writers.filter((w) => circuits.has(w) && NUMERIC.test(circuits.get(w).args));   // a number goes in
+    const coinWriters = writers.filter((w) => circuits.has(w) && /ShieldedCoinInfo/.test(circuits.get(w).args));
+    if (/ShieldedCoinInfo/.test(type) && coinWriters.length) { out.push(F('GF-L07', 'leak', `Anyone can read the value of each coin stored in "${field}".`,
+      `${field} holds whole coins (value included), written by ${coinWriters.join(', ')}; a coin the contract spends later is kept whole on the ledger.`,
+      'Keep a commitment to the coin instead and reopen it from a witness, if the amounts must stay hidden.', { fields: [field] })); continue; }
+    if (!withArgs.length) continue;
+    if (/\bCounter\b/.test(type)) out.push(F('GF-L07', 'leak', `Anyone can read each amount added to or taken from "${field}".`,
+      `${field} is a Counter written by ${withArgs.join(', ')}, which take arguments; Counter amounts are public ledger-operation arguments.`,
+      'If the argument is an amount, keep amounts as commitments and publish a total only at round end.', { fields: [field] }));
+    else if (/^Map\s*</.test(type) && /\bUint\s*<|\bField\b/.test(type.split(',').slice(1).join(','))) out.push(F('GF-L07', 'leak', `Anyone can read the amount stored under each key of "${field}".`,
+      `${field} is a public map with number values, written by ${withArgs.join(', ')}.`, 'Store commitments as the values, or drop the map.', { fields: [field] }));
+    else if (TOTALISH.test(field) && /^(?:Uint\s*<|Field\b)/.test(type)) out.push(F('GF-L01', 'leak', `If "${field}" is updated on every call, anyone can work out each call's change.`,
+      `${field} looks like a running total and is written by ${withArgs.join(', ')}, which take arguments; each change is the difference of two readings.`,
+      'Update it only when a round closes, over at least 3 actors.', { fields: [field] }));
+  }
+  const adds = [...circuits.keys()].filter((c) => ADD.test(c)), removes = [...circuits.keys()].filter((c) => REMOVE.test(c) && !ADD.test(c));
+  if (adds.length && removes.length) out.push(F('GF-L06', 'narrows', `Anyone can tell an add (${adds.join(', ')}) from a remove (${removes.join(', ')}), and when each happened.`,
+    'They are separate circuits, and the circuit each transaction calls is public.', 'Use one circuit for both, with the sign inside the proof.', { fields: [...adds, ...removes] }));
+  out.push(F('GF-N01', 'note', 'Anyone can see when each call lands, how many calls there are, and which circuit each one calls.',
+    'Block times, transaction counts and circuit names are public for every contract.', 'Nothing to set; plan for it.'));
+  for (const f of out) if (f.severity !== 'note' && f.fields && f.fields.every(mentions)) f.accepted = 'listed in the card\'s Accepted leaks';
+  return { findings: out, name: (/^#\s+(.+)$/m.exec(md) || [])[1] || 'SPEC card', unit: 'units' };
+}
+
+// ── run ─────────────────────────────────────────────────────────────────────────
+export function check(input, { shield } = {}) {
+  let findings, name, unit, model = null, s = null;
+  if (typeof input === 'string') ({ findings, name, unit } = cardFindings(input));
+  else {
+    s = validate(input);
+    model = buildModel(s);
+    findings = [...linearFindings(s, model), ...ruleFindings(s)];
+    if (shield !== undefined) findings.push(...shieldFindings(s, shield));
+    ({ name, unit } = s);
+    const used = new Set();
+    for (const f of findings) {
+      const a = s.accept.find((x) => x.rule === f.code);
+      if (a && f.severity !== 'note') { f.accepted = a.why; used.add(a.rule); }
+    }
+    for (const a of s.accept) if (!used.has(a.rule)) findings.push(F('GF-N04', 'note', `accept lists ${a.rule}, which found nothing.`, 'An acceptance for a rule that no longer fires is stale.', 'Remove it from accept.', { stale: a.rule }));
+  }
+  if (shield !== undefined && s === null) bad('--shield needs a settings file, not a SPEC card');
+  findings.sort((a, b) => ORDER[a.severity] - ORDER[b.severity] || a.code.localeCompare(b.code));
+  const failing = findings.filter((f) => FAILS.has(f.severity) && !f.accepted);
+  return { tool: 'ground-fault', version: VERSION, name, unit, model: model && model.describe, findings, failing: failing.length, exit: failing.length ? 1 : 0 };
+}
+
+export function formatText(r) {
+  const lines = [`ground-fault ${r.version}: ${r.name} (unit: ${r.unit})`];
+  if (r.model) lines.push(`Model checked: ${r.model}.`);
+  lines.push('');
+  const block = (f) => { lines.push(`${LABEL[f.severity].padEnd(8)}${f.code}  ${f.what}`, `        Why: ${f.why}`, `        Fix: ${f.fix}`); if (f.accepted) lines.push(`        Accepted: ${f.accepted}`); lines.push(''); };
+  const open = r.findings.filter((f) => FAILS.has(f.severity) && !f.accepted), acc = r.findings.filter((f) => f.accepted), notes = r.findings.filter((f) => f.severity === 'note');
+  open.forEach(block);
+  if (acc.length) { lines.push(`Accepted (${acc.length}):`, ''); acc.forEach(block); }
+  if (notes.length) { lines.push(`Notes (${notes.length}):`, ''); notes.forEach(block); }
+  lines.push(r.failing ? `Result: ${r.failing} finding${r.failing === 1 ? '' : 's'} not accepted.` : 'Result: nothing found that the design hasn\'t accepted.');
+  return lines.join('\n');
+}
+
+/** The "Accepted leaks" section of a midnight-examples SPEC card: accepted findings and notes. Open findings are not listed. */
+export function formatSpec(r) {
+  const items = r.findings.filter((f) => f.accepted || (f.severity === 'note' && !f.stale));
+  const lines = ['### Accepted leaks', '', `<!-- Written by ground-fault ${r.version}. Findings not accepted are not listed here: fix them or accept them first. -->`, ''];
+  const clean = (x) => x.replace(/ In the model \(.*$/, '').replace(/\.$/, '');
+  for (const f of items) lines.push(`- ${clean(f.what)}. Why: ${clean(f.why)}.${f.accepted ? ` Accepted: ${clean(f.accepted)}.` : ''} (${f.code})`);
+  if (!items.length) lines.push('- None.');
+  return lines.join('\n');
+}
+
+function main(argv) {
+  const args = [...argv];
+  let format = 'text', shieldPath, file;
+  while (args.length) {
+    const a = args.shift();
+    if (a === '--format') { format = args.shift(); if (!['text', 'json', 'spec'].includes(format)) bad('--format: text, json or spec'); }
+    else if (a === '--shield') { shieldPath = args.shift(); if (!shieldPath) bad('--shield: give the path to midnight-shield\'s JSON'); }
+    else if (a === '--version') { process.stdout.write(`${VERSION}\n`); return 0; }
+    else if (a === '-h' || a === '--help') { process.stdout.write('usage: ground-fault <design.json | SPEC.md> [--format text|json|spec] [--shield <midnight-shield.json>]\n'); return 0; }
+    else if (a.startsWith('-')) bad(`unknown option ${a}`);
+    else if (file) bad('give one design file');
+    else file = a;
+  }
+  if (!file) bad('usage: ground-fault <design.json | SPEC.md> [--format text|json|spec] [--shield <midnight-shield.json>]');
+  const read = (p) => { try { return fs.readFileSync(p, 'utf8'); } catch (e) { bad(`can't read ${p}: ${e.code || e.message}`); } };
+  const parse = (p) => { try { return JSON.parse(read(p)); } catch (e) { if (e instanceof InputError) throw e; bad(`${p} is not valid JSON: ${e.message}`); } };
+  const isCard = /\.md$/i.test(file);
+  const r = check(isCard ? read(file) : parse(file), { shield: shieldPath === undefined ? undefined : parse(shieldPath) });
+  process.stdout.write(`${format === 'json' ? JSON.stringify(r, null, 2) : format === 'spec' ? formatSpec(r) : formatText(r)}\n`);
+  if (format === 'spec' && r.failing) process.stderr.write(`ground-fault: ${r.failing} finding${r.failing === 1 ? '' : 's'} not accepted, so not listed. Run without --format spec to see them.\n`);
+  return r.exit;
+}
+
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))) {
+  try { process.exitCode = main(process.argv.slice(2)); }
+  catch (e) {   // exit 1 means findings, so any other failure must not look like one
+    process.stderr.write(e instanceof InputError ? `ground-fault: ${e.message}\n` : `ground-fault: internal error: ${e && e.stack || e}\n`);
+    process.exitCode = 2;
+  }
+}

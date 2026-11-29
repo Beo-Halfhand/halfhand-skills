@@ -1,0 +1,74 @@
+#!/usr/bin/env node
+// mutants.mjs: breaks the checker on purpose, one change at a time, in a temporary copy, and runs the self-test
+// against each broken copy. A mutant "survives" when the self-test still passes: then a rule can break without
+// anyone noticing, and a test is missing. Exit 0 when every mutant is caught, 1 otherwise.
+// Writes only inside a fresh temporary folder, which it removes.
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const G = 'ground-fault.mjs', S = 'span.mjs';
+export const MUTANTS = [
+  [S, 'reduce skips a needed step', 'if (!c) continue;', 'if (c) continue;'],
+  [S, 'contains accepts any zero', 'every((v) => v === 0n)', 'some((v) => v === 0n)'],
+  [S, 'pivot picks a zero', 'findIndex((v) => v !== 0n)', 'findIndex((v) => v === 0n)'],
+  [G, 'every-change total misses the latest change', 'unknowns.indexOf(u) <= i', 'unknowns.indexOf(u) < i'],
+  [G, 'round-end total misses its own round', 'row((u) => u.round <= r)', 'row((u) => u.round < r)'],
+  [G, 'public storage not modelled', 'if (PUBLIC_STORAGE.has(s.amounts.stored_as)) families.storage', 'if (false) families.storage'],
+  [G, 'one hidden holder treated as revealed', 'if (t.holder < m.shown) continue;', 'if (t.holder <= m.shown) continue;'],
+  [G, 'smallest round taken as the largest', 'const k = Math.min(s.rounds.min_per_round, H);', 'const k = Math.max(s.rounds.min_per_round, H);'],
+  [G, 'member view switched off', 't.holder !== m.insider && withOwn.contains(t.vec)', 'false && withOwn.contains(t.vec)'],
+  [G, 'model keeps one hidden holder', 'hidden = Math.min(s.holders.max - real, 4)', 'hidden = Math.min(s.holders.max - real, 1)'],
+  [G, 'revealed amounts ignored', 'shown = Math.min(real, 3)', 'shown = Math.min(real, 0)'],
+  [G, 'L01 and L02 swapped', "code = total.when === 'every_change' ? 'GF-L01' : 'GF-L02'", "code = total.when === 'every_change' ? 'GF-L02' : 'GF-L01'"],
+  [G, 'L03 never named', "need === 'amounts+total' || need === 'total+amounts'", 'false'],
+  [G, 'goal set after not caught', "if (f.goal_set === 'after') out.push", "if (f.goal_set === 'before') out.push"],
+  [G, 'a second goal ask not caught', 'else if (f.asks > 1)', 'else if (f.asks > 2)'],
+  [G, 'range asked again not caught', 'else if (range.asks > 1)', 'else if (range.asks > 3)'],
+  [G, 'L06 without removes', "if (removes && s.circuits === 'separate')", "if (s.circuits === 'separate')"],
+  [G, 'Counter step limit off by one', 's.amounts.max > COUNTER_STEP_MAX', 's.amounts.max >= COUNTER_STEP_MAX'],
+  [G, 'named payers not caught', "if (paid.per_slot || s.ids === 'named')", 'if (paid.per_slot)'],
+  [G, 'per-contract pseudonyms not caught', "else if (s.ids === 'per_contract')", "else if (s.ids === 'per_round')"],
+  [G, 'D01 for the wrong party', "if (s.sees_amounts === 'nobody' && (total", "if (s.sees_amounts === 'organiser' && (total"],
+  [G, 'narrows never fails', "new Set(['leak', 'narrows', 'limit', 'design'])", "new Set(['leak', 'limit', 'design'])"],
+  [G, 'unknown keys allowed', 'if (!allowed.includes(k)) bad(', 'if (false) bad('],
+  [G, 'internal errors look like findings', 'process.exitCode = 2;\n  }', 'process.exitCode = 1;\n  }'],
+  [G, 'spec section lists open findings', "f.accepted || (f.severity === 'note' && !f.stale)", 'true'],
+  [G, 'shield flags only non-raw fields', "if (d.protection === 'raw') out.push", "if (d.protection !== 'raw') out.push"],
+  [G, 'S02 for every-change totals too', "f.when !== 'every_change' && fromArg", 'fromArg'],
+  [G, 'S02 looks at the wrong sources', "x.startsWith('param:')", "x.startsWith('ledger:')"],
+  [G, 'card numeric arguments misread', 'const NUMERIC = /:\\s*(?:Uint\\s*<|Field\\b)/;', 'const NUMERIC = /:\\s*Bytes/;'],
+  [G, 'card short names match prose', 'name.length >= 3 && new RegExp', 'name.length >= 2 && new RegExp'],
+  [G, 'card map values match any "Uint"', "/\\bUint\\s*<|\\bField\\b/.test(type.split(',')", "/Uint|Field/.test(type.split(',')"],
+  [G, 'card L06 with adds only', 'if (adds.length && removes.length) out.push', 'if (adds.length) out.push'],
+  [G, 'stale accepts not noted', 'if (!used.has(a.rule)) findings.push', 'if (false) findings.push'],
+  [G, 'unshielded treated as hidden', "'shielded_coin', 'unshielded']);", "'shielded_coin']);"],
+  [G, 'accepting one rule accepts all', 'const a = s.accept.find((x) => x.rule === f.code);', 'const a = s.accept[0];'],
+  [G, 'card acceptance needs only one name', 'f.fields.every(mentions)', 'f.fields.some(mentions)'],
+];
+
+function main() {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'gf-mutants-'));
+  const src = { [G]: fs.readFileSync(path.join(here, G), 'utf8'), [S]: fs.readFileSync(path.join(here, S), 'utf8') };
+  let caught = 0, survived = 0, broken = 0;
+  try {
+    const clean = spawnSync(process.execPath, [path.join(here, 'selftest.mjs')], { encoding: 'utf8' });
+    if (clean.status !== 0) { console.log('the self-test fails on the unchanged checker; fix that first'); return 1; }
+    MUTANTS.forEach(([file, name, from, to], i) => {
+      const count = src[file].split(from).length - 1;
+      if (count !== 1) { broken++; console.log(`BROKEN  #${i + 1} ${name}: the text to change appears ${count} times in ${file}`); return; }
+      const d = path.join(tmp, String(i + 1));
+      fs.mkdirSync(d);
+      for (const f of [G, S]) fs.writeFileSync(path.join(d, f), f === file ? src[f].replace(from, to) : src[f]);
+      const r = spawnSync(process.execPath, [path.join(here, 'selftest.mjs')], { encoding: 'utf8', env: { ...process.env, GF_DIR: d }, timeout: 120000 });
+      if (r.status === 0) { survived++; console.log(`SURVIVED #${i + 1} ${name}`); } else caught++;
+    });
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+  console.log(`${caught} of ${MUTANTS.length} mutants caught, ${survived} survived, ${broken} could not be applied`);
+  return survived || broken ? 1 : 0;
+}
+
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))) process.exitCode = main();
