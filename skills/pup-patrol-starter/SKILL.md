@@ -43,7 +43,7 @@ Edit `tail.json`: `skillDir` (full path to the City's skill folder) and `agentId
 | `skillDir`, `agentId` | as above; read once, at start |
 | `rulesUrl` | the game's rules file (default `https://tail.kwigbo.com/rules.json`). `PUP_RULES_URL` overrides it. The map file named in `map.grid` is read relative to this address |
 | `lapUrl` | the dog's lap file (default `dog-lap.json`, read relative to `rulesUrl` and only from the same host). `PUP_LAP_URL` overrides it. With no readable lap the runner still runs, aiming from the trail it has seen, and says so (limits.md says what that costs) |
-| `citySocket` | the City's spectator socket (default `wss://midnight.city/observer/ws?space=central`); `null` turns it off, and City snapshots are used. `CITY_SOCKET_URL` overrides it (`off` turns it off) |
+| `citySocket` | the City's spectator socket (default `wss://midnight.city/observer/ws?space=central`); `null` turns it off, and City snapshots are used. `CITY_SOCKET_URL` overrides it (`off` turns it off). A socket reading over 10 seconds old (our limit) is not used: a snapshot is read instead |
 | `feedUrl` | the City's snapshot for Central, the fallback when the socket can't answer. `PUP_FEED_URL` overrides it (and then the socket stays off unless `CITY_SOCKET_URL` is set too) |
 | `tickSeconds` | seconds between reads and moves (a real number, 5 to 3600). The lap aim only reaches a limited way ahead of the dog: with a long tick, or an old feed, it is dropped and the runner aims from the trail instead (the `act` line then says "path", not "lap"; limits.md) |
 | `trailKeep` | how many of the dog's recent tiles to remember (a whole number, 3 to 100) |

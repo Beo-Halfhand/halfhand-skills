@@ -154,7 +154,7 @@ export function worldFrom(dynamicWorld, source) {
   const w = dynamicWorld;
   if (!w || typeof w !== 'object') return null;
   if ((w.agents != null && !Array.isArray(w.agents)) || (w.npcs != null && !Array.isArray(w.npcs))) return null;
-  return { source, tick: Number.isFinite(w.tick) ? w.tick : null, tickRateMs: Number.isFinite(w.tickRateMs) && w.tickRateMs > 0 ? w.tickRateMs : 500, timestampMs: Number.isFinite(w.timestamp) && w.timestamp > 0 ? w.timestamp : null,
+  return { source, tick: Number.isFinite(w.tick) ? w.tick : null, tickRateMs: Number.isFinite(w.tickRateMs) && w.tickRateMs > 0 && w.tickRateMs <= 5_000 ? w.tickRateMs : 500, timestampMs: Number.isFinite(w.timestamp) && w.timestamp > 0 ? w.timestamp : null,
     agents: new Map(listOf(w.agents).filter((a) => typeof a?.id === 'string').map((a) => [a.id, a])), npcs: new Map(listOf(w.npcs).filter((n) => typeof n?.name === 'string').map((n) => [n.name, n])) };
 }
 /**
@@ -164,6 +164,8 @@ export function worldFrom(dynamicWorld, source) {
  */
 /** A tick this far below the newest seen means the City started again, not an old copy (about 10 minutes of ticks). */
 export const RESTART_TICKS = 1_200;
+/** How long one socket is kept before it is opened again for a fresh snapshot (its time is the City's own again). */
+export const REFRESH_MS = 30 * 60_000;
 export function openCityFeed({ socketUrl = CITY_SOCKET_URL, snapshotUrl = CITY_SNAPSHOT_URL, log = () => {}, now = Date.now, quietMs = 3_000,
   resyncAfterMs = 10_000, snapshotEveryMs = 5_000, firstWaitMs = 12_000, open = wsOpen, getJsonImpl = getJson } = {}) {
   const f = { state: null, appliedAt: 0, openedAt: 0, sock: null, token: 0, retryAt: 0, backoff: 1_000, closed: false, newestTick: Number.MIN_SAFE_INTEGER, lastSnapAt: 0, why: null, lastStatic: null,
@@ -196,13 +198,14 @@ export function openCityFeed({ socketUrl = CITY_SOCKET_URL, snapshotUrl = CITY_S
       patchMap(s.agents, b.agentPatches, b.removedAgentIds, 'id');
       patchMap(s.npcs, b.npcPatches, b.removedNpcNames, 'name');
       // no timestamp in the change: the time moves on by the ticks that passed (pup review M2)
-      const dt = (b.tick - s.tick) * s.tickRateMs;
-      s.sequence = j.toSequence; s.tick = b.tick; s.timestampMs = Number.isFinite(b.timestamp) ? b.timestamp : s.timestampMs != null ? s.timestampMs + dt : null;
+      const dt = s.tick != null ? (b.tick - s.tick) * s.tickRateMs : NaN;
+      s.sequence = j.toSequence; s.tick = b.tick; s.timestampMs = Number.isFinite(b.timestamp) ? b.timestamp : s.timestampMs != null && Number.isFinite(dt) ? s.timestampMs + dt : null;
       f.appliedAt = now(); f.n.changes++; f.backoff = 1_000;   // only an applied change proves the socket works (driver review L1)
     }
   }
   const fromSocket = () => {
     const s = f.state;
+    if (s && f.sock && now() - f.openedAt > REFRESH_MS) { resync('a fresh snapshot every half hour keeps the City\'s own time'); return { error: 'the City\'s socket is starting again for a fresh snapshot (every half hour)' }; }
     if (!s) return { error: f.sock ? 'the City\'s socket has not sent its first snapshot yet' : (f.why || (socketUrl ? 'the City\'s socket is not open' : 'the socket is off')) };
     if (now() - f.appliedAt > quietMs) {
       if (now() - f.appliedAt > resyncAfterMs) resync(`no change for ${Math.round(resyncAfterMs / 1000)} s`);
@@ -273,7 +276,9 @@ export function whereAmI({ subject, agents, agentId, ctx, word }) {
   const { validSpace } = driver;
   if (ctx?.agent?.activeModule?.locksCommonActions) return { wait: 'an event has the agent; only event actions are allowed' };
   if (!validSpace(subject?.space)) return { wait: `the ${word} reading has no valid space (spaceId), so I cannot tell whether my agent is in the same place. Not moving`, gap: null };
-  const ctxSpace = validSpace(ctx?.agent?.position?.spaceId);
+  const rawSpace = ctx?.agent?.position?.spaceId;
+  if (rawSpace != null && !validSpace(rawSpace)) return { wait: 'the City named a space for my agent that is not a plain name, so I cannot tell where it is. Not moving', gap: null };   // never fall back to a feed's row when the City did answer (held-out PIG-12)
+  const ctxSpace = validSpace(rawSpace);
   const mine = agents.filter((a) => a.id === agentId);
   if (mine.length > 1 && new Set(mine.map((a) => `${a.x},${a.y},${a.space}`)).size > 1) return { wait: 'the feed lists my agent twice at different tiles; not moving until it makes sense', gap: null };
   const me = mine[0] || null;
@@ -302,7 +307,7 @@ export function parseArgs(argv, { config, extraCommands = [], usage }) {
     else if (a === '--fast') opt.fast = true;
     else if (a === '--crash-after') opt.crashAfter = Number(argv[++i]);
     else if (a === 'replay') { opt.cmd = 'replay'; opt.replayFile = argv[++i]; if (!opt.replayFile) return { error: `replay needs a recorded race file\n${usage}` }; }
-    else if (a === '--start') { const m = /^(\d{1,6}),(\d{1,6})$/.exec(argv[++i] ?? ''); if (!m) return { error: '--start takes a tile like 40,61' }; opt.replay.start = { x: Number(m[1]), y: Number(m[2]) }; }
+    else if (a === '--start') { const m = /^(\d{1,6}),(\d{1,6})$/.exec(argv[++i] ?? ''); if (!m) return { error: '--start takes a tile like 12,34' }; opt.replay.start = { x: Number(m[1]), y: Number(m[2]) }; }
     else if (['--tick', '--feed-age', '--act-delay'].includes(a)) {
       try { opt.replay[{ '--tick': 'tickSeconds', '--feed-age': 'feedAgeSeconds', '--act-delay': 'actDelaySeconds' }[a]] = num(a, argv[++i], { min: 0, max: 3600 }); } catch (e) { return { error: e.message }; }
     }
@@ -345,7 +350,7 @@ export async function raceLoop(spec, opt) {
   let endAt = Date.now() + 120_000;
   const guard = mode === 'watch' ? null : createGuard({ dir, runner: name, city, log, dryRun: mode !== 'live', agentId, canSend: () => Date.now() < endAt && readPause(dir, Date.now(), name)?.expired !== false });
   const G = guard ?? { stop: null, connected: false, pausedFor: null, requestStop(w) { this.stop ||= w; }, async finish() { return true; } };
-  let last = null, lastSeq = null, fails = 0, rest = 0, code = 0, triedConnect = false, leaseRetry = false, lastSource = null, skillLogged = false;
+  let last = null, lastSeq = null, fails = 0, rest = 0, code = 0, triedConnect = false, leaseRetry = false, lastSource = null, skillLogged = false, lastWatchPrint = 0;
   let mem = spec.newMemory();
   const recordTo = opt.record ? path.resolve(opt.record) : null;
   if (recordTo && fs.existsSync(recordTo) && fs.statSync(recordTo).size > 0) { console.error(`--record: ${recordTo} already exists; give a new file (one recording per file)`); return 2; }
@@ -370,7 +375,9 @@ export async function raceLoop(spec, opt) {
   try {
     if (cfg.startAt && mode === 'live') { while (Date.now() < Date.parse(cfg.startAt) && !G.stop) { await sleep(opt.fast ? 50 : 1000); cfg = spec.loadConfig(cfgFile, cfg, log); } }
     endAt = Date.now() + (opt.minutes ? opt.minutes * 60_000 : mode === 'watch' ? 5 * 60_000 : 120_000);
-    for (let tick = 0; tick < (oneLook ? 1 : MAX_TICKS) && !G.stop && Date.now() < endAt; tick++) {
+    const tickCap = oneLook ? 1 : mode === 'watch' ? Number.MAX_SAFE_INTEGER : MAX_TICKS;   // watch only is bounded by its minutes alone (it can poll every half tick while recording)
+    for (let tick = 0; tick < tickCap && !G.stop && Date.now() < endAt; tick++) {
+      if (tick === MAX_TICKS - 1 && mode !== 'watch') log({ event: 'note', note: `reached our limit of ${MAX_TICKS} ticks in one run; stopping` });
       if (opt.crashAfter != null && tick >= opt.crashAfter) throw new Error('test crash');
       cfg = spec.loadConfig(cfgFile, cfg, log); logMax = cfg.logMaxMB ?? 5;
       if (guard) {
@@ -401,19 +408,22 @@ export async function raceLoop(spec, opt) {
       if (frame.source !== lastSource) { log({ event: 'feed_source', source: frame.source, ...(rf.why ? { why: clean(rf.why, 200) } : {}) }); lastSource = frame.source; }
       const fr = spec.freshness(frame, { maxAgeMs: maxAgeMs() });
       if (!fr.fresh) { log({ event: 'wait', why: `stale feed: ${fr.why}. Sending nothing` }); if (oneLook) { say(`dry run: nothing decided: stale feed: ${fr.why}`); code = 1; break; } await nap(cfg.tickSeconds * 1000); continue; }
-      if (frame.sequence !== '' && frame.sequence === lastSeq) { log({ event: 'wait', why: 'the feed has not changed since my last read' }); await nap(cfg.tickSeconds * 1000); continue; }
+      const fastRec = mode === 'watch' && recordTo && frame.source === 'city-socket';   // recording one frame a City tick (driver review 2, M1)
+      if (frame.sequence !== '' && frame.sequence === lastSeq) { if (!fastRec) log({ event: 'wait', why: 'the feed has not changed since my last read' }); await nap(fastRec ? CITY_TICK_MS / 2 : cfg.tickSeconds * 1000); continue; }
       const ob = spec.observe(mem, frame);
-      if (ob?.skip) { log({ event: 'wait', why: ob.skip }); await nap(cfg.tickSeconds * 1000); continue; }
+      if (ob?.skip) { if (!fastRec) log({ event: 'wait', why: ob.skip }); await nap(fastRec ? CITY_TICK_MS / 2 : cfg.tickSeconds * 1000); continue; }
       lastSeq = frame.sequence;
       if (ob?.wait) log({ event: 'wait', why: ob.wait });
       if (mode === 'watch') {
         const me = agentId ? frame.agents.find((a) => a.id === agentId) ?? null : null;
         const t = frame.timestampMs ?? frame.sourceMs ?? null, ageMs = t != null ? Date.now() - t : null;
+        if (fastRec && !opt.fast && lastWatchPrint && Date.now() - lastWatchPrint < cfg.tickSeconds * 1000) { if (t != null) fs.appendFileSync(recordTo, JSON.stringify({ kind: 'race-kit-frame', v: 1, ms: t, tick: frame.tick ?? null, subject: [frame.subject.x, frame.subject.y], space: frame.subject.space, ...(me ? { me: [me.x, me.y] } : {}) }) + '\n'); await nap(CITY_TICK_MS / 2); continue; }
+        lastWatchPrint = Date.now();
         const line = { event: 'watch', [word]: [frame.subject.x, frame.subject.y], source: frame.source, ...(ageMs != null ? { ageMs: Math.round(ageMs) } : {}), ...(me ? { me: [me.x, me.y], gap: Math.round(dist(me, frame.subject) * 10) / 10 } : {}), ...(spec.tickFields?.(frame, {}) ?? {}) };
         log(line); console.log(JSON.stringify(line));
         // the City's own time only (a frame without it is not recorded), and one frame a City tick while the socket gives them (driver review M2)
         if (recordTo && t != null) fs.appendFileSync(recordTo, JSON.stringify({ kind: 'race-kit-frame', v: 1, ms: t, tick: frame.tick ?? null, subject: [frame.subject.x, frame.subject.y], space: frame.subject.space, ...(me ? { me: [me.x, me.y] } : {}) }) + '\n');
-        await nap(recordTo && frame.source === 'city-socket' ? CITY_TICK_MS : cfg.tickSeconds * 1000); continue;
+        await nap(fastRec ? CITY_TICK_MS / 2 : cfg.tickSeconds * 1000); continue;
       }
       const ctxRaw = await city('context', agentId);
       const ctx = ctxRaw && typeof ctxRaw === 'object' && !Array.isArray(ctxRaw) ? ctxRaw : { error: 'the City helper answered the context read with something that is not an object' };
@@ -466,10 +476,11 @@ export async function raceLoop(spec, opt) {
  * path, four directions) and in a straight line when there isn't; a move lands `actDelaySeconds` after it is decided; each decision sees
  * the race as it was `feedAgeSeconds` earlier. It never reads the network and never runs the City's helper.
  */
-export const CITY_TICK_MS = 500;
+export const CITY_TICK_MS = 500, MAX_REPLAY_MS = 6 * 3_600_000;
 export function replayRace({ frames, adapter, start, tickSeconds = 6, feedAgeSeconds = 0.5, actDelaySeconds = 0.5, grid = null, agentId = 'replay-agent', onSample = null, scoreFromMs = Number.MIN_SAFE_INTEGER, scoreToMs = Number.MAX_SAFE_INTEGER }) {
   if (!Array.isArray(frames) || frames.length < 2) return { error: 'the recording has fewer than two readings' };
   const t0 = frames[0].ms, tEnd = frames.at(-1).ms;
+  if (!(tEnd > t0) || tEnd - t0 > MAX_REPLAY_MS) return { error: `the recording spans ${Math.round((tEnd - t0) / 60000)} minutes; replay takes up to ${MAX_REPLAY_MS / 3_600_000} hours, in time order` };
   const me = { x: start.x, y: start.y, space: frames[0].subject.space };
   let target = null, pending = null, last = null, nextDecide = t0, fi = 0, decisions = 0, moves = 0, waits = 0, path = null;
   const mem = adapter.newMemory();
@@ -533,7 +544,7 @@ export function framesFromKitRecording(text) {
     let j; try { j = JSON.parse(line); } catch { continue; }
     if (j?.kind !== 'race-kit-frame' || !Array.isArray(j.subject) || !Number.isFinite(j.ms)) continue;
     const t = driver.validTile({ x: j.subject[0], y: j.subject[1], spaceId: j.space ?? 'central' });
-    if (t) frames.push({ ms: j.ms, tick: j.tick ?? null, subject: t });
+    if (t && (!frames.length || j.ms > frames.at(-1).ms)) frames.push({ ms: j.ms, tick: j.tick ?? null, subject: t });   // time only goes forward; a line out of order is dropped
   }
   return frames;
 }

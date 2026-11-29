@@ -65,7 +65,7 @@ Edit `driver.json`:
 | `keep` | Item ids never to sell (recipe inputs, tools). Food and crystal are never sold anyway. **If your job's own yield is in `keep`, the agent fills up and then waits when overburdened** |
 | `food` | Item ids that count as food. Empty: whatever the City's food outlets sell |
 | `tickSeconds` | Time between ticks (5 or more; 60 is a good start) |
-| `maxRunHours` | How long the driver runs before it stops by itself and hands control back (default 24, at most 720, a real number) |
+| `maxRunHours` | How long the driver runs before it stops by itself and hands control back (default 24, from 0.001 to 720, a real number) |
 | `words` | Optional journal lines from a model (step 6). Off by default |
 
 Every field except `skillDir` and `agentId` is reread every tick. A broken edit is logged as `config_error` and the last good config is kept; fixing it logs `config_ok`. To change `skillDir` or `agentId`, restart the driver.
@@ -75,7 +75,7 @@ Every field except `skillDir` and `agentId` is reread every tick. A broken edit 
 Before your agent, prove the loop on a world you control. [`scripts/fake-city.mjs`](scripts/fake-city.mjs) answers the same commands with the same JSON fields:
 
 ```sh
-node <this skill>/scripts/selftest.mjs           # expect: selftest: 184 ok, 0 failed (two to three minutes)
+node <this skill>/scripts/selftest.mjs           # expect: selftest: N ok, 0 failed (two to three minutes); `node <this skill>/held-out/run.mjs` runs the held-out set
 ```
 
 To try your own `driver.json` against it, see [references/fake-city.md](references/fake-city.md).
@@ -174,4 +174,4 @@ Version **0.3.0** (`node scripts/driver.mjs --version`). Apache-2.0: see [LICENS
 
 ## Status
 
-**In development.** Checked against the City's direct-control skill version `2026-11-27T20:32:10Z` (the bundle the City published on 2026-11-29): every command and field the driver uses is unchanged from the 11-06 skill it was first written for; [references/the-city.md](references/the-city.md) lists what changed and why none of it touches the driver. Tested on Node 26, macOS arm64: `selftest.mjs` 184/184 against the fake City (0.3.0), including a real PAUSE handoff to a running driver, a renewed PAUSE, refused reconnects, Ctrl-C, a rate-limited read and the City skill's version line; the journal step against a local 8B model through Ollama's `/api/chat` (0.2.3). **Not yet run against a live agent.** The City is a preview game: commands and fields change, so reread its skill when it updates.
+**In development.** Checked against the City's direct-control skill version `2026-11-27T20:32:10Z` (the bundle the City published on 2026-11-29): every command and field the driver uses is unchanged from the 11-06 skill it was first written for; [references/the-city.md](references/the-city.md) lists what changed and why none of it touches the driver. Tested on Node 26, macOS arm64: `selftest.mjs` 194/194 against the fake City (0.3.0), and a held-out set of 64 written by a reviewer from the README's guarantees only, including a real PAUSE handoff to a running driver, a renewed PAUSE, refused reconnects, Ctrl-C, a rate-limited read and the City skill's version line; the journal step against a local 8B model through Ollama's `/api/chat` (0.2.3). **Not yet run against a live agent.** The City is a preview game: commands and fields change, so reread its skill when it updates.

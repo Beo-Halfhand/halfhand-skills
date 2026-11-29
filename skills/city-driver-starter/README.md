@@ -8,7 +8,7 @@ A first driver for **your own** Midnight City agent. It runs on your computer, o
 - A pause you can trust: write a `PAUSE` file (or run `pause.mjs`) and the driver hands the agent back and writes `RELEASED`, saying `released: true` only when the City's disconnect really worked.
 - A dry run: reads your agent and logs what it **would** do. No connect, nothing sent, and (with the City's skill of 2026-11-27) no token sent either.
 - Honest logs: `log.jsonl`, one line per decision. Gains are logged only when the next read measures them.
-- A fake City and a self-test (184 checks, no account, no network).
+- A fake City and a self-test (no account, no network), plus a held-out test set written from the guarantees below.
 - `scripts/race-kit.mjs`: the shared layer the two race starters (pig-chase-starter, pup-patrol-starter) run on. You don't need it for the driver.
 
 ## Quick start (5 minutes)
@@ -16,7 +16,7 @@ A first driver for **your own** Midnight City agent. It runs on your computer, o
 You need Node 20+ and the City's direct-control skill with an agent you own ([the City's guide](https://midnight.city/docs/connect-to-midnight-city/hermes-openclaw/)).
 
 ```sh
-node <this skill>/scripts/selftest.mjs                 # 1. prove it on the fake City: "selftest: 184 ok, 0 failed"
+node <this skill>/scripts/selftest.mjs                 # 1. prove it on the fake City: "selftest: N ok, 0 failed"
 mkdir ~/my-driver && cd ~/my-driver                     # 2. its own folder, outside the City's skill folder
 cp <this skill>/scripts/{driver.mjs,pause.mjs} .
 cp <this skill>/scripts/driver.example.json driver.json # 3. set "skillDir" (full path) and "agentId" (from the helper's `claimable`)
@@ -28,11 +28,11 @@ Pause it any time with `node pause.mjs . 30` (30 minutes). [SKILL.md](SKILL.md) 
 
 ## What it guarantees
 
-Each line has an id and a short hash of its text (sha256, first 6). Tests name the ids they cover; a changed line gets a new hash, so a test written for the old text shows up.
+Each line has an id and a short hash of its text (sha256, first 6). The held-out tests in `held-out/`, written from these lines by a reviewer who never saw the code, name the ids they cover (`node held-out/run.mjs`); a changed line gets a new hash, so a test written for the old text shows up.
 
 - **DRV-01** `4943d1` `--dry-run` never sends `connect` or any action: it only reads (`context`, `needs`, `inventory`, `merchants`, `progression`).
 - **DRV-02** `156434` The only actions it ever sends are `connect`, `disconnect`, `eat`, `trade`, `gather`, `work` and `stop-work`.
-- **DRV-03** `ad9598` A `PAUSE` file makes it hand control back and write `RELEASED`; `RELEASED` says `released: true` only when the City's disconnect answered `released: true`.
+- **DRV-03** `e64ea0` A `PAUSE` file makes it hand control back and write `RELEASED`; `RELEASED` says `released: true` only when the City's disconnect answered `released: true`, or said it holds no session for this agent (so nothing is held).
 - **DRV-04** `ebc6e8` Every way out that still holds the agent (the run limit, Ctrl-C or SIGTERM, a crash) ends in one disconnect, and a failed final disconnect exits 1.
 - **DRV-05** `862501` It stops by itself after `maxRunHours`, hands control back and exits 0.
 - **DRV-06** `87b584` A gain is logged (`inventory_changed`) only when a later `inventory` read measures it.

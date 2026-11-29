@@ -22,7 +22,7 @@ Not in a live run. Two kinds of replay, and they measure different things.
 | Inside the lost distance | 97 to 100 % of the scored part | 54 to 66 % |
 | Mean distance from the ideal (tail error) | 1.4 to 1.8 tiles | 5.9 to 7.2 tiles |
 | Closer than `minDistance` | 3 to 5 % | under 3 % |
-| Out of the run (beyond lost for the lost seconds) | never | in 8 of 9, from 30 s to 411 s in |
+| Out of the run (beyond lost for the lost seconds) | never | in 8 of 9, at times from early in the run to about 7 minutes in |
 
 This replay does **not** model being seen. Being too close, being in front of the dog, smell, glance and pace are the game's judge's to apply, and they are where this starter loses.
 

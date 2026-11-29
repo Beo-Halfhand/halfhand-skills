@@ -66,7 +66,9 @@ const K = () => { if (!driverStatus.kit) throw new Error(driverStatus.error); re
 export function loadConfig(file, last, log = () => {}) {
   try {
     const { strictNumber } = D();
-    const cfg = { ...DEFAULTS, ...JSON.parse(fs.readFileSync(file, 'utf8')) };
+    const j = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (!j || typeof j !== 'object' || Array.isArray(j)) throw new Error('the config must be a JSON object, like tail.example.json');
+    const cfg = { ...DEFAULTS, ...j };
     strictNumber('tickSeconds', cfg.tickSeconds, { min: 5, max: 3600 });
     strictNumber('trailKeep', cfg.trailKeep, { min: 3, max: 100, int: true });
     strictNumber('leadTicks', cfg.leadTicks, { min: 0, max: 20 });
@@ -361,6 +363,8 @@ export async function run(argv = process.argv.slice(2)) {
     const ro = { tickSeconds: cfg.tickSeconds, feedAgeSeconds: 0.5, actDelaySeconds: 0.5, ...opt.replay };
     // start on the dog's own path, the ideal distance behind it, a minute before the scored part (so the pace has settled)
     // the same lead-in with or without --start, so runs with different starts score the same window (pup review L4)
+    // an own recording has no start time: score from two minutes in, so the lead-in is the same as for a run file (pup review 2, L1)
+    if (rec.fromMs === Number.MIN_SAFE_INTEGER && rec.frames.length > 240) rec.fromMs = rec.frames[240].ms;
     const s0 = Math.max(0, Math.max(0, rec.frames.findIndex((f) => f.ms >= rec.fromMs)) - 120), from = rec.frames.slice(s0);
     let start = ro.start ?? null;
     if (start && grid && !grid.ok(start.x, start.y)) { console.error(`--start ${start.x},${start.y} is not a walkable tile on the run's map`); return 2; }
@@ -384,7 +388,7 @@ export async function run(argv = process.argv.slice(2)) {
     console.log(JSON.stringify({ run: rec.about, rulesRead: { lostDistance: rules.lostDistance, idealDistance: rules.idealDistance, minDistance: rules.minDistance, lostSeconds: lostSec },
       model: { tickSeconds: ro.tickSeconds, feedAgeSeconds: ro.feedAgeSeconds, actDelaySeconds: ro.actDelaySeconds, start, walk: grid ? 'one tile a City tick, shortest path on the run\'s map' : 'one tile a City tick, straight line (no map)', aim: loop ? 'lap' : 'trail only (no lap: pass --lap dog-lap.json)' },
       ...sum, withinLostDistance: `${kit.shareWithin(gaps, rules.lostDistance)} %`, tooClose: `${Math.round((gaps.filter((g) => g < rules.minDistance).length / gaps.length) * 1000) / 10} %`,
-      meanTailError: Math.round((gaps.reduce((a, g) => a + Math.abs(g - rules.idealDistance), 0) / gaps.length) * 100) / 100, outOfTheRunAtSecond: outAt,
+      meanTailError: Math.round((gaps.reduce((a, g) => a + Math.abs(g - rules.idealDistance), 0) / gaps.length) * 100) / 100, outOfTheRunAtSecond: lostSec == null ? 'unknown: the rules have no lostSeconds' : outAt ?? 'never',
       note: 'a model, not a run: it does not model being seen (the view rules, smell, glance, pace); the game\'s judge is the truth' }, null, 2));
     return 0;
   }
@@ -416,7 +420,7 @@ export async function run(argv = process.argv.slice(2)) {
     const me = f.agents?.find((a) => a.id === agentId);
     const ctxSpace = drv.validSpace(ctx?.agent?.position?.spaceId);
     const fresh = rf.error ? null : feedFreshness(f, { maxAgeMs: maxAgeMs() });
-    const mySpace = ctxSpace ?? me?.space ?? null;
+    const mySpace = ctx.error ? null : ctxSpace ?? me?.space ?? null;   // this row is the City's word
     const sameSpace = !!mySpace && !!f.dog?.space && mySpace === f.dog.space;
     const sv = drv.skillVersionLine(ctx);
     const rows = [['city-driver-starter', true, `${driverStatus.version} with race-kit ${kit.RACE_KIT_VERSION} (needs ${REQUIRES.driver}.x)`],
@@ -446,6 +450,8 @@ export async function run(argv = process.argv.slice(2)) {
     newMemory: () => { forget(); return {}; },
     observe: (m, feed) => {
       // newer by the City's tick when both readings have one, else by time: one badly dated reading cannot freeze every later one (pup review L2)
+      // a tick far below the last one is the City starting again (the kit's own rule), not an old copy: start the dog's path again (pup review 2, M1)
+      if (feed.tick != null && lastTick != null && feed.tick < lastTick - K().RESTART_TICKS) { forget(); }
       const older = feed.tick != null && lastTick != null ? feed.tick <= lastTick : lastTs != null && feed.timestampMs <= lastTs;
       if (older) return { skip: 'the feed sent a snapshot no newer than the last one I used' };
       lastTs = feed.timestampMs; lastTick = feed.tick ?? null;

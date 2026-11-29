@@ -57,7 +57,7 @@ export function loadConfig(file, last, log) {
 // ---------- the City, through its own helper ----------
 export function errorLine(stderr, fallback) {
   const lines = String(stderr).split('\n').map((l) => l.trim()).filter((l) => l && !/^Node\.js v\d/.test(l) && !/^at /.test(l));
-  return (lines.find((l) => /\b\w*Error\b|error:/.test(l)) || lines.at(-1) || fallback).slice(0, 300);
+  return (lines.find((l) => /^\d{3} [A-Z]/.test(l)) || lines.find((l) => /\b\w*Error\b|error:/.test(l)) || lines.at(-1) || fallback).slice(0, 300);   // an HTTP status line first (driver review 2, L4)
 }
 export function makeCity({ helper, cwd, timeoutMs = 120_000 }) {
   return (...args) => new Promise((resolve) => {

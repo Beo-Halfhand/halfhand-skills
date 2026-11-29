@@ -30,7 +30,7 @@ Read the game's rules (its Rules tab, or `node tail.mjs rules`) before a real ru
 
 ## What it guarantees
 
-Each line has an id and a short hash of its text (sha256, first 6). Tests name the ids they cover; a changed line gets a new hash, so a test written for the old text shows up.
+Each line has an id and a short hash of its text (sha256, first 6). The held-out tests in `held-out/`, written from these lines by a reviewer who never saw the code, name the ids they cover (`node held-out/run.mjs`); a changed line gets a new hash, so a test written for the old text shows up.
 
 - **PUP-01** `b014ec` The only action it ever sends to move the agent is `move-tile`; apart from that it sends only `connect` and `disconnect`.
 - **PUP-02** `b79b9c` `--watch` never runs the City's helper: no read of your agent, no connect, nothing sent.

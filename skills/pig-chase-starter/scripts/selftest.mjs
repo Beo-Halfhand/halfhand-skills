@@ -471,11 +471,19 @@ const setupFull = (name, cfg) => { const d = setup(name, cfg); fs.copyFileSync(p
 
 { // results: the race's own qualifying count, readable standings (pig review M1)
   const http = await import('node:http');
-  const hist = { races: [{ id: 'race-1', status: 'finished', kind: null, endMs: 1795815000000, qualifyingFinisherCount: 16, results: Array.from({ length: 10 }, () => ({ eligible: true })), presentation: { lines: [{ name: 'Nightwire', place: 1, measure: '0.0 adjusted tiles', checkpoints: '739/739 followed', prizeCrystals: 777 }] } }] };
+  const hist = { races: [{ id: 'race-1', status: 'finished', kind: null, endMs: 1795815000000, qualifyingFinisherCount: 16, results: Array.from({ length: 10 }, () => ({ eligible: true })), presentation: { lines: [{ name: 'Testa', place: 1, measure: '0.5 adjusted tiles', checkpoints: '90/90 followed', prizeCrystals: 5 }] } }] };
   const hs = http.createServer((q, r) => { r.writeHead(200, { 'content-type': 'application/json' }); r.end(JSON.stringify(hist)); }); await new Promise((o) => hs.listen(0, '127.0.0.1', o));
   const dir = setup('results'); const r = await GO(dir, ['results'], { PIG_HISTORY_URL: `http://127.0.0.1:${hs.address().port}/api/history` }); hs.close();
   let o = null; try { o = JSON.parse(r.out); } catch { /* */ }
-  ok(o?.races?.[0]?.qualifying === 16 && o.races[0].kind === 'official' && /^1\.\s+Nightwire/.test(o.races[0].standings[0]), 'results: the race\'s own qualifying count (not the 10 it keeps), null kind is official, standings readable', r.out.slice(0, 300)); }
+  ok(o?.races?.[0]?.qualifying === 16 && o.races[0].kind === 'official' && /^1\.\s+Testa/.test(o.races[0].standings[0]), 'results: the race\'s own qualifying count (not the 10 it keeps), null kind is official, standings readable', r.out.slice(0, 300)); }
+
+{ const f0 = { ...parseFeed(raw()), agents: [{ id: 'a1', x: 1, y: 2, space: 'central' }] };
+  const at = (nowMs, race) => decide({ feed: { ...f0, nowMs, race }, agentId: 'a1', ctx: { agent: {} }, last: null, cfg: { reissueTiles: 2, gate: [20, 21] } }).act;
+  eq(at(0, { gateMs: 5 * 3_600_000, startMs: null }), ['move-tile', 5, 6], 'a gate hours away: practise, not stand at the gate (pig review 2, L2)');
+  eq(at(9000, { gateMs: 5000, startMs: null, status: 'cancelled' }), ['move-tile', 5, 6], 'a cancelled race does not hold the agent at the gate (pig review 2, L3)');
+  const cf2 = path.join(tmp, 'null.json'); fs.writeFileSync(cf2, 'null');
+  ok((() => { try { loadConfig(cf2, null); return false; } catch (e) { return /JSON object/.test(e.message); } })(), 'a config of null is refused with the reason (pig review 2, L1)');
+  ok(decide({ feed: { ...f0, nowMs: 0, race: null }, agentId: 'a1', ctx: { agent: { position: { spaceId: 'for\u001b[31mest' } } }, last: null, cfg: { reissueTiles: 2, gate: null } }).wait?.includes('not a plain name'), 'a space from the City that is not a plain name: no move, never the feed\'s row instead (held-out PIG-12)'); }
 const src = fs.readFileSync(path.join(here, 'chase.mjs'), 'utf8').replace(/\/\/.*$/gm, '');
 ok(!/\b(17|27|62|61|777)\b/.test(src), 'chase.mjs holds none of the race\'s published numbers');
 server.close();

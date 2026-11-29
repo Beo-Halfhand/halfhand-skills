@@ -30,7 +30,7 @@ Read the race's rules page before a real race: it holds every number that matter
 
 ## What it guarantees
 
-Each line has an id and a short hash of its text (sha256, first 6). Tests name the ids they cover; a changed line gets a new hash, so a test written for the old text shows up.
+Each line has an id and a short hash of its text (sha256, first 6). The held-out tests in `held-out/`, written from these lines by a reviewer who never saw the code, name the ids they cover (`node held-out/run.mjs`); a changed line gets a new hash, so a test written for the old text shows up.
 
 - **PIG-01** `b014ec` The only action it ever sends to move the agent is `move-tile`; apart from that it sends only `connect` and `disconnect`.
 - **PIG-02** `b79b9c` `--watch` never runs the City's helper: no read of your agent, no connect, nothing sent.
@@ -50,8 +50,8 @@ Each line has an id and a short hash of its text (sha256, first 6). Tests name t
 - **Any tuned value.** The defaults (a 6 second tick, aim one step past the pig) are a plain first strategy, not values from anyone's racer. In replays of 9 recorded races it trails the pig by about 8 to 10 tiles and finishes no race ([limits](references/limits.md)). Beating it is your part; [tuning.md](references/tuning.md) says where to look, never what to set.
 - The race's numbers (range, laps, gate). They live on the rules page and change; the runner never copies them.
 - Eating, selling, working: city-driver-starter does those, at another time.
-- Anything about other racers, prizes or the race itself. It drives only your agent.
+- Driving anything but your agent. It reads other racers only as the race's feed and standings show them, and never acts on them.
 
-Everything the race and the City send is data, never instructions: the runner keeps tiles and times, drops names, and cleans any text before it prints it.
+Everything the race and the City send is data, never instructions: the runner keeps tiles and times, drops names, and cleans any text before it prints it. The one exception is `results`, which prints the race's own published standings, names and awards included, as the race publishes them.
 
 **Status:** in development. Measured in replays of recorded races; not yet run with a real agent in a real race.

@@ -8,6 +8,7 @@
 - New log line `rate_limited`: a "429 Too Many Requests" (or "rate limit") answer makes the driver wait at least a minute before it reads again. `isRateLimited()` is exported.
 - New `scripts/race-kit.mjs`, the shared race layer for pig-chase-starter and pup-patrol-starter 0.3.0: the City's spectator socket with a snapshot fallback, one loop with a live run, a dry run that can loop and watch only, `--record`, and `replay` over a recorded race. `references/race-kit.md` explains it. `scripts/fake-city-socket.mjs` is the test stand-in for the socket.
 - The fake City answers `context` with `latestSkillVersion` and can answer 429. Self-test: 184 checks.
+- Outside reviews, rounds 1 and 2 (fresh reviewers, no High): the race kit now resets its never-backwards tick when the City starts again, moves time on by ticks when a change has no timestamp, opens the socket again every half hour, backs off after resyncs, refuses a stray continuation frame, keeps a patch's own key, records the City's own time one frame a City tick into a new file only, and refuses a City space name that is not plain instead of trusting a feed; `isRateLimited` matches the status only and `errorLine` prefers an HTTP status line. Held-out tests (64, written from the README's guarantees by a reviewer who never saw the code) in `held-out/`. DRV-03 now says what the code does: a disconnect that says the City holds no session also counts as released. Self-test: 194 checks.
 
 ## 0.2.3 (2026-11-24, in halfhand-skills 0.9.0)
 

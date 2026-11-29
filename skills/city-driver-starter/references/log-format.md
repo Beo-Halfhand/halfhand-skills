@@ -18,7 +18,7 @@ One JSON object per line, in the driver's folder. Every line has `t` (ISO time) 
 | `released` | `retried` | a failed handback during a pause worked on a retry; `RELEASED` now says `released: true` |
 | `skill_updated` | `installedVersion` | the City's skill updated itself on `connect`; the driver stops (exit 3) so you can reread it |
 | `read_failed` | `read`, `error`, sometimes `hint` | a read failed; the tick is skipped |
-| `rate_limited` | `read`, `waitSeconds` | the City (or its helper) answered "429 Too Many Requests" or said "rate limit". The driver waits at least a minute (or one tick, if longer) before it reads again |
+| `rate_limited` | `read`, `waitSeconds` | the City (or its helper) answered "429 Too Many Requests" or said "rate limit". The driver waits at least a minute (or one tick, if longer) before it reads again (the test-only `--fast` shortens every wait, this one too) |
 | `skill_version` | `installed`, `latest`, `updateAvailable`, `testedWith`, sometimes `note` | once, from the first good `context` read: the City skill you have, the newest the City offers, and the one this starter was checked against. A `note` means they differ: reread [the-city.md](the-city.md) against the City's SKILL.md |
 | `inventory_changed` | `delta` (item → change since the last tick) | **measured** change. This is the only place a gain is recorded |
 | `note` | `note` | something the decision saw: a skipped job and why, hungry with no food, loaded with nothing to sell. Logged when the notes change, not every tick |

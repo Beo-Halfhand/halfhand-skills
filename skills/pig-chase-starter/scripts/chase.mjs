@@ -38,6 +38,8 @@ const DEFAULTS = {
 export const RACE_META_EVERY_MS = 60_000;
 /** Our limits, not the race's: how long past the gate time the runner keeps waiting at your gate for the pig's crossing, and how old a socket reading may be before the race feed is tried instead. */
 export const GATE_WAIT_MAX_MS = 10 * 60_000, SOCKET_STALE_MS = 10_000;
+/** Our limits: how long before the gate time the runner goes to your gate, and from when it reads the race's schedule every tick to see the start. */
+export const GATE_LEAD_MS = 15 * 60_000, START_WATCH_MS = 60_000;
 
 // ---------- the dependency: city-driver-starter 0.3.x (race-kit.mjs, which brings driver.mjs). Missing or wrong = a clear stop ----------
 async function loadKit() {
@@ -69,7 +71,9 @@ export const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 export function loadConfig(file, last, log = () => {}) {
   try {
     const { strictNumber } = D();
-    const cfg = { ...DEFAULTS, ...JSON.parse(fs.readFileSync(file, 'utf8')) };
+    const j = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (!j || typeof j !== 'object' || Array.isArray(j)) throw new Error('the config must be a JSON object, like chase.example.json');
+    const cfg = { ...DEFAULTS, ...j };
     strictNumber('tickSeconds', cfg.tickSeconds, { min: 5, max: 3600 });
     strictNumber('reissueTiles', cfg.reissueTiles, { min: 1, max: 1000 });
     strictNumber('leadTicks', cfg.leadTicks, { min: 0, max: 20 });
@@ -141,7 +145,8 @@ export function decide({ feed, agentId, ctx, last, cfg, prevPig = null }) {
   if (w.wait) return w;
   const { me, gap, mySpace, out } = w;
   // before the pig's crossing has started the race (the crossing comes some time after the gate time), but never more than our limit past the gate time
-  const early = feed.race?.gateMs && !feed.race.startMs && feed.nowMs != null && feed.nowMs < feed.race.gateMs + GATE_WAIT_MAX_MS;
+  const r = feed.race;
+  const early = r?.gateMs && !r.startMs && r.status !== 'cancelled' && feed.nowMs != null && feed.nowMs >= r.gateMs - GATE_LEAD_MS && feed.nowMs < r.gateMs + GATE_WAIT_MAX_MS;
   const sendTo = (t, why) => {
     if (!validTile({ x: t.x, y: t.y }) || !Number.isInteger(t.x) || !Number.isInteger(t.y) || t.x < 0 || t.y < 0) return { ...out, wait: `refusing a target that is not a plain tile on the map (${t.x}, ${t.y})` };
     return { ...out, act: ['move-tile', t.x, t.y], target: t, why };
@@ -190,7 +195,10 @@ function makeSource(cfg, { feedOverridden }) {
         const r = await feed.read({ snapshot: false, stop: opts?.stop });
         if (r.world && r.world.timestampMs != null && Date.now() - r.world.timestampMs > SOCKET_STALE_MS) r.error = `the City's socket reading is ${Math.round((Date.now() - r.world.timestampMs) / 1000)} s old`;
         else if (r.world) {
-          if (Date.now() - metaAt >= RACE_META_EVERY_MS) {       // the schedule, from the race: about once a minute, as fōmz asks
+          // the schedule, from the race: about once a minute, as fōmz asks; every tick only while a gate is set and the start is due (pig review 2, M1)
+          const g = meta?.race?.gateMs, raceNow = Date.now() + clockOffset;
+          const startDue = cfg.gate && g && !meta.race.startMs && raceNow >= g - START_WATCH_MS && raceNow < g + GATE_WAIT_MAX_MS;
+          if (startDue || Date.now() - metaAt >= RACE_META_EVERY_MS) {
             metaAt = Date.now();
             const f = await readFeed(feedUrl());
             if (!f.error) { meta = { phase: f.phase, mode: f.mode, race: f.race }; clockOffset = f.nowMs ? f.nowMs - Date.now() : 0; }
@@ -220,7 +228,7 @@ export function framesFromRecording(text) {
     for (const s of j.slots) { if (!Array.isArray(s?.pig) || !Number.isFinite(s.ms) || s.usable === false) continue; const t = D().validTile({ x: s.pig[0], y: s.pig[1], spaceId: 'central' }); if (t) frames.push({ ms: s.ms, tick: s.tick ?? null, subject: t }); }
     // the field: each agent's own mean distance over the slots it was in (the race scores differently; this is for a rough place)
     const sum = new Map();
-    for (const s of j.slots) for (const [name, a] of Object.entries(s?.a ?? {})) { if (!Array.isArray(a) || !Number.isFinite(a[3])) continue; const e = sum.get(name) ?? { n: 0, d: 0 }; e.n++; e.d += a[3]; sum.set(name, e); }
+    for (const s of j.slots) if (s?.usable !== false) for (const [name, a] of Object.entries(s?.a ?? {})) { if (!Array.isArray(a) || !Number.isFinite(a[3])) continue; const e = sum.get(name) ?? { n: 0, d: 0 }; e.n++; e.d += a[3]; sum.set(name, e); }
     const field = [...sum.values()].filter((e) => e.n >= frames.length * 0.9).map((e) => e.d / e.n);
     return { frames, field, about: { id: clean(j.id, 40), kind: j.kind == null ? 'official' : clean(j.kind, 20), status: clean(j.status, 20), rulesVersion: clean(j.rulesVersion, 60) } };
   }
@@ -314,7 +322,7 @@ export async function run(argv = process.argv.slice(2)) {
     const me = f.agents?.find((a) => a.id === agentId);
     const ctxSpace = drv.validSpace(ctx?.agent?.position?.spaceId);
     const fresh = rf.error ? null : feedFreshness(f, { maxAgeMs: cfg.maxFeedAgeSeconds * 1000 });
-    const mySpace = ctxSpace ?? me?.space ?? null;
+    const mySpace = ctx.error ? null : ctxSpace ?? me?.space ?? null;   // this row is the City's word: no answer from the City, no tick (held-out side note)
     const sameSpace = !!mySpace && !!f.pig?.space && mySpace === f.pig.space;
     const sv = drv.skillVersionLine(ctx);
     const rows = [['city-driver-starter', true, `${driverStatus.version} with race-kit ${kit.RACE_KIT_VERSION} (needs ${REQUIRES.driver}.x)`],

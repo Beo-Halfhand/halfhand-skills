@@ -542,6 +542,12 @@ ok(decide({ feed: feedOf(), agentId: 'a1', ctx: { agent: {} }, trail: tr, last: 
 {
   const src2 = fs.readFileSync(path.join(here, '..', 'references', 'limits.md'), 'utf8');
   ok(!/ideal \d|lost \d+ for \d+ s/.test(src2), 'limits.md quotes no distance from the game\'s rules (pup review M1)'); }
+
+{ mk({ tickDropAt: 6 }); const dir = setup('tick-restart'); const r = await GO(dir, ['--minutes', '0.15', '--fast']);
+  const lg = logOf(dir), first = lg.findIndex((l) => l.event === 'act'), movesAfter = lg.filter((l, i) => i > first && l.event === 'act').length;
+  ok(r.code === 0 && movesAfter >= 3, `a City restart (ticks start again lower) does not freeze the runner: it goes on moving (pup review 2, M1; ${movesAfter} moves after the first)`); }
+{ const cf3 = path.join(tmp, 'null.json'); fs.writeFileSync(cf3, 'null');
+  ok((() => { try { loadConfig(cf3, null); return false; } catch (e) { return /JSON object/.test(e.message); } })(), 'a config of null is refused with the reason'); }
 const src = fs.readFileSync(path.join(here, 'tail.mjs'), 'utf8').replace(/\/\/.*$/gm, '');
 ok(!/\b(12|19|62|27|33|110|99|94|1\.8|0\.1)\b/.test(src), 'tail.mjs holds none of the game\'s published numbers');
 server.close();
