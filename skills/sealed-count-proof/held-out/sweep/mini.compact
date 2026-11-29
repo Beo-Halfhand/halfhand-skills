@@ -1,0 +1,22 @@
+pragma language_version >= 0.28;
+
+import CompactStandardLibrary;
+
+export ledger owner: Bytes<32>;
+export ledger count: Counter;
+
+witness ownerKey(): Bytes<32>;
+
+export pure circuit keyId(sk: Bytes<32>): Bytes<32> {
+  return persistentHash<Vector<2, Bytes<32>>>([pad(32, "mini:key:v1"), sk]);
+}
+
+constructor(ownerId: Bytes<32>) {
+  owner = disclose(ownerId);
+}
+
+export circuit bump(n: Uint<8>): [] {
+  assert(keyId(ownerKey()) == owner, "owner only");
+  assert(n <= 3, "too big");
+  count.increment(disclose(n));
+}
