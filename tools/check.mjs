@@ -22,7 +22,11 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SELF = path.relative(ROOT, fileURLToPath(import.meta.url));
 const problems = [];
 const bad = (where, msg) => problems.push(`${where}: ${msg}`);
-const git = (...a) => execFileSync('git', ['-C', ROOT, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+const git = (...a) => execFileSync('git', ['-C', ROOT, '-c', 'core.quotePath=false', ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 30 });
+// A git checkout (or worktree) has a .git entry. In one, a git command that fails is a problem to report, never a reason
+// to skip a rule: rules 5 and 8 skip only where there is no git history at all (a folder copied without .git).
+const IS_GIT = fs.existsSync(path.join(ROOT, '.git'));
+const gitFailed = (rule, err) => bad('git history', `git failed, so rule ${rule} was not checked: ${String(err?.stderr || err?.message || err).trim().split('\n')[0]}`);
 
 let files;
 try { files = git('ls-files', '-co', '--exclude-standard').split('\n').filter(Boolean); }
@@ -109,10 +113,16 @@ for (const a of PLACEHOLDERS) {
 for (const f of files) if (FORBIDDEN.test(f)) bad(f, 'file type that must not be published');
 
 // 5. commit identities
-try {
-  const ids = git('log', '--all', '--format=%ae%n%ce').split('\n').filter(Boolean);
-  for (const e of new Set(ids)) if (!/@users\.noreply\.github\.com$/.test(e)) bad('git history', 'a commit author or committer is not a GitHub noreply address');
-} catch { /* not a git checkout */ }
+// On a pull_request run, GitHub checks out a merge commit it made itself (committer noreply@github.com) to test the PR
+// against its base. It is never landed (the repo lands by fast-forward), so on such a run that one commit is not held to this.
+if (IS_GIT) try {
+  const head = git('rev-parse', 'HEAD').trim();
+  for (const l of git('log', '--all', '--format=%H %P%x09%ae%x09%ce').split('\n').filter(Boolean)) {
+    const [hp, ae, ce] = l.split('\t'); const [sha, ...parents] = hp.split(' ');
+    if (process.env.GITHUB_EVENT_NAME === 'pull_request' && sha === head && parents.length > 1 && ce === 'noreply@github.com') continue;
+    for (const e of [ae, ce]) if (!/@users\.noreply\.github\.com$/.test(e)) { bad('git history', `commit ${sha.slice(0, 7)}: a commit author or committer is not a GitHub noreply address`); break; }
+  }
+} catch (err) { gitFailed(5, err); }
 
 // 6. shared files: each skill is copied on its own, so a file two skills need ships in both, and must not drift
 const SHARED = [
@@ -139,7 +149,8 @@ for (const f of files.filter((x) => /^skills\/[^/]+\/README\.md$/.test(x))) {
       if (/^\s*-\s+(\*\*)?`?[A-Z]{2,5}-\d{2,3}\b/.test(l)) bad(`${f}:${i + 1}`, 'looks like a guarantee but is not written - **ID** `hash` text (six lower-case hex digits), so it is not checked');
       return;
     }
-    if (/^\s+\S/.test(lines[i + 1] ?? '')) bad(`${f}:${i + 2}`, `${m[1]} goes on past its line: only the first line is hashed, so keep a guarantee on one line`);
+    const next = lines[i + 1] ?? '';
+    if (next.trim() && !/^\s*([-*#|>]|\d+\.\s)/.test(next)) bad(`${f}:${i + 2}`, `${m[1]} goes on past its line: only the first line is hashed, so keep a guarantee on one line`);
     if (reqs.has(m[1])) bad(`${f}:${i + 1}`, `guarantee id ${m[1]} is used twice`);
     if (short(m[3]) !== m[2]) bad(`${f}:${i + 1}`, `${m[1]} says ·${m[2]} but its text hashes to ·${short(m[3])}: the text changed. Update the hash, then re-check every test that names ${m[1]} against the new text`);
     reqs.set(m[1], short(m[3]));
@@ -149,7 +160,7 @@ for (const f of files.filter((x) => /^skills\/.+\.test\.mjs$/.test(x))) {
   fs.readFileSync(path.join(ROOT, f), 'utf8').split('\n').forEach((l, i) => {
     if (/\b[A-Z]{2,5}-\d{2,3}·[0-9a-f]{6}\b/.test(l)) bad(`${f}:${i + 1}`, 'names a guarantee as ID·hash: write it ID@hash, or it is not checked');
     for (const m of l.matchAll(/\b[A-Z]{2,5}-\d{2,3}@[0-9A-Za-z]*/g)) if (!/^[A-Z]{2,5}-\d{2,3}@[0-9a-f]{6}$/.test(m[0])) bad(`${f}:${i + 1}`, `names a guarantee as ${m[0]}: the hash is six lower-case hex digits, or it is not checked`);
-    if (/\bcovers:/.test(l) && !/\b[A-Z]{2,5}-\d{2,3}@[0-9a-f]{6}\b/.test(l)) bad(`${f}:${i + 1}`, 'a covers: line that names no guarantee as ID@hash, so it is not checked');
+    if (/\bcovers:/i.test(l) && !/\b[A-Z]{2,5}-\d{2,3}@[0-9a-f]{6}\b/.test(l)) bad(`${f}:${i + 1}`, 'a covers: line that names no guarantee as ID@hash, so it is not checked');
     for (const m of l.matchAll(/\b([A-Z]{2,5}-\d{2,3})@([0-9a-f]{6})\b/g)) {
       if (!reqs.has(m[1])) bad(`${f}:${i + 1}`, `names ${m[1]}, which no README defines`);
       else if (reqs.get(m[1]) !== m[2]) bad(`${f}:${i + 1}`, `names ${m[1]}@${m[2]}, but that guarantee's text has changed (now @${reqs.get(m[1])}): re-check the test against it, then update the tag`);
@@ -158,16 +169,20 @@ for (const f of files.filter((x) => /^skills\/.+\.test\.mjs$/.test(x))) {
 }
 
 // 8. held-out tests: only a spec reviewer's commit may touch them
-try {
-  // --no-renames: a rename out of held-out/ lists its old path too. dense-combined: a merge lists the files its
-  // resolution changed (differs from every parent), so an edit made while merging is seen; a clean merge lists none.
-  for (const chunk of git('log', '--no-renames', '--diff-merges=dense-combined', '--format=%x01%H%n%B%x02', '--name-only').split('\x01').slice(1)) {
-    const [head, names = ''] = chunk.split('\x02');
+// --no-renames: a rename out of held-out/ lists its old path too. --diff-merges=dense-combined: a merge lists each file
+// that differs from every parent, so an edit made while merging is seen. A merge that only takes one side's version of
+// each file lists none (so a clean merge of reviewed commits passes); but one that combines reviewed edits from both
+// sides of the same held-out file is listed, and needs the line too; and a merge that keeps one side's version and drops
+// the other side's reviewed edit (-s ours) is not seen. --root: the first commit's files count. Names unquoted (above).
+if (IS_GIT) try {
+  const M = crypto.randomBytes(8).toString('hex');   // record markers no commit message can contain by chance
+  for (const chunk of git('log', '--root', '--no-renames', '--diff-merges=dense-combined', `--format=${M}A%H%n%B${M}B`, '--name-only').split(`${M}A`).slice(1)) {
+    const [head, names = ''] = chunk.split(`${M}B`);
     const sha = head.split('\n')[0];
     const touched = names.split('\n').map((n) => n.trim()).filter((n) => /^skills\/[^/]+\/held-out\//.test(n));
     if (touched.length && !/^Reviewed-by-spec: \S/m.test(head)) bad(`commit ${sha.slice(0, 7)}`, `touches ${touched[0]} without a "Reviewed-by-spec:" line: held-out tests are written and changed only by a reviewer who saw the README, not the code`);
   }
-} catch { /* not a git checkout */ }
+} catch (err) { gitFailed(8, err); }
 
 if (problems.length) { console.log(problems.join('\n')); console.log(`\ncheck: ${problems.length} problem(s)`); process.exit(1); }
 console.log(`check: clean (${skills.length} skill(s), ${files.length} file(s)${extra.length ? `, ${extra.length} private term(s)` : ''})`);

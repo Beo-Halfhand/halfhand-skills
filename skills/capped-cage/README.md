@@ -48,7 +48,7 @@ compact update --no-set-default 0.36.1
 git clone https://github.com/Beo-Halfhand/halfhand-skills
 cd halfhand-skills/skills/capped-cage/scripts/harness
 npm ci --ignore-scripts          # compact-runtime 0.21.0, from the lockfile
-npm run compile:example          # four contracts; the goal one with keys, which fetches proving parameters the first time
+npm run compile:example          # six contracts; goal and the simulator's bank with keys, which fetches proving parameters the first time
 npm test                         # 47 tests: pot 6, allowance 24, match 17
 ```
 
@@ -85,6 +85,6 @@ Measured on 29 November 2026: Compact compiler 0.36.1 (language 0.28), compact-r
 | `references/tests.md` | Running hall-cage's own tests offline |
 | `references/hall-cage.md` | hall-cage's files at the pinned commit, and the words used in them |
 | `scripts/run-cage-tests.mjs` | Clones hall-cage at the pin and runs its tests (no chain, no keys) |
-| `scripts/harness/` | The harness: `sim.mjs` (the simulated chain) and `mutants.mjs` (the sweep), both the same files as in sealed-count-proof, `harness.mjs`, and `example/` with four contracts and their tests |
+| `scripts/harness/` | The harness: `sim.mjs` (the simulated chain) and `mutants.mjs` (the sweep), both the same files as in sealed-count-proof, `harness.mjs`, and `example/` with four contracts and their tests (pot, allowance, match, and a copy of sealed-count-proof's goal), plus `example/sim/`: two fixtures and the simulator's own tests |
 
 **Status:** in development. See the table in the [halfhand-skills README](https://github.com/Beo-Halfhand/halfhand-skills#skills).

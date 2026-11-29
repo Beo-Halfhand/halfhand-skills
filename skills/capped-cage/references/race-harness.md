@@ -81,7 +81,7 @@ The worlds share one block clock. A built transaction's `trace` holds every call
 ```sh
 cp -R <this skill>/scripts/harness my-cage-tests && cd my-cage-tests
 npm ci --ignore-scripts          # compact-runtime 0.21.0, from the lockfile, for Compact 0.36.1 output
-npm run compile:example          # compact compile +0.36.1: pot, allowance and match with --skip-zk; goal with keys (about 5 s)
+npm run compile:example          # compact compile +0.36.1: pot, allowance, match and sim/twice with --skip-zk; goal and sim/bank with keys (about 6 s)
 npm test                         # 47 tests (pot 6, allowance 24, match 17), about 3 s
 npm run test:sim                 # 3 tests of the simulator itself: two calls to one callee in one transaction
 npm run sweep:example            # the mutant sweeps for allowance (48) and match (28): about 4 min (139 s and 117 s, measured 29 November on a busy machine)
@@ -101,7 +101,7 @@ For your contract: compile it with `--skip-zk` into a folder, then `await makeWo
 - **The sweep**: `node mutants.mjs <contract> <mutations.json> <test file>` changes one rule at a time and requires a test to fail for each (step 4 of the skill). The test file reads its build from `process.env.BUILD`.
 - `harness.mjs` is a thin front for `sim.mjs`, the simulated chain. The same `sim.mjs` and `mutants.mjs`, byte for byte, ship in the [sealed-count-proof](https://github.com/Beo-Halfhand/halfhand-skills/tree/main/skills/sealed-count-proof) skill's kit, which adds a circuit checker on top.
 
-**Compiler and runtime go together.** The generated `contract/index.js` checks the compact-runtime version it was built for and refuses another. Compact 0.36.1 output needs compact-runtime 0.21.0; 0.31.1 output needs 0.16.0 (hall-cage pins it in `contracts/package.json` for this reason). `sim.mjs` is written for 0.21.0. With another compiler, set `@midnight-ntwrk/compact-runtime` in `package.json` to the version your output names when it refuses, and re-check the four example tests before you trust anything else.
+**Compiler and runtime go together.** The generated `contract/index.js` checks the compact-runtime version it was built for and refuses another. Compact 0.36.1 output needs compact-runtime 0.21.0; 0.31.1 output needs 0.16.0 (hall-cage pins it in `contracts/package.json` for this reason). `sim.mjs` is written for 0.21.0. With another compiler, set `@midnight-ntwrk/compact-runtime` in `package.json` to the version your output names when it refuses, and re-check the example tests and `npm run test:sim` before you trust anything else.
 
 ## Limits of the simulator
 

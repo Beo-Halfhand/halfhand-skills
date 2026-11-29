@@ -1,4 +1,4 @@
-// check-selftest.mjs: shows that tools/check.mjs rules 7 and 8 fail when they should and pass when they should.
+// check-selftest.mjs: shows that tools/check.mjs rules 5, 7 and 8 fail when they should and pass when they should.
 // Copies this repo's tracked files into a temporary git repo (nothing here is touched, nothing is pushed) and runs the
 // copy's check after each change.  Run from the repo root:  node tools/check-selftest.mjs
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -12,8 +12,10 @@ const T = fs.mkdtempSync(path.join(os.tmpdir(), 'check-selftest-'));
 process.on('exit', () => fs.rmSync(T, { recursive: true, force: true }));
 const ENV = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_AUTHOR_NAME: 'selftest', GIT_COMMITTER_NAME: 'selftest',
   GIT_AUTHOR_EMAIL: '0+selftest@users.noreply.github.com', GIT_COMMITTER_EMAIL: '0+selftest@users.noreply.github.com' };
-const git = (...a) => execFileSync('git', ['-C', T, ...a], { env: ENV, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-const check = () => { const r = spawnSync(process.execPath, [path.join(T, 'tools/check.mjs')], { env: ENV, encoding: 'utf8' }); return { ok: r.status === 0, out: r.stdout + r.stderr }; };
+const git = (...a) => execFileSync('git', ['-C', T, ...a], { env: ENV, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 30 });
+const gitAs = (env, ...a) => execFileSync('git', ['-C', T, ...a], { env: { ...ENV, ...env }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+let runEnv = {};
+const check = () => { const r = spawnSync(process.execPath, [path.join(T, 'tools/check.mjs')], { env: { ...ENV, ...runEnv }, encoding: 'utf8' }); return { ok: r.status === 0, out: r.stdout + r.stderr }; };
 let failed = 0;
 const expect = (name, want, pattern) => {
   const r = check();
@@ -51,6 +53,27 @@ git('checkout', '-q', 'main'); fs.writeFileSync(path.join(T, 'main.txt'), 'x\n')
 git('merge', '-q', '--no-ff', '-m', 'merge side', 'side');
 expect('rule 8: a clean merge of a reviewed held-out commit', 'clean'); reset();
 
+edit(heldOut, (s) => `${s}\n// an edit with a long message\n`); fs.writeFileSync(path.join(T, '.msg'), `long\n\n${'x'.repeat(100)}\n`.repeat(12000)); git('commit', '-qa', '-F', '.msg'); fs.rmSync(path.join(T, '.msg'));
+expect('rule 8: an unreviewed edit in a commit whose message is over 1 MiB', 'problem', NO_SPEC); reset();
+
+fs.writeFileSync(path.join(T, path.dirname(heldOut), 'café.test.mjs'), '// a held-out test with a name git would quote\n'); git('add', '-A'); git('commit', '-qm', 'add a held-out test with a non-ASCII name');
+expect('rule 8: a held-out file whose name git quotes, no Reviewed-by-spec line', 'problem', NO_SPEC); reset();
+
+runEnv = { GIT_DIR: path.join(T, 'no-such-git-dir') };
+expect('rules 5 and 8: a git that fails inside a checkout is reported, not skipped', 'problem', /git failed, so rule (5|8) was not checked/); runEnv = {};
+
+// Rule 5 and GitHub's own merge commit on a pull_request run (committer GitHub's noreply address, never landed).
+const GITHUB_NOREPLY = ['noreply', 'github.com'].join('@');
+git('checkout', '-qb', 'pr'); fs.writeFileSync(path.join(T, 'pr.txt'), 'x\n'); git('add', 'pr.txt'); git('commit', '-qm', 'pr');
+git('checkout', '-q', 'main'); fs.writeFileSync(path.join(T, 'base.txt'), 'x\n'); git('add', 'base.txt'); git('commit', '-qm', 'base moves');
+gitAs({ GIT_COMMITTER_NAME: 'GitHub', GIT_COMMITTER_EMAIL: GITHUB_NOREPLY }, 'merge', '-q', '--no-ff', '-m', 'Merge pr into main', 'pr');
+runEnv = { GITHUB_EVENT_NAME: 'pull_request' };
+expect('rule 5: on a pull_request run, GitHub\'s merge commit at HEAD', 'clean');
+runEnv = { GITHUB_EVENT_NAME: 'push' };
+expect('rule 5: the same commit on a push run', 'problem', /not a GitHub noreply address/); runEnv = {};
+git('commit', '-q', '--allow-empty', '-m', 'on top'); runEnv = { GITHUB_EVENT_NAME: 'pull_request' };
+expect('rule 5: GitHub\'s committer anywhere but HEAD, even on a pull_request run', 'problem', /not a GitHub noreply address/); runEnv = {}; reset();
+
 // Rule 7: a guarantee line or a test tag the check can't read must be flagged, not skipped.
 const readme = git('ls-files', 'skills/*/README.md').split('\n').find((f) => /^- \*\*[A-Z]{2,5}-\d{2,3}\*\* `[0-9a-f]{6}` /m.test(fs.readFileSync(path.join(T, f), 'utf8')));
 const line = fs.readFileSync(path.join(T, readme), 'utf8').split('\n').find((l) => /^- \*\*[A-Z]{2,5}-\d{2,3}\*\* `[0-9a-f]{6}` /.test(l));
@@ -60,9 +83,12 @@ git('commit', '-q', '--allow-empty', '-m', 'empty');
 expect('rule 7: the base', 'clean');
 edit(readme, (s) => s.replace(line, line.replace(`\`${hash}\``, `\`${hash.toUpperCase()}X\``))); expect('rule 7: a guarantee with a malformed hash', 'problem', /not checked/); reset();
 edit(readme, (s) => s.replace(line, `${line}\n  and more text on the next line`)); expect('rule 7: a guarantee wrapped onto a second line', 'problem', /goes on past its line/); reset();
+edit(readme, (s) => s.replace(line, `${line}\nan unindented line that Markdown joins to it`)); expect('rule 7: a guarantee with an unindented continuation line', 'problem', /goes on past its line/); reset();
 edit(readme, (s) => s.replace(line, `${line} changed`)); expect('rule 7: a guarantee whose text changed', 'problem', /text changed/); reset();
 edit(tagged, (s) => s.replace(`${id}@${hash}`, `${id}@${hash}0`)); expect('rule 7: a test tag with seven hex digits', 'problem', /six lower-case hex digits/); reset();
 edit(tagged, (s) => `${s}\n// covers: nothing readable\n`); expect('rule 7: a covers: line naming no guarantee', 'problem', /names no guarantee/); reset();
+edit(tagged, (s) => `${s}\n// Covers: nothing readable\n`); expect('rule 7: a Covers: line (capital C) naming no guarantee', 'problem', /names no guarantee/); reset();
+edit(tagged, (s) => `${s}\n// covers: ${id}@${hash} ${id}@${hash.slice(0, 5)}\n`); expect('rule 7: a malformed tag next to a valid one', 'problem', /six lower-case hex digits/); reset();
 
 console.log(failed ? `\ncheck-selftest: ${failed} FAILED` : '\ncheck-selftest: all passed');
 process.exit(failed ? 1 : 0);
