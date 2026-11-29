@@ -3,10 +3,14 @@
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
-  "description": "The race harness: a simulated chain (sim.mjs) for code compiled by the Compact compiler 0.36.1, which needs compact-runtime 0.21.0. See references/race-harness.md.",
+  "description": "The race harness and its examples: a simulated chain (sim.mjs) for code compiled by the Compact compiler 0.36.1, which needs compact-runtime 0.21.0, and a mutant sweep (mutants.mjs). See references/race-harness.md.",
   "scripts": {
-    "compile:example": "compact compile +0.36.1 --skip-zk example/pot.compact example/managed/pot",
-    "test": "node --test example/*.test.mjs"
+    "compile:example": "compact compile +0.36.1 --skip-zk example/pot.compact example/managed/pot && compact compile +0.36.1 --skip-zk example/allowance.compact example/managed/allowance && compact compile +0.36.1 --skip-zk example/match.compact example/managed/match && compact compile +0.36.1 example/goal.compact example/managed/goal-keys",
+    "test": "node --test example/*.test.mjs",
+    "test:held-out": "node --test ../../held-out/*.test.mjs",
+    "sweep:allowance": "node mutants.mjs example/allowance.compact example/allowance-mutations.json example/allowance.test.mjs",
+    "sweep:match": "node mutants.mjs example/match.compact example/match-mutations.json example/match.test.mjs",
+    "sweep:example": "npm run -s sweep:allowance && npm run -s sweep:match"
   },
   "dependencies": {
     "@midnight-ntwrk/compact-runtime": "0.21.0"

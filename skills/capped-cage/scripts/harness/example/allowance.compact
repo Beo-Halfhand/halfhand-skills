@@ -1,0 +1,201 @@
+// SPDX-License-Identifier: Apache-2.0
+// allowance.compact: an owner's balance that one operator (an agent, a bot, a service) may spend from, under a permit the
+// owner writes. An example for the capped-cage skill, not a product. Compile with the Compact compiler 0.36.1:
+//   compact compile +0.36.1 --skip-zk example/allowance.compact example/managed/allowance
+//
+// Two switches, fixed at deployment:
+//
+//   capWindow    0: a permit's cap is for the permit's whole life. N seconds: the cap starts again every N seconds from the
+//                grant (86400 = a daily cap). The most a permit can lose is then cap × ⌈(until − the grant's time) / N⌉
+//   rescueDelay  how long a balance must sit untouched, with no live permit, before anyone may send it home to its bound
+//                address (in block time; the circuit asks for rescueDelay + clockSlack in declared time). 0 = as soon as no
+//                permit is live and clockSlack has passed since the last touch (close to hall-cage's rule). A delay stops a stranger sending home a
+//                balance its owner is using, and still gets a lost-key owner's money home
+//
+//   deposit   the owner: money in. The first deposit binds the payout address (I1)
+//   withdraw  the owner: money out, to the bound address only
+//   grant     the owner: a permit for the operator, with a cap and an end no further off than maxGrant (I3)
+//   revoke    the owner: ends the permit. It reads nothing the operator writes, so no operator transaction can make it stale (I5)
+//   spend     the operator: under a live permit, up to the cap, to any address. The cap is the most it can send anywhere
+//   rescue    anyone: an untouched balance with no live permit goes to its bound address, and nowhere else (I4)
+//
+// The chain does not run the constructor (a deployment carries its starting state, with no proof of how it was made), so
+// every circuit that lets money in or lets the operator act checks the deployment's bounds again itself. The owner's exits
+// (withdraw, revoke) check nothing about the deployment, so a deployment no one should have made still lets its owners out.
+// Entries planted in the first state (balances, permits, payout addresses) are refused by every circuit that moves money:
+// each needs the mark its id's first deposit writes, which names this deployment's address (see `born`).
+pragma language_version 0.28;
+
+import CompactStandardLibrary;
+
+export sealed ledger operator: Bytes<32>;       // H(the operator's key)
+export sealed ledger capWindow: Uint<64>;       // the cap switch
+export sealed ledger rescueDelay: Uint<64>;     // the rescue switch
+export sealed ledger maxGrant: Uint<64>;        // the longest permit
+export sealed ledger clockSlack: Uint<64>;      // how far a declared `now` may lag block time
+
+export ledger balance: Map<Bytes<32>, Uint<64>>;
+export ledger payTo: Map<Bytes<32>, UserAddress>;
+// The owner's permit. Only the owner's circuits write these two.
+export ledger permitUntil: Map<Bytes<32>, Uint<64>>;
+export ledger permitCap: Map<Bytes<32>, Uint<64>>;
+// The operator's running total in the current window (the whole permit if capWindow is 0), and when that window opened.
+export ledger spent: Map<Bytes<32>, Uint<64>>;
+export ledger windowFrom: Map<Bytes<32>, Uint<64>>;
+// The declared time of the last deposit, withdraw, grant, revoke or spend on this balance. Rescue waits on it.
+export ledger touched: Map<Bytes<32>, Uint<64>>;
+// Written by an id's first deposit: a hash that names this deployment's address. A contract's address is the hash of its
+// deploy, first state included, so no first state can hold the right value. spend and rescue, which act on an id they are
+// given, require it: a balance planted in the first state, under any id, can't be spent or rescued with other people's
+// money. The owner's own circuits act only on the caller's id, which names the address too, so nothing can be planted there.
+export ledger born: Map<Bytes<32>, Bytes<32>>;
+
+witness secretKey(): Bytes<32>;
+
+// The operator's key id is fixed at deployment, so it can't name the deployment.
+export pure circuit keyId(sk: Bytes<32>): Bytes<32> {
+  return persistentHash<Vector<2, Bytes<32>>>([pad(32, "allowance:key:v1"), sk]);
+}
+// An owner's id names this deployment too. A contract's address is the hash of its deploy, first state included, so no
+// first state can hold an entry (a balance, a permit) for an owner's id in this deployment: a deployer can't plant one for
+// someone it expects to use it.
+export pure circuit ownerId(sk: Bytes<32>, self: Bytes<32>): Bytes<32> {
+  return persistentHash<Vector<3, Bytes<32>>>([pad(32, "allowance:owner:v1"), sk, self]);
+}
+
+export pure circuit checkSetup(operatorId: Bytes<32>, window: Uint<64>, delay: Uint<64>, grant: Uint<64>, slack: Uint<64>): [] {
+  assert(slack >= 30 && slack <= 300, "the clock slack must be 30 s to 5 min");
+  assert(grant >= 3600 && grant <= 7776000, "the longest permit must be 1 hour to 90 days");
+  // A window shorter than an hour is not a cap anyone can reason about; one longer than the longest permit is the same as 0.
+  assert(window == 0 || (window >= 3600 && window <= grant), "the cap window must be 0 (per permit) or 1 hour to the longest permit");
+  assert(delay <= 31536000, "the rescue delay must be at most a year");
+  assert(operatorId != keyId(default<Bytes<32>>), "the operator can't be the zero key");
+}
+
+constructor(operatorId: Bytes<32>, window: Uint<64>, delay: Uint<64>, grant: Uint<64>, slack: Uint<64>) {
+  checkSetup(disclose(operatorId), disclose(window), disclose(delay), disclose(grant), disclose(slack));
+  operator = disclose(operatorId);
+  capWindow = disclose(window);
+  rescueDelay = disclose(delay);
+  maxGrant = disclose(grant);
+  clockSlack = disclose(slack);
+}
+
+circuit setupChecked(): [] {
+  checkSetup(operator, capWindow, rescueDelay, maxGrant, clockSlack);
+}
+
+// A circuit can compare block time but not read it, so the caller declares `now`: not in the future, and not stale.
+circuit checkedNow(now: Uint<64>): Uint<64> {
+  const n = disclose(now);
+  assert(blockTimeGte(n), "declared time is in the future");
+  assert(blockTimeLt((n + clockSlack) as Uint<64>), "declared time is stale");
+  return n;
+}
+
+circuit me(): Bytes<32> { return disclose(ownerId(secretKey(), kernel.self().bytes)); }
+export pure circuit bornOf(id: Bytes<32>, self: Bytes<32>): Bytes<32> {
+  return persistentHash<Vector<3, Bytes<32>>>([pad(32, "allowance:born:v1"), id, self]);
+}
+circuit isReal(id: Bytes<32>): Boolean { return born.member(id) && born.lookup(id) == bornOf(id, kernel.self().bytes); }
+circuit mustBeReal(id: Bytes<32>): [] { assert(isReal(id), "this balance was not made by a deposit in this deployment"); }
+circuit bal(id: Bytes<32>): Uint<64> { return balance.member(id) ? balance.lookup(id) : 0; }
+
+export circuit deposit(payout: UserAddress, amount: Uint<64>, now: Uint<64>): [] {
+  setupChecked();
+  const n = checkedNow(now);
+  const id = me();
+  const a = disclose(amount);
+  const p = disclose(payout);
+  assert(a > 0, "amount must be positive");
+  receiveUnshielded(nativeToken(), a as Uint<128>);
+  if (payTo.member(id)) {
+    assert(payTo.lookup(id) == p, "payout address is fixed at first deposit");
+  } else {
+    payTo.insert(id, p);
+    born.insert(id, bornOf(id, kernel.self().bytes));
+  }
+  balance.insert(id, (bal(id) + a) as Uint<64>);
+  touched.insert(id, n);
+}
+
+// No address argument: the money can only go where the first deposit said. Allowed while a permit is live: it is the owner's money.
+export circuit withdraw(amount: Uint<64>, now: Uint<64>): [] {
+  const n = checkedNow(now);
+  const id = me();
+  const a = disclose(amount);
+  assert(payTo.member(id), "no payout address");
+  assert(a > 0 && a <= bal(id), "bad amount");
+  balance.insert(id, (bal(id) - a) as Uint<64>);
+  touched.insert(id, n);
+  sendUnshielded(nativeToken(), a as Uint<128>, right<ContractAddress, UserAddress>(payTo.lookup(id)));
+}
+
+// A new permit replaces the old one and starts its count again. To lower a cap, revoke first and grant after: a grant
+// built while a permit is live doesn't stop the operator spending the old cap before it lands.
+export circuit grant(cap: Uint<64>, until: Uint<64>, now: Uint<64>): [] {
+  setupChecked();
+  const n = checkedNow(now);
+  const id = me();
+  const c = disclose(cap);
+  const u = disclose(until);
+  assert(payTo.member(id), "deposit first: a permit needs a balance with a payout address");
+  assert(c > 0, "a permit needs a cap above zero");
+  assert(u > n && u <= n + maxGrant, "a permit must end after now and no more than maxGrant from now");
+  permitUntil.insert(id, u);
+  permitCap.insert(id, c);
+  spent.insert(id, 0);
+  windowFrom.insert(id, n);
+  touched.insert(id, n);
+}
+
+// Writes only, and reads nothing an operator transaction writes, so a spend landing first can't make it stale.
+export circuit revoke(now: Uint<64>): [] {
+  const n = checkedNow(now);
+  const id = me();
+  permitUntil.insert(id, 0);
+  touched.insert(id, n);
+}
+
+export circuit spend(owner: Bytes<32>, amount: Uint<64>, to: UserAddress, now: Uint<64>): [] {
+  assert(keyId(secretKey()) == operator, "operator only");
+  setupChecked();
+  const n = checkedNow(now);
+  const id = disclose(owner);
+  const a = disclose(amount);
+  const dest = disclose(to);
+  assert(permitUntil.member(id) && permitCap.member(id) && spent.member(id) && windowFrom.member(id), "no permit");
+  mustBeReal(id);
+  // Block time, not the declared time: a lagging `now` can't stretch a permit past its end.
+  assert(blockTimeLt(permitUntil.lookup(id)), "the permit has ended");
+  assert(a > 0 && a <= bal(id), "bad amount");
+  // Windows follow on from the grant, capWindow long, and never overlap: the next one starts where the last ended (or at
+  // this spend, after a pause of two windows or more). Each starts at least capWindow after the last in declared time, and
+  // declared time never leads block time, so a permit can lose at most cap × ⌈(until − the grant's time) / capWindow⌉. Two
+  // caps can go within moments of each other, either side of a window's end: a per-day cap is not a per-24-hours one.
+  const opened = windowFrom.lookup(id);
+  const fresh = capWindow != 0 && n >= opened + capWindow;
+  const before = fresh ? 0 : spent.lookup(id);
+  assert(before + a <= permitCap.lookup(id), "over the cap");
+  spent.insert(id, (before + a) as Uint<64>);
+  if (fresh) windowFrom.insert(id, n >= opened + 2 * capWindow ? n : (opened + capWindow) as Uint<64>);
+  balance.insert(id, (bal(id) - a) as Uint<64>);
+  touched.insert(id, n);
+  sendUnshielded(nativeToken(), a as Uint<128>, right<ContractAddress, UserAddress>(dest));
+}
+
+// Anyone. The whole balance, to the bound address only, once no permit is live and the balance has sat for rescueDelay.
+export circuit rescue(owner: Bytes<32>, now: Uint<64>): [] {
+  const n = checkedNow(now);
+  const id = disclose(owner);
+  assert(payTo.member(id) && touched.member(id), "nothing to rescue");
+  mustBeReal(id);
+  assert(!permitUntil.member(id) || blockTimeGte(permitUntil.lookup(id)), "a permit is live");
+  // Both declared times may lag their blocks, the touch's by up to clockSlack, so the wait asked for here is rescueDelay +
+  // clockSlack: in block time, at least rescueDelay passes between the last touch and the rescue.
+  assert(n >= touched.lookup(id) + rescueDelay + clockSlack, "this balance was used too recently");
+  const a = bal(id);
+  assert(a > 0, "nothing to rescue");
+  balance.insert(id, 0);
+  sendUnshielded(nativeToken(), a as Uint<128>, right<ContractAddress, UserAddress>(payTo.lookup(id)));
+}

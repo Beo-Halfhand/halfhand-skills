@@ -1,6 +1,6 @@
 ---
 name: capped-cage
-description: Design or review a Midnight (Compact) contract that holds other people's funds while an operator key acts on them, using the public hall-cage "cage" as the worked example. Covers the invariants (one deposit binds the payout address, settles only move balances inside the contract and must balance, a capped and expiring permit is the only way the operator acts without the player's wallet, rescue pays only the bound address, ways out that no operator transaction can block) and the attack tests that prove them, including the "build now, land later" race harness and the check that the tests fail on the old contract. Use it when a contract has a judge, house, operator, escrow agent or relayer key next to user balances, or when someone asks how to test a Compact contract against front-running or griefing. Offline only: no chain, no wallet, no keys.
+description: Design or review a Midnight (Compact) contract that holds other people's funds while an operator key acts on them, using the public hall-cage "cage" as the worked example. Covers the invariants (one deposit binds the payout address, settles only reshuffle balances and must balance, a capped and expiring permit, rescue only to the bound address, ways out no operator transaction can block) and the attack tests that prove them: a "build now, land later" race harness with the ledger's own budget, a mutant sweep, and the check that the tests fail on the old contract. Ships two examples for Compact 0.36.1: an agent allowance (cap per permit or per day, a rescue delay) and a pot that pays out only on a sealed-count verdict read by a cross-contract call. Use it when a judge, house, operator, agent or relayer key sits next to user balances, when money should follow another contract's result, or to test a Compact contract against front-running or griefing. Offline: no chain, no wallet, no keys.
 ---
 
 # capped-cage
@@ -15,7 +15,9 @@ The worked example is [hall-cage](https://github.com/Beo-Halfhand/hall-cage) (Ap
 | Every attack test, what it tries and why it fails on the current contract | [references/attacks.md](references/attacks.md) |
 | The race harness: build a transaction now, land it after the attacker's | [references/race-harness.md](references/race-harness.md) |
 | What the cage does **not** guarantee (pinned as `KNOWN` tests) | [references/limits.md](references/limits.md) |
-| A race harness for **your** contract, with a tested example | [`scripts/harness/`](scripts/harness/) |
+| A race harness for **your** contract, a mutant sweep, and three tested examples | [`scripts/harness/`](scripts/harness/) |
+| The allowance example: an operator spending under a cap, the cap and rescue switches, the most it can take | [references/allowance.md](references/allowance.md) |
+| The match example: money that moves only on a sealed-count verdict, with deadlines so nothing is stuck | [references/match.md](references/match.md) |
 | Running hall-cage's own tests offline, and what passing looks like | [references/tests.md](references/tests.md), [`scripts/run-cage-tests.mjs`](scripts/run-cage-tests.mjs) |
 | A map of the hall-cage files at the pin | [references/hall-cage.md](references/hall-cage.md) |
 
@@ -50,13 +52,23 @@ For each, ask the question. If your contract can't answer it the way the right-h
 
 Happy-path tests can't show I3 and I5. You need the attacker's transaction and the victim's built against the **same** state and landed in the order the attacker wants. hall-cage's tests do that offline with the compiled circuits in the Compact simulator: `build` returns a transaction made against the state of the moment, and `land` replays it against whatever the state is later, the way the chain would. See [references/race-harness.md](references/race-harness.md).
 
-To do the same for your contract, copy [`scripts/harness/`](scripts/harness/) into your project: `harness.mjs` gives you `makeWorld`, `build`, `call`, `land`, `at` and `refused` for any contract compiled with Compact 0.36.1 (circuits are async there: await `build`, `call` and `refused`), and `example/` is a small contract with four race tests that pass. Compile your contract with `compact compile --skip-zk` (no proving keys needed for the simulator) and install the compact-runtime version your compiler's output checks for ([references/race-harness.md](references/race-harness.md#using-the-template)).
+To do the same for your contract, copy [`scripts/harness/`](scripts/harness/) into your project: `harness.mjs` gives you `makeWorld`, `build`, `call`, `land`, `at`, `refused` and `compileChanged` for any contract compiled with Compact 0.36.1 (circuits are async there: await `build`, `call` and `refused`), and `example/` has three contracts with 47 tests that pass: `pot` (the smallest), `allowance` and `match`. Compile your contract with `compact compile --skip-zk` (no proving keys needed for the simulator) and install the compact-runtime version your compiler's output checks for ([references/race-harness.md](references/race-harness.md#using-the-template)).
+
+`land` replays with the budget the ledger would have declared when the transaction was built. A transaction can be refused for a stale read **or** because what landed first made it cost more than it declared; a map that grew is enough. Assert which one a test means (`land(tx, { wide: true })` takes the budget out), and rebuild in the test the way a real client would ([references/race-harness.md](references/race-harness.md#the-budget)).
 
 Name each test after the attack, not the function (`a seated loser who deposits 1 STAR first cannot make the settle fail`), and assert both halves: the attack failed, and the honest transaction still landed.
 
 ### 4. Prove the tests have teeth
 
-Run the attack tests against the contract **before** the fix. Each one must fail there. hall-cage keeps the old cage #3 for this and has a test that runs `attacks.test.mjs` against it and requires every attack test to fail ([references/attacks.md](references/attacks.md#the-check-that-the-tests-have-teeth)). An attack test that also passes on the vulnerable contract proves nothing.
+Run the attack tests against the contract **before** the fix. Each one must fail there. For rules you can't roll back to a real old version, run the sweep: `node scripts/harness/mutants.mjs <your.compact> <mutations.json> <test file>` takes one rule out at a time and requires a test to fail for each. hall-cage keeps the old cage #3 for this and has a test that runs `attacks.test.mjs` against it and requires every attack test to fail ([references/attacks.md](references/attacks.md#the-check-that-the-tests-have-teeth)). An attack test that also passes on the vulnerable contract proves nothing.
+
+### 4b. Choose the switches, and state what each costs
+
+If an operator acts under a cap, decide per permit or per window, and write down the most it can take: per window that is `cap × ⌈permit length / window⌉`, and two caps can go within moments either side of a window's end. If anyone can rescue a balance, decide how long it must sit untouched first: no delay lets a stranger send home a balance its owner is using; a delay makes a lost-key owner wait up to `maxGrant + delay`. [references/allowance.md](references/allowance.md) has both, with tests.
+
+### 4c. If money should follow another contract's result
+
+Read it with a cross-contract call inside the transaction that moves the money, check the result is about what you expect (the goal amount, the round), and give the contract deadlines that get the money out if the other contract never answers. A contract can't check that the address it calls holds honest code: say so, and say what a funder must read before funding. [references/match.md](references/match.md) does this for a sealed-count goal.
 
 ### 5. Pin what you don't guarantee
 
@@ -76,7 +88,8 @@ It clones the public repo, checks out the pinned commit and refuses anything els
 
 ## Safety rules
 
-- **No chain.** Everything here runs in the simulator. Don't deploy hall-cage, or a contract modelled on it, to hold anything of value. It's unaudited and on test NIGHT only.
+- **No chain.** Everything here runs in the simulator. Don't deploy hall-cage, the examples, or a contract modelled on them, to hold anything of value. They're unaudited; hall-cage is on test NIGHT only, and the examples have never been deployed.
+- **Check Midnight facts before trusting them**, this skill's included: ask the Midnight docs (the Kapa MCP server, `https://midnight.mcp.kapa.ai`) what they say, and compile and run anything about Compact behaviour (Midnight Expert's `/midnight-verify:verify`). The budget rule here was checked against the ledger's own library, not a chain.
 - **Link the pinned commit, not `main`.** Line numbers and test names in this skill are for `e5ce2d1`.
 - **Don't claim an invariant you haven't tested.** If step 2 finds your contract answers a question the same way, say which test shows it. If there's no test, it's a hypothesis.
 - **State the limits.** A review that lists invariants without the `KNOWN` gaps overstates the guarantee.

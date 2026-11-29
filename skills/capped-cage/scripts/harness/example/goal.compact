@@ -1,0 +1,247 @@
+// SPDX-License-Identifier: Apache-2.0
+// goal: did a group's sealed amounts reach a goal? An example for the sealed-count-proof skill, not a product.
+//
+// Four members each seal one amount. Nobody on chain sees an amount, then or later. Members hand their openings (nonce and
+// amount) to one named auditor, off chain. Once sealing has closed, the auditor proves one of two things, and one bit goes public:
+//
+//   met      some of the sealed amounts add up to the goal or more (so the total does too)
+//   notMet   all of the sealed amounts add up to less than the goal
+//
+// If the auditor proves neither in time, or too few members sealed for a result to say nothing about any one of them, anyone
+// can end the round as "unproven". The auditor can stay silent; it cannot make either statement false. It sees every amount it was handed. This is the "a named auditor sees" kind of sum; it does not hide
+// amounts from the auditor.
+//
+//   start        the organiser's key: sealing opens, and both windows are fixed from here
+//   seal         a slot's own member, once: the commitment, with a proof that the amount inside is no more than the cap
+//   proveMet     the auditor's key, after sealing has closed: openings for the slots it uses
+//   proveNotMet  the auditor's key, after sealing has closed: openings for every sealed slot
+//   finish       anyone, after the proving window: unproven
+//   outcome      anyone, any time, and other contracts: the result so far (none until the round is done), the goal, and
+//                whether the round has started
+//
+// The goal, the cap, the members, the auditor and the window lengths are fixed at deployment, before anyone seals. A goal that
+// could be set or changed afterwards would let its setter search for the total, one yes or no at a time.
+//
+// The chain does not run the constructor: a deployment carries its starting state and no proof of how it was made. Any ledger
+// value can be planted there, the phase included, so no circuit can rely on an earlier one having run. Every circuit that
+// seals or decides therefore checks the deployment's bounds again itself, on what is really on the ledger, inside its proof;
+// a proof counts an amount only if it is no more than the cap; and a proof needs the seal count to match the seals. What no
+// circuit can tell is a seal planted at a slot from one its member made. That takes reading the deployment's first state,
+// which is public: see references/goal.md, "The deployment is not proven".
+
+pragma language_version 0.28;
+
+import CompactStandardLibrary;
+
+export enum Phase { waiting, sealing, done }
+export enum Result { none, met, notMet, unproven }
+export struct Opening { nonce: Bytes<32>; amount: Uint<64>; }
+// What another contract reads (a ledger 9 cross-contract call to `outcome`): the result, the goal it was about, and whether
+// the round has started (a round that has started always ends with a result, unproven at worst).
+export struct Verdict { result: Result; goal: Uint<64>; started: Boolean; }
+
+export sealed ledger organiser: Bytes<32>;    // H(the organiser's key)
+export sealed ledger auditor: Bytes<32>;      // H(the auditor's key)
+export sealed ledger goal: Uint<64>;
+export sealed ledger maxEach: Uint<64>;       // the cap on one member's amount
+export sealed ledger sealSecs: Uint<64>;
+export sealed ledger proveSecs: Uint<64>;
+export sealed ledger clockSlack: Uint<64>;    // how far a declared `now` may lag block time
+export sealed ledger holders: Map<Uint<8>, Bytes<32>>;   // slot -> H(that member's key)
+
+export ledger phase: Phase;
+export ledger result: Result;
+export ledger sealBy: Uint<64>;
+export ledger proveBy: Uint<64>;
+export ledger commits: Map<Uint<8>, Bytes<32>>;   // written once per slot
+// A Counter: an increment reads nothing, so members sealing in the same block don't make each other's transaction stale.
+export ledger sealedCount: Counter;
+
+witness organiserKey(): Bytes<32>;
+witness memberKey(): Bytes<32>;
+witness auditorKey(): Bytes<32>;
+witness myOpening(): Opening;                  // a member's own, when sealing
+witness openings(): Vector<4, Opening>;        // the auditor's: what the members handed over, by slot
+witness uses(): Vector<4, Boolean>;            // the auditor's: which slots proveMet counts. Private: nobody learns which
+
+// ---------- pure: anyone can run the same arithmetic off chain ----------
+
+export pure circuit keyId(sk: Bytes<32>): Bytes<32> {
+  return persistentHash<Vector<2, Bytes<32>>>([pad(32, "goal:key:v1"), sk]);
+}
+// Domain tag, a random nonce (an amount alone could be guessed), the slot, and this contract's address, so a seal or a proof
+// made for one slot or one deployment means nothing at another.
+export pure circuit commitOf(o: Opening, slot: Uint<8>, self: Bytes<32>): Bytes<32> {
+  return persistentHash<[Bytes<32>, Bytes<32>, Uint<64>, Uint<8>, Bytes<32>]>([pad(32, "goal:commit:v1"), o.nonce, o.amount, slot, self]);
+}
+
+// Every bound on a deployment, in one place. The constructor runs it on its arguments; `start` runs it again on the ledger.
+export pure circuit checkSetup(organiserId: Bytes<32>, auditorId: Bytes<32>, m: Vector<4, Bytes<32>>, target: Uint<64>, cap: Uint<64>, sealing: Uint<64>, proving: Uint<64>, slack: Uint<64>): [] {
+  const zero = keyId(default<Bytes<32>>);
+  assert(slack >= 30 && slack <= 300, "the clock slack must be 30 s to 5 min");
+  assert(sealing >= 120 && sealing <= 604800, "the sealing window must be 2 min to 7 days");
+  assert(proving >= 120 && proving <= 604800, "the proving window must be 2 min to 7 days");
+  assert(cap >= 1 && cap <= 1000000000000, "the cap on one amount must be 1 to 10^12");
+  // More than the cap: "not met" then says each amount is under the goal, which the cap already said. No more than three
+  // times the cap: any three members can reach the goal, so "met" puts no floor under the fourth.
+  assert(target > cap && target <= 3 * cap, "the goal must be more than the cap and no more than three times the cap");
+  assert(organiserId != zero && auditorId != zero, "a role can't be held by the zero key");
+  assert(m[0] != zero && m[1] != zero && m[2] != zero && m[3] != zero, "a member can't be the zero key");
+  assert(m[0] != m[1] && m[0] != m[2] && m[0] != m[3] && m[1] != m[2] && m[1] != m[3] && m[2] != m[3], "two slots can't have the same member");
+}
+
+constructor(organiserId: Bytes<32>, auditorId: Bytes<32>, members: Vector<4, Bytes<32>>, target: Uint<64>, cap: Uint<64>, sealing: Uint<64>, proving: Uint<64>, slack: Uint<64>) {
+  checkSetup(disclose(organiserId), disclose(auditorId), disclose(members), disclose(target), disclose(cap), disclose(sealing), disclose(proving), disclose(slack));
+  organiser = disclose(organiserId);
+  auditor = disclose(auditorId);
+  goal = disclose(target);
+  maxEach = disclose(cap);
+  sealSecs = disclose(sealing);
+  proveSecs = disclose(proving);
+  clockSlack = disclose(slack);
+  holders.insert(0, disclose(members[0]));
+  holders.insert(1, disclose(members[1]));
+  holders.insert(2, disclose(members[2]));
+  holders.insert(3, disclose(members[3]));
+}
+
+// A circuit can compare block time but not read it, so the caller declares `now`: not in the future, and not stale.
+circuit checkedNow(now: Uint<64>): Uint<64> {
+  const n = disclose(now);
+  assert(blockTimeGte(n), "declared time is in the future");
+  assert(blockTimeLt((n + clockSlack) as Uint<64>), "declared time is stale");
+  return n;
+}
+
+// The deployment's bounds, checked on the ledger's own values. `start`, `seal` and both proofs run it, because a starting
+// state can be written by hand to skip any of them.
+circuit setupChecked(): [] {
+  assert(holders.member(0) && holders.member(1) && holders.member(2) && holders.member(3), "a slot has no member");
+  checkSetup(organiser, auditor, [holders.lookup(0), holders.lookup(1), holders.lookup(2), holders.lookup(3)], goal, maxEach, sealSecs, proveSecs, clockSlack);
+}
+// The same, for a round that says it is under way: its two deadlines must be the ones `start` would have set together, no
+// later than a `start` already landed could have set them, and no result may be on the ledger yet.
+circuit roundChecked(): [] {
+  setupChecked();
+  assert(proveBy == sealBy + proveSecs, "the deadlines on the ledger don't fit together");
+  // start sets sealBy = its declared now + clockSlack + sealSecs, and a declared now is never ahead of block time.
+  assert(sealBy >= sealSecs + clockSlack && blockTimeGte((sealBy - sealSecs - clockSlack) as Uint<64>), "the deadlines on the ledger are later than any start could have set");
+  assert(result == Result.none, "a round under way already has a result on the ledger");
+}
+
+export circuit start(now: Uint<64>): [] {
+  assert(keyId(organiserKey()) == organiser, "organiser only");
+  const n = checkedNow(now);
+  assert(phase == Phase.waiting, "the round has already started");
+  setupChecked();
+  // A round starts empty: nothing sealed or decided in the starting state.
+  assert(sealedCount.read() == 0 && !commits.member(0) && !commits.member(1) && !commits.member(2) && !commits.member(3), "the deployment starts with seals in it");
+  assert(result == Result.none, "the deployment starts with a result in it");
+  phase = Phase.sealing;
+  // The slack is added so a back-dated `now` can't eat into the window.
+  sealBy = (n + clockSlack + sealSecs) as Uint<64>;
+  proveBy = (n + clockSlack + sealSecs + proveSecs) as Uint<64>;
+}
+
+// A member seals one amount. The amount stays private; the proof says it is the one inside the seal and no more than the cap.
+export circuit seal(slot: Uint<8>, commit: Bytes<32>): [] {
+  const s = disclose(slot);
+  const c = disclose(commit);
+  assert(phase == Phase.sealing, "sealing is not open");
+  roundChecked();
+  assert(blockTimeLt(sealBy), "too late: sealing has closed");
+  assert(s < 4, "no such slot");
+  assert(keyId(memberKey()) == holders.lookup(s), "this slot belongs to another member");
+  assert(!commits.member(s), "this slot is already sealed");
+  const o = myOpening();
+  assert(commitOf(o, s, kernel.self().bytes) == c, "the seal is not of this opening");
+  assert(o.amount <= maxEach, "the amount is over the cap");
+  commits.insert(s, c);
+  sealedCount.increment(1);
+}
+
+// The seal at a slot, or zero if nobody sealed there. A seal is a hash, so it is never zero.
+circuit sealAt(slot: Uint<8>): Bytes<32> {
+  return commits.member(slot) ? commits.lookup(slot) : default<Bytes<32>>;
+}
+// What a slot adds to proveMet. Every slot's seal is read whether it is used or not, and nothing is read from the ledger
+// under a private condition, so what the chain sees says nothing about which slots are used. (The compiler holds you to
+// this: a ledger read inside a branch on a witness value is refused as an undeclared disclosure.)
+// The cap is checked again here: a seal that came through `seal` is already under it, one planted in the starting state may not be.
+circuit used(slot: Uint<8>, o: Opening, use: Boolean, self: Bytes<32>, cap: Uint<64>): Uint<64> {
+  const c = sealAt(slot);
+  assert(!use || (c != default<Bytes<32>> && commitOf(o, slot, self) == c), "an opening used is not the one sealed at its slot");
+  assert(!use || o.amount <= cap, "an amount used is over the cap");
+  return use ? o.amount : 0;
+}
+// What a slot adds to proveNotMet: every sealed slot counts, and its opening must be the sealed one.
+circuit every(slot: Uint<8>, o: Opening, self: Bytes<32>, cap: Uint<64>): Uint<64> {
+  const c = sealAt(slot);
+  const there = c != default<Bytes<32>>;
+  assert(!there || commitOf(o, slot, self) == c, "an opening is not the one sealed at its slot");
+  assert(!there || o.amount <= cap, "a sealed amount is over the cap");
+  return there ? o.amount : 0;
+}
+// Proving waits for sealing to close, so the moment of the proof says nothing about who sealed last or how much.
+circuit provingOpen(): [] {
+  assert(keyId(auditorKey()) == auditor, "auditor only");
+  assert(phase == Phase.sealing, "nothing to prove");
+  roundChecked();
+  assert(sealedCount.read() == 4 || blockTimeGte(sealBy), "members can still seal");
+  assert(blockTimeLt(proveBy), "too late: the proving window has closed");
+  const sealers = (commits.member(0) ? 1 : 0) + (commits.member(1) ? 1 : 0) + (commits.member(2) ? 1 : 0) + (commits.member(3) ? 1 : 0);
+  assert(sealedCount.read() == sealers, "the seal count on the ledger doesn't match the seals");
+  // Which slots sealed is public. With too few of them a result would say how much each sealer put in at least: with three
+  // sealers and a goal of three times the cap, "met" would mean exactly the cap each. So a result needs the goal to be
+  // reachable without any one of the members who sealed. The rule covers "not met" too: if only "met" were barred, a round
+  // ending "unproven" where "not met" was open would say the same thing.
+  assert(goal + maxEach <= sealers * maxEach, "too few members sealed for a result that keeps their amounts private");
+}
+
+// The one place the amounts enter. Only "met" leaves.
+export circuit proveMet(): [] {
+  provingOpen();
+  const os = openings();
+  const us = uses();
+  const self = kernel.self().bytes;
+  const cap = maxEach;
+  const sum = used(0, os[0], us[0], self, cap) + used(1, os[1], us[1], self, cap) + used(2, os[2], us[2], self, cap) + used(3, os[3], us[3], self, cap);
+  assert(sum >= goal, "the amounts used do not reach the goal");
+  phase = Phase.done;
+  result = Result.met;
+}
+
+export circuit proveNotMet(): [] {
+  provingOpen();
+  const os = openings();
+  const self = kernel.self().bytes;
+  const cap = maxEach;
+  const sum = every(0, os[0], self, cap) + every(1, os[1], self, cap) + every(2, os[2], self, cap) + every(3, os[3], self, cap);
+  assert(sum < goal, "the sealed amounts reach the goal");
+  phase = Phase.done;
+  result = Result.notMet;
+}
+
+// Anyone, once the proving window has closed with no proof. Silence is "unproven", never "met" and never "not met". A
+// deployment out of bounds gets no result at all, this one included.
+export circuit finish(): [] {
+  assert(phase == Phase.sealing, "nothing to finish");
+  setupChecked();
+  assert(blockTimeGte(proveBy), "the auditor can still prove");
+  phase = Phase.done;
+  result = Result.unproven;
+}
+
+// For another contract to read: capped-cage's match example pays out on it. A circuit another contract calls may not call a
+// witness, and this one reads only public ledger fields, so it tells the caller nothing the chain doesn't already show. It
+// still checks the deployment's bounds and that the phase and the result agree, so a starting state planted with a result
+// and no round behind it, or with bounds no deployment could have, gives no verdict at all.
+// `started` is true for a round that is done, or under way with deadlines a real start could have set (the same checks
+// roundChecked makes). Such a round always ends with a result anyone can post, unproven at worst. A planted round whose
+// deadlines could hold it open for ever reads as not started, so a contract that waits on "not started" isn't held by it.
+export circuit outcome(): Verdict {
+  setupChecked();
+  assert((phase == Phase.done) == (result != Result.none), "the phase and the result on the ledger don't agree");
+  const fits = proveBy == sealBy + proveSecs && sealBy >= sealSecs + clockSlack && blockTimeGte((sealBy >= sealSecs + clockSlack ? sealBy - sealSecs - clockSlack : 0) as Uint<64>);
+  return Verdict { result: result, goal: goal, started: phase == Phase.done || (phase == Phase.sealing && fits) };
+}

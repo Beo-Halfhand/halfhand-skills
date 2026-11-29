@@ -20,3 +20,12 @@ hall-cage at `e5ce2d1`. A review that lists the invariants without these oversta
 - **Rotation timelock.** A new judge key, once accepted, can use permits that already name it. Players see the proposal on chain and have `judgeDelay` to leave.
 - **Not audited.** hall-cage says so itself: v0 prototype, test NIGHT only, not for real funds.
 - **Privacy.** Balances, seats, permits and settle lines are public ledger state, keyed by `persistentHash` of the player's key. Anyone can follow one `playerId` across rounds.
+- **Races were shown with no budget.** hall-cage's harness at the pin replays with any large budget, so its "still lands" races say nothing about a budget overrun. The ledger fixes each call's budget when it is built (time and net writes ×1.2, deletes ×0.95), and an insert someone else lands first can push a call past it. The kit's harness models this: see [race-harness.md](race-harness.md#the-budget). Whether any of hall-cage's races go the other way under the real budget has not been checked.
+
+## The examples in this skill
+
+[allowance.md](allowance.md) and [match.md](match.md) each have their own limits. In short:
+
+- **allowance**: the operator chooses where the money goes, up to the cap; a per-day cap lets two caps go within moments either side of a window's end; a spend landed first makes a withdraw stale (bounded by the cap, ended by a revoke).
+- **match**: it can't check that the goal deployment it calls holds the real code, or that its round was real; funders must read the goal deployment's first state, verifier keys and maintenance authority. If nobody releases a `met` before `backstopAt`, the sponsor can take the money back.
+- **Both**: simulator only, never deployed, not audited. Balances, permits and payments are public.

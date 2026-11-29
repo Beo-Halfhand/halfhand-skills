@@ -1,0 +1,118 @@
+// SPDX-License-Identifier: Apache-2.0
+// match.compact: a sponsor's pot that pays out only on a proven verdict. An example for the capped-cage skill, not a product.
+//
+// A sponsor promises to match a group's savings if the group reaches its goal. The group's amounts stay sealed in a
+// sealed-count-proof goal deployment (example/goal.compact, the same file as that skill's), where a named auditor proves
+// "met" or "not met". This contract holds the sponsor's money and reads that verdict with a cross-contract call (ledger 9;
+// compilers before 0.34 refuse them). Nobody holds a key here: every circuit is open to anyone, and the money can only go to
+// the two addresses fixed at deployment.
+//
+//   fund      anyone, while open: money in
+//   release   anyone: the goal deployment says "met" for this goal. The whole pot goes to the beneficiary
+//   refund    anyone: the goal deployment says "not met" or "unproven", or its round has not even started once lapseAt has
+//             passed. The pot goes back to the sponsor. A round that has started always ends with a result anyone can post
+//             (unproven at worst), so lapseAt never cuts one short
+//   backstop  anyone, once backstopAt has passed: the pot goes back to the sponsor without asking the goal deployment. If
+//             that deployment ever stops answering (its maintenance key removed `outcome`, say), the money still gets out.
+//             backstopAt is at least 21 days and 5 minutes after lapseAt: a goal round started before lapseAt has ended by
+//             then (its windows are at most 7 days each), with a week to spare
+//
+// What this cannot check: that the goal deployment at the bound address is the real goal code with no one able to change it.
+// A look-alike there could answer "met" whenever it liked. Read the goal deployment's first state and verifier keys, and its
+// maintenance authority, before funding: see references/match.md, "What it cannot check".
+//
+// Compile with the Compact compiler 0.36.1 (no keys needed for this one; the goal deployment it calls needs them):
+//   compact compile +0.36.1 --skip-zk example/match.compact example/managed/match
+pragma language_version 0.28;
+
+import CompactStandardLibrary;
+
+// The goal deployment's verdict, as it declares it. The names must match goal.compact's exactly: the runtime checks the call
+// against the callee's own declaration.
+export enum Result { none, met, notMet, unproven }
+export struct Verdict { result: Result; goal: Uint<64>; started: Boolean; }
+contract Goal { circuit outcome(): Verdict; }
+
+export enum State { open, paid, refunded }
+
+export sealed ledger goal: Goal;                // the goal deployment whose verdict decides
+export sealed ledger target: Uint<64>;          // the goal that verdict must be about
+export sealed ledger beneficiary: UserAddress;  // where "met" pays
+export sealed ledger sponsor: UserAddress;      // where everything else pays
+export sealed ledger lapseAt: Uint<64>;         // after this, no verdict yet counts as no
+export sealed ledger backstopAt: Uint<64>;      // after this, the sponsor is paid back without asking the goal deployment
+
+export ledger state: State;
+export ledger pot: Uint<64>;
+
+export pure circuit checkSetup(t: Uint<64>, lapse: Uint<64>, back: Uint<64>, payee: UserAddress, payer: UserAddress): [] {
+  assert(t > 0, "the goal must be above zero");
+  assert(lapse > 0, "lapseAt must be set");
+  // A round started just before lapseAt may take a goal deployment's longest windows to decide (sealing and proving up to
+  // 7 days each, plus 5 min of clock slack): backstopAt comes after that, and a week more to act on the verdict.
+  assert(back >= lapse + 1814700, "backstopAt must be at least 21 days and 5 minutes after lapseAt");
+  assert(payee != payer, "the beneficiary and the sponsor must be two addresses");
+}
+
+constructor(g: Goal, t: Uint<64>, payee: UserAddress, payer: UserAddress, lapse: Uint<64>, back: Uint<64>) {
+  checkSetup(disclose(t), disclose(lapse), disclose(back), disclose(payee), disclose(payer));
+  goal = disclose(g);
+  target = disclose(t);
+  beneficiary = disclose(payee);
+  sponsor = disclose(payer);
+  lapseAt = disclose(lapse);
+  backstopAt = disclose(back);
+}
+
+circuit stillOpen(): [] {
+  assert(state == State.open, "this match is closed");
+}
+
+// The verdict, from the goal deployment itself. A verdict about another goal is no verdict.
+circuit verdict(): Verdict {
+  const v = goal.outcome();
+  assert(v.goal == target, "the goal deployment's verdict is about another goal");
+  return v;
+}
+
+circuit payOut(to: UserAddress, end: State): [] {
+  const a = pot;
+  assert(a > 0, "the pot is empty");
+  pot = 0;
+  state = end;
+  sendUnshielded(nativeToken(), a as Uint<128>, right<ContractAddress, UserAddress>(to));
+}
+
+// The way in checks the deployment's bounds again (the chain does not run the constructor). The ways out don't, so even a
+// deployment no one should have made pays its money out.
+// A pot on the ledger must be money the contract really holds (the kernel's balance check sees what it held before this
+// call): a first state written with a pot in it, and no money behind it, takes nothing in.
+export circuit fund(amount: Uint<64>): [] {
+  stillOpen();
+  checkSetup(target, lapseAt, backstopAt, beneficiary, sponsor);
+  assert(unshieldedBalanceGte(nativeToken(), pot as Uint<128>), "the pot on the ledger is more than this contract holds");
+  const a = disclose(amount);
+  assert(a > 0, "amount must be positive");
+  receiveUnshielded(nativeToken(), a as Uint<128>);
+  pot = (pot + a) as Uint<64>;
+}
+
+export circuit release(): [] {
+  stillOpen();
+  assert(verdict().result == Result.met, "the goal deployment does not say met");
+  payOut(beneficiary, State.paid);
+}
+
+export circuit refund(): [] {
+  stillOpen();
+  const v = verdict();
+  const r = v.result;
+  assert(r == Result.notMet || r == Result.unproven || (r == Result.none && !v.started && blockTimeGte(lapseAt)), "no verdict against the goal, and lapseAt has not passed with the round unstarted");
+  payOut(sponsor, State.refunded);
+}
+
+export circuit backstop(): [] {
+  stillOpen();
+  assert(blockTimeGte(backstopAt), "backstopAt has not passed");
+  payOut(sponsor, State.refunded);
+}
