@@ -7,7 +7,7 @@ description: Check a Midnight (Compact) contract design for privacy leaks before
 
 **What it is.** A checker for contract *designs* that hide amounts and publish chosen facts about them. It models the hidden changes as unknowns and each public fact as an equation, solves them exactly, and reports every single amount the public facts pin down, plus the known leaks of yes/no facts (goals, caps, ranges, "everyone paid"), circuit names and storage choices. Any quantity, any unit.
 
-Read `README.md` for the guarantees (GF-01 to GF-14) and what it can't do. `references/settings.md` explains the settings file; `references/rules.md` explains each finding.
+Read `README.md` for the guarantees (the GF-nn lines) and what it can't do. `references/settings.md` explains the settings file; `references/rules.md` explains each finding.
 
 ## When to use
 

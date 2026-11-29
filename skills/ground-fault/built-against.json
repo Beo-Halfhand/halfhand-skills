@@ -18,8 +18,8 @@
     "compact": "the rules cite Compact language 0.28 / compiler 0.36.1 docs: Counter increment and decrement take Uint<16>; ledger operation arguments are public; circuit names are public through the indexer"
   },
   "tests": [
-    { "run": "node scripts/selftest.mjs", "passed": 178, "total": 178 },
-    { "run": "node scripts/mutants.mjs", "passed": 50, "total": 50 }
+    { "run": "node scripts/selftest.mjs", "passed": 213, "total": 213 },
+    { "run": "node scripts/mutants.mjs", "passed": 72, "total": 72 }
   ],
   "notMeasured": [
     "midnight-shield was not installed or run; --shield is tested with hand-made maps in its documented shape",

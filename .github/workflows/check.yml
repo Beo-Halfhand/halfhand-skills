@@ -36,9 +36,10 @@ jobs:
         run: node skills/pig-chase-starter/scripts/selftest.mjs
       - name: pup-patrol-starter self-test (fake game and City; needs city-driver-starter 0.2.x, fails without it)
         run: node skills/pup-patrol-starter/scripts/selftest.mjs
-      - name: ground-fault self-test and held-out tests (no network)
+      - name: ground-fault self-test, mutant sweep and held-out tests (no network)
         run: |
           node skills/ground-fault/scripts/selftest.mjs
+          node skills/ground-fault/scripts/mutants.mjs
           n=0; for f in skills/ground-fault/held-out/*.test.mjs; do [ -e "$f" ] || continue; node "$f"; n=$((n+1)); done
           [ "$n" -gt 0 ] || { echo "ground-fault: no held-out tests found"; exit 1; }
       - name: gitleaks (history and tree)

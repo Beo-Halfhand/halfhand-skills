@@ -35,10 +35,10 @@ Then copy an example, describe your own design in it (`references/settings.md` e
 "accept": [ { "rule": "GF-L06", "why": "Members want to see when money comes in and goes out." } ]
 ```
 
-Rules with several kinds of finding (GF-L04, L05, L09, L10, L13) are accepted kind by kind, with `"variant"`: the kind is printed next to the code, and in `--format json`. Accepting one kind never accepts another:
+Rules with several kinds of finding (GF-L04, L05, L09, L10, L13) are accepted kind by kind, with `"variant"`: the kind is printed next to the code, and in `--format json`. GF-L04, L13, S01 and S02 also name what they are about (`"about"`: the fact, like `at_most_cap`, or the ledger field). Accepting one kind, or one fact or field, never accepts another:
 
 ```json
-"accept": [ { "rule": "GF-L04", "variant": "round", "why": "The shift lead needs to know which shift went over the cap." } ]
+"accept": [ { "rule": "GF-L04", "variant": "round", "about": "at_most_cap", "why": "The shift lead needs to know which shift went over the cap." } ]
 ```
 
 Accepted findings stop failing the run and move to the "Accepted" list. When every finding is fixed or accepted, print the section your SPEC card needs:
@@ -84,12 +84,17 @@ node scripts/ground-fault.mjs my-design.json --shield shield.json
 - **GF-19** `1739be` With a goal's or cap's value, a yes/no that puts a floor under each actor's amount, or a ceiling tighter than amounts.max, is reported (GF-L13); without the value, a note asks for it.
 - **GF-20** `67fcdb` An in-range answer published again after every change or every round is reported as narrowing (GF-L05).
 - **GF-21** `be78ad` A design with no rounds that publishes a total (other than after every change), a goal or a cap is reported as able to publish one holder's amount (GF-L14), since nothing sets the fewest actors behind it.
+- **GF-22** `82a370` With rounds, the model also closes the contract after its smallest round and checks each holder's total over all rounds, so a total published once that comes down to one hidden actor is reported (GF-L02 or GF-L03), or to two (GF-L11).
+- **GF-23** `6871ff` A goal and a cap with the same value are reported as publishing the total exactly (GF-L15), and that total is then checked like any other.
+- **GF-24** `6dbe32` For GF-L04, L13, S01 and S02 an acceptance also names the fact or ledger field it is about ("about"), so accepting one never accepts another.
+- **GF-25** `585fa7` A remove the settings say takes back a whole deposit (`remove_rule.whole: true`) is reported like GF-18, whoever removes (GF-L12).
+- **GF-26** `c859fc` A closed output pipe or a malformed `--shield` entry exits 0 or 2, never 1.
 
 ## What it can't do
 
 - **It checks the design, not the code.** It believes the settings: if they say a round needs 3 actors, it assumes the contract enforces that. `--shield` narrows the gap for what midnight-shield can see; nothing here proves the contract matches the settings.
 - **It reasons about sums and revealed amounts exactly, and about yes/no facts by rule.** Totals and revealed amounts are linear facts, solved exactly on a small worst-case model: up to 4 hidden holders plus one stand-in for all the revealed ones, and two rounds, the first the smallest the settings allow with as many revealed actors in it as it can hold. Goals, caps, ranges and "everyone paid" are yes/no facts; for those it knows the leaks listed under GF-05, GF-07, GF-19 and GF-20, not every possible inference. GF-L00 is a fallback: no design in the current settings format reaches it, and it is tested by feeding the classifier a solved value directly.
-- **Rounds are modelled as two.** A total that carries over many rounds is covered for the cases above; when holders take back their own deposits, the many-round case is a rule (GF-L12), not solved.
+- **Rounds are modelled as two, and as one that closes early.** A total that carries over many rounds is covered for sums by those two cases and each holder's total over all rounds; removes that take back a whole deposit tie rounds together and are a rule (GF-L12), not solved.
 - **The member it models knows their own amounts.** An organiser who makes the removes, or several members who share what they know, are not modelled; a round of k actors with k − 1 of them sharing gives away the last.
 - **It doesn't know what an outsider already knows.** Prices, a member who talks, a shop's opening hours. It models two observers: anyone reading the chain, and one member who knows their own amounts.
 - **Timing and metadata are noted, not analysed.** When calls land, how many there are, fee payment and network metadata can link actions to people. It says so (GF-N01) and leaves it there.
