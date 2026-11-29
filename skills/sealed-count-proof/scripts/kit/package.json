@@ -6,7 +6,7 @@
   "description": "Test kit for a contract that proves something about sealed values: a simulated chain (sim.mjs), the circuit checker, cheat builds, changed circuits, a mutant sweep. For code compiled by the Compact compiler 0.36.1, which needs compact-runtime 0.21.0.",
   "scripts": {
     "compile:example": "compact compile +0.36.1 --skip-zk example/tally.compact example/managed/tally && compact compile +0.36.1 --skip-zk example/goal.compact example/managed/goal",
-    "test": "node --test example/*.test.mjs",
+    "test": "node --test --test-reporter=spec example/*.test.mjs",
     "test:held-out": "node --test ../../held-out/*.test.mjs",
     "sweep:tally": "node mutants.mjs example/tally.compact example/tally-mutations.json example/tally.test.mjs",
     "sweep:goal": "node mutants.mjs example/goal.compact example/goal-mutations.json example/goal.test.mjs",

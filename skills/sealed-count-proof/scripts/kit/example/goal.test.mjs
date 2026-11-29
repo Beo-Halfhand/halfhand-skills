@@ -58,7 +58,7 @@ const cheatOn = (w, who, circuit, ...a) => w.buildWith(new cheat.Contract(witnes
 
 // ---------- honest ----------
 
-// covers SCP-07·86c5a7
+// covers: SCP-07@86c5a7
 test('met: every member seals, the auditor proves the goal was reached, and one bit goes public', async () => {
   const { w, aud, ms } = await sealed();
   assert.equal(w.state().result, Result.none);
@@ -68,14 +68,14 @@ test('met: every member seals, the auditor proves the goal was reached, and one 
   assert.equal(J.reaches(ms.map((m) => m.opening.amount), GOAL), true);
 });
 
-// covers SCP-07·86c5a7
+// covers: SCP-07@86c5a7
 test('met needs only enough openings: a member who seals and then hands nothing over cannot block it', async () => {
   const { w, aud, ms } = await sealed();                       // 700 + 500 + 400 = 1600 without the fourth
   await w.call(auditor(aud, ms, { have: [0, 1, 2] }), 'proveMet');
   assert.equal(w.state().result, Result.met);
 });
 
-// covers SCP-07·86c5a7
+// covers: SCP-07@86c5a7
 test('not met: with every sealed opening, the auditor proves the total is under the goal', async () => {
   const { w, aud, ms } = await sealed({ amounts: [300, 300, 300, 300] });
   assert.ok(await refused(() => w.build(auditor(aud, ms), 'proveMet'), /do not reach the goal/));
@@ -84,7 +84,7 @@ test('not met: with every sealed opening, the auditor proves the total is under 
   assert.equal(J.reaches(ms.map((m) => m.opening.amount), GOAL), false);
 });
 
-// covers SCP-07·86c5a7
+// covers: SCP-07@86c5a7
 test('a slot nobody sealed adds nothing, to either proof, once the sealing window has closed', async () => {
   const a = await sealed({}, [0, 1, 2]);                        // 1600 from three; the fourth never seals
   a.w.wait(SLACK + SEALING);
@@ -104,7 +104,7 @@ test('a slot nobody sealed adds nothing, to either proof, once the sealing windo
   await ck.passes('proveNotMet', notMetNeedsOnlyTheSealed);
 });
 
-// covers SCP-08·038539, SCP-09·81c5fe
+// covers: SCP-08@038539, SCP-09@81c5fe
 test('a result needs enough sealers that it says nothing about any one of them; with too few, the round can only end "unproven", whatever was sealed', async () => {
   // Three sealers and a goal of three caps: "met" would say each sealed exactly the cap. And if only "met" were barred, a
   // round ending "unproven" where "not met" was open would say the same. So both proofs are refused, for every set of amounts.
@@ -136,7 +136,7 @@ test('a result needs enough sealers that it says nothing about any one of them; 
   assert.equal(four.w.state().result, Result.met);
 });
 
-// covers SCP-08·038539
+// covers: SCP-08@038539
 test('silence is "unproven": anyone ends the round after the proving window, and not before', async () => {
   const { w, aud, ms } = await sealed();
   assert.ok(await refused(() => w.build(NOBODY, 'finish'), /can still prove/));
@@ -149,7 +149,7 @@ test('silence is "unproven": anyone ends the round after the proving window, and
 
 // ---------- level 1: the contract's own code ----------
 
-// covers SCP-07·86c5a7
+// covers: SCP-07@86c5a7
 test('only the auditor proves, and only once', async () => {
   const { w, org, aud, ms } = await sealed();
   const stranger = { ...auditor(aud, ms), sk: bytes32() };
@@ -161,7 +161,7 @@ test('only the auditor proves, and only once', async () => {
   assert.ok(await refused(() => w.build(auditor(aud, ms), 'proveNotMet'), /nothing to prove/));
 });
 
-// covers SCP-09·81c5fe
+// covers: SCP-09@81c5fe
 test('proving waits for sealing to close, so the moment of the proof says nothing about the last member to seal', async () => {
   const { w, aud, ms } = await sealed({}, [0, 1, 2]);           // 1600 already, and the fourth can still seal
   assert.ok(await refused(() => w.build(auditor(aud, ms, { have: [0, 1, 2] }), 'proveMet'), /members can still seal/));
@@ -176,7 +176,7 @@ test('proving waits for sealing to close, so the moment of the proof says nothin
   await late.w.build(auditor(late.aud, late.ms, { have: [0, 1, 2] }), 'proveMet');
 });
 
-// covers SCP-08·038539
+// covers: SCP-08@038539
 test('after the proving window nothing can be proven', async () => {
   const { w, aud, ms } = await sealed();
   w.wait(SLACK + SEALING + PROVING);
@@ -186,7 +186,7 @@ test('after the proving window nothing can be proven', async () => {
   assert.ok(await refused(() => n.w.build(auditor(n.aud, n.ms), 'proveNotMet'), /proving window has closed/));
 });
 
-// covers SCP-07·86c5a7
+// covers: SCP-07@86c5a7
 test('met: the amounts used must be the sealed ones, from sealed slots, and must reach the goal', async () => {
   const { w, aud, ms } = await sealed({ amounts: [700, 500, 200, 0] }, [0, 1, 2]);   // 1400 sealed; slot 3 never seals
   w.wait(SLACK + SEALING);
@@ -202,7 +202,7 @@ test('met: the amounts used must be the sealed ones, from sealed slots, and must
   assert.ok(await refused(() => w.build(unused, 'proveMet'), /do not reach the goal/), 'an opening that is not used adds nothing');
 });
 
-// covers SCP-07·86c5a7
+// covers: SCP-07@86c5a7
 test('one short of the goal is not met, by the contract or by the circuit', async () => {
   const { w, aud, ms } = await sealed({ amounts: [700, 500, 299, 0] });                // 1499 against a goal of 1500
   assert.ok(await refused(() => w.build(auditor(aud, ms), 'proveMet'), /do not reach the goal/));
@@ -211,7 +211,7 @@ test('one short of the goal is not met, by the contract or by the circuit', asyn
   assert.equal(w.state().result, Result.notMet);
 });
 
-// covers SCP-07·86c5a7
+// covers: SCP-07@86c5a7
 test('exactly the goal is met, and is not "not met"', async () => {
   const { w, aud, ms } = await sealed({ amounts: [700, 500, 300, 0] });                // 1500, the goal
   assert.ok(await refused(() => w.build(auditor(aud, ms), 'proveNotMet'), /reach the goal/));
@@ -219,7 +219,7 @@ test('exactly the goal is met, and is not "not met"', async () => {
   assert.equal(w.state().result, Result.met);
 });
 
-// covers SCP-08·038539
+// covers: SCP-08@038539
 test('a proven result stands: the round cannot be ended as "unproven" over it, nor before it has started', async () => {
   const early = await round();
   assert.ok(await refused(() => early.w.build(NOBODY, 'finish'), /nothing to finish/), 'before the organiser starts');
@@ -230,7 +230,7 @@ test('a proven result stands: the round cannot be ended as "unproven" over it, n
   assert.equal(w.state().result, Result.met);
 });
 
-// covers SCP-07·86c5a7
+// covers: SCP-07@86c5a7
 test('not met: no sealed slot can be left out, and no amount made smaller', async () => {
   const { w, aud, ms } = await sealed({ amounts: [700, 500, 400, 300] });             // 1900: the goal is reached
   assert.ok(await refused(() => w.build(auditor(aud, ms), 'proveNotMet'), /reach the goal/));
@@ -240,7 +240,7 @@ test('not met: no sealed slot can be left out, and no amount made smaller', asyn
   assert.ok(await refused(() => w.build(shrunk, 'proveNotMet'), /not the one sealed at its slot/), 'the 700 called 100');
 });
 
-// covers SCP-07·86c5a7
+// covers: SCP-07@86c5a7
 test('not met counts every slot: whichever slot holds the amount that reaches the goal, it cannot be left out or left uncounted', async () => {
   for (const big of [0, 1, 2, 3]) {
     const { w, aud, ms } = await sealed({ amounts: [0, 1, 2, 3].map((i) => (i === big ? 1000 : 300)) });   // 1900 with it, 900 without
@@ -250,7 +250,7 @@ test('not met counts every slot: whichever slot holds the amount that reaches th
   }
 });
 
-// covers SCP-08·038539
+// covers: SCP-08@038539
 test('"not met" stands too: no second proof, and the round cannot be ended as "unproven" over it; nobody ends a round while the auditor can still prove', async () => {
   const { w, aud, ms } = await sealed({ amounts: [300, 300, 300, 300] });
   w.wait(SLACK + SEALING + 1n);                                // sealing has closed; the proving window is open
@@ -266,7 +266,7 @@ test('"not met" stands too: no second proof, and the round cannot be ended as "u
   assert.equal(w.state().result, Result.notMet);
 });
 
-// covers SCP-07·86c5a7
+// covers: SCP-07@86c5a7
 test('a slot is sealed by its own member, once, inside the window, with an amount no more than the cap', async () => {
   const { w, org, ms } = await round({ amounts: [700, 500, 1001, 1000] });
   assert.ok(await refused(() => w.build(ms[0], 'seal', 0n, sealOf(w, ms[0])), /sealing is not open/), 'not before the organiser starts');
@@ -283,7 +283,7 @@ test('a slot is sealed by its own member, once, inside the window, with an amoun
   assert.ok(await refused(() => w.build(ms[1], 'seal', 1n, sealOf(w, ms[1])), /sealing has closed/));
 });
 
-// covers SCP-07·86c5a7
+// covers: SCP-07@86c5a7
 test('only the organiser starts the round, once, with a time that is neither in the future nor stale', async () => {
   const { w, org, aud } = await round();
   assert.ok(await refused(() => w.build({ sk: bytes32() }, 'start', w.now), /organiser only/));
@@ -296,7 +296,7 @@ test('only the organiser starts the round, once, with a time that is neither in 
   assert.ok(await refused(() => w.build(org, 'start', w.now), /already started/));
 });
 
-// covers SCP-07·86c5a7
+// covers: SCP-07@86c5a7
 test('a seal and an opening are tied to their slot and to their deployment', async () => {
   const { w, ms } = await sealed({}, [0]);
   const other = await round();
@@ -305,7 +305,7 @@ test('a seal and an opening are tied to their slot and to their deployment', asy
   assert.notEqual(hex(P.commitOf(ms[0].opening, 1n, w.self)), hex(sealOf(w, ms[0])), 'and at another slot');
 });
 
-// covers SCP-10·5380c6
+// covers: SCP-10@5380c6
 test('the deployment: windows, cap, goal and roles outside the bounds are refused', async () => {
   const deploy = ({ goal = GOAL, cap = CAP, sealing = SEALING, proving = PROVING, slack = SLACK, org = P.keyId(bytes32()), aud = P.keyId(bytes32()) } = {}) =>
     makeWorld({ build: mod, witnesses, args: [org, aud, [1, 2, 3, 4].map(() => P.keyId(bytes32())), goal, cap, sealing, proving, slack] });
@@ -334,7 +334,7 @@ test('the deployment: windows, cap, goal and roles outside the bounds are refuse
 
 // The chain does not run the constructor: a deployment carries its starting state, with no proof of how it was made. So a
 // deployer who edits their client deploys what they like. `start` checks the deployment again, in a proof, before anyone seals.
-// covers SCP-10·5380c6
+// covers: SCP-10@5380c6
 test('a deployment made around the constructor\'s checks cannot start: the real start refuses it, and so does the circuit', async () => {
   const real = () => new mod.Contract(witnesses);
   const org = { sk: bytes32() };
@@ -362,7 +362,7 @@ test('a deployment made around the constructor\'s checks cannot start: the real 
   await ck.passes('start', await fine.buildWith(real(), org, 'start', fine.now));
 });
 
-// covers SCP-10·5380c6
+// covers: SCP-10@5380c6
 test('a deployment that starts with seals, a count or a result already in it cannot start', { timeout: 120_000 }, async () => {
   // A changed constructor stands for a starting state written by hand. It is compiled from the real source, so this runs in the sweep too.
   const org = { sk: bytes32() };
@@ -381,7 +381,7 @@ test('a deployment that starts with seals, a count or a result already in it can
   }
 });
 
-// covers SCP-10·5380c6
+// covers: SCP-10@5380c6
 test('a starting state that says the round is already under way skips start, so sealing and proving check the deployment themselves', { timeout: 120_000 }, async () => {
   const real = () => new mod.Contract(witnesses);
   const T0 = 1_900_000_000n, SEAL_BY = T0 + SLACK + SEALING, PROVE_BY = SEAL_BY + PROVING;
@@ -463,11 +463,12 @@ test('a starting state that says the round is already under way skips start, so 
   assert.equal((await late.w.buildWith(real(), NOBODY, 'outcome')).result.started, false, 'one second later than any start could set');
   const low = await world(setup + `\n  phase = Phase.sealing; sealBy = 100; proveBy = ${100n + PROVING};\n`);
   assert.equal((await low.w.buildWith(real(), NOBODY, 'outcome')).result.started, false, 'a sealBy below the windows themselves');
+  assert.ok(await refused(() => sealWith(low.w, real(), low.ms[0]), /later than any start could have set/), 'and seal refuses it for that reason, not for an arithmetic fault');
   const waiting = await world(setup + `\n  sealBy = ${SEAL_BY}; proveBy = ${PROVE_BY};\n`);   // still "waiting", with deadlines that fit
   assert.equal((await waiting.w.buildWith(real(), NOBODY, 'outcome')).result.started, false, 'a round still waiting reads as not started, whatever its deadlines say (review 6, H2)');
 });
 
-// covers SCP-11·173e8b
+// covers: SCP-11@173e8b
 test('what no circuit can stop: a starting state that already says "done, met". Only the missing proof transaction shows it', { timeout: 120_000 }, async () => {
   const first = '  holders.insert(0, disclose(members[0]));';
   const planted = (await compileChanged(SOURCE, first, '  phase = Phase.done; result = Result.met;\n' + first)).module;
@@ -484,7 +485,7 @@ test('what no circuit can stop: a starting state that already says "done, met". 
 
 // ---------- outcome: the verdict other contracts read ----------
 
-// covers SCP-11·173e8b
+// covers: SCP-11@173e8b
 test('outcome: "none" until the round is done, then the result, always with the goal it was about and whether the round has started', async () => {
   const look = async (w) => (await w.call(NOBODY, 'outcome')).result;
   const a = await round();
@@ -505,7 +506,7 @@ test('outcome: "none" until the round is done, then the result, always with the 
   assert.equal(a.w.state().result, Result.met, 'reading changes nothing');
 });
 
-// covers SCP-10·5380c6, SCP-11·173e8b
+// covers: SCP-10@5380c6, SCP-11@173e8b
 test('outcome gives no verdict from a starting state that could not be real: a result with no round, "done" with no result, bounds out of range', { timeout: 120_000 }, async () => {
   const real = new mod.Contract(witnesses);
   const first = '  holders.insert(0, disclose(members[0]));';
@@ -525,7 +526,7 @@ test('outcome gives no verdict from a starting state that could not be real: a r
 
 // ---------- the same block, and late landings ----------
 
-// covers SCP-01·1999ee
+// covers: SCP-01@1999ee
 test('same block: four seals built against the same state never conflict in what they read, but only the first fits the budget it declared; the others are rebuilt', async () => {
   const { w, org, ms } = await round();
   await w.call(org, 'start', w.now);
@@ -540,7 +541,7 @@ test('same block: four seals built against the same state never conflict in what
   assert.equal(w.state().sealedCount, 4n);
 });
 
-// covers SCP-01·1999ee, SCP-08·038539
+// covers: SCP-01@1999ee, SCP-08@038539
 test('a seal built in time but landing after sealing closed does not land; nor does a proof landing after its window', async () => {
   const { w, aud, ms } = await sealed({}, [0, 1, 2]);
   w.wait(SLACK + SEALING - 1n);
@@ -554,7 +555,7 @@ test('a seal built in time but landing after sealing closed does not land; nor d
   assert.equal(w.state().result, Result.none);
 });
 
-// covers SCP-01·1999ee
+// covers: SCP-01@1999ee
 test('two endings built at once: one lands, the other is stale', async () => {
   const { w, aud, ms } = await sealed();
   const a = await w.build(auditor(aud, ms), 'proveMet'), b = await w.build(auditor(aud, ms, { have: [0, 1, 2] }), 'proveMet');
@@ -564,7 +565,7 @@ test('two endings built at once: one lands, the other is stale', async () => {
 
 // ---------- privacy and the plain-JavaScript mirror ----------
 
-// covers SCP-09·81c5fe
+// covers: SCP-09@81c5fe
 test('an amount stays private: a seal and a proof show the chain no nonce, and the ledger holds no amount', async () => {
   const { w, org, aud, ms } = await round();
   await w.call(org, 'start', w.now);
@@ -583,7 +584,7 @@ test('an amount stays private: a seal and a proof show the chain no nonce, and t
   for (const m of ms) assert.equal(hasBytes(scan([...L.commits, ...L.holders, L.goal, L.maxEach, L.result]), m.opening.nonce), false);
 });
 
-// covers SCP-09·81c5fe
+// covers: SCP-09@81c5fe
 test('the amounts change nothing the chain sees but the seals themselves: two rounds with the same keys, nonces and address and different amounts', async () => {
   const org = { sk: bytes32() }, aud = { sk: bytes32() }, sks = [0, 1, 2, 3].map(() => bytes32());
   const address = sampleContractAddress();
@@ -618,7 +619,7 @@ test('the amounts change nothing the chain sees but the seals themselves: two ro
   }
 });
 
-// covers SCP-09·81c5fe
+// covers: SCP-09@81c5fe
 test('which slots a "met" proof used is private: proofs over different slots look the same to the chain', async () => {
   const { w, aud, ms } = await sealed({ amounts: [700, 500, 400, 600] });
   const all = await w.build(auditor(aud, ms), 'proveMet');
@@ -645,7 +646,7 @@ test('plain JavaScript matches the circuits, bit for bit', async () => {
 
 // ---------- level 2: a cheat's own client code, through the circuit checker ----------
 
-// covers SCP-02·74e967
+// covers: SCP-02@74e967
 test('checker: first, honest transactions pass, through the cheat\'s code too, so the refusals below mean something', async () => {
   const { w, org, aud, ms } = await round();
   await ck.passes('start', await cheatOn(w, org, 'start', w.now));
@@ -658,7 +659,7 @@ test('checker: first, honest transactions pass, through the cheat\'s code too, s
   await ck.passes('proveNotMet', await cheatOn(n.w, auditor(n.aud, n.ms), 'proveNotMet'));
 });
 
-// covers SCP-07·86c5a7, SCP-02·74e967
+// covers: SCP-07@86c5a7, SCP-02@74e967
 test('checker: "met" is refused when the sealed amounts do not reach the goal, however the auditor fills in the openings', async () => {
   const { w, aud, ms } = await sealed({ amounts: [700, 500, 200, 0] });               // 1400
   const honest = auditor(aud, ms);
@@ -669,7 +670,7 @@ test('checker: "met" is refused when the sealed amounts do not reach the goal, h
   assert.equal(await ck.refuses('proveMet', await cheatOn(w, invented, 'proveMet')), 'refused');
 });
 
-// covers SCP-07·86c5a7, SCP-02·74e967
+// covers: SCP-07@86c5a7, SCP-02@74e967
 test('checker: "not met" is refused when the total reaches the goal, with a slot left out or an amount made smaller', async () => {
   const { w, aud, ms } = await sealed();                                               // 1900
   assert.equal(await ck.refuses('proveNotMet', await cheatOn(w, auditor(aud, ms), 'proveNotMet')), 'refused');
@@ -679,7 +680,7 @@ test('checker: "not met" is refused when the total reaches the goal, with a slot
   assert.equal(await ck.refuses('proveNotMet', await cheatOn(w, shrunk, 'proveNotMet')), 'refused');
 });
 
-// covers SCP-07·86c5a7, SCP-08·038539
+// covers: SCP-07@86c5a7, SCP-08@038539
 test('checker: proving without the auditor\'s key, before sealing has closed, or after the window: all refused', async () => {
   const { w, aud, ms } = await sealed({}, [0, 1, 2]);
   assert.equal(await ck.refuses('proveMet', await cheatOn(w, auditor(aud, ms, { have: [0, 1, 2] }), 'proveMet')), 'refused', 'members can still seal');
@@ -691,7 +692,7 @@ test('checker: proving without the auditor\'s key, before sealing has closed, or
   await ck.passes('finish', await cheatOn(w, NOBODY, 'finish'));
 });
 
-// covers SCP-07·86c5a7
+// covers: SCP-07@86c5a7
 test('checker: a seal over the cap, by another member, or of another opening: all refused', async () => {
   const { w, org, ms } = await round({ amounts: [700, 500, 1001, 300] });
   await w.call(org, 'start', w.now);
@@ -703,7 +704,7 @@ test('checker: a seal over the cap, by another member, or of another opening: al
   assert.equal(await ck.refuses('start', await cheatOn(w, { sk: bytes32() }, 'start', w.now)), 'refused', 'not the organiser');
 });
 
-// covers SCP-02·74e967
+// covers: SCP-02@74e967
 test('every circuit took the check on a real path', async () => {
   const runs = [];
   const run = async (w, who, c, ...x) => { const r = await w.call(who, c, ...x); runs.push([c, r]); };
@@ -736,7 +737,7 @@ const CHANGED = {
 };
 // 'refused': the checker said no. 'crashed': the changed circuit's transaction doesn't have the real circuit's shape, and the checker stopped on it.
 const EXPECT_HOW = { 'met without reaching the goal': 'refused', 'an opening is not checked against its seal': 'refused', 'not met counts nothing': 'refused', 'no cap on an amount': 'refused' };
-// covers SCP-02·74e967
+// covers: SCP-02@74e967
 test('changed circuit, control: a changed build still passes the real checker where it changed nothing', { skip: SWEEP && 'compiles', timeout: 120_000 }, async () => {
   const evil = (await compileChanged(SOURCE, ...CHANGED['met without reaching the goal'])).module;
   const { w, org, ms } = await round();
@@ -746,7 +747,7 @@ test('changed circuit, control: a changed build still passes the real checker wh
   await ck.passes('seal', await on(ms[0], 'seal', 0n, sealOf(w, ms[0])));
 });
 for (const [name, [from, to]] of Object.entries(CHANGED)) {
-  // covers SCP-07·86c5a7
+  // covers: SCP-07@86c5a7
   test(`changed circuit: ${name}`, { skip: SWEEP && 'the sweep runs the other levels against each mutant', timeout: 120_000 }, async () => {
     const evil = (await compileChanged(SOURCE, from, to)).module;
     let how;

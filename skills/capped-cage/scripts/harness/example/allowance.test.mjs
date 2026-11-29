@@ -46,7 +46,7 @@ const spend = (w, op, o, a, to = person().addr, now = w.now) => w.call(op, 'spen
 
 // ---------- I1, and who may act ----------
 
-// covers CC-04·951e19
+// covers: CC-04@951e19
 test('I1: the first deposit binds the payout address; withdraw has no address argument', async () => {
   const { w } = await world();
   const o = await owner(w);
@@ -59,7 +59,7 @@ test('I1: the first deposit binds the payout address; withdraw has no address ar
   assert.ok(await refused(() => w.build(person(), 'withdraw', 1n, w.now), /no payout address/), 'a stranger has nothing to withdraw');
 });
 
-// covers CC-05·1fe4a5
+// covers: CC-05@1fe4a5
 test('only the operator spends, only under a live permit, and only from a balance that has one', async () => {
   const { w, op } = await world();
   const o = await owner(w, { cap: 100n });
@@ -75,7 +75,7 @@ test('only the operator spends, only under a live permit, and only from a balanc
   assert.equal(w.holdings(), 1900n, 'two deposits of 1000, one spend of 100');
 });
 
-// covers CC-05·1fe4a5
+// covers: CC-05@1fe4a5
 test('a permit: needs a deposit, a cap above zero, and an end after now and within maxGrant', async () => {
   const { w } = await world();
   const fresh = person();
@@ -88,7 +88,7 @@ test('a permit: needs a deposit, a cap above zero, and an end after now and with
   assert.equal(w.state().permitCap.lookup(idOf(w, o)), 10n);
 });
 
-// covers CC-05·1fe4a5
+// covers: CC-05@1fe4a5
 test('declared time: a now in the future, or one more than clockSlack behind, is refused', async () => {
   const { w } = await world();
   const o = person();
@@ -99,7 +99,7 @@ test('declared time: a now in the future, or one more than clockSlack behind, is
 
 // ---------- the cap switch ----------
 
-// covers CC-05·1fe4a5
+// covers: CC-05@1fe4a5
 test('cap per permit (capWindow 0): the cap holds for the whole permit, however many days it runs', async () => {
   const { w, op } = await world({ window: 0n });
   const o = await owner(w, { cap: 100n });
@@ -111,7 +111,7 @@ test('cap per permit (capWindow 0): the cap holds for the whole permit, however 
   assert.equal(bal(w, o), 900n);
 });
 
-// covers CC-05·1fe4a5
+// covers: CC-05@1fe4a5
 test('cap per day (capWindow 86400): the cap in each window, windows back to back from the grant; two caps can go either side of a window\'s end', async () => {
   const { w, op } = await world();
   const o = await owner(w, { cap: 100n });
@@ -132,7 +132,7 @@ test('cap per day (capWindow 86400): the cap in each window, windows back to bac
   assert.equal(bal(w, o), 600n);
 });
 
-// covers CC-05·1fe4a5
+// covers: CC-05@1fe4a5
 test('per day: the operator spending the whole cap as early as each window allows, with the laggiest now it may declare, gets seven caps out of a week', async () => {
   const { w, op } = await world();
   const o = await owner(w, { amount: 100_000n, cap: 100n });          // granted at t0, ends at t0 + WEEK
@@ -150,7 +150,7 @@ test('per day: the operator spending the whole cap as early as each window allow
   assert.equal(bal(w, o), 100_000n - 700n, 'cap × ⌈week / day⌉');
 });
 
-// covers CC-05·1fe4a5
+// covers: CC-05@1fe4a5
 test('per day: a spend in the grant\'s own block that declares the laggiest now opens no extra window: still seven caps in a week (review A3 round 2, N-2)', async () => {
   const { w, op } = await world();
   const o = await owner(w, { amount: 100_000n, cap: 100n });          // granted at t0, declared t0
@@ -163,7 +163,7 @@ test('per day: a spend in the grant\'s own block that declares the laggiest now 
   assert.equal(bal(w, o), 100_000n - 700n);
 });
 
-// covers CC-05·1fe4a5
+// covers: CC-05@1fe4a5
 test('per day, after a pause of two windows or more, the next window starts at the spend', async () => {
   const { w, op } = await world();
   const o = await owner(w, { cap: 100n });
@@ -175,7 +175,7 @@ test('per day, after a pause of two windows or more, the next window starts at t
   assert.ok(await refused(() => w.build(op, 'spend', idOf(w, o), 1n, person().addr, w.now), /over the cap/));
 });
 
-// covers CC-05·1fe4a5
+// covers: CC-05@1fe4a5
 test('the permit ends at until by block time: a lagging now cannot stretch it', async () => {
   const { w, op } = await world();
   const o = await owner(w, { cap: 100n, len: DAY });
@@ -186,7 +186,7 @@ test('the permit ends at until by block time: a lagging now cannot stretch it', 
   await spend(w, op, o, 1n);
 });
 
-// covers CC-05·1fe4a5
+// covers: CC-05@1fe4a5
 test('a new grant replaces the old permit and starts its count again (the owner\'s own choice)', async () => {
   const { w, op } = await world({ window: 0n });
   const o = await owner(w, { cap: 100n });
@@ -196,7 +196,7 @@ test('a new grant replaces the old permit and starts its count again (the owner\
   assert.ok(await refused(() => w.build(op, 'spend', idOf(w, o), 1n, person().addr, w.now), /over the cap/));
 });
 
-// covers CC-05·1fe4a5
+// covers: CC-05@1fe4a5
 test('KNOWN: lowering a cap by granting again races the operator; revoke first, then grant', async () => {
   const { w, op } = await world({ window: 0n });
   const o = await owner(w, { cap: 500n });
@@ -214,7 +214,7 @@ test('KNOWN: lowering a cap by granting again races the operator; revoke first, 
 
 // ---------- revoke, and the races ----------
 
-// covers CC-06·136962
+// covers: CC-06@136962
 test('revoke takes a checked time too: not ahead of the block, not staler than clockSlack', async () => {
   const { w } = await world();
   const o = await owner(w, { cap: 100n });
@@ -222,7 +222,7 @@ test('revoke takes a checked time too: not ahead of the block, not staler than c
   assert.ok(await refused(() => w.build(o, 'revoke', w.now - SLACK), /stale/));
 });
 
-// covers CC-06·136962, CC-01·1121dc
+// covers: CC-06@136962, CC-01@1121dc
 test('I5: a spend the operator lands first cannot make a revoke built before it stale, nor push it past its budget', async () => {
   const { w, op } = await world();
   const o = await owner(w, { cap: 100n });
@@ -233,7 +233,7 @@ test('I5: a spend the operator lands first cannot make a revoke built before it 
   assert.equal(w.state().permitUntil.lookup(idOf(w, o)), 0n);
 });
 
-// covers CC-01·1121dc, CC-06·136962
+// covers: CC-01@1121dc, CC-06@136962
 test('KNOWN: a spend landed first makes a withdraw built before it stale; the cap bounds it, and a revoke ends it', async () => {
   const { w, op } = await world();
   const o = await owner(w, { cap: 100n });
@@ -247,7 +247,7 @@ test('KNOWN: a spend landed first makes a withdraw built before it stale; the ca
 
 // ---------- the rescue switch ----------
 
-// covers CC-07·296d97, CC-04·951e19
+// covers: CC-07@296d97, CC-04@951e19
 test('rescue, delay 0: anyone, as soon as no permit is live, and only to the bound address', async () => {
   const { w, op } = await world({ delay: 0n });
   const o = await owner(w, { cap: 100n, len: DAY });
@@ -262,7 +262,7 @@ test('rescue, delay 0: anyone, as soon as no permit is live, and only to the bou
   assert.ok(await refused(() => w.build(NOBODY, 'rescue', idOf(w, person()), w.now), /nothing to rescue/), 'a balance that never was');
 });
 
-// covers CC-07·296d97
+// covers: CC-07@296d97
 test('rescue, delay 0: a stranger can send home a balance its owner deposited a minute ago (hall-cage\'s F5, KNOWN there)', async () => {
   const { w } = await world({ delay: 0n });
   const o = await owner(w);
@@ -271,7 +271,7 @@ test('rescue, delay 0: a stranger can send home a balance its owner deposited a 
   assert.equal(bal(w, o), 0n);
 });
 
-// covers CC-07·296d97
+// covers: CC-07@296d97
 test('rescue, delay 3 days: a stranger cannot send home a balance in use; after 3 untouched days with no live permit, anyone can', async () => {
   const { w } = await world();
   const o = await owner(w);
@@ -283,7 +283,7 @@ test('rescue, delay 3 days: a stranger cannot send home a balance in use; after 
   assert.equal(bal(w, o), 0n);
 });
 
-// covers CC-07·296d97, CC-01·1121dc
+// covers: CC-07@296d97, CC-01@1121dc
 test('rescue, delay 3 days: the owner using the balance restarts the wait, and a rescue built before that does not land', async () => {
   const { w } = await world();
   const o = await owner(w);
@@ -294,7 +294,7 @@ test('rescue, delay 3 days: the owner using the balance restarts the wait, and a
   assert.ok(await refused(() => w.build(NOBODY, 'rescue', idOf(w, o), w.now), /used too recently/));
 });
 
-// covers CC-07·296d97
+// covers: CC-07@296d97
 test('rescue: lagging declared times can\'t shorten the wait; in block time it is at least rescueDelay', async () => {
   const { w } = await world();
   const o = person();
@@ -307,7 +307,7 @@ test('rescue: lagging declared times can\'t shorten the wait; in block time it i
   await w.call(NOBODY, 'rescue', idOf(w, o), w.now);              // three days and a second, in block time
 });
 
-// covers CC-08·f8db12
+// covers: CC-08@f8db12
 test('a lost key: the money gets home at most maxGrant + rescueDelay after the owner last acted, whatever the operator does', async () => {
   const { w, op } = await world();
   const o = await owner(w, { cap: 100n });                      // then the key is lost
@@ -325,7 +325,7 @@ test('a lost key: the money gets home at most maxGrant + rescueDelay after the o
 
 // ---------- the deployment ----------
 
-// covers CC-09·58778f
+// covers: CC-09@58778f
 test('the deployment: switches out of range are refused', async () => {
   const bad = [
     [{ window: 600n }, /cap window/], [{ window: 2n * WEEK }, /cap window/], [{ delay: 366n * DAY }, /rescue delay/],
@@ -337,7 +337,7 @@ test('the deployment: switches out of range are refused', async () => {
 });
 
 // Compiled from the real source, then run with the build under test, so the sweep runs it too.
-// covers CC-09·58778f
+// covers: CC-09@58778f
 test('a first state written by hand with switches out of range takes no money in, and lets no operator act', { timeout: 120_000 }, async () => {
   const setup = '  checkSetup(disclose(operatorId), disclose(window), disclose(delay), disclose(grant), disclose(slack));';
   const planted = (await compileChanged(SOURCE, setup, '')).module;
@@ -350,7 +350,7 @@ test('a first state written by hand with switches out of range takes no money in
   assert.equal(w.holdings(), 0n);
 });
 
-// covers CC-09·58778f, CC-01·1121dc
+// covers: CC-09@58778f, CC-01@1121dc
 test('a first state written by hand with entries in it: none of them can move anyone\'s money, and the first state can\'t name a real owner', { timeout: 120_000 }, async () => {
   // In-range switches, and a balance, a payout address and a live permit planted under an id the deployer chose: as if the
   // deployer were owed 5000. A contract's address hashes its first state, so the deployer can't plant the deposit mark: the

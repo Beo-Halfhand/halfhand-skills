@@ -6,7 +6,7 @@
 //   4. no secrets or setup details in tracked files (prints file:line and the rule, never the match)
 //   5. every commit author and committer uses a GitHub noreply address
 //   6. files that ship in more than one skill are the same bytes in each
-//   7. README guarantee lines (- `ID·hash` text) hash to what they say, and every test that names a guarantee names its
+//   7. README guarantee lines (- **ID** `hash` text) hash to what they say, and every test that names a guarantee names its
 //      current hash, so a test whose guarantee changed since it was written is flagged
 //   8. every commit that touches a skill's held-out/ tests carries a "Reviewed-by-spec:" line: those tests are written and
 //      changed only by a reviewer who saw the README, never by the tab that builds the skill
@@ -128,11 +128,12 @@ for (const [first, ...rest] of SHARED) {
 }
 
 // 7. requirement ids: a guarantee's hash is the first 6 hex digits of the sha256 of its text, as written after the id
-const short = (t) => crypto.createHash('sha256').update(t).digest('hex').slice(0, 6);
+// The same formats as tools/requirements.mjs on the skills2 branch: - **ID** `hash` text, and // covers: ID@hash
+const short = (t) => crypto.createHash('sha256').update(String(t).replace(/\s+/g, ' ').trim()).digest('hex').slice(0, 6);
 const reqs = new Map();
 for (const f of files.filter((x) => /^skills\/[^/]+\/README\.md$/.test(x))) {
   fs.readFileSync(path.join(ROOT, f), 'utf8').split('\n').forEach((l, i) => {
-    const m = l.match(/^- `([A-Z]+-\d{2})·([0-9a-f]{6})` (.+)$/);
+    const m = l.match(/^- \*\*([A-Z]{2,5}-\d{2,3})\*\*\s+`([0-9a-f]{6})`\s+(.+)$/);
     if (!m) return;
     if (reqs.has(m[1])) bad(`${f}:${i + 1}`, `guarantee id ${m[1]} is used twice`);
     if (short(m[3]) !== m[2]) bad(`${f}:${i + 1}`, `${m[1]} says ·${m[2]} but its text hashes to ·${short(m[3])}: the text changed. Update the hash, then re-check every test that names ${m[1]} against the new text`);
@@ -141,9 +142,10 @@ for (const f of files.filter((x) => /^skills\/[^/]+\/README\.md$/.test(x))) {
 }
 for (const f of files.filter((x) => /^skills\/.+\.test\.mjs$/.test(x))) {
   fs.readFileSync(path.join(ROOT, f), 'utf8').split('\n').forEach((l, i) => {
-    for (const m of l.matchAll(/\b([A-Z]+-\d{2})·([0-9a-f]{6})\b/g)) {
+    if (/\b[A-Z]{2,5}-\d{2,3}·[0-9a-f]{6}\b/.test(l)) bad(`${f}:${i + 1}`, 'names a guarantee as ID·hash: write it ID@hash, or it is not checked');
+    for (const m of l.matchAll(/\b([A-Z]{2,5}-\d{2,3})@([0-9a-f]{6})\b/g)) {
       if (!reqs.has(m[1])) bad(`${f}:${i + 1}`, `names ${m[1]}, which no README defines`);
-      else if (reqs.get(m[1]) !== m[2]) bad(`${f}:${i + 1}`, `names ${m[1]}·${m[2]}, but that guarantee's text has changed (now ·${reqs.get(m[1])}): re-check the test against it, then update the tag`);
+      else if (reqs.get(m[1]) !== m[2]) bad(`${f}:${i + 1}`, `names ${m[1]}@${m[2]}, but that guarantee's text has changed (now @${reqs.get(m[1])}): re-check the test against it, then update the tag`);
     }
   });
 }

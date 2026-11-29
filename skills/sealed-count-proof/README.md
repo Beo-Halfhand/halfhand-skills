@@ -12,20 +12,20 @@ For Midnight contracts where people seal private values on chain and later prove
 
 ## What it guarantees
 
-Each line has an id and a short hash of its text. Tests name the ids they cover, and the repo check flags a test whose line has changed since it was written. "Guarantees" means shown by the tests on the stack below, in the simulator and the circuit checker; nothing here is audited or shown on a chain.
+Each line has an id and a short hash of its text. Tests name the ids they cover (`// covers: ID@hash`), and the repo check flags a test whose line has changed since it was written. "Guarantees" means shown by the tests on the stack below, in the simulator and the circuit checker; nothing here is audited or shown on a chain.
 
-- `SCP-01·1999ee` The kit lands a transaction built earlier only if what it read and the budget the ledger fixed when it was built still hold, and it lands at most once; it does not check proofs (the circuit checker does).
-- `SCP-02·74e967` The circuit checker passes a transaction only if the circuit accepts it, says refused or crashed (a WebAssembly trap) only when the circuit doesn't, and throws on anything else.
-- `SCP-03·b37e81` A refusal counts only when it is awaited and fails for the expected reason; a misspelt circuit or a mistake in the test is thrown on, and an unawaited refusal fails the run.
-- `SCP-04·0f9f29` The mutant sweep passes only if every mutant is caught by a named failing test or marked equivalent with a reason; a mutant that doesn't compile (unless marked compileError with a pattern its compile error matches), a run that dies, or a failure of the kit's own fails it.
-- `SCP-05·6bc20a` tally: a count is accepted only if it is the count of the values sealed at that slot, answered once, inside the window; the circuit refuses the rest, not just the client.
-- `SCP-06·d4ed18` tally: the result is the sum of the proven counts, and a hand's nonce never appears in what the chain sees.
-- `SCP-07·86c5a7` goal: met is proven only if some sealed amounts, each within the cap, reach the goal; not met only if all sealed amounts fall short; the auditor can make neither false.
-- `SCP-08·038539` goal: silence, or too few sealers, ends the round unproven, never met or not met, and only after the proving window.
-- `SCP-09·81c5fe` goal: one bit goes public: rounds with different amounts look the same to the chain apart from the seals, and which slots a met proof used stays private.
-- `SCP-10·5380c6` goal: a deployment out of bounds, or a first state no round could produce, gives no result and no verdict.
-- `SCP-11·173e8b` goal: outcome() gives anyone, contracts included, the result, the goal and whether the round has started, and changes nothing.
-- `SCP-12·ae5309` The quick start below runs on Compact 0.36.1 with compact-runtime 0.21.0 and zkir-v3 3.2.1 and Node 22 or newer, and npm test passes.
+- **SCP-01** `1999ee` The kit lands a transaction built earlier only if what it read and the budget the ledger fixed when it was built still hold, and it lands at most once; it does not check proofs (the circuit checker does).
+- **SCP-02** `74e967` The circuit checker passes a transaction only if the circuit accepts it, says refused or crashed (a WebAssembly trap) only when the circuit doesn't, and throws on anything else.
+- **SCP-03** `b37e81` A refusal counts only when it is awaited and fails for the expected reason; a misspelt circuit or a mistake in the test is thrown on, and an unawaited refusal fails the run.
+- **SCP-04** `0f9f29` The mutant sweep passes only if every mutant is caught by a named failing test or marked equivalent with a reason; a mutant that doesn't compile (unless marked compileError with a pattern its compile error matches), a run that dies, or a failure of the kit's own fails it.
+- **SCP-05** `6bc20a` tally: a count is accepted only if it is the count of the values sealed at that slot, answered once, inside the window; the circuit refuses the rest, not just the client.
+- **SCP-06** `d4ed18` tally: the result is the sum of the proven counts, and a hand's nonce never appears in what the chain sees.
+- **SCP-07** `86c5a7` goal: met is proven only if some sealed amounts, each within the cap, reach the goal; not met only if all sealed amounts fall short; the auditor can make neither false.
+- **SCP-08** `038539` goal: silence, or too few sealers, ends the round unproven, never met or not met, and only after the proving window.
+- **SCP-09** `81c5fe` goal: one bit goes public: rounds with different amounts look the same to the chain apart from the seals, and which slots a met proof used stays private.
+- **SCP-10** `5380c6` goal: a deployment out of bounds, or a first state no round could produce, gives no result and no verdict.
+- **SCP-11** `173e8b` goal: outcome() gives anyone, contracts included, the result, the goal and whether the round has started, and changes nothing.
+- **SCP-12** `ae5309` The quick start below runs on Compact 0.36.1 with compact-runtime 0.21.0 and zkir-v3 3.2.1 and Node 22 or newer, and npm test passes.
 
 ## What it doesn't
 

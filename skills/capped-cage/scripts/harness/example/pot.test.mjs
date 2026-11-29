@@ -17,7 +17,7 @@ test('I1: the payout address is fixed at the first deposit', async () => {
   assert.equal(w.state().balance.lookup(w.module.pureCircuits.playerId(a.sk)), 101n);
 });
 
-// covers CC-01·1121dc
+// covers: CC-01@1121dc
 test('race: a withdraw built before someone else\'s deposit reads nothing that deposit changed', async () => {
   const w = await world(); const a = player(), b = player();
   await w.call(a, 'deposit', a.addr, 100n);
@@ -26,7 +26,7 @@ test('race: a withdraw built before someone else\'s deposit reads nothing that d
   assert.equal(w.land(out, { wide: true }), true, 'it read only its own entries, so with the budget taken out it applies');
 });
 
-// covers CC-01·1121dc
+// covers: CC-01@1121dc
 test('KNOWN, the budget: with one balance in the map, another player\'s deposit pushes a withdraw built before it past the budget it declared', async () => {
   // The ledger fixes each call's budget when it is built: what it cost then, plus 20% (gas_heuristic in the ledger's
   // construct.rs; the same figure as @midnightntwrk/ledger-v9's partitionTranscripts). A Map's cost depends on its size, so
@@ -46,7 +46,7 @@ test('KNOWN, the budget: with one balance in the map, another player\'s deposit 
   assert.equal(v.land(out4), true);
 });
 
-// covers CC-01·1121dc
+// covers: CC-01@1121dc
 test('race: a withdraw built before the same player\'s deposit does not land after it (stale read)', async () => {
   const w = await world(); const a = player();
   await w.call(a, 'deposit', a.addr, 100n);
@@ -62,7 +62,7 @@ test('a stranger with no deposit cannot withdraw at all', async () => {
   assert.ok(await refused(() => w.build(s, 'withdraw', 1n), /no payout address/));
 });
 
-// covers CC-02·81ce7f
+// covers: CC-02@81ce7f
 test('a transaction lands once, only on the deployment it was built for, and a copy of it is refused', async () => {
   const w = await world(); const a = player();
   const d = await w.build(a, 'deposit', a.addr, 100n);

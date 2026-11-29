@@ -11,22 +11,22 @@ For Midnight contracts that hold other people's money while another key can act 
 
 ## What it guarantees
 
-Each line has an id and a short hash of its text. Tests name the ids they cover, and the repo check flags a test whose line has changed since it was written. "Guarantees" means shown by the tests on the stack below, in the simulator and the circuit checker; nothing here is audited or shown on a chain.
+Each line has an id and a short hash of its text. Tests name the ids they cover (`// covers: ID@hash`), and the repo check flags a test whose line has changed since it was written. "Guarantees" means shown by the tests on the stack below, in the simulator and the circuit checker; nothing here is audited or shown on a chain.
 
-- `CC-01·1121dc` The race harness lands a transaction built earlier only if the ledger would still apply it: it is refused for a stale read, for costing more than the budget the ledger fixed when it was built, or for sending more than the contract holds.
-- `CC-02·81ce7f` A transaction lands at most once, only on the deployment it was built for, and a copy of it is refused.
-- `CC-03·0889d4` A transaction with cross-contract calls lands in every contract it touches or in none, and a contract can only be called if it was built with keys.
-- `CC-04·951e19` allowance: the first deposit fixes the payout address, and withdraw and rescue pay only to it.
-- `CC-05·1fe4a5` allowance: the operator spends only under a live permit its owner granted, and a permit loses at most its cap (cap window 0) or cap × ⌈(until − the grant's time) / window⌉.
-- `CC-06·136962` allowance: the owner can revoke at any time, and no spend the operator lands first makes the revoke fail; another owner's grant landed first can push a revoke past the budget it declared (as often as someone pays to land one), a revoke rebuilt on the state then lands unless something else lands first, and the cap bounds what the operator can spend meanwhile.
-- `CC-07·296d97` allowance: once no permit is live and the balance has sat untouched for rescueDelay + clockSlack in declared time (at least rescueDelay in block time, however the times were declared), anyone can send the whole balance to its payout address; before that, nobody else can.
-- `CC-08·f8db12` allowance: a lost-key owner's balance can be sent home at most maxGrant + rescueDelay + clockSlack after the owner last acted, whatever the operator does.
-- `CC-09·58778f` allowance: entries written into a deployment's first state can't move anyone's money, and a deployment with switches out of range takes no money in.
-- `CC-10·5bcb7a` match: the pot goes to the beneficiary only if the bound goal deployment says met for the match's own goal; every other payout goes to the sponsor.
-- `CC-11·26390c` match: a refund needs not met or unproven or, once lapseAt has passed, a round that has not started when the refund lands; a met verdict always wins over a refund.
-- `CC-12·88a35b` match: once backstopAt has passed, anyone can pay the sponsor back without the goal deployment answering.
-- `CC-13·ec6213` match: a pot written into the first state with no money behind it takes nothing in, and nothing pays out twice or from an empty pot.
-- `CC-14·7afd5c` The quick start below runs on Compact 0.36.1 with compact-runtime 0.21.0 and Node 22 or newer, and npm test passes.
+- **CC-01** `1121dc` The race harness lands a transaction built earlier only if the ledger would still apply it: it is refused for a stale read, for costing more than the budget the ledger fixed when it was built, or for sending more than the contract holds.
+- **CC-02** `81ce7f` A transaction lands at most once, only on the deployment it was built for, and a copy of it is refused.
+- **CC-03** `0889d4` A transaction with cross-contract calls lands in every contract it touches or in none, and a contract can only be called if it was built with keys.
+- **CC-04** `951e19` allowance: the first deposit fixes the payout address, and withdraw and rescue pay only to it.
+- **CC-05** `1fe4a5` allowance: the operator spends only under a live permit its owner granted, and a permit loses at most its cap (cap window 0) or cap × ⌈(until − the grant's time) / window⌉.
+- **CC-06** `136962` allowance: the owner can revoke at any time, and no spend the operator lands first makes the revoke fail; another owner's grant landed first can push a revoke past the budget it declared (as often as someone pays to land one), a revoke rebuilt on the state then lands unless something else lands first, and the cap bounds what the operator can spend meanwhile.
+- **CC-07** `296d97` allowance: once no permit is live and the balance has sat untouched for rescueDelay + clockSlack in declared time (at least rescueDelay in block time, however the times were declared), anyone can send the whole balance to its payout address; before that, nobody else can.
+- **CC-08** `f8db12` allowance: a lost-key owner's balance can be sent home at most maxGrant + rescueDelay + clockSlack after the owner last acted, whatever the operator does.
+- **CC-09** `58778f` allowance: entries written into a deployment's first state can't move anyone's money, and a deployment with switches out of range takes no money in.
+- **CC-10** `5bcb7a` match: the pot goes to the beneficiary only if the bound goal deployment says met for the match's own goal; every other payout goes to the sponsor.
+- **CC-11** `26390c` match: a refund needs not met or unproven or, once lapseAt has passed, a round that has not started when the refund lands; a met verdict always wins over a refund.
+- **CC-12** `88a35b` match: once backstopAt has passed, anyone can pay the sponsor back without the goal deployment answering.
+- **CC-13** `ec6213` match: a pot written into the first state with no money behind it takes nothing in, and nothing pays out twice or from an empty pot.
+- **CC-14** `7afd5c` The quick start below runs on Compact 0.36.1 with compact-runtime 0.21.0 and Node 22 or newer, and npm test passes.
 
 ## What it doesn't
 

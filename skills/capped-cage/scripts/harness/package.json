@@ -6,7 +6,7 @@
   "description": "The race harness and its examples: a simulated chain (sim.mjs) for code compiled by the Compact compiler 0.36.1, which needs compact-runtime 0.21.0, and a mutant sweep (mutants.mjs). See references/race-harness.md.",
   "scripts": {
     "compile:example": "compact compile +0.36.1 --skip-zk example/pot.compact example/managed/pot && compact compile +0.36.1 --skip-zk example/allowance.compact example/managed/allowance && compact compile +0.36.1 --skip-zk example/match.compact example/managed/match && compact compile +0.36.1 example/goal.compact example/managed/goal-keys",
-    "test": "node --test example/*.test.mjs",
+    "test": "node --test --test-reporter=spec example/*.test.mjs",
     "test:held-out": "node --test ../../held-out/*.test.mjs",
     "sweep:allowance": "node mutants.mjs example/allowance.compact example/allowance-mutations.json example/allowance.test.mjs",
     "sweep:match": "node mutants.mjs example/match.compact example/match-mutations.json example/match.test.mjs",

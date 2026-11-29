@@ -51,7 +51,7 @@ const cheatOn = (w, who, circuit, ...a) => w.buildWith(new cheat.Contract(witnes
 
 // ---------- honest ----------
 
-// covers SCP-06·d4ed18
+// covers: SCP-06@d4ed18
 test('honest tally: the chain adds what was proven, and nobody tells it the total', async () => {
   const { w, os } = await asked(3);
   for (const o of os) await prove(w, o);
@@ -61,7 +61,7 @@ test('honest tally: the chain adds what was proven, and nobody tells it the tota
   assert.equal(w.state().result, BigInt(os.reduce((n, o) => n + J.countOf(o.hand.values, 3), 0)));
 });
 
-// covers SCP-06·d4ed18
+// covers: SCP-06@d4ed18
 test('finish waits for every slot, or for the window; after the window a silent slot just adds nothing', async () => {
   const { w, os } = await asked(3);
   await prove(w, os[0]);
@@ -75,7 +75,7 @@ test('finish waits for every slot, or for the window; after the window a silent 
 
 // ---------- level 1: the contract's own code ----------
 
-// covers SCP-05·6bc20a
+// covers: SCP-05@6bc20a
 test('a wrong count is refused, one more and one fewer', async () => {
   const { w, os } = await asked(3);
   const n = countOf(w, os[0]);
@@ -84,14 +84,14 @@ test('a wrong count is refused, one more and one fewer', async () => {
   await prove(w, os[0]);
 });
 
-// covers SCP-05·6bc20a
+// covers: SCP-05@6bc20a
 test('another hand is refused, even one with the same values and so the same count', async () => {
   const { w, os } = await asked(3);
   const twin = { slot: os[0].slot, hand: { nonce: bytes32(), values: os[0].hand.values } };
   assert.ok(await refused(() => w.build(twin, 'proveCount', twin.slot, countOf(w, twin)), /not the hand sealed/), 'the values match but the seal does not');
 });
 
-// covers SCP-05·6bc20a
+// covers: SCP-05@6bc20a
 test('a slot answers once, only after the question, and only inside the window', async () => {
   const w = await world();
   const a = owner(0), b = owner(1);
@@ -106,7 +106,7 @@ test('a slot answers once, only after the question, and only inside the window',
   assert.ok(await refused(() => w.build(b, 'proveCount', b.slot, countOf(w, b)), /too late/), 'not after the window');
 });
 
-// covers SCP-05·6bc20a
+// covers: SCP-05@6bc20a
 test('only the asker asks, once, with a time that is neither in the future nor stale', async () => {
   const w = await world();
   await seal(w, owner(0));
@@ -117,7 +117,7 @@ test('only the asker asks, once, with a time that is neither in the future nor s
   assert.ok(await refused(() => w.build(asker, 'ask', 5n, w.now), /already been asked/), 'twice');
 });
 
-// covers SCP-05·6bc20a
+// covers: SCP-05@6bc20a
 test('nothing can be sealed once the question is out, so nobody seals after seeing the target', async () => {
   const w = await world();
   const a = owner(0), late = owner(1);
@@ -129,7 +129,7 @@ test('nothing can be sealed once the question is out, so nobody seals after seei
   assert.equal(w.land(early, { wide: true }), false, 'for what it read, not for its budget');
 });
 
-// covers SCP-05·6bc20a
+// covers: SCP-05@6bc20a
 test('a seal is tied to its slot and to its deployment', async () => {
   const w = await world();
   const a = owner(0, [3, 3, 3, 3, 3]);
@@ -142,7 +142,7 @@ test('a seal is tied to its slot and to its deployment', async () => {
   assert.notEqual(hex(P.commitOf(a.hand, 0n, other.self)), hex(sealOf(w, a)), 'the same hand seals differently on another deployment');
 });
 
-// covers SCP-05·6bc20a
+// covers: SCP-05@6bc20a
 test('a sealed slot can\'t be sealed again, by anyone, so nobody can overwrite another\'s seal', async () => {
   const w = await world();
   const a = owner(0), stranger = owner(0);
@@ -152,7 +152,7 @@ test('a sealed slot can\'t be sealed again, by anyone, so nobody can overwrite a
   assert.equal(await ck.refuses('seal', await cheatOn(w, stranger, 'seal', 0n, sealOf(w, stranger))), 'refused');
 });
 
-// covers SCP-05·6bc20a
+// covers: SCP-05@6bc20a
 test('a seal must be something: the zero seal is refused', async () => {
   const w = await world();
   assert.ok(await refused(() => w.build(owner(0), 'seal', 0n, ZERO), /must be a commitment/));
@@ -160,7 +160,7 @@ test('a seal must be something: the zero seal is refused', async () => {
 
 // ---------- the same block ----------
 
-// covers SCP-01·1999ee
+// covers: SCP-01@1999ee
 test('same block: answers built against the same state never conflict in what they read; only the first fits its declared budget, the others are rebuilt', async () => {
   const { w, os } = await asked(3);
   const built = await Promise.all(os.map((o) => w.build(o, 'proveCount', o.slot, countOf(w, o))));
@@ -175,7 +175,7 @@ test('same block: answers built against the same state never conflict in what th
   assert.equal(w.state().result, 5n);
 });
 
-// covers SCP-01·1999ee, SCP-06·d4ed18
+// covers: SCP-01@1999ee, SCP-06@d4ed18
 test('why Counters: with a plain number for the total, answers in the same block knock each other out', { skip: SWEEP && 'compiles', timeout: 120_000 }, async () => {
   const plain = (await compileChanged(SOURCE, [
     ['export ledger total: Counter;', 'export ledger total: Uint<64>;'],
@@ -191,7 +191,7 @@ test('why Counters: with a plain number for the total, answers in the same block
   assert.deepEqual(built.slice(1).map((b) => w.land(b, { wide: true })), [false, false], 'even with the budget taken out: each read the total the others changed');
 });
 
-// covers SCP-01·1999ee, SCP-05·6bc20a
+// covers: SCP-01@1999ee, SCP-05@6bc20a
 test('an answer built in time but landing after the window is refused when it lands', async () => {
   const { w, os } = await asked(3);
   w.wait(SLACK + ANSWER - 1n);
@@ -202,7 +202,7 @@ test('an answer built in time but landing after the window is refused when it la
   assert.equal(w.state().answers.member(os[0].slot), false);
 });
 
-// covers SCP-01·1999ee
+// covers: SCP-01@1999ee
 test('two finishes built at once: one lands, the other is stale', async () => {
   const { w, os } = await asked(3);
   for (const o of os) await prove(w, o);
@@ -214,7 +214,7 @@ test('two finishes built at once: one lands, the other is stale', async () => {
 
 // ---------- privacy and the plain-JavaScript mirror ----------
 
-// covers SCP-06·d4ed18
+// covers: SCP-06@d4ed18
 test('a hand stays private: its nonce is nowhere public, and the ledger holds only the count', async () => {
   const { w, os } = await asked(3);
   const a = os[0];
@@ -227,7 +227,7 @@ test('a hand stays private: its nonce is nowhere public, and the ledger holds on
   assert.equal(L.answers.lookup(a.slot), BigInt(J.countOf(a.hand.values, 3)));
 });
 
-// covers SCP-06·d4ed18
+// covers: SCP-06@d4ed18
 test('the scan still finds a secret that ends in zero bytes (the encoding drops them)', async () => {
   const w = await world();
   const a = owner(0);
@@ -240,7 +240,7 @@ test('the scan still finds a secret that ends in zero bytes (the encoding drops 
   assert.equal(hasBytes(publicPart(r), a.hand.nonce), false);
 });
 
-// covers SCP-03·b37e81
+// covers: SCP-03@b37e81
 test('kit: a misspelt circuit or the wrong circuit fails the test instead of passing as refused', async () => {
   const w = await world();
   const a = owner(0);
@@ -253,7 +253,7 @@ test('kit: a misspelt circuit or the wrong circuit fails the test instead of pas
   await assert.rejects(async () => refused(() => w.build({ sk: bytes32() }, 'ask', 3n, w.now), /sealing has closed/), /not for the expected reason/);
 });
 
-// covers SCP-02·74e967, SCP-01·1999ee
+// covers: SCP-02@74e967, SCP-01@1999ee
 test('kit: a checker that cannot run says so; it never passes as the circuit refusing, and a landed transaction cannot land again', async () => {
   const w = await world();
   const a = owner(0);
@@ -275,7 +275,7 @@ test('kit: a checker that cannot run says so; it never passes as the circuit ref
   assert.throws(() => other.land(ok), /built at/, 'and a transaction lands only on the deployment it was built for');
 });
 
-// covers SCP-03·b37e81
+// covers: SCP-03@b37e81
 test('kit: a refused() that is never awaited fails the run instead of passing without having checked anything', () => {
   const script = `import { refused } from ${JSON.stringify(new URL('../kit.mjs', import.meta.url).href)}; if (refused(() => { throw new Error('no'); })) console.log('the test went on');`;
   const r = spawnSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8' });
@@ -307,7 +307,7 @@ test('a deployment made around the constructor\'s checks cannot be asked: the re
   }
 });
 
-// covers SCP-06·d4ed18
+// covers: SCP-06@d4ed18
 test('a deployment that starts with a total or an answer count already in it cannot be asked', { timeout: 120_000 }, async () => {
   // A changed constructor stands for a starting state written by hand. It is compiled from the real source, so this runs in the sweep too.
   const first = '  asker = disclose(askerId);';
@@ -338,14 +338,14 @@ test('plain JavaScript matches the circuits, bit for bit', async () => {
 // ---------- level 2: a cheat's own client code, through the circuit checker ----------
 
 
-// covers SCP-02·74e967
+// covers: SCP-02@74e967
 test('checker: first, honest transactions pass, through the cheat\'s code too, so the refusals below mean something', async () => {
   const { w, os } = await asked(3);
   await ck.passes('proveCount', await cheatOn(w, os[0], 'proveCount', os[0].slot, countOf(w, os[0])));
   await ck.passes('proveCount', await w.build(os[0], 'proveCount', os[0].slot, countOf(w, os[0])));
 });
 
-// covers SCP-05·6bc20a, SCP-02·74e967
+// covers: SCP-05@6bc20a, SCP-02@74e967
 test('checker: a wrong count is refused, whatever the client\'s code says', async () => {
   const { w, os } = await asked(3);
   const n = countOf(w, os[1]);
@@ -353,14 +353,14 @@ test('checker: a wrong count is refused, whatever the client\'s code says', asyn
   assert.equal(await ck.refuses('proveCount', await cheatOn(w, os[1], 'proveCount', os[1].slot, n === 0n ? 1n : n - 1n)), 'refused');
 });
 
-// covers SCP-05·6bc20a
+// covers: SCP-05@6bc20a
 test('checker: a hand that is not the sealed one is refused', async () => {
   const { w, os } = await asked(3);
   const other = { hand: { nonce: bytes32(), values: [3n, 3n, 3n, 3n, 3n] } };
   assert.equal(await ck.refuses('proveCount', await cheatOn(w, other, 'proveCount', os[1].slot, 5n)), 'refused');
 });
 
-// covers SCP-05·6bc20a
+// covers: SCP-05@6bc20a
 test('checker: asking without the asker\'s key, sealing after the question, finishing early: all refused', async () => {
   const w = await world();
   const a = owner(0);
@@ -375,7 +375,7 @@ test('checker: asking without the asker\'s key, sealing after the question, fini
   await ck.passes('finish', await cheatOn(w, {}, 'finish'));
 });
 
-// covers SCP-02·74e967
+// covers: SCP-02@74e967
 test('every circuit took the check on a real path', async () => {
   const w = await world();
   const a = owner(0), b = owner(1);
@@ -401,7 +401,7 @@ const CHANGED = {
   'finish ignores the window': ['assert(answeredCount.read() == sealedCount.read() || blockTimeGte(answerBy), "slots can still answer");', ''],
 };
 const EXPECT_HOW = { 'the count ignores the target': 'refused', 'no seal check': 'crashed', 'the total gets one more than the count': 'refused', 'finish ignores the window': 'refused' };
-// covers SCP-02·74e967
+// covers: SCP-02@74e967
 test('changed circuit, control: a changed build still passes the real checker where it changed nothing', { skip: SWEEP && 'compiles', timeout: 120_000 }, async () => {
   // Without this, a refusal below could mean only that a build from another source can't be checked against this one at all.
   const evil = (await compileChanged(SOURCE, ...CHANGED['the total gets one more than the count'])).module;
@@ -413,7 +413,7 @@ test('changed circuit, control: a changed build still passes the real checker wh
   await ck.passes('ask', await on(asker, 'ask', 3n, w.now));
 });
 for (const [name, [from, to]] of Object.entries(CHANGED)) {
-  // covers SCP-05·6bc20a
+  // covers: SCP-05@6bc20a
   test(`changed circuit: ${name}`, { skip: SWEEP && 'the sweep runs the other levels against each mutant', timeout: 120_000 }, async () => {
     const evil = (await compileChanged(SOURCE, from, to)).module;
     const { w, os } = await asked(3);

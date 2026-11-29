@@ -57,7 +57,7 @@ const hexOfAddr = (a) => Buffer.from(a.bytes).toString('hex');
 /** Assert a built transaction paid exactly `amount` to `addr`, and nothing else. */
 const paidExactly = (tx, addr, amount, why) => assert.deepEqual(moneyOf(tx).sent.map((x) => [x.to, x.amount]), [[hexOfAddr(addr), amount]], why);
 
-// covers CC-10·5bcb7a, CC-13·ec6213, CC-03·0889d4
+// covers: CC-10@5bcb7a, CC-13@ec6213, CC-03@0889d4
 test('met: anyone releases, the whole pot goes to the beneficiary, and the match closes', async () => {
   const r = await setup();
   await met(r);
@@ -71,7 +71,7 @@ test('met: anyone releases, the whole pot goes to the beneficiary, and the match
   for (const c of ['release', 'refund', 'fund']) assert.ok(await refused(() => r.m.build(NOBODY, c, ...(c === 'fund' ? [1n] : [])), /closed/), `${c} after the payout`);
 });
 
-// covers CC-10·5bcb7a, CC-11·26390c
+// covers: CC-10@5bcb7a, CC-11@26390c
 test('not met, or unproven: anyone refunds to the sponsor; release is refused', async () => {
   for (const [name, end] of [['not met', notMet], ['unproven', unproven]]) {
     const r = await setup(name === 'not met' ? { amounts: [300, 300, 300, 300] } : {});
@@ -84,7 +84,7 @@ test('not met, or unproven: anyone refunds to the sponsor; release is refused', 
   }
 });
 
-// covers CC-11·26390c
+// covers: CC-11@26390c
 test('met: refund is refused, before lapseAt and after it', async () => {
   const r = await setup();
   await met(r);
@@ -94,7 +94,7 @@ test('met: refund is refused, before lapseAt and after it', async () => {
   await r.m.call(NOBODY, 'release');
 });
 
-// covers CC-11·26390c
+// covers: CC-11@26390c
 test('a round that has started is never cut short by lapseAt: it ends with a result, and the match follows it', async () => {
   const r = await setup({ lapseIn: 60n });                       // lapseAt a minute out
   await r.sealAll();                                             // started, sealed, nothing proven yet
@@ -105,8 +105,8 @@ test('a round that has started is never cut short by lapseAt: it ends with a res
   paidExactly(await r.m.call(NOBODY, 'release'), r.beneficiary, 5000n, 'and the proof, when it comes, pays out');
 });
 
-// covers CC-11·26390c
-// covers CC-11·26390c, CC-12·88a35b
+// covers: CC-11@26390c
+// covers: CC-11@26390c, CC-12@88a35b
 test('a round started just before lapseAt, with a goal deployment\'s longest windows, is decided before backstopAt can cut it short', async () => {
   const r = await setup({ sealing: WEEK, proving: WEEK });
   r.m.at(r.lapseAt - 10n);
@@ -128,7 +128,7 @@ test('a round that started and never proved ends unproven, which anyone can post
   paidExactly(await r.m.call(NOBODY, 'refund'), r.sponsor, 5000n);
 });
 
-// covers CC-11·26390c
+// covers: CC-11@26390c
 test('a goal round that never starts: refund after lapseAt, so the sponsor\'s money is not held by an organiser who never shows', async () => {
   const r = await setup();
   assert.ok(await refused(() => r.m.build(NOBODY, 'refund'), /lapseAt has not passed/), 'not before lapseAt');
@@ -139,7 +139,7 @@ test('a goal round that never starts: refund after lapseAt, so the sponsor\'s mo
   assert.equal(r.m.state().state, State.refunded);
 });
 
-// covers CC-10·5bcb7a
+// covers: CC-10@5bcb7a
 test('a verdict about another goal is no verdict: a larger or a smaller goal, met, pays nothing', async () => {
   for (const goal of [2000n, 1200n]) {
     const r = await setup({ goal, amounts: [900, 800, 700, 600] });
@@ -150,7 +150,7 @@ test('a verdict about another goal is no verdict: a larger or a smaller goal, me
   }
 });
 
-// covers CC-11·26390c, CC-03·0889d4, CC-01·1121dc
+// covers: CC-11@26390c, CC-03@0889d4, CC-01@1121dc
 test('race: a refund built at lapseAt on an unstarted round does not land after the organiser\'s start; the round then decides', async () => {
   const r = await setup();
   r.m.at(r.lapseAt);
@@ -164,7 +164,7 @@ test('race: a refund built at lapseAt on an unstarted round does not land after 
   assert.equal(r.m.state().state, State.paid);
 });
 
-// covers CC-03·0889d4
+// covers: CC-03@0889d4
 test('a refund that fails in the goal deployment\'s part changes nothing in either contract, money included', async () => {
   const r = await setup();
   r.m.at(r.lapseAt);
@@ -175,7 +175,7 @@ test('a refund that fails in the goal deployment\'s part changes nothing in eith
   assert.deepEqual([r.m.state().pot, r.m.state().state, r.g.state().phase, r.m.holdings()], before);
 });
 
-// covers CC-12·88a35b
+// covers: CC-12@88a35b
 test('backstop: once backstopAt has passed the sponsor is paid back without asking the goal deployment, even one that gives no verdict at all', { timeout: 120_000 }, async () => {
   // A goal deployment whose starting state says "done" with no result: its outcome refuses, so release and refund can't run.
   const first = '  holders.insert(0, disclose(members[0]));';
@@ -198,7 +198,7 @@ test('backstop: once backstopAt has passed the sponsor is paid back without aski
   (await import('node:fs')).rmSync(`${HERE}managed/.broken-goal-${process.pid}`, { recursive: true, force: true });
 });
 
-// covers CC-12·88a35b
+// covers: CC-12@88a35b
 test('backstop waits for backstopAt itself, not for lapseAt plus a week', async () => {
   const r = await setup({ backstopAfter: 4n * WEEK });
   r.m.at(r.lapseAt + WEEK);
@@ -207,7 +207,7 @@ test('backstop waits for backstopAt itself, not for lapseAt plus a week', async 
   paidExactly(await r.m.call(NOBODY, 'backstop'), r.sponsor, 5000n);
 });
 
-// covers CC-13·ec6213
+// covers: CC-13@ec6213
 test('backstop: after a payout there is nothing to back stop', async () => {
   const r = await setup();
   await met(r);
@@ -216,7 +216,7 @@ test('backstop: after a payout there is nothing to back stop', async () => {
   assert.ok(await refused(() => r.m.build(NOBODY, 'backstop'), /closed/));
 });
 
-// covers CC-13·ec6213
+// covers: CC-13@ec6213
 test('fund: anyone adds to the pot while it is open; nothing closes an empty match', async () => {
   const r = await setup();
   await r.m.call(NOBODY, 'fund', 250n);
@@ -242,7 +242,7 @@ test('the deployment: no zero goal, backstopAt at least 21 days and 5 minutes af
   for (const [[t, to, from, lapse, back], why] of cases) assert.ok(await refused(() => makeWorld({ build: mod, witnesses: {}, args: [{ bytes: g.self }, t, to, from, lapse, back], calls: [g] }), why), String(why));
 });
 
-// covers CC-13·ec6213, CC-01·1121dc
+// covers: CC-13@ec6213, CC-01@1121dc
 test('a first state written by hand: bounds out of range take no money in; a planted pot with no money behind it takes none either', { timeout: 120_000 }, async () => {
   const r = await setup();
   const ctor = '  checkSetup(disclose(t), disclose(lapse), disclose(back), disclose(payee), disclose(payer));';
@@ -257,7 +257,7 @@ test('a first state written by hand: bounds out of range take no money in; a pla
   assert.ok(await refused(() => one.buildWith(real, NOBODY, 'fund', 5000n), /more than this contract holds/), 'so fund takes nothing in');
   assert.equal(one.holdings(), 0n);
 });
-// covers CC-03·0889d4
+// covers: CC-03@0889d4
 test('the goal deployment must be one this world can call: a build without keys is refused before anything runs', async () => {
   const noKeys = await makeWorld({ build: `${HERE}managed/pot`, witnesses: { secretKey: ({ privateState: s }) => [s, ZERO] } });
   await assert.rejects(makeWorld({ build: mod, witnesses: {}, args: [{ bytes: noKeys.self }, GOAL, addr(), addr(), 1000n, 1000n + MIN_BACK], calls: [noKeys] }), /built without keys/);
