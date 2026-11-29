@@ -58,6 +58,7 @@ const cheatOn = (w, who, circuit, ...a) => w.buildWith(new cheat.Contract(witnes
 
 // ---------- honest ----------
 
+// covers SCP-07·86c5a7
 test('met: every member seals, the auditor proves the goal was reached, and one bit goes public', async () => {
   const { w, aud, ms } = await sealed();
   assert.equal(w.state().result, Result.none);
@@ -67,12 +68,14 @@ test('met: every member seals, the auditor proves the goal was reached, and one 
   assert.equal(J.reaches(ms.map((m) => m.opening.amount), GOAL), true);
 });
 
+// covers SCP-07·86c5a7
 test('met needs only enough openings: a member who seals and then hands nothing over cannot block it', async () => {
   const { w, aud, ms } = await sealed();                       // 700 + 500 + 400 = 1600 without the fourth
   await w.call(auditor(aud, ms, { have: [0, 1, 2] }), 'proveMet');
   assert.equal(w.state().result, Result.met);
 });
 
+// covers SCP-07·86c5a7
 test('not met: with every sealed opening, the auditor proves the total is under the goal', async () => {
   const { w, aud, ms } = await sealed({ amounts: [300, 300, 300, 300] });
   assert.ok(await refused(() => w.build(auditor(aud, ms), 'proveMet'), /do not reach the goal/));
@@ -81,6 +84,7 @@ test('not met: with every sealed opening, the auditor proves the total is under 
   assert.equal(J.reaches(ms.map((m) => m.opening.amount), GOAL), false);
 });
 
+// covers SCP-07·86c5a7
 test('a slot nobody sealed adds nothing, to either proof, once the sealing window has closed', async () => {
   const a = await sealed({}, [0, 1, 2]);                        // 1600 from three; the fourth never seals
   a.w.wait(SLACK + SEALING);
@@ -94,10 +98,13 @@ test('a slot nobody sealed adds nothing, to either proof, once the sealing windo
   }
   const b = await sealed({ amounts: [300, 300, 300, 1000] }, [0, 1, 2]);
   b.w.wait(SLACK + SEALING);
-  await b.w.call(auditor(b.aud, b.ms, { have: [0, 1, 2] }), 'proveNotMet');   // the unsealed 1000 is not anyone's amount
+  const notMetNeedsOnlyTheSealed = await b.w.build(auditor(b.aud, b.ms, { have: [0, 1, 2] }), 'proveNotMet');   // no opening for the unsealed slot at all
+  await b.w.call(auditor(b.aud, b.ms, { have: [0, 1, 2, 3] }), 'proveNotMet');   // handed the unsealed 1000 too: it is not anyone's amount, so it counts for nothing
   assert.equal(b.w.state().result, Result.notMet);
+  await ck.passes('proveNotMet', notMetNeedsOnlyTheSealed);
 });
 
+// covers SCP-08·038539, SCP-09·81c5fe
 test('a result needs enough sealers that it says nothing about any one of them; with too few, the round can only end "unproven", whatever was sealed', async () => {
   // Three sealers and a goal of three caps: "met" would say each sealed exactly the cap. And if only "met" were barred, a
   // round ending "unproven" where "not met" was open would say the same. So both proofs are refused, for every set of amounts.
@@ -129,6 +136,7 @@ test('a result needs enough sealers that it says nothing about any one of them; 
   assert.equal(four.w.state().result, Result.met);
 });
 
+// covers SCP-08·038539
 test('silence is "unproven": anyone ends the round after the proving window, and not before', async () => {
   const { w, aud, ms } = await sealed();
   assert.ok(await refused(() => w.build(NOBODY, 'finish'), /can still prove/));
@@ -141,6 +149,7 @@ test('silence is "unproven": anyone ends the round after the proving window, and
 
 // ---------- level 1: the contract's own code ----------
 
+// covers SCP-07·86c5a7
 test('only the auditor proves, and only once', async () => {
   const { w, org, aud, ms } = await sealed();
   const stranger = { ...auditor(aud, ms), sk: bytes32() };
@@ -152,6 +161,7 @@ test('only the auditor proves, and only once', async () => {
   assert.ok(await refused(() => w.build(auditor(aud, ms), 'proveNotMet'), /nothing to prove/));
 });
 
+// covers SCP-09·81c5fe
 test('proving waits for sealing to close, so the moment of the proof says nothing about the last member to seal', async () => {
   const { w, aud, ms } = await sealed({}, [0, 1, 2]);           // 1600 already, and the fourth can still seal
   assert.ok(await refused(() => w.build(auditor(aud, ms, { have: [0, 1, 2] }), 'proveMet'), /members can still seal/));
@@ -166,6 +176,7 @@ test('proving waits for sealing to close, so the moment of the proof says nothin
   await late.w.build(auditor(late.aud, late.ms, { have: [0, 1, 2] }), 'proveMet');
 });
 
+// covers SCP-08·038539
 test('after the proving window nothing can be proven', async () => {
   const { w, aud, ms } = await sealed();
   w.wait(SLACK + SEALING + PROVING);
@@ -175,6 +186,7 @@ test('after the proving window nothing can be proven', async () => {
   assert.ok(await refused(() => n.w.build(auditor(n.aud, n.ms), 'proveNotMet'), /proving window has closed/));
 });
 
+// covers SCP-07·86c5a7
 test('met: the amounts used must be the sealed ones, from sealed slots, and must reach the goal', async () => {
   const { w, aud, ms } = await sealed({ amounts: [700, 500, 200, 0] }, [0, 1, 2]);   // 1400 sealed; slot 3 never seals
   w.wait(SLACK + SEALING);
@@ -190,6 +202,7 @@ test('met: the amounts used must be the sealed ones, from sealed slots, and must
   assert.ok(await refused(() => w.build(unused, 'proveMet'), /do not reach the goal/), 'an opening that is not used adds nothing');
 });
 
+// covers SCP-07·86c5a7
 test('one short of the goal is not met, by the contract or by the circuit', async () => {
   const { w, aud, ms } = await sealed({ amounts: [700, 500, 299, 0] });                // 1499 against a goal of 1500
   assert.ok(await refused(() => w.build(auditor(aud, ms), 'proveMet'), /do not reach the goal/));
@@ -198,6 +211,7 @@ test('one short of the goal is not met, by the contract or by the circuit', asyn
   assert.equal(w.state().result, Result.notMet);
 });
 
+// covers SCP-07·86c5a7
 test('exactly the goal is met, and is not "not met"', async () => {
   const { w, aud, ms } = await sealed({ amounts: [700, 500, 300, 0] });                // 1500, the goal
   assert.ok(await refused(() => w.build(auditor(aud, ms), 'proveNotMet'), /reach the goal/));
@@ -205,6 +219,7 @@ test('exactly the goal is met, and is not "not met"', async () => {
   assert.equal(w.state().result, Result.met);
 });
 
+// covers SCP-08·038539
 test('a proven result stands: the round cannot be ended as "unproven" over it, nor before it has started', async () => {
   const early = await round();
   assert.ok(await refused(() => early.w.build(NOBODY, 'finish'), /nothing to finish/), 'before the organiser starts');
@@ -215,6 +230,7 @@ test('a proven result stands: the round cannot be ended as "unproven" over it, n
   assert.equal(w.state().result, Result.met);
 });
 
+// covers SCP-07·86c5a7
 test('not met: no sealed slot can be left out, and no amount made smaller', async () => {
   const { w, aud, ms } = await sealed({ amounts: [700, 500, 400, 300] });             // 1900: the goal is reached
   assert.ok(await refused(() => w.build(auditor(aud, ms), 'proveNotMet'), /reach the goal/));
@@ -224,6 +240,7 @@ test('not met: no sealed slot can be left out, and no amount made smaller', asyn
   assert.ok(await refused(() => w.build(shrunk, 'proveNotMet'), /not the one sealed at its slot/), 'the 700 called 100');
 });
 
+// covers SCP-07·86c5a7
 test('not met counts every slot: whichever slot holds the amount that reaches the goal, it cannot be left out or left uncounted', async () => {
   for (const big of [0, 1, 2, 3]) {
     const { w, aud, ms } = await sealed({ amounts: [0, 1, 2, 3].map((i) => (i === big ? 1000 : 300)) });   // 1900 with it, 900 without
@@ -233,10 +250,13 @@ test('not met counts every slot: whichever slot holds the amount that reaches th
   }
 });
 
+// covers SCP-08·038539
 test('"not met" stands too: no second proof, and the round cannot be ended as "unproven" over it; nobody ends a round while the auditor can still prove', async () => {
   const { w, aud, ms } = await sealed({ amounts: [300, 300, 300, 300] });
   w.wait(SLACK + SEALING + 1n);                                // sealing has closed; the proving window is open
   assert.ok(await refused(() => w.build(NOBODY, 'finish'), /can still prove/));
+  w.wait(PROVING - 2n);                                        // the last second of the proving window
+  assert.ok(await refused(() => w.build(NOBODY, 'finish'), /can still prove/), 'not even in its last second');
   await w.call(auditor(aud, ms), 'proveNotMet');
   assert.equal(w.state().phase, Phase.done);
   assert.ok(await refused(() => w.build(auditor(aud, ms), 'proveNotMet'), /nothing to prove/));
@@ -246,6 +266,7 @@ test('"not met" stands too: no second proof, and the round cannot be ended as "u
   assert.equal(w.state().result, Result.notMet);
 });
 
+// covers SCP-07·86c5a7
 test('a slot is sealed by its own member, once, inside the window, with an amount no more than the cap', async () => {
   const { w, org, ms } = await round({ amounts: [700, 500, 1001, 1000] });
   assert.ok(await refused(() => w.build(ms[0], 'seal', 0n, sealOf(w, ms[0])), /sealing is not open/), 'not before the organiser starts');
@@ -262,11 +283,12 @@ test('a slot is sealed by its own member, once, inside the window, with an amoun
   assert.ok(await refused(() => w.build(ms[1], 'seal', 1n, sealOf(w, ms[1])), /sealing has closed/));
 });
 
+// covers SCP-07·86c5a7
 test('only the organiser starts the round, once, with a time that is neither in the future nor stale', async () => {
   const { w, org, aud } = await round();
   assert.ok(await refused(() => w.build({ sk: bytes32() }, 'start', w.now), /organiser only/));
   assert.ok(await refused(() => w.build(aud, 'start', w.now), /organiser only/), 'not the auditor');
-  assert.ok(await refused(() => w.build(org, 'start', w.now + 10n), /in the future/));
+  assert.ok(await refused(() => w.build(org, 'start', w.now + 1n), /in the future/), 'one second ahead is too far');
   assert.ok(await refused(() => w.build(org, 'start', w.now - SLACK), /stale/));
   await w.call(org, 'start', w.now);
   assert.equal(w.state().sealBy, w.now + SLACK + SEALING, 'the slack is added, so a back-dated start cannot shorten the window');
@@ -274,6 +296,7 @@ test('only the organiser starts the round, once, with a time that is neither in 
   assert.ok(await refused(() => w.build(org, 'start', w.now), /already started/));
 });
 
+// covers SCP-07·86c5a7
 test('a seal and an opening are tied to their slot and to their deployment', async () => {
   const { w, ms } = await sealed({}, [0]);
   const other = await round();
@@ -282,6 +305,7 @@ test('a seal and an opening are tied to their slot and to their deployment', asy
   assert.notEqual(hex(P.commitOf(ms[0].opening, 1n, w.self)), hex(sealOf(w, ms[0])), 'and at another slot');
 });
 
+// covers SCP-10·5380c6
 test('the deployment: windows, cap, goal and roles outside the bounds are refused', async () => {
   const deploy = ({ goal = GOAL, cap = CAP, sealing = SEALING, proving = PROVING, slack = SLACK, org = P.keyId(bytes32()), aud = P.keyId(bytes32()) } = {}) =>
     makeWorld({ build: mod, witnesses, args: [org, aud, [1, 2, 3, 4].map(() => P.keyId(bytes32())), goal, cap, sealing, proving, slack] });
@@ -310,6 +334,7 @@ test('the deployment: windows, cap, goal and roles outside the bounds are refuse
 
 // The chain does not run the constructor: a deployment carries its starting state, with no proof of how it was made. So a
 // deployer who edits their client deploys what they like. `start` checks the deployment again, in a proof, before anyone seals.
+// covers SCP-10·5380c6
 test('a deployment made around the constructor\'s checks cannot start: the real start refuses it, and so does the circuit', async () => {
   const real = () => new mod.Contract(witnesses);
   const org = { sk: bytes32() };
@@ -337,6 +362,7 @@ test('a deployment made around the constructor\'s checks cannot start: the real 
   await ck.passes('start', await fine.buildWith(real(), org, 'start', fine.now));
 });
 
+// covers SCP-10·5380c6
 test('a deployment that starts with seals, a count or a result already in it cannot start', { timeout: 120_000 }, async () => {
   // A changed constructor stands for a starting state written by hand. It is compiled from the real source, so this runs in the sweep too.
   const org = { sk: bytes32() };
@@ -355,6 +381,7 @@ test('a deployment that starts with seals, a count or a result already in it can
   }
 });
 
+// covers SCP-10·5380c6
 test('a starting state that says the round is already under way skips start, so sealing and proving check the deployment themselves', { timeout: 120_000 }, async () => {
   const real = () => new mod.Contract(witnesses);
   const T0 = 1_900_000_000n, SEAL_BY = T0 + SLACK + SEALING, PROVE_BY = SEAL_BY + PROVING;
@@ -377,6 +404,8 @@ test('a starting state that says the round is already under way skips start, so 
   a.w.wait(SLACK + SEALING);
   assert.ok(await refused(() => a.w.buildWith(real(), auditor(a.aud, a.ms, { have: [] }), 'proveNotMet'), /goal must be/));
   assert.ok(await refused(() => a.w.buildWith(real(), auditor(a.aud, a.ms, { have: [] }), 'proveMet'), /goal must be/));
+  a.w.wait(PROVING);
+  assert.ok(await refused(() => a.w.buildWith(real(), NOBODY, 'finish'), /goal must be/), 'nor can it be finished: a deployment out of bounds gets no result at all');
 
   // In bounds, but a seal of exactly the goal, 1500 against a cap of 1000, is already at slot 0. It could reach the goal alone.
   const big = { nonce: bytes32(), amount: GOAL };
@@ -411,8 +440,34 @@ test('a starting state that says the round is already under way skips start, so 
   assert.equal(d.w.land(await sealWith(d.w, real(), d.ms[0])), true);
   assert.ok(await refused(() => d.w.buildWith(real(), auditor(d.aud, d.ms, { have: [0] }), 'proveNotMet'), /doesn't match the seals/));
   assert.equal(await ck.refuses('proveNotMet', await cheatOn(d.w, auditor(d.aud, d.ms, { have: [0] }), 'proveNotMet')), 'refused');
+
+  // A round under way that already shows a result: refused before anyone seals into it.
+  const e = await world(setup + '\n' + under('  result = Result.met;\n'));
+  assert.ok(await refused(() => sealWith(e.w, real(), e.ms[0]), /already has a result/));
+  assert.equal(await ck.refuses('seal', await sealWith(e.w, new cheat.Contract(witnesses), e.ms[0])), 'refused');
+  // Deadlines that fit together but lie further ahead than any start could have set: sealing would never close.
+  const far = SEAL_BY + 1_000_000n;
+  const f = await world(setup + `\n  phase = Phase.sealing; sealBy = ${far}; proveBy = ${far + PROVING};\n`);
+  assert.ok(await refused(() => sealWith(f.w, real(), f.ms[0]), /later than any start could have set/));
+  assert.equal(await ck.refuses('seal', await sealWith(f.w, new cheat.Contract(witnesses), f.ms[0])), 'refused');
+  // The edge: the latest deadlines a start landed at T0 could set seal; one second later is refused.
+  const edge = await world(setup + `\n  phase = Phase.sealing; sealBy = ${SEAL_BY}; proveBy = ${PROVE_BY};\n`);
+  assert.equal(edge.w.land(await sealWith(edge.w, real(), edge.ms[0])), true, 'sealBy = T0 + clockSlack + sealSecs: as a start at T0 would set it');
+  const late = await world(setup + `\n  phase = Phase.sealing; sealBy = ${SEAL_BY + 1n}; proveBy = ${PROVE_BY + 1n};\n`);
+  assert.ok(await refused(() => sealWith(late.w, real(), late.ms[0]), /later than any start could have set/), 'one second past it');
+  // outcome: a planted round with deadlines no start could have set reads as not started, so nothing waiting on "not started" is held by it.
+  assert.equal((await f.w.buildWith(real(), NOBODY, 'outcome')).result.started, false, 'deadlines too far ahead');
+  assert.equal((await edge.w.buildWith(real(), NOBODY, 'outcome')).result.started, true, 'the edge reads as started');
+  const unfit = await world(setup + `\n  phase = Phase.sealing; sealBy = ${SEAL_BY}; proveBy = ${PROVE_BY + 1n};\n`);
+  assert.equal((await unfit.w.buildWith(real(), NOBODY, 'outcome')).result.started, false, 'deadlines that do not fit together');
+  assert.equal((await late.w.buildWith(real(), NOBODY, 'outcome')).result.started, false, 'one second later than any start could set');
+  const low = await world(setup + `\n  phase = Phase.sealing; sealBy = 100; proveBy = ${100n + PROVING};\n`);
+  assert.equal((await low.w.buildWith(real(), NOBODY, 'outcome')).result.started, false, 'a sealBy below the windows themselves');
+  const waiting = await world(setup + `\n  sealBy = ${SEAL_BY}; proveBy = ${PROVE_BY};\n`);   // still "waiting", with deadlines that fit
+  assert.equal((await waiting.w.buildWith(real(), NOBODY, 'outcome')).result.started, false, 'a round still waiting reads as not started, whatever its deadlines say (review 6, H2)');
 });
 
+// covers SCP-11·173e8b
 test('what no circuit can stop: a starting state that already says "done, met". Only the missing proof transaction shows it', { timeout: 120_000 }, async () => {
   const first = '  holders.insert(0, disclose(members[0]));';
   const planted = (await compileChanged(SOURCE, first, '  phase = Phase.done; result = Result.met;\n' + first)).module;
@@ -423,18 +478,69 @@ test('what no circuit can stop: a starting state that already says "done, met". 
   assert.ok(await refused(() => w.buildWith(real, org, 'start', w.now), /already started/));
   assert.ok(await refused(() => w.buildWith(real, { sk: aud.sk }, 'proveMet'), /nothing to prove/));
   assert.ok(await refused(() => w.buildWith(real, NOBODY, 'finish'), /nothing to finish/));
+  const v = (await w.buildWith(real, NOBODY, 'outcome')).result;
+  assert.equal(v.result, Result.met, 'and outcome passes it on: a contract that reads this verdict is paid out by a planted one');
+});
+
+// ---------- outcome: the verdict other contracts read ----------
+
+// covers SCP-11·173e8b
+test('outcome: "none" until the round is done, then the result, always with the goal it was about and whether the round has started', async () => {
+  const look = async (w) => (await w.call(NOBODY, 'outcome')).result;
+  const a = await round();
+  assert.deepEqual(await look(a.w), { result: Result.none, goal: GOAL, started: false }, 'deployed');
+  await a.w.call(a.org, 'start', a.w.now);
+  for (const m of a.ms.slice(0, 3)) await seal(a.w, m);
+  assert.deepEqual(await look(a.w), { result: Result.none, goal: GOAL, started: true }, 'sealing');
+  await seal(a.w, a.ms[3]);
+  await a.w.call(auditor(a.aud, a.ms), 'proveMet');
+  assert.deepEqual(await look(a.w), { result: Result.met, goal: GOAL, started: true }, 'met');
+  const b = await sealed({ amounts: [1, 2, 3, 4] });
+  await b.w.call(auditor(b.aud, b.ms), 'proveNotMet');
+  assert.deepEqual(await look(b.w), { result: Result.notMet, goal: GOAL, started: true }, 'not met');
+  const c = await sealed({ goal: 2000n });
+  c.w.wait(SLACK + SEALING + PROVING);
+  await c.w.call(NOBODY, 'finish');
+  assert.deepEqual(await look(c.w), { result: Result.unproven, goal: 2000n, started: true }, 'unproven, and the goal is this deployment\'s');
+  assert.equal(a.w.state().result, Result.met, 'reading changes nothing');
+});
+
+// covers SCP-10·5380c6, SCP-11·173e8b
+test('outcome gives no verdict from a starting state that could not be real: a result with no round, "done" with no result, bounds out of range', { timeout: 120_000 }, async () => {
+  const real = new mod.Contract(witnesses);
+  const first = '  holders.insert(0, disclose(members[0]));';
+  const setup = '  checkSetup(disclose(organiserId), disclose(auditorId), disclose(members), disclose(target), disclose(cap), disclose(sealing), disclose(proving), disclose(slack));';
+  const cases = [
+    [first, `  result = Result.met;\n${first}`, GOAL, /don't agree/],
+    [first, `  phase = Phase.done;\n${first}`, GOAL, /don't agree/],
+    [setup, '', 500n, /goal must be/],
+  ];
+  for (const [from, to, goal, why] of cases) {
+    const planted = (await compileChanged(SOURCE, from, to)).module;
+    const w = await makeWorld({ build: planted, witnesses, args: [P.keyId(bytes32()), P.keyId(bytes32()), [1, 2, 3, 4].map(() => P.keyId(bytes32())), goal, CAP, SEALING, PROVING, SLACK] });
+    assert.ok(await refused(() => w.buildWith(real, NOBODY, 'outcome'), why), String(why));
+    assert.equal(await ck.refuses('outcome', await cheatOn(w, NOBODY, 'outcome')), 'refused', `the checker too: ${why}`);
+  }
 });
 
 // ---------- the same block, and late landings ----------
 
-test('same block: four seals built against the same state all land, in any order', async () => {
+// covers SCP-01·1999ee
+test('same block: four seals built against the same state never conflict in what they read, but only the first fits the budget it declared; the others are rebuilt', async () => {
   const { w, org, ms } = await round();
   await w.call(org, 'start', w.now);
   const built = await Promise.all(ms.map((m) => w.build(m, 'seal', m.slot, sealOf(w, m))));
-  for (const i of [2, 0, 3, 1]) assert.equal(w.land(built[i]), true, `seal ${i}`);
+  assert.equal(w.land(built[2]), true, 'the first to land applies');
+  // Each later one now writes into a state the first changed (a slot filled, the count up by one), which costs more than the
+  // ledger's 20% margin on what it measured when built. The chain refuses it for that, not for anything it read.
+  for (const i of [0, 3, 1]) { assert.equal(w.land(built[i]), false, `seal ${i}`); assert.match(w.lastLandError, /gas budget/); }
+  assert.equal(w.land(await w.build(ms[0], 'seal', 0n, sealOf(w, ms[0]))), true, 'rebuilt on the state now, it lands');
+  // With the budget taken out of it, the other two still apply: nothing they read was changed. That is what the Counter buys.
+  for (const i of [3, 1]) assert.equal(w.land(built[i], { wide: true }), true, `seal ${i}, reads only`);
   assert.equal(w.state().sealedCount, 4n);
 });
 
+// covers SCP-01·1999ee, SCP-08·038539
 test('a seal built in time but landing after sealing closed does not land; nor does a proof landing after its window', async () => {
   const { w, aud, ms } = await sealed({}, [0, 1, 2]);
   w.wait(SLACK + SEALING - 1n);
@@ -448,6 +554,7 @@ test('a seal built in time but landing after sealing closed does not land; nor d
   assert.equal(w.state().result, Result.none);
 });
 
+// covers SCP-01·1999ee
 test('two endings built at once: one lands, the other is stale', async () => {
   const { w, aud, ms } = await sealed();
   const a = await w.build(auditor(aud, ms), 'proveMet'), b = await w.build(auditor(aud, ms, { have: [0, 1, 2] }), 'proveMet');
@@ -457,6 +564,7 @@ test('two endings built at once: one lands, the other is stale', async () => {
 
 // ---------- privacy and the plain-JavaScript mirror ----------
 
+// covers SCP-09·81c5fe
 test('an amount stays private: a seal and a proof show the chain no nonce, and the ledger holds no amount', async () => {
   const { w, org, aud, ms } = await round();
   await w.call(org, 'start', w.now);
@@ -475,13 +583,50 @@ test('an amount stays private: a seal and a proof show the chain no nonce, and t
   for (const m of ms) assert.equal(hasBytes(scan([...L.commits, ...L.holders, L.goal, L.maxEach, L.result]), m.opening.nonce), false);
 });
 
+// covers SCP-09·81c5fe
+test('the amounts change nothing the chain sees but the seals themselves: two rounds with the same keys, nonces and address and different amounts', async () => {
+  const org = { sk: bytes32() }, aud = { sk: bytes32() }, sks = [0, 1, 2, 3].map(() => bytes32());
+  const address = sampleContractAddress();
+  const self = new Uint8Array(Buffer.from(address, 'hex'));
+  // A seal's stored size, and so the declared compute time, depends on how many zero bytes it ends in (a public fact about
+  // the seal, not about the amount). Draw nonces until no seal in either round ends in one, so the budgets can be compared.
+  const pairs = [[[700, 500, 400, 300], [1000, 0, 999, 1]], [[300, 300, 300, 300], [0, 1, 499, 999]]];
+  let nonces;
+  do nonces = [0, 1, 2, 3].map(() => bytes32());
+  while (pairs.flat(2).length && pairs.some((pair) => pair.some((amounts) => amounts.some((a, i) => P.commitOf({ nonce: nonces[i], amount: BigInt(a) }, BigInt(i), self).at(-1) === 0))));
+  const run = async (amounts) => {
+    const w = await makeWorld({ build: mod, witnesses, address, args: [P.keyId(org.sk), P.keyId(aud.sk), sks.map((k) => P.keyId(k)), GOAL, CAP, SEALING, PROVING, SLACK] });
+    await w.call(org, 'start', w.now);
+    const ms = amounts.map((a, i) => ({ sk: sks[i], slot: BigInt(i), opening: { nonce: nonces[i], amount: BigInt(a) } }));
+    const seals = [];
+    for (const m of ms) seals.push(await w.call(m, 'seal', m.slot, sealOf(w, m)));
+    return { w, ms, seals, commits: ms.map((m) => sealOf(w, m)), a: { sk: aud.sk, openings: ms.map((m) => m.opening), uses: [true, true, true, true] } };
+  };
+  // A seal that ends in zero bytes shows up without them (the runtime's encoding drops them; see hasBytes), so mask the hex
+  // with its trailing zero bytes taken off.
+  const trimmed = (c) => { let n = c.length; while (n > 0 && c[n - 1] === 0) n--; return hex(c.subarray(0, n)); };
+  const masked = (text, commits) => commits.reduce((t, c) => t.split(trimmed(c)).join('<seal>'), text);
+  const ledgerOf = (w) => { const L = w.state(); return scan([L.phase, L.result, L.sealBy, L.proveBy, L.sealedCount, L.goal, L.maxEach, [...L.holders]]); };
+  for (const [[x, y], proof] of pairs.map((pair, i) => [pair, i === 0 ? 'proveMet' : 'proveNotMet'])) {
+    const A = await run(x), B = await run(y);
+    for (let i = 0; i < 4; i++) assert.equal(masked(publicPart(A.seals[i]), A.commits), masked(publicPart(B.seals[i]), B.commits), `seal ${i}`);
+    const pa = await A.w.call(A.a, proof), pb = await B.w.call(B.a, proof);
+    assert.equal(masked(publicPart(pa), A.commits), masked(publicPart(pb), B.commits), proof);
+    assert.equal(ledgerOf(A.w), ledgerOf(B.w), `the ledger after ${proof}, seals aside`);
+    assert.deepEqual(pa.gas, pb.gas, `${proof}: the budget it declares is the same too`);
+    assert.notEqual(privatePart(pa), privatePart(pb), 'the private parts differ, so the comparison means something');
+  }
+});
+
+// covers SCP-09·81c5fe
 test('which slots a "met" proof used is private: proofs over different slots look the same to the chain', async () => {
   const { w, aud, ms } = await sealed({ amounts: [700, 500, 400, 600] });
   const all = await w.build(auditor(aud, ms), 'proveMet');
   const firstThree = await w.build(auditor(aud, ms, { have: [0, 1, 2] }), 'proveMet');       // 1600
   const lastThree = await w.build(auditor(aud, ms, { have: [1, 2, 3] }), 'proveMet');        // 1500
-  assert.equal(publicPart(firstThree), publicPart(all));
-  assert.equal(publicPart(lastThree), publicPart(all));
+  const noSlot1 = await w.build(auditor(aud, ms, { have: [0, 2, 3] }), 'proveMet');          // 1700
+  const noSlot2 = await w.build(auditor(aud, ms, { have: [0, 1, 3] }), 'proveMet');          // 1800
+  for (const p of [firstThree, lastThree, noSlot1, noSlot2]) assert.equal(publicPart(p), publicPart(all));
   assert.notEqual(privatePart(firstThree), privatePart(lastThree), 'the private parts differ, so the comparison means something');
 });
 
@@ -500,6 +645,7 @@ test('plain JavaScript matches the circuits, bit for bit', async () => {
 
 // ---------- level 2: a cheat's own client code, through the circuit checker ----------
 
+// covers SCP-02·74e967
 test('checker: first, honest transactions pass, through the cheat\'s code too, so the refusals below mean something', async () => {
   const { w, org, aud, ms } = await round();
   await ck.passes('start', await cheatOn(w, org, 'start', w.now));
@@ -512,6 +658,7 @@ test('checker: first, honest transactions pass, through the cheat\'s code too, s
   await ck.passes('proveNotMet', await cheatOn(n.w, auditor(n.aud, n.ms), 'proveNotMet'));
 });
 
+// covers SCP-07·86c5a7, SCP-02·74e967
 test('checker: "met" is refused when the sealed amounts do not reach the goal, however the auditor fills in the openings', async () => {
   const { w, aud, ms } = await sealed({ amounts: [700, 500, 200, 0] });               // 1400
   const honest = auditor(aud, ms);
@@ -522,6 +669,7 @@ test('checker: "met" is refused when the sealed amounts do not reach the goal, h
   assert.equal(await ck.refuses('proveMet', await cheatOn(w, invented, 'proveMet')), 'refused');
 });
 
+// covers SCP-07·86c5a7, SCP-02·74e967
 test('checker: "not met" is refused when the total reaches the goal, with a slot left out or an amount made smaller', async () => {
   const { w, aud, ms } = await sealed();                                               // 1900
   assert.equal(await ck.refuses('proveNotMet', await cheatOn(w, auditor(aud, ms), 'proveNotMet')), 'refused');
@@ -531,6 +679,7 @@ test('checker: "not met" is refused when the total reaches the goal, with a slot
   assert.equal(await ck.refuses('proveNotMet', await cheatOn(w, shrunk, 'proveNotMet')), 'refused');
 });
 
+// covers SCP-07·86c5a7, SCP-08·038539
 test('checker: proving without the auditor\'s key, before sealing has closed, or after the window: all refused', async () => {
   const { w, aud, ms } = await sealed({}, [0, 1, 2]);
   assert.equal(await ck.refuses('proveMet', await cheatOn(w, auditor(aud, ms, { have: [0, 1, 2] }), 'proveMet')), 'refused', 'members can still seal');
@@ -542,6 +691,7 @@ test('checker: proving without the auditor\'s key, before sealing has closed, or
   await ck.passes('finish', await cheatOn(w, NOBODY, 'finish'));
 });
 
+// covers SCP-07·86c5a7
 test('checker: a seal over the cap, by another member, or of another opening: all refused', async () => {
   const { w, org, ms } = await round({ amounts: [700, 500, 1001, 300] });
   await w.call(org, 'start', w.now);
@@ -553,6 +703,7 @@ test('checker: a seal over the cap, by another member, or of another opening: al
   assert.equal(await ck.refuses('start', await cheatOn(w, { sk: bytes32() }, 'start', w.now)), 'refused', 'not the organiser');
 });
 
+// covers SCP-02·74e967
 test('every circuit took the check on a real path', async () => {
   const runs = [];
   const run = async (w, who, c, ...x) => { const r = await w.call(who, c, ...x); runs.push([c, r]); };
@@ -565,6 +716,8 @@ test('every circuit took the check on a real path', async () => {
   const c = await sealed();
   c.w.wait(SLACK + SEALING + PROVING);
   await run(c.w, NOBODY, 'finish');
+  for (const x of [a, b, c]) await run(x.w, NOBODY, 'outcome');
+  await run((await round()).w, NOBODY, 'outcome');
   for (const [c2, r] of runs) await ck.passes(c2, r);
   assert.deepEqual([...new Set(runs.map(([c2]) => c2))].sort(), Object.keys(new mod.Contract(witnesses).impureCircuits).sort(), 'every exported circuit ran');
 });
@@ -583,6 +736,7 @@ const CHANGED = {
 };
 // 'refused': the checker said no. 'crashed': the changed circuit's transaction doesn't have the real circuit's shape, and the checker stopped on it.
 const EXPECT_HOW = { 'met without reaching the goal': 'refused', 'an opening is not checked against its seal': 'refused', 'not met counts nothing': 'refused', 'no cap on an amount': 'refused' };
+// covers SCP-02·74e967
 test('changed circuit, control: a changed build still passes the real checker where it changed nothing', { skip: SWEEP && 'compiles', timeout: 120_000 }, async () => {
   const evil = (await compileChanged(SOURCE, ...CHANGED['met without reaching the goal'])).module;
   const { w, org, ms } = await round();
@@ -592,6 +746,7 @@ test('changed circuit, control: a changed build still passes the real checker wh
   await ck.passes('seal', await on(ms[0], 'seal', 0n, sealOf(w, ms[0])));
 });
 for (const [name, [from, to]] of Object.entries(CHANGED)) {
+  // covers SCP-07·86c5a7
   test(`changed circuit: ${name}`, { skip: SWEEP && 'the sweep runs the other levels against each mutant', timeout: 120_000 }, async () => {
     const evil = (await compileChanged(SOURCE, from, to)).module;
     let how;

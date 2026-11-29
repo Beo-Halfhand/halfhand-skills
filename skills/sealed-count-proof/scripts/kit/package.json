@@ -7,6 +7,7 @@
   "scripts": {
     "compile:example": "compact compile +0.36.1 --skip-zk example/tally.compact example/managed/tally && compact compile +0.36.1 --skip-zk example/goal.compact example/managed/goal",
     "test": "node --test example/*.test.mjs",
+    "test:held-out": "node --test ../../held-out/*.test.mjs",
     "sweep:tally": "node mutants.mjs example/tally.compact example/tally-mutations.json example/tally.test.mjs",
     "sweep:goal": "node mutants.mjs example/goal.compact example/goal-mutations.json example/goal.test.mjs",
     "sweep:example": "npm run -s sweep:tally && npm run -s sweep:goal"

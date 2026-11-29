@@ -16,6 +16,8 @@
 //   proveMet     the auditor's key, after sealing has closed: openings for the slots it uses
 //   proveNotMet  the auditor's key, after sealing has closed: openings for every sealed slot
 //   finish       anyone, after the proving window: unproven
+//   outcome      anyone, any time, and other contracts: the result so far (none until the round is done), the goal, and
+//                whether the round has started
 //
 // The goal, the cap, the members, the auditor and the window lengths are fixed at deployment, before anyone seals. A goal that
 // could be set or changed afterwards would let its setter search for the total, one yes or no at a time.
@@ -34,6 +36,9 @@ import CompactStandardLibrary;
 export enum Phase { waiting, sealing, done }
 export enum Result { none, met, notMet, unproven }
 export struct Opening { nonce: Bytes<32>; amount: Uint<64>; }
+// What another contract reads (a ledger 9 cross-contract call to `outcome`): the result, the goal it was about, and whether
+// the round has started (a round that has started always ends with a result, unproven at worst).
+export struct Verdict { result: Result; goal: Uint<64>; started: Boolean; }
 
 export sealed ledger organiser: Bytes<32>;    // H(the organiser's key)
 export sealed ledger auditor: Bytes<32>;      // H(the auditor's key)
@@ -114,10 +119,14 @@ circuit setupChecked(): [] {
   assert(holders.member(0) && holders.member(1) && holders.member(2) && holders.member(3), "a slot has no member");
   checkSetup(organiser, auditor, [holders.lookup(0), holders.lookup(1), holders.lookup(2), holders.lookup(3)], goal, maxEach, sealSecs, proveSecs, clockSlack);
 }
-// The same, for a round that says it is under way: its two deadlines must be the ones `start` would have set together.
+// The same, for a round that says it is under way: its two deadlines must be the ones `start` would have set together, no
+// later than a `start` already landed could have set them, and no result may be on the ledger yet.
 circuit roundChecked(): [] {
   setupChecked();
   assert(proveBy == sealBy + proveSecs, "the deadlines on the ledger don't fit together");
+  // start sets sealBy = its declared now + clockSlack + sealSecs, and a declared now is never ahead of block time.
+  assert(sealBy >= sealSecs + clockSlack && blockTimeGte((sealBy - sealSecs - clockSlack) as Uint<64>), "the deadlines on the ledger are later than any start could have set");
+  assert(result == Result.none, "a round under way already has a result on the ledger");
 }
 
 export circuit start(now: Uint<64>): [] {
@@ -213,10 +222,26 @@ export circuit proveNotMet(): [] {
   result = Result.notMet;
 }
 
-// Anyone, once the proving window has closed with no proof. Silence is "unproven", never "met" and never "not met".
+// Anyone, once the proving window has closed with no proof. Silence is "unproven", never "met" and never "not met". A
+// deployment out of bounds gets no result at all, this one included.
 export circuit finish(): [] {
   assert(phase == Phase.sealing, "nothing to finish");
+  setupChecked();
   assert(blockTimeGte(proveBy), "the auditor can still prove");
   phase = Phase.done;
   result = Result.unproven;
+}
+
+// For another contract to read: capped-cage's match example pays out on it. A circuit another contract calls may not call a
+// witness, and this one reads only public ledger fields, so it tells the caller nothing the chain doesn't already show. It
+// still checks the deployment's bounds and that the phase and the result agree, so a starting state planted with a result
+// and no round behind it, or with bounds no deployment could have, gives no verdict at all.
+// `started` is true for a round that is done, or under way with deadlines a real start could have set (the same checks
+// roundChecked makes). Such a round always ends with a result anyone can post, unproven at worst. A planted round whose
+// deadlines could hold it open for ever reads as not started, so a contract that waits on "not started" isn't held by it.
+export circuit outcome(): Verdict {
+  setupChecked();
+  assert((phase == Phase.done) == (result != Result.none), "the phase and the result on the ledger don't agree");
+  const fits = proveBy == sealBy + proveSecs && sealBy >= sealSecs + clockSlack && blockTimeGte((sealBy >= sealSecs + clockSlack ? sealBy - sealSecs - clockSlack : 0) as Uint<64>);
+  return Verdict { result: result, goal: goal, started: phase == Phase.done || (phase == Phase.sealing && fits) };
 }

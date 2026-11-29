@@ -13,13 +13,13 @@ The worked example is the dice proof in [hall-cage](https://github.com/Beo-Halfh
 |---|---|
 | The pattern, piece by piece, each with the lines in the dice proof that do it | [references/pattern.md](references/pattern.md) |
 | Testing it: the three levels of "refused", the privacy scan, the plain-JavaScript mirror, stale builds, the mutant sweep | [references/tests.md](references/tests.md) |
-| A small generic contract (`tally`) and a test kit for **your** contract, on Compact 0.36.1: 73 tests and two mutant sweeps that pass | [`scripts/kit/`](scripts/kit/), [references/kit.md](references/kit.md) |
+| A small generic contract (`tally`) and a test kit for **your** contract, on Compact 0.36.1: 77 tests and two mutant sweeps that pass | [`scripts/kit/`](scripts/kit/), [references/kit.md](references/kit.md) |
 | A second kind of proof: did a group's sealed amounts reach a goal? One yes or no goes public, the amounts never do, and a named auditor makes the proof. Example contract `goal`, with its tests and sweep | [references/goal.md](references/goal.md), [`scripts/kit/example/goal.compact`](scripts/kit/example/goal.compact) |
 | What the proof does **not** settle: what stays trusted | [references/limits.md](references/limits.md) |
 | A map of the dice proof's files at the pin, and the words used in them | [references/hall-cage.md](references/hall-cage.md) |
 | Running hall-cage's dice tests (no chain, no keys) | [`scripts/run-dice-tests.mjs`](scripts/run-dice-tests.mjs) |
 
-**Not covered:** deploying, wallets and fees (see the [dust-wallet](https://github.com/Beo-Halfhand/halfhand-skills/tree/main/skills/dust-wallet) skill), the money side (see [capped-cage](https://github.com/Beo-Halfhand/halfhand-skills/tree/main/skills/capped-cage)), proving servers, mainnet. The dice proof is a **Preprod prototype on test NIGHT, not audited**. Use it as a pattern to reason with.
+**Not covered:** deploying, wallets and fees (see the [dust-wallet](https://github.com/Beo-Halfhand/halfhand-skills/tree/main/skills/dust-wallet) skill), the money side (see [capped-cage](https://github.com/Beo-Halfhand/halfhand-skills/tree/main/skills/capped-cage), whose `match` example pays out on the goal example's verdict), proving servers, mainnet. The dice proof is a **Preprod prototype on test NIGHT, not audited**. Use it as a pattern to reason with.
 
 ## When to use
 
@@ -81,7 +81,8 @@ Prove the claimed count equals the computed one, rather than computing a count a
 
 ### 5. Add on chain, with no one's word
 
-- Keep running totals in **`Counter`s**. An increment reads nothing, so answers that land in the same block don't make each other stale. With a plain number, `total = total + n` reads the total, and only the first of three same-block answers lands (the kit's `why Counters` test shows `true false false`).
+- Keep running totals in **`Counter`s**. An increment reads nothing, so answers that land in the same block don't make each other stale. With a plain number, `total = total + n` reads the total, and only the first of three same-block answers lands (the kit's `why Counters` test shows `true false false`, and still `false false` with the budget taken out).
+- **Expect rebuilds anyway.** Each call's budget is fixed when it is built (its cost then, plus the ledger's 20% margin), and in a small state the first answer's writes can push the others past it. In the kit's examples only the first of several same-block answers or seals fits; the others are refused for their budget, rebuilt, and land. A client should rebuild and resend a call refused for its budget ([kit.md](references/kit.md#notes)).
 - **`finish` takes no argument.** The result is what was proven, not what the caller says.
 - Settle early when the proven counts already decide it: the dice proof's `finish` holds the bid when `known >= bid` and fails it when even five of a kind from every silent cup couldn't reach it (`known + pending * 5 < bid`).
 
@@ -98,7 +99,7 @@ Copy [`scripts/kit/`](scripts/kit/) and follow [references/kit.md](references/ki
 
 1. **The contract's own code refuses** (`await refused(() => w.build(...), /the assert's message/)`; circuits are async with this runtime, and the kit ends the run with an error if a `refused` is not awaited). Necessary, and proves nothing about a cheat. Rules that read a map entry which isn't there stay at this level: even the cheat build throws at the lookup, so there is no transaction to check.
 2. **A cheat's client**: the compiled JavaScript with every assert removed builds the bad transaction anyway, and the **circuit checker** over the real circuit's ZKIR must refuse it. Start with a control: the honest transaction passes through the cheat's code.
-3. **A changed circuit**: a changed source, really compiled, builds it; the checker over the **real** circuit must refuse it. Include a control: the changed build still passes the real checker on a circuit it didn't change. The checker has two ways of not accepting, a no (`'refused'`) and stopping dead on a transaction that doesn't fit the circuit at all (`'crashed'`); the kit tells you which, and a crash shows less than a no.
+3. **A changed circuit**: a changed source, really compiled (`compileChanged`), builds it; the checker over the **real** circuit must refuse it. Include a control: the changed build still passes the real checker on a circuit it didn't change. The checker has two ways of not accepting, a no (`'refused'`) and stopping dead on a transaction that doesn't fit the circuit at all (`'crashed'`); the kit tells you which, and a crash shows less than a no.
 
 Plus: a **privacy scan** (the secret is absent from the public part of what was built, and present in the private part, so the scan works), a **plain-JavaScript mirror** matched bit for bit, **stale builds** (built in time, landed late), and the **mutant sweep** (`mutants.mjs`): delete or change one rule at a time and require a test to fail. A surviving mutant is a hole in the tests, or a change that can't matter, and it must say which (`"equivalent": "<why>"`).
 
@@ -123,7 +124,7 @@ It ends with `PASS: ...` and exit 0, or `FAILED: ...` with the reason. A skipped
 - **Link the pinned commit, not `main`.** Line numbers and test names are for `e5ce2d1`.
 - **Never ship a seal without a random nonce or seed**, and never let the operator choose a party's seed. Generate it on the party's own device.
 - **Don't claim a refusal you only tested at level 1.** Say which level each test reaches, and for level 3 whether the checker refused or crashed.
-- **Check Compact facts by compiling and running them**, on the compiler you use. What this skill says about the compiler and the runtime was checked that way for 0.36.1 and 0.21.0; both change between versions.
+- **Check Compact facts by compiling and running them**, on the compiler you use. What this skill says about the compiler and the runtime was checked that way for 0.36.1 and 0.21.0; both change between versions. For what the Midnight docs say, ask the Kapa MCP server (`https://midnight.mcp.kapa.ai`); for whether Compact code does what you think, Midnight Expert's `/midnight-verify:verify` compiles and runs it.
 - **Don't publish secrets in tests or logs**: the kit's privacy scan prints nothing it finds.
 
 ## What to report
@@ -140,7 +141,7 @@ It ends with `PASS: ...` and exit 0, or `FAILED: ...` with the reason. A skipped
    | A wrong count or other values are refused | | | |
    | Only the count goes public (privacy scan) | | | |
    | The total is added on chain, `finish` takes no claim | | | |
-   | Same-block answers all land | | | |
+   | Same-block answers never conflict in what they read (and how many fit their budget) | | | |
    | Windows fixed and bounded; silence decided per seat | | | |
    | Phase changes authorised, and once | | | |
    | What one party's count reveals (all of their value, if they hold one) | | | |
