@@ -1,5 +1,19 @@
 # Changelog: pig-chase-starter
 
+
+## 0.3.0 (2026-11-29, not released yet)
+
+**Credit: fōmz's notes on the race's API (2026-11-28), and the outside reviews listed at the end of this entry.**
+
+- The pig comes from the City's own spectator socket first (about half a second old), with the race's feed as the fallback when the socket is quiet, closed or refused. The race feed still gives the schedule, read about once a minute, as fōmz asks. `log.jsonl` says where each reading came from (`feed_source`, and `source` on every `tick`). New settings `citySocket` and `pigName` (default `guinea-pig`).
+- Watch only: `--watch [--minutes N] [--record FILE]` reads the pig and never runs the City's helper.
+- A dry run that loops: `--dry-run --minutes N` reads and decides every tick and logs `would`; a plain `--dry-run` is still one look.
+- Replay as a command: `replay FILE` runs this file's own `decide()` over a race evidence file (`/api/races/race-<id>`) or an own recording, offline, and scores it.
+- `results` prints the race's published standings (`presentation.lines`, the official result). `next` prints the race's `kind` and `status`. An absent or null `kind` means official (fōmz, 2026-11-28).
+- The loop, the socket, replay and the space checks moved into city-driver-starter's `race-kit.mjs`, shared with pup-patrol-starter. Needs city-driver-starter **0.3.x** (`driver.mjs` and `race-kit.mjs`).
+- In the self-test every address must be 127.0.0.1, and a test feed without `CITY_SOCKET_URL` never opens the real City socket.
+- Docs: the-race.md follows the API as it is on 2026-11-29 (history, evidence files, 7 races kept per kind); limits.md has replay numbers over 9 recorded races; a plain README.
+
 ## 0.2.3
 
 **Credit: an outside audit of the starters (2026-11-20), and the fourth outside review of the 0.9.0 release.** Each fix has a selftest check that fails on 0.2.2. The strategy is unchanged.

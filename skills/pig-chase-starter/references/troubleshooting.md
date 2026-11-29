@@ -5,13 +5,19 @@ Start with `tail -20 log.jsonl` (lines from this runner have `"runner":"chase"`)
 | Exit code | Means |
 |---|---|
 | 0 | ended normally (time was up, Ctrl-C, SIGTERM) and control was handed back |
-| 1 | could not connect; **control was lost** (`control_lost`); the chase **crashed** (`crashed`); a reconnect's answer **could not be read** (`reconnect_unclear`); or the final disconnect **failed** (`disconnect_failed`); or `check` found a problem; or `next` could not read the feed; or `--dry-run` could not read the feed or the City, or the feed was stale (it says which) |
+| 1 | could not connect; `replay` found no readings inside the race; **control was lost** (`control_lost`); the chase **crashed** (`crashed`); a reconnect's answer **could not be read** (`reconnect_unclear`); or the final disconnect **failed** (`disconnect_failed`); or `check` found a problem; or `next` could not read the feed; or `--dry-run` could not read the feed or the City, or the feed was stale (it says which) |
 | 3 | the City's skill updated itself (`skill_updated`): the chase handed control back and stopped. Re-read the City's SKILL.md, then start it again |
 | 2 | bad usage, config or `--minutes`, or **city-driver-starter is missing or the wrong version**. It says which, before connecting to anything |
 
 | What you see | Why | What to do |
 |---|---|---|
-| "city-driver-starter is not installed" or "is city-driver-starter X; this runner needs 0.2.x" | The pinned dependency is missing or the wrong version | Install 0.2.x: `git clone --depth 1 --branch v0.9.0 https://github.com/Beo-Halfhand/halfhand-skills`, copy `skills/city-driver-starter/scripts/driver.mjs` (and `pause.mjs`) next to `chase.mjs`, or set `CITY_DRIVER_FILE`. `node chase.mjs --version` shows what it found |
+| "city-driver-starter is not installed", "found driver.mjs but not race-kit.mjs", or "is city-driver-starter X; this runner needs 0.3.x" | The pinned dependency is missing or the wrong version | Install 0.3.x: `git clone --depth 1 https://github.com/Beo-Halfhand/halfhand-skills`, copy `skills/city-driver-starter/scripts/driver.mjs`, `race-kit.mjs` (and `pause.mjs`) next to `chase.mjs`, or set `CITY_RACE_KIT_FILE`. `node chase.mjs --version` shows what it found |
+| `feed_source` with `"source":"race-feed"` and a `why` | The City's socket was quiet, closed, refused, or off, so the pig came from the race's feed (several seconds older) | Nothing, if it is now and then. If it is every tick: check your network; `check` shows the socket row. `citySocket: null` turns the socket off on purpose |
+| `read_failed` with "no "guinea-pig" ... among the City's characters" | The City has no character by the name in `pigName` | The pig may be away or renamed: the race feed is used meanwhile. Look at the race page; set `pigName` if the City renamed it |
+| `rate_limited` | The City answered "429 Too Many Requests" to a read | The runner waits at least a minute. Raise `tickSeconds` if it keeps happening |
+| `--watch` prints nothing for a while | The first socket snapshot is several MB | Wait a few seconds. It needs no `skillDir` and never runs the City's helper |
+| `replay` says "holds no pig readings" | The file is not an evidence file (`/api/races/race-<id>`) or a `--watch --record` file | `results` prints the evidence addresses; the race keeps only its last 7 of each kind |
+| "test mode: refusing to reach ..." | `CITY_STARTER_TEST=1` is set in your shell (the self-test sets it) | Unset it for real runs |
 | `control_lost`, exit 1 | Another controller has your agent (or a reconnect after your lease expired was refused) | Find it and stop it. The chase does not reconnect on purpose: that could fight it |
 | `reconnect_unclear`, exit 1 | The reconnect after your lease ran out timed out or printed junk, so the chase can't tell whether it took control, and stops | If the next line is `disconnected`, the agent is free. If it is `disconnect_failed`, check the City before you connect by hand |
 | `lease_lost`, then `connected` | Your own lease expired (seen on a move, or on a read: `"on":"context"`); one reconnect is normal | Nothing |
@@ -32,4 +38,4 @@ Start with `tail -20 log.jsonl` (lines from this runner have `"runner":"chase"`)
 
 ## The other lines this runner writes
 
-`start` (version, driver version, minutes) · `tick` (the pig's tile, yours, the gap) · `would` (a dry run: what it would send) · `act` (a move and the City's own outcome) · `config_ok` (a bad config is good again) · `stop` (the end, with `why` if it was a signal or lost control). `connected`, `disconnected`, `paused`, `released`, `resumed` and `connect_failed` are the driver's lines: see its log-format.md.
+`start` (version, driver and kit versions, `mode`: `live`, `dry` or `watch`, minutes, whether the socket is on) · `feed_source` (where the pig reading came from changed, and why) · `tick` (the pig's tile, yours, the gap, the source) · `watch` (watch only: the pig's tile, the source, its age, your gap if listed) · `would` (a dry run: what it would send) · `act` (a move and the City's own outcome) · `rate_limited` · `config_ok` (a bad config is good again) · `stop` (the end, with `why` if it was a signal or lost control). `skill_version` is the driver's: see its log-format.md. `connected`, `disconnected`, `paused`, `released`, `resumed` and `connect_failed` are the driver's lines: see its log-format.md.

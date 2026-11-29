@@ -508,5 +508,32 @@ check('the troubleshooting guide names every log event the driver writes', (() =
   check('words: a dead model is logged and the loop goes on', down.log.some((e) => e.event === 'journal_failed') && acts(down).length === 1); }
 
 for (const d of TEMPS) fs.rmSync(d, { recursive: true, force: true });
+
+// ---- 0.3.0: checked against the City skill of 2026-11-27; the City saying "too many requests" ----
+{ const { TESTED_SKILL_VERSION, skillVersionLine, isRateLimited } = await import('./driver.mjs');
+  check('0.3.0: the tested City skill version is the one published on 2026-11-29', TESTED_SKILL_VERSION === '2026-11-27T20:32:10Z');
+  let r = await drive({ w: world(), args: ['--dry-run', '--once'] });
+  const sv = r.log.find((e) => e.event === 'skill_version');
+  check('0.3.0: the first good context read logs the City skill version, ours and the newest', sv && sv.installed === TESTED_SKILL_VERSION && sv.testedWith === TESTED_SKILL_VERSION && !sv.note, JSON.stringify(sv));
+  r = await drive({ w: world({ skillInstalled: '2026-11-06T12:11:00Z', skillLatest: '2026-11-27T20:32:10Z' }), args: ['--dry-run', '--once'] });
+  const sv2 = r.log.find((e) => e.event === 'skill_version');
+  check('0.3.0: an older City skill is named, with the update the City offers', sv2 && sv2.updateAvailable === true && /2026-11-06/.test(sv2.note ?? ''), JSON.stringify(sv2));
+  r = await drive({ w: world({ noSkillVersion: true }), args: ['--dry-run', '--once'] });
+  check('0.3.0: a City that does not say its version is fine (no line, no crash)', r.code === 0 && !r.log.some((e) => e.event === 'skill_version') && !r.log.some((e) => e.event === 'crashed'));
+  check('0.3.0: "429 Too Many Requests" reads as rate limited; other errors do not', isRateLimited({ error: '429 Too Many Requests {"error":"rate_limited"}' }) && isRateLimited({ error: 'rate limit reached' }) && !isRateLimited({ error: '500 Internal Server Error' }) && !isRateLimited({ error: 'agent 14290 not found' }));
+  const t0 = Date.now(); r = await drive({ w: world({ rateLimitReads: 1 }), args: ['--dry-run', '--ticks', '2'] });
+  check('0.3.0: a rate-limited read is logged as such and the driver waits instead of asking again at once', r.log.some((e) => e.event === 'rate_limited' && e.waitSeconds >= 60) && r.code === 0, JSON.stringify(r.log.filter((e) => /rate|read_failed/.test(e.event))));
+  check('0.3.0: skillVersionLine on nothing is null', skillVersionLine({}) === null && skillVersionLine(null) === null); }
+// ---- 0.3.0: the race kit ships here (pig-chase-starter and pup-patrol-starter load it) ----
+{ const kit = await import('./race-kit.mjs');
+  check('race kit: it carries this driver', kit.driver.DRIVER_VERSION === DRIVER_VERSION && kit.RACE_KIT_VERSION === DRIVER_VERSION);
+  const p = kit.parseArgs(['--dry-run', '--watch'], { config: 'x.json', usage: 'u' }); check('race kit: --dry-run with --watch is refused', !!p.error);
+  check('race kit: --record without --watch is refused', !!kit.parseArgs(['--record', 'f'], { config: 'x', usage: 'u' }).error);
+  check('race kit: replay takes its file and model settings', (() => { const o = kit.parseArgs(['replay', 'r.json', '--tick', '6', '--feed-age', '2', '--start', '3,4'], { config: 'x', usage: 'u' }).opt; return o.cmd === 'replay' && o.replayFile === 'r.json' && o.replay.tickSeconds === 6 && o.replay.feedAgeSeconds === 2 && o.replay.start.x === 3; })());
+  check('race kit: in test mode a real host is refused', (() => { try { kit.testGuard('https://midnight.city/x'); return false; } catch (e) { return /test mode/.test(e.message); } })());
+  check('race kit: the socket is off when a feed was overridden and CITY_SOCKET_URL was not', kit.socketUrlFor({}, { feedOverridden: true }) === null && kit.socketUrlFor({ citySocket: null }) === null && kit.socketUrlFor({}) === kit.CITY_SOCKET_URL);
+  const grid = { w: 5, h: 5, ok: (x, y) => !(x === 2 && y < 4) };
+  const pth = kit.bfsPath(grid, { x: 0, y: 0 }, { x: 4, y: 0 });
+  check('race kit: replay walks round a wall on the map', Array.isArray(pth) && pth.every((t) => grid.ok(t.x, t.y)) && pth.at(-1).x === 4 && pth.length === 12, JSON.stringify(pth)); }
 console.log(`\nselftest: ${ok} ok, ${failed} failed`);
 process.exitCode = failed ? 1 : 0;

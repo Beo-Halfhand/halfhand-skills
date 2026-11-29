@@ -4,7 +4,7 @@ One JSON object per line, in the driver's folder. Every line has `t` (ISO time) 
 
 | `event` | Other fields | Means |
 |---|---|---|
-| `start` | `dryRun`, `mode` | the driver started |
+| `start` | `dryRun`, `mode` | the driver started. A race runner's `start` also has `kit` (the race kit's version) and `mode` (`live`, `dry` or `watch`) |
 | `connected` / `disconnected` | | control taken / handed back |
 | `connect_failed` | `error` | the helper refused the connect; the driver exits (and says so on the terminal) if it can't connect at start. A refusal that says another controller has the agent also logs `control_lost` |
 | `disconnect_failed` | `while` (`pausing` or `finishing`), `error` | the City's disconnect failed, or did not say `released: true`. While pausing, `RELEASED` says `released: false` and the driver retries; while finishing, the driver exits 1 and tells you |
@@ -18,6 +18,8 @@ One JSON object per line, in the driver's folder. Every line has `t` (ISO time) 
 | `released` | `retried` | a failed handback during a pause worked on a retry; `RELEASED` now says `released: true` |
 | `skill_updated` | `installedVersion` | the City's skill updated itself on `connect`; the driver stops (exit 3) so you can reread it |
 | `read_failed` | `read`, `error`, sometimes `hint` | a read failed; the tick is skipped |
+| `rate_limited` | `read`, `waitSeconds` | the City (or its helper) answered "429 Too Many Requests" or said "rate limit". The driver waits at least a minute (or one tick, if longer) before it reads again |
+| `skill_version` | `installed`, `latest`, `updateAvailable`, `testedWith`, sometimes `note` | once, from the first good `context` read: the City skill you have, the newest the City offers, and the one this starter was checked against. A `note` means they differ: reread [the-city.md](the-city.md) against the City's SKILL.md |
 | `inventory_changed` | `delta` (item → change since the last tick) | **measured** change. This is the only place a gain is recorded |
 | `note` | `note` | something the decision saw: a skipped job and why, hungry with no food, loaded with nothing to sell. Logged when the notes change, not every tick |
 | `wait` | `why` | no action this tick: in the middle of an action, already working, event lock, overburdened, no open job, or an action held after `pending` or `backoff` |
@@ -30,6 +32,9 @@ One JSON object per line, in the driver's folder. Every line has `t` (ISO time) 
 | `config_error` / `config_ok` | `error`, `kept` | a bad edit of `driver.json` (the last good config is still in use) / the file is good again |
 | `journal` / `journal_rejected` / `journal_failed` | `why` or `error` | the optional model line landed / was refused by the check / the model didn't answer |
 | `stop` | `why` (`signal`, `skill`, `control`) | the driver exited |
+| `feed_source` | `source`, sometimes `why` | race runners only: where the race reading came from changed (`city-socket`, `city-snapshot`, `race-feed`), and why the better one was not used. See [race-kit.md](race-kit.md) |
+| `watch` | the subject's tile, `source`, `ageMs`, sometimes `me` and `gap` | race runners only, `--watch`: one reading, nothing decided, nothing sent |
+| `tick` | the subject's tile, `me`, `gap`, `source` | race runners only: one reading and the gap to it |
 
 Quick reads:
 

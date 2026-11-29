@@ -17,3 +17,5 @@ Change one thing at a time, practise on the follow page or run a session, and co
 - Starting a run. The start needs you in range for a time before the dog's first pass. Where, and how early?
 
 Check each change the same way each time: same kind of session, same minutes, and the game's own result.
+
+Try a change in a replay first: download a few run files from the game's Runs tab, and run `tail.mjs replay run.json --lap dog-lap.json` before and after (SKILL.md step 7). A replay doesn't model being seen, so it can tell you about distance and pace, not about getting caught: the game's published judge and a real run tell you that.

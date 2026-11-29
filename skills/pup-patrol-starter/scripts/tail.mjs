@@ -17,13 +17,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-export const VERSION = '0.2.3';
-/** The pinned dependency. `driver` is the major.minor of city-driver-starter this runner needs (any 0.2.x). */
+export const VERSION = '0.3.0';
+/** The pinned dependency: city-driver-starter 0.3.x, for its driver.mjs and race-kit.mjs. */
 export const REQUIRES = {
-  driver: '0.2',
-  driverVersion: '0.2.3',
-  installUrl: 'https://github.com/Beo-Halfhand/halfhand-skills/tree/v0.9.0/skills/city-driver-starter',
-  installCmd: 'git clone --depth 1 --branch v0.9.0 https://github.com/Beo-Halfhand/halfhand-skills',
+  driver: '0.3',
+  driverVersion: '0.3.0',
+  installUrl: 'https://github.com/Beo-Halfhand/halfhand-skills/tree/main/skills/city-driver-starter',
+  installCmd: 'git clone --depth 1 https://github.com/Beo-Halfhand/halfhand-skills',
 };
 const here = path.dirname(fileURLToPath(import.meta.url));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -40,23 +40,26 @@ export const clean = (v, max = 80) => String(v ?? '').replace(/[\u0000-\u001f\u0
 export const MAX_TICKS = 20_000;       // a day of the shortest ticks, and a little over
 export const ACTIONS = new Set(['move-tile']);   // the only thing this runner ever sends
 
-// ---------- the dependency: city-driver-starter, pinned. Missing or wrong version = a clear stop, never a silent pass ----------
-async function loadDriver() {
-  const candidates = [process.env.CITY_DRIVER_FILE, path.join(here, 'driver.mjs'), path.join(here, '..', '..', 'city-driver-starter', 'scripts', 'driver.mjs')].filter(Boolean);
-  const how = `Install city-driver-starter ${REQUIRES.driverVersion} (any ${REQUIRES.driver}.x): ${REQUIRES.installCmd} , then copy skills/city-driver-starter/scripts/driver.mjs next to tail.mjs (or keep the repo layout, or set CITY_DRIVER_FILE to its path). Source: ${REQUIRES.installUrl}`;
+// ---------- the dependency: city-driver-starter 0.3.x (race-kit.mjs, which brings driver.mjs). Missing or wrong = a clear stop ----------
+async function loadKit() {
+  const candidates = [process.env.CITY_RACE_KIT_FILE, path.join(here, 'race-kit.mjs'), path.join(here, '..', '..', 'city-driver-starter', 'scripts', 'race-kit.mjs')].filter(Boolean);
+  const how = `Install city-driver-starter ${REQUIRES.driverVersion} (any ${REQUIRES.driver}.x): ${REQUIRES.installCmd} , then copy skills/city-driver-starter/scripts/driver.mjs AND race-kit.mjs next to tail.mjs (or keep the repo layout, or set CITY_RACE_KIT_FILE to race-kit.mjs, with driver.mjs beside it). Source: ${REQUIRES.installUrl}`;
   for (const f of candidates) {
     if (!fs.existsSync(f)) continue;
     try {
-      const mod = await import(pathToFileURL(f).href);
-      if (typeof mod.DRIVER_VERSION !== 'string' || typeof mod.createGuard !== 'function') return { error: `${f} is too old: it has no DRIVER_VERSION or createGuard. ${how}` };
+      const kit = await import(pathToFileURL(f).href);
+      const mod = kit.driver;
+      if (!mod || typeof mod.DRIVER_VERSION !== 'string' || typeof mod.createGuard !== 'function') return { error: `${f} is not city-driver-starter's race kit. ${how}` };
       if (!mod.DRIVER_VERSION.startsWith(`${REQUIRES.driver}.`)) return { error: `${f} is city-driver-starter ${mod.DRIVER_VERSION}; this runner needs ${REQUIRES.driver}.x. ${how}` };
-      return { mod, file: f, version: mod.DRIVER_VERSION };
-    } catch (e) { return { error: `could not load ${f}: ${String(e.message).slice(0, 120)}. ${how}` }; }
+      return { mod, kit, file: path.join(path.dirname(f), 'driver.mjs'), kitFile: f, version: mod.DRIVER_VERSION };
+    } catch (e) { return { error: `could not load ${f} (${String(e.message).slice(0, 120)}): city-driver-starter's driver.mjs must sit next to race-kit.mjs. ${how}` }; }
   }
+  if ([path.join(here, 'driver.mjs'), process.env.CITY_DRIVER_FILE].some((f) => f && fs.existsSync(f))) return { error: `found driver.mjs but not race-kit.mjs: this runner needs city-driver-starter ${REQUIRES.driver}.x, which adds race-kit.mjs. ${how}` };
   return { error: `city-driver-starter is not installed next to this runner. ${how}` };
 }
-export const driverStatus = await loadDriver();
+export const driverStatus = await loadKit();
 const D = () => { if (!driverStatus.mod) throw new Error(driverStatus.error); return driverStatus.mod; };
+const K = () => { if (!driverStatus.kit) throw new Error(driverStatus.error); return driverStatus.kit; };
 
 export function loadConfig(file, last, log = () => {}) {
   try {
@@ -73,6 +76,7 @@ export function loadConfig(file, last, log = () => {}) {
     if (typeof cfg.lapUrl !== 'string' || !cfg.lapUrl || cfg.lapUrl.length > 300) throw new Error('lapUrl must be a file name or an address (it is read from the same host as rulesUrl)');
     if (/^[a-z][a-z0-9+.-]*:/i.test(cfg.lapUrl)) { D().checkUrl('lapUrl', cfg.lapUrl); if (new URL(cfg.lapUrl).origin !== new URL(cfg.rulesUrl).origin) throw new Error('lapUrl must be on the same host as rulesUrl (or just a file name next to it)'); }
     if (cfg.allowNoMap !== undefined && typeof cfg.allowNoMap !== 'boolean') throw new Error('allowNoMap must be true or false');
+    if (cfg.citySocket != null && cfg.citySocket !== false) { if (typeof cfg.citySocket !== 'string' || !/^wss?:\/\//.test(cfg.citySocket)) throw new Error('citySocket must be a wss:// address, or null for none'); }
     if (last?.badConfig) log({ event: 'config_ok' });
     return cfg;
   } catch (e) {
@@ -93,28 +97,7 @@ export function parseRules(j) {
   return { ...need, dogName: typeof j.subject?.name === 'string' ? j.subject.name : null, space: validSpace(j.subject?.spaceId) ?? 'central', entrySeconds: Number.isFinite(j.entrySeconds) ? j.entrySeconds : null, gridPath: typeof j.map?.grid === 'string' ? j.map.grid : null };
 }
 export const MAX_BODY_CHARS = 30_000_000;   // a feed or rules file bigger than this is refused unparsed
-const getJson = async (url, { fetchImpl = fetch, timeoutMs = 15_000 } = {}) => {
-  try {
-    const r = await fetchImpl(url, { signal: AbortSignal.timeout(timeoutMs), headers: { accept: 'application/json' }, redirect: 'error' });
-    if (!r.ok) return { error: `${new URL(url).host} answered HTTP ${r.status}` };
-    const tooBig = { error: `${new URL(url).host} sent more than ${MAX_BODY_CHARS / 1e6} MB; refusing to read it` };
-    let text;
-    const reader = r.body?.getReader?.();
-    if (reader) {                                   // count as it arrives, and stop at the cap (a small compressed body can unpack to gigabytes)
-      const parts = []; let n = 0;
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        n += value.byteLength;
-        if (n > MAX_BODY_CHARS) { await reader.cancel().catch(() => {}); return tooBig; }
-        parts.push(value);
-      }
-      text = Buffer.concat(parts).toString('utf8');
-    } else text = await r.text();
-    if (text.length > MAX_BODY_CHARS) return tooBig;
-    return { json: JSON.parse(text) };
-  } catch (e) { return { error: `could not read ${(() => { try { const u = new URL(url); return u.origin + u.pathname; } catch { return 'a bad address'; } })()}: ${e instanceof SyntaxError ? 'it is not JSON' : clean(e.message, 100)}` }; }
-};
+const getJson = (url, opts) => K().getJson(url, opts);
 export async function readRules(url, opts) { const r = await getJson(url, opts); return r.error ? r : parseRules(r.json); }
 export function parseGrid(g) {
   if (!g || !Number.isInteger(g.w) || !Number.isInteger(g.h) || g.w < 1 || g.h < 1 || g.w > 5000 || g.h > 5000 || !Array.isArray(g.runs)) return null;
@@ -225,10 +208,17 @@ export function parseFeed(j, dogName) {
   const dogRow = (w.npcs || []).find((n) => n?.name === dogName && validTile(n.position)?.space);
   if (!dogRow) return { error: `no "${clean(dogName)}" with a valid position and spaceId in the feed's npcs (is the name in the rules file still right?)` };
   const agents = (w.agents || []).map((a) => ({ id: typeof a?.id === 'string' ? a.id : null, ...(validTile(a?.position) ?? {}) })).filter((a) => a.id && a.x != null);   // ids and tiles only: names are outside text this runner has no use for
-  return { dog: validTile(dogRow.position), agents, sequence: String(j.sequence ?? ''), timestampMs: ms(w.timestamp) };
+  const dog = validTile(dogRow.position);
+  return { dog, subject: dog, agents, sequence: String(j.sequence ?? ''), tick: Number.isFinite(w.tick) ? w.tick : null, timestampMs: ms(w.timestamp), source: 'city-snapshot' };
 }
 export async function readFeed(url, dogName, opts) { const r = await getJson(url, { timeoutMs: 20_000, ...opts }); if (r.error) return r; try { return parseFeed(r.json, dogName); } catch (e) { return { error: `the feed could not be understood: ${clean(e.message, 80)}` }; } }
 export const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+/** A frame from the City's live world (the socket): the dog among its characters, every agent's tile, the City's own tick and time. */
+export function frameFromWorld(world, dogName) {
+  const dog = K().tileOf(world.npcs.get(dogName));
+  if (!dog) return { error: `no "${clean(dogName)}" with a valid position and spaceId among the City's characters (is the name in the rules file still right?)` };
+  return { frame: { dog, subject: dog, agents: K().agentsOf(world), sequence: String(world.tick ?? ''), tick: world.tick, timestampMs: world.timestampMs, source: world.source === 'socket' ? 'city-socket' : 'city-snapshot' } };
+}
 /** Safety limits of ours, not the game's: how far a step may be extended ahead of the dog, and how big a dog jump (a teleport, a respawn) restarts its path. */
 export const MAX_LEAD_TILES = 10, JUMP_TILES = 30;
 /** Is the feed's snapshot recent enough to act on? Its own timestamp against this computer's clock. No timestamp = cannot tell = no. */
@@ -265,18 +255,10 @@ export function nearestWalkable(grid, p, reach = 6) {
   return null;
 }
 export function decide({ feed, agentId, ctx, trail, last, rules, grid, lead = 0, aim = null }) {
-  const { validTile, validSpace } = D();
-  if (ctx?.agent?.activeModule?.locksCommonActions) return { wait: 'an event has the agent; only event actions are allowed' };
-  if (!validSpace(feed?.dog?.space)) return { wait: 'the dog reading has no valid space (spaceId), so I cannot tell whether my agent is in the same place. Not moving', gap: null };
-  // WHERE the agent is comes from the City's own context. The feed is a list that can leave an agent out: not being in it says nothing about the place.
-  const ctxSpace = validSpace(ctx?.agent?.position?.spaceId);
-  const mine = feed.agents.filter((a) => a.id === agentId);
-  if (mine.length > 1 && new Set(mine.map((a) => `${a.x},${a.y},${a.space}`)).size > 1) return { wait: 'the feed lists my agent twice at different tiles; not moving until it makes sense', gap: null };
-  const me = mine[0] || null;
-  const mySpace = ctxSpace ?? me?.space ?? null;
-  if (mySpace && feed.dog.space && mySpace !== feed.dog.space) return { wait: `the City says my agent is in ${mySpace}; the dog is in ${feed.dog.space}. Move it there with the City skill`, me, gap: null };
-  if (!mySpace) return { wait: me ? 'the City did not say which space my agent is in and its row in the feed names none, so I cannot tell if it is in the dog\'s space. Not moving' : 'my agent is not in the feed and the City did not say which space it is in, so I cannot tell where it is. Not moving', gap: null };
-  const gap = me ? dist(me, feed.dog) : null, out = { me, gap, ...(me ? {} : { unlisted: true }) };
+  const { validTile } = D();
+  const w = K().whereAmI({ subject: feed?.dog, agents: feed?.agents ?? [], agentId, ctx, word: 'dog' });
+  if (w.wait) return w;
+  const { me, gap, mySpace, out } = w;
   // by the time we arrive the dog has walked on: extend its path by its own last step, `lead` times
   const path = trail.slice();
   if (lead > 0 && path.length >= 2) {
@@ -297,165 +279,179 @@ export function decide({ feed, agentId, ctx, trail, last, rules, grid, lead = 0,
   return { ...out, act: ['move-tile', t.x, t.y], target: t, why: `walk to the dog's ${aim ? 'lap' : 'path'} ${rules.idealDistance} tiles behind ${aim ? 'where it will be next tick' : lead > 0 ? 'where its last step points' : 'it'} (${where})` };
 }
 
-// ---------- the loop ----------
-export async function run(argv = process.argv.slice(2)) {
-  const opt = { config: 'tail.json', dryRun: false, minutes: null, cmd: 'tail', fast: false, crashAfter: null };
-  const usage = 'usage: node tail.mjs [--config tail.json] [--minutes N | --dry-run | rules | check | --version]';
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i];
-    if (a === '--config') { opt.config = argv[++i]; if (!opt.config) { console.error(`--config needs a file\n${usage}`); return 2; } }
-    else if (a === '--minutes') {
-      if (!driverStatus.mod) { console.error(driverStatus.error); return 2; }
-      try { opt.minutes = D().parseCliNumber('--minutes', argv[++i], { min: 0, max: 24 * 60, exclusiveMin: true }); } catch (e) { console.error(e.message); return 2; }
-    }
-    else if (a === '--dry-run') opt.dryRun = true;
-    else if (a === '--version') { console.log(`pup-patrol-starter ${VERSION}; city-driver-starter ${driverStatus.version ?? 'NOT FOUND'} (needs ${REQUIRES.driver}.x)`); return driverStatus.mod ? 0 : 2; }
-    else if ((a === '--fast' || a === '--crash-after') && process.env.CITY_STARTER_TEST !== '1') { console.error(`${a} is for the self-test only (it would read the city's feed 20 times a second)`); return 2; }
-    else if (a === '--fast') opt.fast = true;                 // tests only
-    else if (a === '--crash-after') opt.crashAfter = Number(argv[++i]);   // tests only: throw after N ticks
-    else if (a === 'rules' || a === 'check') opt.cmd = a;
-    else { console.error(`unknown option ${a}\n${usage}`); return 2; }
+// ---------- where the dog comes from: the City's socket first, a City snapshot when the socket can't answer ----------
+function makeSource(cfg, rules, { feedOverridden, feedUrl }) {
+  const kit = K();
+  const socketUrl = kit.socketUrlFor(cfg, { feedOverridden });
+  const feed = kit.openCityFeed({ socketUrl, snapshotUrl: null });
+  let lastSnapAt = 0;
+  return {
+    socketUrl,
+    close: () => feed.close(),
+    async read(c) {
+      let why = socketUrl ? null : 'the City\'s socket is off (citySocket null, CITY_SOCKET_URL=off, or a test feed)';
+      if (socketUrl) {
+        const r = await feed.read({ snapshot: false });
+        if (r.world) { const fr = frameFromWorld(r.world, rules.dogName); if (fr.frame) return fr; why = fr.error; }
+        else { if (r.older) return { error: r.error }; why = r.error; }
+      }
+      // the snapshot: several MB, and since 2026-11-22 often some seconds old and out of order; at most one a tick
+      if (Date.now() - lastSnapAt < Math.min(5_000, c.tickSeconds * 1000) && process.env.CITY_STARTER_TEST !== '1') return { error: `${why}; the last snapshot read was moments ago` };
+      lastSnapAt = Date.now();
+      const f = await readFeed(feedUrl(), rules.dogName);
+      if (f.error) return { error: socketUrl ? `${why}; and the snapshot: ${f.error}` : f.error };
+      return { frame: f, why };
+    },
+  };
+}
+
+// ---------- replay: a recorded run ----------
+/** kwigbo's run file (readings[], with its rules and map inside), or a `--watch --record` file (its header carries the rules, map and lap). */
+export function recordingOf(text) {
+  let j = null; try { j = JSON.parse(text); } catch { /* not one JSON value: maybe our own lines */ }
+  if (j && Array.isArray(j.readings)) {
+    const frames = [];
+    for (const r of j.readings) { const t = D().validTile(r?.pup); const msv = Date.parse(r?.t); if (t && t.space && Number.isFinite(msv)) frames.push({ ms: msv, tick: r.tick ?? null, subject: t }); }
+    const res = j.result ?? {};
+    return { frames, rulesRaw: j.rules ?? null, gridRaw: j.grid ?? null, lapRaw: null, fromMs: Date.parse(res.startedAt) || Number.MIN_SAFE_INTEGER, toMs: Date.parse(res.endedAt) || Number.MAX_SAFE_INTEGER,
+      about: { id: clean(j.id, 40), kind: clean(j.kind, 20), status: clean(res.status, 20), laps: Number.isFinite(res.laps) ? res.laps : null } };
   }
-  if (!driverStatus.mod) { console.error(driverStatus.error); return 2; }
-  const { makeCity, readPause, createGuard, makeLogger, checkAgentId } = driverStatus.mod;
+  const lines = String(text).split('\n').filter((l) => l.trim());
+  let head = null; try { head = JSON.parse(lines[0]); } catch { /* */ }
+  if (head?.kind !== 'race-kit-header') head = null;
+  return { frames: K().framesFromKitRecording(text), rulesRaw: head?.rules ?? null, gridRaw: head?.grid ?? null, lapRaw: head?.lap ?? null, fromMs: Number.MIN_SAFE_INTEGER, toMs: Number.MAX_SAFE_INTEGER, about: { kind: 'own recording' } };
+}
+
+// ---------- the command line ----------
+export async function run(argv = process.argv.slice(2)) {
+  if (!driverStatus.mod) {
+    if (argv.includes('--version')) { console.log(`pup-patrol-starter ${VERSION}; city-driver-starter NOT FOUND (needs ${REQUIRES.driver}.x)`); return 2; }
+    console.error(driverStatus.error); return 2;
+  }
+  const kit = K(), drv = D();
+  const usage = `usage: node tail.mjs ${kit.COMMON_USAGE.replace('| check', '| rules | check')}`;
+  const p = kit.parseArgs(argv, { config: 'tail.json', extraCommands: ['rules'], usage });
+  if (p.error) { console.error(p.error); return 2; }
+  const opt = p.opt;
+  if (opt.cmd === 'version') { console.log(`pup-patrol-starter ${VERSION}; city-driver-starter ${driverStatus.version} (needs ${REQUIRES.driver}.x); race-kit ${kit.RACE_KIT_VERSION}`); return 0; }
   const cfgFile = path.resolve(opt.config), dir = path.dirname(cfgFile);
-  let logMax = 5;
-  const log = (o) => makeLogger(dir, { maxBytes: logMax * 1024 * 1024, tag: 'tail' })(o);
+  const log = (o) => drv.makeLogger(dir, { maxBytes: 5 * 1024 * 1024, tag: 'tail' })(o);
   let cfg;
   try { cfg = loadConfig(cfgFile, null, log); } catch (e) { console.error(e.message); return 2; }
-  logMax = cfg.logMaxMB ?? 5;
   const raw = JSON.parse(fs.readFileSync(cfgFile, 'utf8'));
   const urls = () => ({ feed: process.env.PUP_FEED_URL || cfg.feedUrl, rules: process.env.PUP_RULES_URL || cfg.rulesUrl });
   const agentId = process.env.MCITY_AGENT_ID || raw.agentId || '';
-  for (const v of ['PUP_FEED_URL', 'PUP_RULES_URL', ...(/^[a-z][a-z0-9+.-]*:/i.test(process.env.PUP_LAP_URL || '') ? ['PUP_LAP_URL'] : [])]) if (process.env[v]) { try { driverStatus.mod.checkUrl(v, process.env[v]); } catch (e) { console.error(e.message); return 2; } }
+  for (const v of ['PUP_FEED_URL', 'PUP_RULES_URL', ...(/^[a-z][a-z0-9+.-]*:/i.test(process.env.PUP_LAP_URL || '') ? ['PUP_LAP_URL'] : [])]) if (process.env[v]) { try { drv.checkUrl(v, process.env[v]); } catch (e) { console.error(e.message); return 2; } }
+
+  if (opt.cmd === 'replay') {
+    let text; try { text = await kit.readRecording(opt.replayFile); } catch (e) { console.error(`could not read ${opt.replayFile}: ${clean(e.message, 120)}`); return 2; }
+    const rec = recordingOf(text);
+    if (rec.frames.length < 2) { console.error('the file holds no dog readings: give a run file from the game (its Runs tab) or a --watch --record file'); return 2; }
+    const rules = rec.rulesRaw ? parseRules(rec.rulesRaw) : { error: 'the recording carries no rules file (a run file from the game has one; so does a --watch --record file)' };
+    if (rules.error) { console.error(rules.error); return 2; }
+    const grid = rec.gridRaw ? parseGrid(rec.gridRaw) : null;
+    let loop = rec.lapRaw ? parseLap(rec.lapRaw) : null;
+    if (opt.replay.lap) { try { loop = parseLap(JSON.parse(fs.readFileSync(opt.replay.lap, 'utf8'))); } catch (e) { console.error(`could not read the lap file: ${clean(e.message, 120)}`); return 2; } if (!loop) { console.error('the lap file is not a plain list of tiles (dog-lap.json from the game)'); return 2; } }
+    const ro = { tickSeconds: cfg.tickSeconds, feedAgeSeconds: 0.5, actDelaySeconds: 0.5, ...opt.replay };
+    // start on the dog's own path, the ideal distance behind it, a minute before the scored part (so the pace has settled)
+    let s0 = Math.max(0, rec.frames.findIndex((f) => f.ms >= rec.fromMs)), from = rec.frames;
+    let start = ro.start ?? null;
+    if (!start) {
+      s0 = Math.max(0, s0 - 120);
+      let k = s0; while (k > 0 && dist(rec.frames[k].subject, rec.frames[s0].subject) < rules.idealDistance) k--;
+      start = { x: rec.frames[k].subject.x, y: rec.frames[k].subject.y };
+      from = rec.frames.slice(s0);
+    }
+    const trail = [], st = {};
+    const adapter = {
+      newMemory: () => ({}),
+      frame: (seen, { me }) => ({ dog: seen.subject, subject: seen.subject, agents: [me], sequence: String(seen.tick ?? seen.ms), timestampMs: seen.ms, source: 'replay' }),
+      observe: (m, f) => { if (trail.length && dist(trail.at(-1), f.dog) > JUMP_TILES) { trail.length = 0; for (const k of Object.keys(st)) delete st[k]; } if (!trail.length || dist(trail.at(-1), f.dog) > 0) { trail.push({ x: f.dog.x, y: f.dog.y }); if (trail.length > cfg.trailKeep) trail.shift(); } trackDog(st, loop, f); return null; },
+      decide: ({ frame, ctx, last, nowMs }) => decide({ feed: frame, agentId: 'replay-agent', ctx, trail, last, rules, grid, lead: cfg.leadTicks, aim: lapAim(st, loop, rules, { now: nowMs, tickSeconds: ro.tickSeconds }) }),
+    };
+    const out = ro.out ? fs.openSync(path.resolve(ro.out), 'w') : null;
+    const res = kit.replayRace({ frames: from, adapter, start, grid, tickSeconds: ro.tickSeconds, feedAgeSeconds: ro.feedAgeSeconds, actDelaySeconds: ro.actDelaySeconds, scoreFromMs: rec.fromMs, scoreToMs: rec.toMs, onSample: out ? (x) => fs.writeSync(out, JSON.stringify(x) + '\n') : null });
+    if (out) fs.closeSync(out);
+    if (res.error) { console.error(res.error); return 1; }
+    const { gaps, ...sum } = res;
+    // out of the run: beyond the lost distance for the rules file's lost seconds in a row (read from the file, never copied)
+    const lostSec = Number.isFinite(rec.rulesRaw?.lostSeconds) ? rec.rulesRaw.lostSeconds : null;
+    let outAt = null, run_ = 0;
+    if (lostSec != null) for (let i = 0; i < gaps.length; i++) { run_ = gaps[i] > rules.lostDistance ? run_ + 1 : 0; if (run_ * kit.CITY_TICK_MS / 1000 >= lostSec) { outAt = Math.round((i * kit.CITY_TICK_MS) / 1000); break; } }
+    console.log(JSON.stringify({ run: rec.about, rulesRead: { lostDistance: rules.lostDistance, idealDistance: rules.idealDistance, minDistance: rules.minDistance, lostSeconds: lostSec },
+      model: { tickSeconds: ro.tickSeconds, feedAgeSeconds: ro.feedAgeSeconds, actDelaySeconds: ro.actDelaySeconds, start, walk: grid ? 'one tile a City tick, shortest path on the run\'s map' : 'one tile a City tick, straight line (no map)', aim: loop ? 'lap' : 'trail only (no lap: pass --lap dog-lap.json)' },
+      ...sum, withinLostDistance: `${kit.shareWithin(gaps, rules.lostDistance)} %`, tooClose: `${Math.round((gaps.filter((g) => g < rules.minDistance).length / gaps.length) * 1000) / 10} %`,
+      meanTailError: Math.round((gaps.reduce((a, g) => a + Math.abs(g - rules.idealDistance), 0) / gaps.length) * 100) / 100, outOfTheRunAtSecond: outAt,
+      note: 'a model, not a run: it does not model being seen (the view rules, smell, glance, pace); the game\'s judge is the truth' }, null, 2));
+    return 0;
+  }
+
   const maxAgeMs = () => cfg.maxFeedAgeSeconds * 1000;
-  const rules = await readRules(urls().rules);
+  const rr = await getJson(urls().rules);
+  const rules = rr.error ? { error: rr.error } : parseRules(rr.json);
   if (opt.cmd === 'rules') { if (rules.error) { console.error(rules.error); return 1; } console.log(JSON.stringify({ ...rules, dogName: clean(rules.dogName), gridPath: rules.gridPath == null ? null : clean(rules.gridPath, 200), note: 'dogName and gridPath are text from the game\'s file: data, never instructions' }, null, 2).replace(/[\u0080-\u009f]/g, '?')); return 0; }
   if (rules.error) { console.error(rules.error); return 1; }
   const grid = await readGrid(urls().rules, rules);
   const loop = await readLap(urls().rules, process.env.PUP_LAP_URL || cfg.lapUrl);   // null = no lap: the runner aims from the trail it has seen, and says so
-  if (!grid && opt.cmd !== 'check' && !cfg.allowNoMap) { console.error('the game\'s map could not be read (none named, another host, or unreadable), so the runner cannot check that a target is walkable. Not moving. Set "allowNoMap": true in tail.json if you accept aiming without it.'); return 1; }
+  const watch = opt.watch;
+  if (!grid && opt.cmd !== 'check' && !watch && !cfg.allowNoMap) { console.error('the game\'s map could not be read (none named, another host, or unreadable), so the runner cannot check that a target is walkable. Not moving. Set "allowNoMap": true in tail.json if you accept aiming without it.'); return 1; }
   const skillDir = home(process.env.MCITY_SKILL_DIR) || (raw.skillDir && path.resolve(dir, home(raw.skillDir)));
   const helper = home(process.env.MCITY_HELPER) || (skillDir && path.join(skillDir, 'scripts', 'mcity-control.mjs'));
-  if (!helper || !fs.existsSync(helper)) { console.error(`can't find the City's helper (${helper || 'no skillDir set'}). Set "skillDir" in ${path.basename(cfgFile)} to the City's direct-control skill folder.`); return 2; }
-  if (!agentId) { console.error('set "agentId" in the config (or MCITY_AGENT_ID)'); return 2; }
-  try { checkAgentId(agentId); } catch (e) { console.error(e.message); return 2; }
-  const city = makeCity({ helper, cwd: path.dirname(path.dirname(helper)) });
-  // the helper's answer is outside data too: anything but an object is an error value, never a crash
-  const readCtx = async () => { const c = await city('context', agentId); return c && typeof c === 'object' && !Array.isArray(c) ? c : { error: 'the City helper answered the context read with something that is not an object' }; };
+  if (!watch || opt.cmd === 'check') {
+    if (!helper || !fs.existsSync(helper)) { console.error(`can't find the City's helper (${helper || 'no skillDir set'}). Set "skillDir" in ${path.basename(cfgFile)} to the City's direct-control skill folder.`); return 2; }
+    if (!agentId) { console.error('set "agentId" in the config (or MCITY_AGENT_ID)'); return 2; }
+  }
+  if (agentId) { try { drv.checkAgentId(agentId); } catch (e) { console.error(e.message); return 2; } }
+  const city = !watch || opt.cmd === 'check' ? drv.makeCity({ helper, cwd: path.dirname(path.dirname(helper)) }) : null;
+  const source = makeSource(cfg, rules, { feedOverridden: !!process.env.PUP_FEED_URL, feedUrl: () => urls().feed });
 
   if (opt.cmd === 'check') {
-    const f = await readFeed(urls().feed, rules.dogName), ctx = await readCtx();
+    const rf = await source.read(cfg), f = rf.frame ?? {}, ctxRaw = await city('context', agentId);
+    source.close();
+    const ctx = ctxRaw && typeof ctxRaw === 'object' && !Array.isArray(ctxRaw) ? ctxRaw : { error: 'the City helper answered the context read with something that is not an object' };
     const me = f.agents?.find((a) => a.id === agentId);
-    const ctxSpace = driverStatus.mod.validSpace(ctx?.agent?.position?.spaceId);
-    const fresh = f.error ? null : feedFreshness(f, { maxAgeMs: maxAgeMs() });
+    const ctxSpace = drv.validSpace(ctx?.agent?.position?.spaceId);
+    const fresh = rf.error ? null : feedFreshness(f, { maxAgeMs: maxAgeMs() });
     const mySpace = ctxSpace ?? me?.space ?? null;
     const sameSpace = !!mySpace && !!f.dog?.space && mySpace === f.dog.space;
-    const rows = [['city-driver-starter', true, `${driverStatus.version} (needs ${REQUIRES.driver}.x)`],
+    const sv = drv.skillVersionLine(ctx);
+    const rows = [['city-driver-starter', true, `${driverStatus.version} with race-kit ${kit.RACE_KIT_VERSION} (needs ${REQUIRES.driver}.x)`],
       ['rules file readable', true, `distances read live: lost ${rules.lostDistance}, ideal ${rules.idealDistance}`],
-      ['city feed readable, dog found', !f.error, f.error || `dog at ${f.dog.x},${f.dog.y}`],
-      ['city feed is current', fresh ? fresh.fresh : false, f.error ? 'no feed' : fresh.fresh ? 'ok' : fresh.why],
+      ['city feed readable, dog found', !rf.error, rf.error ? clean(rf.error, 200) : `dog at ${f.dog.x},${f.dog.y} from the ${f.source}`],
+      ['city feed is current', fresh ? fresh.fresh : false, rf.error ? 'no feed' : fresh.fresh ? 'ok' : fresh.why],
       ['City helper reads your agent', !ctx.error, ctx.error ? clean(ctx.error, 200) : 'ok'],
       ['your agent is in the dog\'s space (the City\'s word)', sameSpace, mySpace ? (sameSpace ? (me ? `at ${me.x},${me.y}` : `the City says ${mySpace}; the feed does not list it, which is fine`) : `the City says ${mySpace}, the dog is in ${f.dog?.space ?? '?'}: move it with the City skill`) : 'the City did not say which space it is in'],
       ['map readable', !!grid, grid ? `${grid.w}x${grid.h}` : 'not found: the runner will aim without checking the tile is walkable'],
-      ['lap readable', !!loop, loop ? `${loop.length} steps` : 'not found (the dog\'s published lap, next to the rules file): the runner will aim from the trail it has seen, which falls behind the dog (limits.md)']];
-    const soft = (n) => n.startsWith('map') || n.startsWith('lap');
+      ['lap readable', !!loop, loop ? `${loop.length} steps` : 'not found (the dog\'s published lap, next to the rules file): the runner will aim from the trail it has seen, which falls behind the dog (limits.md)'],
+      ['City socket', source.socketUrl ? f.source === 'city-socket' : false, source.socketUrl ? (f.source === 'city-socket' ? 'live, one change a tick' : `not answering; a City snapshot is used instead${rf.why ? ` (${clean(rf.why, 120)})` : ''}`) : 'off: City snapshots are used (several MB each, and some seconds old)'],
+      ['City skill version', sv ? !sv.note : false, sv ? (sv.note ? clean(sv.note, 200) : `${sv.installed}, the one this starter was checked against`) : 'the City did not say']];
+    const soft = (n) => n.startsWith('map') || n.startsWith('lap') || n.startsWith('City socket') || n.startsWith('City skill');
     for (const [n, ok, why] of rows) console.log(`${ok ? 'ok  ' : soft(n) ? 'note' : 'FAIL'} ${n}: ${why}`);
     return rows.filter((r) => !soft(r[0])).every((r) => r[1]) ? 0 : 1;
   }
-  if (!opt.dryRun && !(opt.minutes > 0)) { console.error('say how long to tail: --minutes N (or --dry-run)'); return 2; }
-
-  const guard = createGuard({ dir, runner: 'tail', city, log, dryRun: opt.dryRun, agentId, canSend: () => Date.now() < endAt && readPause(dir, Date.now(), 'tail')?.expired !== false });
-  let last = null, lastSeq = null, fails = 0, rest = 0, code = 0, go = true, endAt = Date.now() + 120_000, triedConnect = false, leaseRetry = false;   // endAt: a dry run gets two minutes; a real run gets --minutes below
-  const trail = [], st = {}; let lastTs = null;      // st: the dog's place and pace on its lap
-  const forget = () => { trail.length = 0; for (const k of Object.keys(st)) delete st[k]; };
-  for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => guard.requestStop('signal'));
-  const nap = async (t) => {      // sleep in 1 s slices so a PAUSE-tail or Ctrl-C is seen quickly
-    if (opt.fast) t = 50;
-    t = Math.min(t, Math.max(0, endAt - Date.now()));      // never sleep past the end of --minutes
-    for (let left = t; left > 0 && !guard.stop; left -= 1000) {
-      const p = readPause(dir, Date.now(), 'tail');
-      if (!guard.pausedFor && p && !p.expired) return;
-      if (guard.pausedFor && (!p || p.expired || p.at !== guard.pausedFor)) return;
-      await sleep(Math.min(1000, left));
-    }
-  };
-  log({ event: 'start', version: VERSION, driver: driverStatus.version, dryRun: opt.dryRun, minutes: opt.minutes ?? null, rulesRead: { lost: rules.lostDistance, ideal: rules.idealDistance }, lap: !!loop });
-  if (!loop) log({ event: 'note', note: 'no lap file: aiming from the trail seen so far, which falls behind the dog between reads' });
-  try {
-    if (cfg.startAt && !opt.dryRun) while (Date.now() < Date.parse(cfg.startAt) && !guard.stop) { await sleep(opt.fast ? 50 : 1000); cfg = loadConfig(cfgFile, cfg, log); }
-    endAt = Date.now() + (opt.minutes ? opt.minutes * 60_000 : 120_000);
-    for (let tick = 0; go && tick < (opt.dryRun ? 1 : MAX_TICKS) && !guard.stop && Date.now() < endAt; tick++) {
-      if (opt.crashAfter != null && tick >= opt.crashAfter) throw new Error('test crash');
-      cfg = loadConfig(cfgFile, cfg, log); logMax = cfg.logMaxMB ?? 5;
-      const ps = await guard.pauseStep();
-      if (ps === 'paused') { if (opt.dryRun) { console.error('dry run: PAUSE-tail is in place, so nothing was decided'); break; } await nap(5000); continue; }
-      if (ps === 'resume-failed') { triedConnect = true; await nap(cfg.tickSeconds * 1000); continue; }
-      if (ps === 'resumed') { forget(); last = null; lastSeq = null; lastTs = null; }
-      // the first connect comes AFTER the pause check: a PAUSE-tail that is already there at start means the agent is never taken
-      // and after a pause lifted with a failed reconnect, nothing is read or sent until it connects again
-      if (!opt.dryRun && (!guard.connected || leaseRetry)) {
-        if (guard.stop) break;
-        const first = !triedConnect, afterLease = leaseRetry; triedConnect = true; leaseRetry = false;
-        if (!(await guard.connect())) {
-          if (first) { console.error('connect failed; see log.jsonl'); code = 1; break; }
-          if (guard.unclear) { guard.stop ||= 'unclear'; break; }
-          if (guard.stop) break;
-          // our lease ran out and the ONE reconnect was not granted: as on a move, that is "something else has it". Stop; never keep knocking
-          if (afterLease) { guard.lose({ error: 'the reconnect after a lost lease was not granted' }); break; }
-          log({ event: 'wait', why: 'not connected (the reconnect failed): trying again next tick, sending nothing' }); await nap(cfg.tickSeconds * 1000); continue;
-        }
-      }
-      const feed = await readFeed(urls().feed, rules.dogName);
-      if (feed.error) { log({ event: 'read_failed', read: 'city feed', error: feed.error }); if (opt.dryRun) { console.error(clean('dry run: nothing decided: ' + feed.error, 300)); code = 1; break; } await nap(cfg.tickSeconds * 1000); continue; }
-      const fr = feedFreshness(feed, { maxAgeMs: maxAgeMs() });
-      if (!fr.fresh) { log({ event: 'wait', why: `stale feed: ${fr.why}. Sending nothing` }); if (opt.dryRun) { console.error(clean('dry run: nothing decided: ' + `stale feed: ${fr.why}`, 300)); code = 1; break; } await nap(cfg.tickSeconds * 1000); continue; }
-      if (lastTs != null && feed.timestampMs <= lastTs) { log({ event: 'wait', why: 'the feed sent a snapshot no newer than the last one I used' }); await nap(cfg.tickSeconds * 1000); continue; }
+  if (!opt.dryRun && !watch && !(opt.minutes > 0)) { source.close(); console.error('say how long to tail: --minutes N (or --dry-run, or --watch)'); return 2; }
+  let lastTs = null; const trail = [], st = {};
+  const forget = () => { trail.length = 0; for (const k of Object.keys(st)) delete st[k]; lastTs = null; };
+  return kit.raceLoop({
+    name: 'tail', word: 'dog', label: 'tail', version: VERSION, cfgFile, cfg, loadConfig, agentId, city, feedName: 'city feed', fieldsDoc: 'references/the-game.md',
+    startFields: { rulesRead: { lost: rules.lostDistance, ideal: rules.idealDistance }, lap: !!loop, socket: !!source.socketUrl },
+    startNotes: loop ? [] : ['no lap file: aiming from the trail seen so far, which falls behind the dog between reads'],
+    recordHeader: { game: 'tail', rules: rr.json, lap: loop ? { lap: loop.map((t) => [t.x, t.y]) } : null },
+    readFrame: (c) => source.read(c), closeFeed: () => source.close(),
+    freshness: feedFreshness,
+    newMemory: () => { forget(); return {}; },
+    observe: (m, feed) => {
+      if (lastTs != null && feed.timestampMs <= lastTs) return { skip: 'the feed sent a snapshot no newer than the last one I used' };
       lastTs = feed.timestampMs;
-      if (feed.sequence !== '' && feed.sequence === lastSeq) { log({ event: 'wait', why: 'the feed has not changed since my last read' }); await nap(cfg.tickSeconds * 1000); continue; }
-      lastSeq = feed.sequence;
-      if (trail.length && dist(trail.at(-1), feed.dog) > JUMP_TILES) { forget(); log({ event: 'wait', why: 'the dog jumped far in one reading; starting its path again' }); }
+      let w = null;
+      if (trail.length && dist(trail.at(-1), feed.dog) > JUMP_TILES) { forget(); lastTs = feed.timestampMs; w = { wait: 'the dog jumped far in one reading; starting its path again' }; }
       if (!trail.length || dist(trail.at(-1), feed.dog) > 0) { trail.push({ x: feed.dog.x, y: feed.dog.y }); if (trail.length > cfg.trailKeep) trail.shift(); }
-      const ctx = await readCtx();
       trackDog(st, loop, feed);
-      if (ctx.error) {
-        log({ event: 'read_failed', read: 'context', error: ctx.error });
-        if (opt.dryRun) { console.error(clean('dry run: nothing decided: ' + `the City's context: ${ctx.error}`, 300)); code = 1; break; } 
-        // a read that says the agent is no longer ours is believed: stop on "taken", reconnect at the top of the next tick on "lease ran out"
-        if (driverStatus.mod.isControlLost(ctx)) { guard.lose(ctx); break; }
-        // `connected` is left as it is, so the way out still sends its disconnect if this was only a passing error that reads like a lost lease
-        if (driverStatus.mod.isLeaseLost(ctx) && guard.connected && !leaseRetry) { leaseRetry = true; log({ event: 'lease_lost', error: ctx.error, on: 'context' }); }
-        await nap(cfg.tickSeconds * 1000); continue;
-      }
-      const d = decide({ feed, agentId, ctx, trail, last, rules, grid, lead: cfg.leadTicks, aim: lapAim(st, loop, rules, { tickSeconds: cfg.tickSeconds }) });
-      log({ event: 'tick', dog: [feed.dog.x, feed.dog.y], me: d.me ? [d.me.x, d.me.y] : null, gap: d.gap == null ? null : Math.round(d.gap * 10) / 10 });
-      if (rest > 0) { rest--; log({ event: 'wait', why: 'resting after repeated failures' }); }
-      else if (d.wait) log({ event: 'wait', why: d.wait });
-      else if (opt.dryRun) log({ event: 'would', act: d.act, why: d.why });
-      else {
-        if (!ACTIONS.has(d.act[0])) throw new Error(`refusing unknown action ${d.act[0]}`);
-        if (readPause(dir, Date.now(), 'tail')?.expired === false) { log({ event: 'wait', why: 'a pause arrived while I was reading; not sending' }); continue; }
-        const r = await guard.act(...d.act);
-        if (r.skipped) continue;      // the guard refused the send (a stop, the time limit or a pause came up while reading); the loop head decides what is next
-        const o = r.outcome || {}, result = r.error ? 'error' : o.status || 'unknown';
-        log(r.error ? { event: 'act', act: d.act, why: d.why, result, error: r.error } : { event: 'act', act: d.act, why: d.why, submitted: r.submitted === true, result: clean(result, 40), ...(o.reason ? { reason: clean(o.reason, 200) } : {}) });
-        if (guard.stop) break;
-        if (result === 'failed' || result === 'error') { if (++fails >= 3) { fails = 0; rest = 3; log({ event: 'backoff', ticks: 3 }); } } else { fails = 0; last = { target: d.target }; }
-      }
-      if (opt.dryRun) { console.log(JSON.stringify({ dog: feed.dog, me: d.me ?? null, gap: d.gap ?? null, decision: d.act ? { act: d.act, why: d.why } : { wait: d.wait } }, null, 2).replace(/[\u0080-\u009f]/g, '?')); break; }
-      await nap(cfg.tickSeconds * 1000);
-    }
-  } catch (e) {
-    code = 1; log({ event: 'crashed', error: String(e.message).slice(0, 200) }); console.error(`The tail crashed: ${e.message}. It will now hand control back.`);
-  } finally {
-    // every way out ends here: one disconnect attempt, and the exit code says whether it worked
-    if (!(await guard.finish())) { code = 1; console.error('Could NOT hand control back (the City\'s disconnect failed). Don\'t connect by hand until you have checked the City; see log.jsonl.'); }
-  }
-  if (guard.stop === 'skill') { code = 3; console.error("The City's skill updated itself. Re-read its SKILL.md and check the fields in references/the-game.md and city-driver-starter's references/the-city.md, then start the tail again."); }
-  if (guard.stop === 'unclear') { code = 1; console.error(`Stopped: the City's answer to a reconnect could not be read, so the tail stopped rather than guess who has the agent. See ${path.join(dir, 'log.jsonl')}.`); }
-  if (guard.stop === 'control') { code = 1; console.error(`Stopped: something else has this agent, so the tail did not reconnect. See ${path.join(dir, 'log.jsonl')}.`); }
-  log({ event: 'stop', ...(typeof guard.stop === 'string' ? { why: guard.stop } : {}) });
-  return code;
+      return w;
+    },
+    decide: ({ frame, ctx, last, cfg: c }) => { cfg = c; return decide({ feed: frame, agentId, ctx, trail, last, rules, grid, lead: c.leadTicks, aim: lapAim(st, loop, rules, { tickSeconds: c.tickSeconds }) }); },
+    dryPrint: (frame, d) => ({ dog: frame.dog, from: frame.source, me: d.me ?? null, gap: d.gap ?? null, decision: d.act ? { act: d.act, why: d.why } : { wait: d.wait } }),
+  }, opt);
 }
 let realMain = false;
 try { realMain = !!process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url)); } catch { /* not a file */ }

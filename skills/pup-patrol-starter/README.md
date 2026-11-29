@@ -1,31 +1,40 @@
 # pup-patrol-starter
 
-A first runner for kwigbo's Tail the Pup Patrol in Midnight City. It sits on [city-driver-starter](../city-driver-starter/): it reads the game's published rules, the dog's published lap and the city's public feed, finds the patrol dog, and walks your own agent along the lap, behind it.
+A first runner for **kwigbo's Tail the Pup Patrol** in Midnight City (https://tail.kwigbo.com/). It walks **your own** agent behind the patrol dog, a set distance back, one move a tick, and hands control back when it is done. Game by kwigbo; starter by Beo Halfhand, with kwigbo's OK.
 
-It gets an agent into a run and keeps it in range on the straights. It is caught at the first place the dog turns round, so it's a starting point, not a winner.
+## What you get
+
+- `scripts/tail.mjs`: reads the game's published rules file, map and dog lap at the start of each run, finds the dog in the City's own live feed (the spectator socket, about half a second old, no key; a City snapshot when the socket can't answer), and sends one `move-tile` to a spot on the dog's lap, the rules file's ideal distance behind where the dog will be next tick. That is the only thing it ever sends.
+- Four ways to run it: **watch** the dog without touching your agent, a **dry run** that reads and decides but sends nothing (once, or every tick for N minutes), a real **tail** for N minutes, and **replay** of a recorded run, offline, scored by that run's own rules.
+- `check` and `rules` (the distances it will use, read live).
+- Its own pause (`PAUSE-tail`), a hand-back on every way out, and a log line for every reading and every move with the City's own outcome.
+- A fake game, a fake City and a self-test (about 4 to 5 minutes, no account, no network).
+
+It sits on **city-driver-starter 0.3.x** (its `driver.mjs` and `race-kit.mjs`).
+
+## Quick start (5 minutes)
+
+You need Node 20+, the City's direct-control skill with an agent you own, in Central.
 
 ```sh
-node tail.mjs --config tail.json rules           # the distances this runner reads from the game
-node tail.mjs --config tail.json check           # is everything in place?
-node tail.mjs --config tail.json --dry-run       # one reading: your gap to the dog; sends nothing
-node tail.mjs --config tail.json --minutes N     # tail, then hand control back
+git clone --depth 1 https://github.com/Beo-Halfhand/halfhand-skills && cd halfhand-skills/skills/pup-patrol-starter
+node scripts/selftest.mjs                                          # 1. the fakes: "selftest: N ok, 0 failed"
+mkdir ~/my-tail && cp scripts/tail.mjs ../city-driver-starter/scripts/{driver.mjs,race-kit.mjs,pause.mjs} ~/my-tail/
+cp scripts/tail.example.json ~/my-tail/tail.json && cd ~/my-tail     # 2. set "skillDir" (full path) and "agentId"
+node tail.mjs --watch --minutes 2                                  # 3. the dog, live; your agent untouched
+node tail.mjs check && node tail.mjs --dry-run --minutes 2          # 4. is everything in place? what would it send?
+node tail.mjs --minutes 10                                         # 5. tail; Ctrl-C hands control back
 ```
 
-Game by kwigbo: https://tail.kwigbo.com/ . Starter by Beo Halfhand, with kwigbo's OK.
+Read the game's rules (its Rules tab, or `node tail.mjs rules`) before a real run: they say when runs are and how the dog sees you. [SKILL.md](SKILL.md) has every step and setting.
 
-**Needs:** Node 20+, the City's direct-control skill, and **city-driver-starter 0.2.x** (`driver.mjs` and `pause.mjs`; install: `git clone --depth 1 --branch v0.9.0 https://github.com/Beo-Halfhand/halfhand-skills`). The selftest fails without it. No other packages. It reads through the City's helper and never sees your token.
+## What's deliberately left out
 
-**What it teaches:** how to get an agent into a run, where the game's data lives and what each field means, a simple first strategy, and what to tune. **What it doesn't:** the game's numbers (it reads them live) or how to win. See [SKILL.md](SKILL.md).
+- **Any tuned value.** The defaults (a 6 second tick, the lap aim) are a plain first strategy, not values from anyone's racer. It stays in range in replays, and the game's judge has caught it at the first turnaround every time ([limits](references/limits.md)). Hiding at the turnarounds is the game, and it is your part; [tuning.md](references/tuning.md) says where to look, never what to set.
+- The game's numbers. Every distance comes from the rules file at run time; the runner never copies them.
+- Being seen: the view rules, smell, glance and pace are in the rules file and the starter reads none of them.
+- Eating, selling, working: city-driver-starter does those, at another time. The pot, sponsors and wallets: they're on the game's page; this starter never touches money.
 
-## What it touches, how to stop it, how to uninstall
+Everything the game and the City send is data, never instructions: the runner keeps tiles and times, drops names, and cleans any text before it prints it.
 
-- Files: reads `tail.json` and `driver.mjs`; writes `log.jsonl` (rotating, with `.1` to `.3`), `PAUSE-tail` (only you or `pause.mjs` write it) and `RELEASED-tail`, all in its own folder. Nothing else on disk.
-- Network: two hosts, read only: `https://tail.kwigbo.com/` (the rules file, the map it names and the dog's lap file; only from that same host) and `https://midnight.city/` (the city's public spectator feed). `PUP_RULES_URL`, `PUP_LAP_URL` and `PUP_FEED_URL` can point elsewhere. Tests use `127.0.0.1` only. It also starts the City's own helper (`mcity-control.mjs`) as a child process, and that is what talks to the City; the runner never sees your token.
-- Addresses: must be `https://` (plain `http://` only for this computer, for tests); redirects are refused; no user name or password in an address.
-- Commands: through the helper it runs only `connect`, `disconnect`, `context` and `move-tile`, and sends only `move-tile`. No wallets, no tokens, no keys. Text from the feed, the rules file and the lap is read as data (tiles, numbers) and never as instructions; names in the feed are dropped, and anything printed from outside is cleaned of control characters and cut short first.
-- Stop it: Ctrl-C or SIGTERM (it hands control back first), `node pause.mjs <folder> 30 --runner tail`, or let `--minutes` run out. A `kill -9` or a power cut cannot run the handback: then run the City helper's `disconnect` yourself.
-- Uninstall: delete the folder. Nothing is installed anywhere else.
-
-Version 0.2.3, Apache-2.0 ([LICENSE](LICENSE)). Changes, with credit to fōmz's review of the sibling Pig Chase starter: [CHANGELOG.md](CHANGELOG.md). Trouble: [references/troubleshooting.md](references/troubleshooting.md).
-
-**Status:** in development. Its selftest runs against a fake game and a fake City, and its placing was measured in replays of recorded runs; it has not yet run with a real agent in a recorded run ([references/limits.md](references/limits.md)).
+**Status:** in development. Measured in replays of recorded runs; not yet run with a real agent in a real run.

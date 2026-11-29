@@ -9,9 +9,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { parseFeed, decide, dist, loadConfig, readFeed, clean, MAX_TICKS, MAX_BODY_CHARS, ACTIONS, driverStatus, feedFreshness, VERSION, REQUIRES } from './chase.mjs';
+import { parseFeed, decide, dist, loadConfig, readFeed, clean, MAX_TICKS, MAX_BODY_CHARS, ACTIONS, driverStatus, feedFreshness, VERSION, REQUIRES, framesFromRecording, frameFromWorld } from './chase.mjs';
 import { serve } from './fake-race.mjs';
-import { fresh, load, save, advance } from './fake-world.mjs';
+import { fresh, load, save, advance, cityWorld } from './fake-world.mjs';
 process.env.CITY_STARTER_TEST = '1';   // lets the children take the test-only flags (--fast, --crash-after)
 
 const exec = promisify(execFile);
@@ -38,7 +38,7 @@ let d = decide({ feed: feed(), agentId: 'a1', ctx: { agent: {} }, last: null, cf
 eq(d.act, ['move-tile', 5, 6], 'idle agent walks to the pig');
 eq(decide({ feed: feed(), agentId: 'a1', ctx: { agent: {} }, last: null, cfg: { ...cfg, leadTicks: 1 }, prevPig: { x: 3, y: 6 } }).act, ['move-tile', 7, 6], 'with a lead it aims past the pig by its own last step');
 eq(decide({ feed: feed(), agentId: 'a1', ctx: { agent: {} }, last: null, cfg: { ...cfg, leadTicks: 0 }, prevPig: { x: 3, y: 6 } }).act, ['move-tile', 5, 6], 'lead 0 aims at the pig');
-ok(decide({ feed: feed(), agentId: 'zz', ctx: { agent: {} }, last: null, cfg }).wait?.includes('not in the race feed'), 'agent missing from the feed (and the City silent) waits and says why');
+ok(decide({ feed: feed(), agentId: 'zz', ctx: { agent: {} }, last: null, cfg }).wait?.includes('not in the feed'), 'agent missing from the feed (and the City silent) waits and says why');
 ok(decide({ feed: feed({ agents: [{ id: 'a1', x: 1, y: 1, space: 'bison' }] }), agentId: 'a1', ctx: { agent: {} }, last: null, cfg }).wait?.includes('bison'), 'agent in another space waits');
 ok(decide({ feed: feed(), agentId: 'a1', ctx: { agent: { activeModule: { locksCommonActions: true } } }, last: null, cfg }).wait?.includes('event'), 'an event lock stops all sends');
 ok(decide({ feed: feed(), agentId: 'a1', ctx: { agent: { activeAction: { kind: 'move-tile' } } }, last: { target: { x: 5, y: 5 } }, cfg }).wait?.includes('still walking'), 'walking and the pig barely moved: do not resend');
@@ -69,6 +69,7 @@ const helper = path.join(here, 'fake-city.mjs');
 function setup(name, config = {}) {
   const dir = path.join(tmp, name); fs.mkdirSync(dir);
   fs.copyFileSync(path.join(starter, 'driver.mjs'), path.join(dir, 'driver.mjs'));
+  fs.copyFileSync(path.join(starter, 'race-kit.mjs'), path.join(dir, 'race-kit.mjs'));
   fs.copyFileSync(path.join(starter, 'pause.mjs'), path.join(dir, 'pause.mjs'));
   fs.copyFileSync(path.join(here, 'chase.mjs'), path.join(dir, 'chase.mjs'));
   fs.writeFileSync(path.join(dir, 'chase.json'), JSON.stringify({ agentId: 'user-agent-testagent', tickSeconds: 5, ...config }));
@@ -253,9 +254,13 @@ const setupFull = (name, cfg) => { const d = setup(name, cfg); fs.copyFileSync(p
   const env = { ...process.env }; delete env.CITY_DRIVER_FILE;
   const st = await new Promise((resolve) => execFile(process.execPath, [path.join(solo, 'selftest.mjs')], { env, timeout: 60_000 }, (err, so, se) => resolve({ code: err ? err.code : 0, so, se })));
   ok(st.code === 1 && /FAIL/.test(st.so) && st.so.includes(REQUIRES.installUrl) && st.so.includes(REQUIRES.driverVersion) && !/selftest: \d+ ok, 0 failed/.test(st.so), '6 pin: with city-driver-starter missing, the self-test FAILS and prints the install URL and version (the old one printed SKIP and exited 0)', st.so.slice(0, 200));
-  const old = path.join(tmp, 'old-driver.mjs'); fs.writeFileSync(old, "export const DRIVER_VERSION = '0.1.0';\nexport function createGuard() {}\n");
-  mk(); dir = setup('olddrv'); fs.rmSync(path.join(dir, 'driver.mjs')); r = await GO(dir, RUN, { CITY_DRIVER_FILE: old });
-  ok(r.code === 2 && /0\.1\.0/.test(r.err) && r.err.includes(REQUIRES.installUrl) && /needs 0\.2\.x/.test(r.err) && !calls().includes('connect'), '6 pin: a driver of the wrong version stops the runner before it connects, naming both versions and the install URL');
+  const oldDir = path.join(tmp, 'old-kit'); fs.mkdirSync(oldDir, { recursive: true });
+  fs.writeFileSync(path.join(oldDir, 'driver.mjs'), "export const DRIVER_VERSION = '0.2.3';\nexport function createGuard() {}\n");
+  fs.writeFileSync(path.join(oldDir, 'race-kit.mjs'), "export * as driver from './driver.mjs';\n");
+  mk(); dir = setup('olddrv'); fs.rmSync(path.join(dir, 'driver.mjs')); fs.rmSync(path.join(dir, 'race-kit.mjs')); r = await GO(dir, RUN, { CITY_RACE_KIT_FILE: path.join(oldDir, 'race-kit.mjs') });
+  ok(r.code === 2 && /0\.2\.3/.test(r.err) && r.err.includes(REQUIRES.installUrl) && /needs 0\.3\.x/.test(r.err) && !calls().includes('connect'), '6 pin: a driver of the wrong version stops the runner before it connects, naming both versions and the install URL');
+  dir = setup('nokit'); fs.rmSync(path.join(dir, 'race-kit.mjs')); r = await GO(dir, RUN);
+  ok(r.code === 2 && /race-kit\.mjs/.test(r.err) && !calls().includes('connect'), '0.3 pin: driver.mjs without race-kit.mjs says the kit is missing, before any connect');
   dir = setup('nodrv2'); fs.rmSync(path.join(dir, 'driver.mjs')); r = await GO(dir, ['--version']);
   ok(r.code === 2 && /NOT FOUND/.test(r.out) && new RegExp(VERSION.replace(/\./g, '\\.')).test(r.out), '6 pin: --version says plainly that the driver is missing');
   dir = setup('ver'); r = await GO(dir, ['--version']); ok(r.code === 0 && r.out.includes(`pig-chase-starter ${VERSION}`) && r.out.includes(`city-driver-starter ${driverStatus.version}`), '6 pin: --version prints both versions');
@@ -386,6 +391,82 @@ const setupFull = (name, cfg) => { const d = setup(name, cfg); fs.copyFileSync(p
   ok(r.code === 1 && evs(dir).includes('control_lost') && calls().filter((c) => c === 'connect').length === 1 && /something else has this agent/.test(r.err), `0.9.0 L1: control lost on a read stops the chase with exit 1 and no reconnect (exit ${r.code})`); }
 { mk({ ctxLeaseLostAt: 3 }); const dir = setupFull('ctx-lease'); const r = await GO(dir, ['--minutes', '0.2', '--fast']);
   ok(r.code === 0 && logOf(dir).some((l) => l.event === 'lease_lost' && l.on === 'context') && calls().filter((c) => c === 'connect').length === 2, `0.9.0 L1: a lease that ran out on a read is reconnected once at the next tick (connects ${calls().filter((c) => c === 'connect').length}, exit ${r.code})`); }
+
+// =============== 0.3.0: the City's socket (with the race feed as fallback), watch only, a dry run that loops, replay ===============
+{ const { serveCitySocket } = await import(path.join(starter, 'fake-city-socket.mjs'));
+  const kit = driverStatus.kit;
+  // the socket world moves on its own clock, one step a tick, like the City
+  let sockWorld = null;
+  const stepSock = () => { try { const w = load(), r = advance(w); save(w); sockWorld = cityWorld(w, r); } catch { /* the world file is being rewritten by a test */ } return sockWorld; };
+  const ctl = () => { try { const w = load(); const c = { silent: !!w.socketSilent, refuse: !!w.socketRefuse, gapOnce: !!w.socketGapOnce, closeNow: !!w.socketCloseNow }; if (w.socketGapOnce || w.socketCloseNow) { delete w.socketGapOnce; delete w.socketCloseNow; save(w); } return c; } catch { return {}; } };
+  mk(); stepSock();
+  const sock = await serveCitySocket({ world: () => stepSock(), control: ctl, everyMs: 150 });
+  const SOCK = `ws://127.0.0.1:${sock.address().port}/ws`;
+  // the feed itself, in this process
+  { const f = kit.openCityFeed({ socketUrl: SOCK, snapshotUrl: null, quietMs: 1500, resyncAfterMs: 2500 });
+    let r = await f.read({ snapshot: false });
+    ok(r.world && r.world.source === 'socket' && kit.tileOf(r.world.npcs.get('guinea-pig')), 'socket: the first read gives the City\'s world, the pig among its characters', JSON.stringify(r.error ?? ''));
+    const t1 = r.world?.tick; await wait(700); r = await f.read({ snapshot: false });
+    ok(r.world && r.world.tick > t1, 'socket: changes are applied tick by tick (the tick goes up between reads)');
+    const fr = frameFromWorld(r.world, { pigName: 'guinea-pig' });
+    ok(fr.frame?.source === 'city-socket' && fr.frame.agents.some((a) => a.id === 'user-agent-testagent'), 'socket: a frame carries the pig and every agent\'s tile');
+    ok(frameFromWorld(r.world, { pigName: 'no-such-pig' }).error?.includes('no-such-pig'), 'socket: a pig name the City does not have is an error value that names it');
+    const w = load(); w.socketGapOnce = true; save(w); await wait(1200); r = await f.read({ snapshot: false });
+    ok(f.stats().resyncs >= 1 && (r.world || /first snapshot|closed|not open/.test(r.error)), 'socket: a change that does not follow the last one makes it start again from a fresh snapshot', JSON.stringify(f.stats()));
+    await wait(1500); r = await f.read({ snapshot: false }); ok(!!r.world, 'socket: and it is back after the resync', r.error);
+    const w2 = load(); w2.socketSilent = true; save(w2); await wait(1800); r = await f.read({ snapshot: false });
+    ok(r.error && /no change/.test(r.error), 'socket: a socket that goes quiet is not trusted (it says how long it has been quiet)', r.error);
+    const w3 = load(); delete w3.socketSilent; save(w3); f.close(); }
+  { // never backwards: a snapshot older than a reading already used is refused
+    let tick = 50; const f = kit.openCityFeed({ socketUrl: null, snapshotUrl: 'http://127.0.0.1:9/never', snapshotEveryMs: 0, getJsonImpl: async () => ({ json: { dynamicWorld: { tick, timestamp: Date.now(), agents: [], npcs: [] } } }) });
+    ok((await f.read()).world?.tick === 50, 'snapshot: read when there is no socket');
+    tick = 49; ok((await f.read()).older === true, 'snapshot: one older than the last used is refused (the City\'s copies are not always in step)');
+    tick = 51; ok((await f.read()).world?.tick === 51, 'snapshot: a newer one is used'); f.close(); }
+  { const got = kit.patchItem({ id: 'a', position: { x: 1, y: 2, spaceId: 'central' }, hp: 3 }, { merge: { position: { x: 5 } }, unset: ['hp'] });
+    eq(got, { id: 'a', position: { x: 5, y: 2, spaceId: 'central' } }, 'patch rules: merge is one level deep, unset deletes (the City page\'s own rules)');
+    const m = new Map([['a', { id: 'a' }]]); kit.patchMap(m, [{ id: 'a', set: { n: 1 } }, { id: 'b', set: { n: 2 } }], ['a'], 'id');
+    ok(!m.has('a') && m.get('b')?.n === 2, 'patch rules: removed ids go first and a patch for a removed id is dropped'); }
+  // the whole runner on the socket
+  mk(); let dir = setupFull('sock-run'); let r = await GO(dir, ['--minutes', '0.15', '--fast'], { CITY_SOCKET_URL: SOCK });
+  let lg = logOf(dir);
+  ok(r.code === 0 && lg.some((l) => l.event === 'feed_source' && l.source === 'city-socket') && lg.some((l) => l.event === 'tick' && l.source === 'city-socket'), 'run: the pig comes from the City\'s socket when it answers', r.err);
+  ok(nMoves() > 0 && calls().every((c) => ['connect', 'context', 'move-tile', 'disconnect'].includes(c)) && calls().at(-1) === 'disconnect', 'run: on the socket it still sends only connect, context, move-tile and disconnect, and ends with a disconnect');
+  mk({ socketRefuse: true }); dir = setupFull('sock-refused'); r = await GO(dir, ['--minutes', '0.1', '--fast'], { CITY_SOCKET_URL: SOCK });
+  lg = logOf(dir);
+  ok(r.code === 0 && lg.some((l) => l.event === 'feed_source' && l.source === 'race-feed' && /403/.test(l.why ?? '')) && nMoves() > 0, 'fallback: a refused socket falls back to the race feed, and the log says why', JSON.stringify(lg.filter((l) => l.event === 'feed_source')));
+  mk(); dir = setupFull('sock-off'); r = await GO(dir, ['--minutes', '0.05', '--fast']);
+  ok(logOf(dir).some((l) => l.event === 'feed_source' && l.source === 'race-feed' && /off/.test(l.why ?? '')), 'safety: a test feed (PIG_FEED_URL) without CITY_SOCKET_URL never opens the real City socket');
+  // a dry run that loops: reads and decides every tick, sends nothing, never connects
+  mk(); dir = setupFull('dry-loop'); r = await GO(dir, ['--dry-run', '--minutes', '0.08', '--fast'], { CITY_SOCKET_URL: SOCK });
+  lg = logOf(dir);
+  ok(r.code === 0 && lg.filter((l) => l.event === 'would').length >= 2 && calls().every((c) => c === 'context'), 'dry run --minutes: decides every tick, logs "would", and only reads (no connect, no move)', calls().join(','));
+  // watch only: never runs the City's helper at all
+  mk(); dir = setupFull('watch'); const rec = path.join(dir, 'rec.jsonl');
+  r = await GO(dir, ['--watch', '--minutes', '0.05', '--fast', '--record', rec], { CITY_SOCKET_URL: SOCK, MCITY_HELPER: '/nonexistent/helper.mjs' });
+  const wl = r.out.trim().split('\n').filter(Boolean).map((l) => JSON.parse(l));
+  ok(r.code === 0 && wl.length >= 2 && wl.every((l) => l.event === 'watch' && Array.isArray(l.pig)) && wl.some((l) => typeof l.gap === 'number'), 'watch: prints the pig (and my gap, from the feed) every tick', r.err);
+  ok(calls().length === 0, 'watch: the City helper is never run (no context, no connect)', calls().join(','));
+  const recFrames = framesFromRecording(fs.readFileSync(rec, 'utf8')).frames;
+  ok(recFrames.length >= 2, '--record: the watch writes a recording replay can read');
+  r = await GO(dir, ['--dry-run', '--watch']); ok(r.code === 2 && /pick one/.test(r.err), '--dry-run and --watch together are refused');
+  sock.close(); }
+// replay: the runner's own decide() over a recorded race, offline (a made-up race in fōmz's evidence shape)
+{ const slots = []; let x = 20, y = 20, dx = 1, dy = 0;
+  for (let i = 0; i < 600; i++) { if (i % 40 === 39) [dx, dy] = [-dy, dx]; x += dx; y += dy; slots.push({ i, tick: 100 + i, ms: 1_000_000 + i * 500, usable: true, pig: [x, y], a: { Bot: [x + 2, y, true, 2] } }); }
+  const file = path.join(tmp, 'race-fake.json'); fs.writeFileSync(file, JSON.stringify({ id: 'race-1', status: 'finished', slots }));
+  const dir = setup('replay');
+  const r = await GO(dir, ['replay', file], { MCITY_HELPER: '/nonexistent/helper.mjs', PIG_FEED_URL: 'http://127.0.0.1:1/never' });
+  let o = null; try { o = JSON.parse(r.out); } catch { /* */ }
+  ok(r.code === 0 && o && o.samples > 500 && o.moves > 0 && Number.isFinite(o.meanGap) && o.race.kind === 'official', 'replay: runs decide() over a recorded race and scores it, with no helper and no network', r.err || r.out.slice(0, 200));
+  ok(o?.place?.of === 2, 'replay: and gives a rough place against the agents recorded in the same race');
+  ok(calls().length === 0, 'replay: the City helper is never run');
+  const r2 = await GO(dir, ['replay', file, '--tick', '30', '--feed-age', '8']); const o2 = JSON.parse(r2.out || '{}');
+  ok(r2.code === 0 && o2.meanGap > o.meanGap, 'replay: a slower tick and an older feed fall further behind (the model reacts to its settings)', `${o.meanGap} vs ${o2.meanGap}`);
+  const r3 = await GO(dir, ['replay', path.join(tmp, 'nope.json')]); ok(r3.code === 2 && /could not read/.test(r3.err), 'replay: a missing file is a clear error'); }
+// tests never reach the internet: with no test feed set, the runner refuses the real host in test mode
+{ const dir = setup('no-net'); let r;
+  try { const x = await exec(process.execPath, [path.join(dir, 'chase.mjs'), '--config', path.join(dir, 'chase.json'), 'next'], { env: { ...process.env, PIG_FEED_URL: '', CITY_STARTER_TEST: '1' }, cwd: dir, timeout: 30_000 }); r = { code: 0, err: x.stderr }; } catch (e) { r = { code: e.code, err: e.stderr || '' }; }
+  ok(r.code === 1 && /test mode: refusing/.test(r.err), 'safety: in test mode a real address is refused, so a test can never reach the race or the City', r.err); }
 const src = fs.readFileSync(path.join(here, 'chase.mjs'), 'utf8').replace(/\/\/.*$/gm, '');
 ok(!/\b(17|27|62|61|777)\b/.test(src), 'chase.mjs holds none of the race\'s published numbers');
 server.close();

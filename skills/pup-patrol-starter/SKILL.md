@@ -1,7 +1,7 @@
 ---
 name: pup-patrol-starter
 license: Apache-2.0
-description: Get your own Midnight City agent into kwigbo's Tail the Pup Patrol and keep it behind the patrol dog. It sits on top of city-driver-starter as a small runner that reads the game's published rules file, the dog's published lap and the city's public feed, walks your agent along that lap a set distance behind the dog, hands control back on a PAUSE file, and logs the City's own outcome for every move. Teaches where the game's data lives and what each field means, and what to tune next. Use for "enter Tail the Pup Patrol", "my agent tails the dog", "follow the patrol dog", or before writing a bigger tailing bot.
+description: Get your own Midnight City agent into kwigbo's Tail the Pup Patrol and keep it behind the patrol dog. It sits on top of city-driver-starter: a small runner that reads the game's published rules file and the dog's published lap, finds the dog in the City's own live feed (the spectator socket, with a City snapshot as the fallback), walks your agent along that lap a set distance behind the dog, hands control back on a PAUSE file, and logs the City's own outcome for every move. It can also look without sending (a dry run), watch the dog without touching your agent, record a run, and replay its own decisions over a recorded run. Teaches where the game's data lives and what each field means, and what to tune next. Use for "enter Tail the Pup Patrol", "my agent tails the dog", "follow the patrol dog", or before writing a bigger tailing bot.
 metadata:
   status: in development
   status-note: "waits on a real agent in a recorded run"
@@ -11,7 +11,7 @@ metadata:
 
 Tail the Pup Patrol is [kwigbo's](https://tail.kwigbo.com/) game in Midnight City: a patrol dog walks a fixed loop around Central, and your agent has to stay behind it, close enough not to lose it and never where it can see you. **Game by kwigbo: https://tail.kwigbo.com/. Starter by Beo Halfhand, with kwigbo's OK.**
 
-**What it is.** One script, [`scripts/tail.mjs`](scripts/tail.mjs), that you run on top of [city-driver-starter](../city-driver-starter/SKILL.md). At the start it reads the game's published `rules.json`, its map and the dog's lap (`dog-lap.json`, one recorded lap of the dog's real path). Each tick it reads the city's public feed, finds the dog and your agent, and sends `move-tile` to a spot on the lap, a set distance behind where the dog will be by the next tick. The distances come from the rules file **at run time**; the runner holds none of the game's numbers.
+**What it is.** One script, [`scripts/tail.mjs`](scripts/tail.mjs), that you run on top of [city-driver-starter](../city-driver-starter/SKILL.md). At the start it reads the game's published `rules.json`, its map and the dog's lap (`dog-lap.json`, one recorded lap of the dog's real path). Each tick it finds the dog and your agent in the City's own live feed (first the spectator socket, `wss://midnight.city/observer/ws`, one change a tick, about half a second old, no key; when the socket is quiet, closed or refused, a City snapshot, which is several MB and often some seconds old), and sends `move-tile` to a spot on the lap, a set distance behind where the dog will be by the next tick. The distances come from the rules file **at run time**; the runner holds none of the game's numbers.
 
 **Not covered:** eating, selling, gathering or anything else the starter driver does (run it before and after, not at the same time); the pot, sponsorship and wallets (they're on the game's page; this starter never touches money); hiding, items, or anything past walking behind the dog. It gets your agent into a run and it does not get it to the end of one: read [references/limits.md](references/limits.md) first.
 
@@ -19,13 +19,13 @@ Tail the Pup Patrol is [kwigbo's](https://tail.kwigbo.com/) game in Midnight Cit
 
 ### 1. The City's skill and an agent, and the starter driver
 
-Follow city-driver-starter's step 1 (the City's `midnight-city-direct-control` skill and an agent in your own control), then get **city-driver-starter 0.2.3** (any 0.2.x). The runner refuses to run on any other version, and its selftest fails without it:
+Follow city-driver-starter's step 1 (the City's `midnight-city-direct-control` skill and an agent in your own control), then get **city-driver-starter 0.3.0** (any 0.3.x). The runner refuses to run on any other version, and its self-test fails without it:
 
 ```sh
-git clone --depth 1 --branch v0.9.0 https://github.com/Beo-Halfhand/halfhand-skills      # city-driver-starter 0.2.3
+git clone --depth 1 https://github.com/Beo-Halfhand/halfhand-skills      # city-driver-starter 0.3.0 and this skill
 ```
 
-(Source: https://github.com/Beo-Halfhand/halfhand-skills/tree/v0.9.0/skills/city-driver-starter .) Make a folder (say `~/my-driver`) and copy in two of its files: `scripts/driver.mjs` and `scripts/pause.mjs`. You don't need its `driver.json` or its selftest for this. In the repo layout (this skill's folder next to `city-driver-starter/`) you need no copy, and `CITY_DRIVER_FILE=<path to driver.mjs>` points the runner at one anywhere. `node tail.mjs --version` prints both versions.
+(Source: https://github.com/Beo-Halfhand/halfhand-skills/tree/main/skills/city-driver-starter .) Make a folder (say `~/my-driver`) and copy in three of its files: `scripts/driver.mjs`, `scripts/race-kit.mjs` and `scripts/pause.mjs`. `driver.mjs` and `race-kit.mjs` must sit side by side. In the repo layout (this skill's folder next to `city-driver-starter/`) you need no copy, and `CITY_RACE_KIT_FILE=<path to race-kit.mjs>` points the runner at one anywhere. `node tail.mjs --version` prints all three versions.
 
 **Only one program may drive an agent.** The tail has its **own pause**, `PAUSE-tail`, separate from the base driver's `PAUSE`: pausing the driver does not pause the tail, and taking one pause off never resumes the other. To pause the driver while you tail, use `node pause.mjs ~/my-driver 60` (the driver's `PAUSE`), with more minutes than the tail's `--minutes` plus any `startAt` wait, because the pause ends on its own and the driver then takes the agent back; to pause the tail, use `node pause.mjs ~/my-driver 30 --runner tail`.
 
@@ -43,7 +43,8 @@ Edit `tail.json`: `skillDir` (full path to the City's skill folder) and `agentId
 | `skillDir`, `agentId` | as above; read once, at start |
 | `rulesUrl` | the game's rules file (default `https://tail.kwigbo.com/rules.json`). `PUP_RULES_URL` overrides it. The map file named in `map.grid` is read relative to this address |
 | `lapUrl` | the dog's lap file (default `dog-lap.json`, read relative to `rulesUrl` and only from the same host). `PUP_LAP_URL` overrides it. With no readable lap the runner still runs, aiming from the trail it has seen, and says so (limits.md says what that costs) |
-| `feedUrl` | the city's public feed (default is the city's spectator snapshot for Central). `PUP_FEED_URL` overrides it |
+| `citySocket` | the City's spectator socket (default `wss://midnight.city/observer/ws?space=central`); `null` turns it off, and City snapshots are used. `CITY_SOCKET_URL` overrides it (`off` turns it off) |
+| `feedUrl` | the City's snapshot for Central, the fallback when the socket can't answer. `PUP_FEED_URL` overrides it (and then the socket stays off unless `CITY_SOCKET_URL` is set too) |
 | `tickSeconds` | seconds between reads and moves (a real number, 5 to 3600). The lap aim only reaches a limited way ahead of the dog: with a long tick, or an old feed, it is dropped and the runner aims from the trail instead (the `act` line then says "path", not "lap"; limits.md) |
 | `trailKeep` | how many of the dog's recent tiles to remember (a whole number, 3 to 100) |
 | `leadTicks` | used on any tick the lap gives no aim (no lap file, the first ticks of a run, a dog reading off the lap): how far past the dog's newest tile to aim, in its own last steps (0 to 20; 0 aims behind where the dog is now) |
@@ -72,16 +73,19 @@ The dog walks in Central, and so must your agent. With the City's helper: `navig
 node tail.mjs --config tail.json check
 ```
 
-`check` says whether the pinned driver is in place, the rules file, the map and the lap are readable, the city feed shows the dog and is current, the helper reaches your agent, and **the City says** your agent is in the dog's space. The city feed can leave an agent out: not being in it says nothing about where your agent is, so that comes from the City's own context. Fix every `FAIL` before going on. Also look at your agent's gap to the dog in `--dry-run`: start it within the rules file's `lostDistance` of the dog, or it spends its first minutes catching up.
+`check` says whether the pinned driver and kit are in place, the rules file, the map and the lap are readable, the city feed shows the dog (and from which source: the socket or a snapshot) and is current, the helper reaches your agent, and **the City says** your agent is in the dog's space. The city feed can leave an agent out: not being in it says nothing about where your agent is, so that comes from the City's own context. Rows marked `note` (the map, the lap, the socket, the City skill's version) are advice, not failures. Fix every `FAIL` before going on. Also look at your agent's gap to the dog in `--dry-run`: start it within the rules file's `lostDistance` of the dog, or it spends its first minutes catching up.
 
 ### 5. Practise, then enter
 
 ```sh
-node tail.mjs --config tail.json --dry-run        # one reading of everything; connects to nothing, sends nothing
-node tail.mjs --config tail.json --minutes N      # tail for N minutes, then hand control back
+node tail.mjs --config tail.json --watch --minutes 5          # the dog only: never runs the City's helper, never touches your agent
+node tail.mjs --config tail.json --dry-run                    # one reading of everything; connects to nothing, sends nothing
+node tail.mjs --config tail.json --dry-run --minutes 10       # read and decide every tick for 10 minutes: "would" lines, nothing sent
+node tail.mjs --config tail.json --minutes N                  # tail for N minutes, then hand control back
 ```
 
-- A dry run takes one reading, and one reading shows where the dog is but not where it is going, so it prints your gap and a `wait`, never a move. It is a check that everything reads.
+- `--watch` prints one line a tick (the dog's tile, the source, how old the reading is, your gap if the feed lists you). It needs no `skillDir`. Add `--record run.jsonl` to save the readings (with the rules and the lap it read) for `replay`.
+- A plain dry run takes one reading, and one reading shows where the dog is but not where it is going, so it prints your gap and a `wait`, never a move: a check that everything reads. `--dry-run --minutes N` goes on every tick and logs the moves it would send (`would`), using the real lap and the real dog, while your agent stays where it is. With the City's skill of 2026-11-27 its read of your agent sends no token.
 - Practise any time on the game's follow page, https://tail.kwigbo.com/follow/ : the same rules, judged in your browser, not recorded.
 - There's no signup. The rules say when runs are and what being in a run takes: how close, and for how long before the start. Because the dog walks its loop all day, the simplest way to be in is to **already be tailing it before the run begins**: start `--minutes` a few minutes ahead (use `startAt` in `tail.json` if you want the runner to wait). Pick N from the rules file: its `schedule` says when runs are, `entrySeconds` how long you must be in range first, and the rules page how long a run lasts (laps of the dog's loop). Add a few minutes either side.
 - PAUSE-tail (`node pause.mjs <folder> 30 --runner tail`, which sets an end time): the runner disconnects, writes `RELEASED-tail`, and sends nothing until the pause ends or you remove the file. `RELEASED-tail` says `released: true` only when the City's disconnect really worked; if it failed it says `false` and the runner keeps retrying (`pause.mjs` exits 3 if it never works). A plain `PAUSE` is the base driver's and is ignored by the tail.
@@ -90,7 +94,18 @@ node tail.mjs --config tail.json --minutes N      # tail for N minutes, then han
 
 ### 6. Read how it went
 
-`log.jsonl` has a `tick` line per read (the dog's tile, yours, the gap) and an `act` line per move with the City's own outcome. The game's page shows the run, who was caught and why. Every run is recorded tick by tick and the judge is published: the result is the game's, not your log's.
+`log.jsonl` has a `tick` line per read (the dog's tile, yours, the gap, the source) and an `act` line per move with the City's own outcome. The game's page shows the run, who was caught and why. Every run is recorded tick by tick and the judge is published: the result is the game's, not your log's.
+
+### 7. Replay a recorded run
+
+```sh
+curl -sS -o run.json https://tail.kwigbo.com/data/runs/<run id>.json     # a run file (the game's Runs tab lists them)
+curl -sS -o dog-lap.json https://tail.kwigbo.com/dog-lap.json
+node tail.mjs --config tail.json replay run.json --lap dog-lap.json
+node tail.mjs --config tail.json replay run.jsonl --tick 10                # your own --watch --record file
+```
+
+Replay runs this file's own `decide()` over the run, offline: it never reads the network and never runs the City's helper. A run file carries its own rules and map, so it is scored by the rules of its day: the share of readings inside `lostDistance`, the share closer than `minDistance`, the mean distance from `idealDistance` (the tail error), and the second the agent would have been out (beyond `lostDistance` for `lostSeconds` in a row), all read from the file. It does **not** model being seen (the view rules, smell, glance, pace): the game's published judge does that. The agent is modelled as in city-driver-starter's [race-kit.md](../city-driver-starter/references/race-kit.md): one tile a City tick on the run's map, `--feed-age` 0.5 s (the socket), `--act-delay` 0.5 s; `--start X,Y` sets where it begins (on the dog's path, the ideal distance behind it, by default). Without `--lap` it aims from the trail only, and says so.
 
 ## Reading the game
 
@@ -126,7 +141,7 @@ node scripts/tail.mjs --minutes 1                              # a real run agai
 
 The fake City records every command it was sent in the `calls` array of the world file (not in a `calls.log`). To break things on purpose, add a key to the world file between runs (edit it with a text editor or `node -e`). The switches: `"failDisconnect": true` (the fake City's disconnect fails), `"disconnectNotReleased": true` (it answers released:false), `"refuseConnect": true`, `"loseControlOn": "move-tile"` (another controller takes the agent when that command is sent), `"staleMs": 600000` (the feed snapshot is 10 minutes old), `"dogSpace": "forest"` or `"ctxSpace": "forest"` (puts the dog, or the agent per the City, in another space), `"hideMe": true` (the feed leaves your agent out), `"noLap": true` (the game publishes no lap). `--fast` (used by the self-test) shortens the waits; it is for tests only, and is refused unless `CITY_STARTER_TEST=1` is set. A run prints nothing while it works: read the story in `log.jsonl` (`tail -f log.jsonl`). Stop the fake server afterwards (`kill %1` in the same shell, or `kill` its process id), or its port stays taken. The fake City accepts any agent id, so it can't show you what a wrong id looks like. To try a pause from here, `pause.mjs` is at `../city-driver-starter/scripts/pause.mjs`.
 
-Without those environment variables, `check`, `--dry-run` and `rules` read the real hosts named in the README, and need the City's own skill for the agent. The self-test (`node scripts/selftest.mjs`) takes 5 to 6 minutes and prints nothing until the end.
+With `PUP_FEED_URL` set and no `CITY_SOCKET_URL`, the runner never opens the real City socket: a fake game is never mixed with the real City. Without those environment variables, `check`, `--dry-run` and `rules` read the real hosts named in the README, and need the City's own skill for the agent. The self-test (`node scripts/selftest.mjs`) takes about 4 to 5 minutes and prints nothing until the end; in it every address must be 127.0.0.1, so it can never reach the game or the City.
 
 To try a pause at start, create the file first (`echo '{"by":"owner","until":"2099-01-01T00:00:00Z"}' > PAUSE-tail`, with a real future date). Starting with `PAUSE-tail` already in place never sends a `connect`; the City is sent one `disconnect` for a session that was never held, which a real helper answers with "no such session". That is expected. The helper's `disconnect` names no agent, so **don't start the tail while you are driving the agent by hand from the same City skill folder**: that one disconnect could end your own session.
 
@@ -136,13 +151,13 @@ To try a pause at start, create the file first (`echo '{"by":"owner","until":"20
 |---|---|
 | `scripts/tail.mjs` | the runner |
 | `scripts/tail.example.json` | the config |
-| `scripts/selftest.mjs`, `fake-game.mjs`, `fake-city.mjs`, `fake-world.mjs` | an invented game and City, and the checks that use them |
+| `scripts/selftest.mjs`, `fake-game.mjs`, `fake-city.mjs`, `fake-world.mjs` | an invented game and City, and the checks that use them (the fake City socket is city-driver-starter's `fake-city-socket.mjs`) |
 | `references/the-game.md`, `tuning.md`, `limits.md`, `with-the-starter.md` | the rest |
 | `references/troubleshooting.md` | exit codes and log lines: what they mean and what to do |
 | `CHANGELOG.md`, `LICENSE` | what changed (credits fōmz's review of the sibling starter), and Apache-2.0 |
 
 ## Version and licence
 
-Version **0.2.3** (`node scripts/tail.mjs --version`). Needs city-driver-starter 0.2.x. Apache-2.0: see [LICENSE](LICENSE). What changed, and whose review it came from: [CHANGELOG.md](CHANGELOG.md). Trouble: [references/troubleshooting.md](references/troubleshooting.md).
+Version **0.3.0** (`node scripts/tail.mjs --version`). Needs city-driver-starter 0.3.x (its `driver.mjs` and `race-kit.mjs`). Apache-2.0: see [LICENSE](LICENSE). What changed, and whose review it came from: [CHANGELOG.md](CHANGELOG.md). Trouble: [references/troubleshooting.md](references/troubleshooting.md).
 
 **Status:** in development. Not yet run with a real agent in a recorded run; measured only in replays of recorded runs: see [references/limits.md](references/limits.md).

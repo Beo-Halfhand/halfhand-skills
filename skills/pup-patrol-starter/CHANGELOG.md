@@ -1,5 +1,18 @@
 # Changelog: pup-patrol-starter
 
+
+## 0.3.0 (2026-11-29, not released yet)
+
+**Credit: the outside reviews listed at the end of this entry.**
+
+- The dog comes from the City's own spectator socket first (about half a second old), with a City snapshot as the fallback when the socket is quiet, closed or refused. A snapshot older than a reading already used is refused (the City's snapshot copies are not always in step, seen since 2026-11-22). `log.jsonl` says where each reading came from (`feed_source`, and `source` on every `tick`). New setting `citySocket`.
+- Watch only: `--watch [--minutes N] [--record FILE]` reads the dog and never runs the City's helper. A recording carries the rules and lap it was read with.
+- A dry run that loops: `--dry-run --minutes N` reads and decides every tick and logs `would`; a plain `--dry-run` is still one look.
+- Replay as a command: `replay FILE [--lap dog-lap.json]` runs this file's own `decide()` over a run file from the game (its rules and map inside) or an own recording, offline, and scores it by that run's rules.
+- The loop, the socket, replay and the space checks moved into city-driver-starter's `race-kit.mjs`, shared with pig-chase-starter. Needs city-driver-starter **0.3.x** (`driver.mjs` and `race-kit.mjs`).
+- In the self-test every address must be 127.0.0.1, and a test feed without `CITY_SOCKET_URL` never opens the real City socket.
+- Docs: the-game.md describes both City sources; limits.md has replay numbers over 9 recorded official runs (2026-11-20 to 2026-11-28); a plain README.
+
 ## 0.2.3 (first public release)
 
 **Credit: kwigbo's rules and public run files, an outside audit of the starters (2026-11-20), and the outside reviews of the sibling Pig Chase starter's release.** Each fix has a selftest check that fails on 0.2.2.

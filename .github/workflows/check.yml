@@ -68,7 +68,7 @@ jobs:
           node skills/fleet-experiment-kit/scripts/xk.mjs gates --gates skills/fleet-experiment-kit/scripts/examples/receipt-gate.mjs
       - name: agent-memory-vault self-test (temporary vault, no network)
         run: bash skills/agent-memory-vault/scripts/selftest.sh
-      - name: pig-chase-starter self-test (fake race and City; needs city-driver-starter 0.2.x, fails without it)
+      - name: pig-chase-starter self-test (fake race and City; needs city-driver-starter 0.3.x, fails without it)
         run: node skills/pig-chase-starter/scripts/selftest.mjs
       - name: prepublish-leak-check self-test (planted fakes in a temporary repo, no network)
         run: node skills/prepublish-leak-check/scripts/selftest.mjs
@@ -83,7 +83,7 @@ jobs:
           npm ci --ignore-scripts --no-audit --no-fund
           npx playwright-core install --with-deps chromium-headless-shell
           node selftest.mjs
-      - name: pup-patrol-starter self-test (fake game and City; needs city-driver-starter 0.2.x, fails without it)
+      - name: pup-patrol-starter self-test (fake game and City; needs city-driver-starter 0.3.x, fails without it)
         run: node skills/pup-patrol-starter/scripts/selftest.mjs
       - name: Compact compiler 0.36.1 (fixed versions, each checked against its sha256)
         run: |

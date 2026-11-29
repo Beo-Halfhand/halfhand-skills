@@ -1,5 +1,14 @@
 # Changelog: city-driver-starter
 
+## 0.3.0 (2026-11-29, not released yet)
+
+- Checked against the City's direct-control skill `2026-11-27T20:32:10Z`, the bundle the City published on 2026-11-29. Every command and field the driver uses is unchanged from the 11-06 skill; `references/the-city.md` lists what did change (`resources` and `agents` summaries, `hosky-talk`) and why none of it touches the driver.
+- Reads by agent id send no token in that skill: the docs say so, and a dry run's hint now says the skill's rules changed if a read asks for control.
+- New log line `skill_version`, once per run from the first good `context`: the City skill you have, the newest the City offers, and the one this starter was checked against, with a `note` when they differ. `TESTED_SKILL_VERSION` and `skillVersionLine()` are exported.
+- New log line `rate_limited`: a "429 Too Many Requests" (or "rate limit") answer makes the driver wait at least a minute before it reads again. `isRateLimited()` is exported.
+- New `scripts/race-kit.mjs`, the shared race layer for pig-chase-starter and pup-patrol-starter 0.3.0: the City's spectator socket with a snapshot fallback, one loop with a live run, a dry run that can loop and watch only, `--record`, and `replay` over a recorded race. `references/race-kit.md` explains it. `scripts/fake-city-socket.mjs` is the test stand-in for the socket.
+- The fake City answers `context` with `latestSkillVersion` and can answer 429. Self-test: 184 checks.
+
 ## 0.2.3 (2026-11-24, in halfhand-skills 0.9.0)
 
 **Credit: an outside review of 0.2.2, and three outside reviews of the release.**

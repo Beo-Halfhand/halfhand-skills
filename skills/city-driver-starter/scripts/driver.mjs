@@ -17,7 +17,17 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const DRIVER_VERSION = '0.2.3';
+export const DRIVER_VERSION = '0.3.0';
+/** The City direct-control skill version this release was checked against (read from the City's published bundle, 2026-11-29). */
+export const TESTED_SKILL_VERSION = '2026-11-27T20:32:10Z';
+/** What `context` says about the installed City skill, for a log line: the installed version, the City's newest, and ours. */
+export function skillVersionLine(ctx) {
+  const v = ctx?.latestSkillVersion;
+  if (!v || typeof v !== 'object') return null;
+  const s = (x) => (typeof x === 'string' ? x.slice(0, 40) : null);
+  return { event: 'skill_version', installed: s(v.installedVersion), latest: s(v.version), updateAvailable: v.updateAvailable === true, testedWith: TESTED_SKILL_VERSION,
+    ...(s(v.installedVersion) && s(v.installedVersion) !== TESTED_SKILL_VERSION ? { note: `this starter was checked against the City skill of ${TESTED_SKILL_VERSION}; yours is ${s(v.installedVersion)}. Reread references/the-city.md against the City's SKILL.md` } : {}) };
+}
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ACTIONS = new Set(['eat', 'trade', 'gather', 'work', 'stop-work']);
 const DEFAULTS = { maxRunHours: 24, tickSeconds: 60, mode: 'gather', jobs: [], keep: [], food: [], words: { enabled: false } };
@@ -74,6 +84,10 @@ export const noSession = (r) => !!r && typeof r === 'object' && !r.error && r.di
 /** "not connected" from a disconnect, when our own state says we hold nothing: the agent is not ours, so it is free from our side. */
 export const notHeld = (r) => /not connected/i.test(r?.error || '');
 export const isLeaseLost = (r) => /lease expired|not connected/i.test(r?.error || '');
+/** The City (or the helper) says we are asking too often. The helper prints the HTTP status first, so "429 Too Many Requests ...". */
+export const isRateLimited = (r) => /(^|\D)429(\D|$)|too many requests|rate.?limit/i.test(r?.error || '');
+/** How long to wait after a rate-limit answer: never less than a minute, never less than one tick. */
+export const RATE_LIMIT_WAIT_MS = 60_000;
 const leaseLost = (r) => isControlLost(r) || isLeaseLost(r);
 
 // ---------- strict numbers: finite, really a number (not the string "Infinity"), inside a sane range ----------
@@ -391,6 +405,7 @@ export async function run(argv = process.argv.slice(2)) {
   const city = makeCity({ helper, cwd: path.dirname(path.dirname(helper)) });
   let stopping = false, pausedFor = null, lastInv = null, lastWords = 0, lastNotes = '', releasedOk = null, connected = false, exitCode = 0, unclear = false, reconnectDue = false;
   let held = null;                           // { key, ticks, why }: an action we won't resend yet
+  let skillLogged = false;                   // the City skill's version is logged once, from the first good context read
   let endAt = Infinity;                      // set at the start of the loop: the run limit
   const sendBlockedNow = () => stopping || Date.now() >= endAt || readPause(dir)?.expired === false;   // a stop, the run limit, or a pause that arrived while reading
   const fails = new Map();                   // action key -> consecutive failures
@@ -489,7 +504,8 @@ export async function run(argv = process.argv.slice(2)) {
     for (const what of ['context', 'needs', 'inventory', 'merchants']) {
       s[what] = await read(what, ...(what === 'merchants' ? [] : who));
       if (s[what].error) {
-        log({ event: 'read_failed', read: what, error: s[what].error, ...(opt.dryRun && leaseLost(s[what]) ? { hint: 'this City skill needs control even for reads; run without --dry-run, or connect first' } : {}) });
+        log({ event: 'read_failed', read: what, error: s[what].error, ...(opt.dryRun && leaseLost(s[what]) ? { hint: 'the City skill we checked (2026-11-27) reads an agent by id with no control and no token; yours asked for control, so its rules changed: reread its SKILL.md' } : {}) });
+        if (isRateLimited(s[what])) { s.rateLimited = true; log({ event: 'rate_limited', read: what, waitSeconds: Math.max(RATE_LIMIT_WAIT_MS, cfg.tickSeconds * 1000) / 1000 }); }
         s.failed = true; break;
       }
     }
@@ -497,7 +513,8 @@ export async function run(argv = process.argv.slice(2)) {
       s.progression = await read('progression', ...who);
       if (s.progression.error) { log({ event: 'read_failed', read: 'progression', error: s.progression.error }); s.failed = true; }
     }
-    if (s.failed) { if (!last) await nap(cfg.tickSeconds * 1000); continue; }
+    if (s.failed) { if (!last) await nap(s.rateLimited ? Math.max(RATE_LIMIT_WAIT_MS, cfg.tickSeconds * 1000) : cfg.tickSeconds * 1000); continue; }
+    if (!skillLogged) { skillLogged = true; const sv = skillVersionLine(s.context); if (sv) log(sv); }
     // what changed since last tick, measured, not assumed
     const inv = s.inventory.items || s.inventory.inventory || {};
     let changed = false;

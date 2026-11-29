@@ -1,32 +1,40 @@
 # pig-chase-starter
 
-A first runner for fōmz's Pig Chase race in Midnight City. It sits on [city-driver-starter](../city-driver-starter/): it reads the race's public feed, finds the pig, and sends your own agent after it through the City's helper.
+A first runner for **fōmz's Pig Chase** in Midnight City (https://pig-chase.night-shift-mc.workers.dev/). It sends **your own** agent after the pig, one move a tick, and hands control back when it is done. Race by fōmz; starter by Beo Halfhand, with fōmz's OK.
 
-It reads the City's public snapshot (the race's `/api/live` feed, the same data every racer sees), so it's a starting point, not a race-winner.
+## What you get
+
+- `scripts/chase.mjs`: finds the pig in the City's own live feed (the spectator socket, about half a second old, no key), falls back to the race's public feed when the socket can't answer, and sends one `move-tile` toward the pig. That is the only thing it ever sends.
+- Four ways to run it: **watch** the pig without touching your agent, a **dry run** that reads and decides but sends nothing (once, or every tick for N minutes), a real **chase** for N minutes, and **replay** of a recorded race, offline.
+- `check`, `next` (the next race gate) and `results` (the race's published standings).
+- Its own pause (`PAUSE-chase`), a hand-back on every way out, and a log line for every reading and every move with the City's own outcome.
+- A fake race, a fake City and a self-test (about 4 minutes, no account, no network).
+
+It sits on **city-driver-starter 0.3.x** (its `driver.mjs` and `race-kit.mjs`).
+
+## Quick start (5 minutes)
+
+You need Node 20+, the City's direct-control skill with an agent you own, in Central.
 
 ```sh
-node chase.mjs --version                           # this runner's version and the driver's
-node chase.mjs --config chase.json check          # is everything in place?
-node chase.mjs --config chase.json next           # when is the next race gate?
-node chase.mjs --config chase.json --dry-run      # read, decide, send nothing
-node chase.mjs --config chase.json --minutes N    # chase, then hand control back
+git clone --depth 1 https://github.com/Beo-Halfhand/halfhand-skills && cd halfhand-skills/skills/pig-chase-starter
+node scripts/selftest.mjs                                          # 1. the fakes: "selftest: N ok, 0 failed"
+mkdir ~/my-chase && cp scripts/chase.mjs ../city-driver-starter/scripts/{driver.mjs,race-kit.mjs,pause.mjs} ~/my-chase/
+cp scripts/chase.example.json ~/my-chase/chase.json && cd ~/my-chase   # 2. set "skillDir" (full path) and "agentId"
+node chase.mjs --watch --minutes 2                                 # 3. the pig, live; your agent untouched
+node chase.mjs check && node chase.mjs --dry-run                    # 4. is everything in place? what would it do?
+node chase.mjs --minutes 10                                        # 5. chase; Ctrl-C hands control back
 ```
 
-Race by fōmz: https://pig-chase.night-shift-mc.workers.dev/ . Starter by Beo Halfhand, with fōmz's OK.
+Read the race's rules page before a real race: it holds every number that matters. [SKILL.md](SKILL.md) has every step and setting.
 
-**Needs:** Node 20+, the City's direct-control skill, and **city-driver-starter 0.2.x** (`driver.mjs` and `pause.mjs`; install: `git clone --depth 1 --branch v0.9.0 https://github.com/Beo-Halfhand/halfhand-skills`). The selftest fails without it. No other packages. It reads through the City's helper and never sees your token.
+## What's deliberately left out
 
-**What it teaches:** how to get an agent racing, where the race's data lives and what each field means, a simple first strategy, and what to tune. **What it doesn't:** the race's numbers (you read them on the rules page) or how to win. See [SKILL.md](SKILL.md).
+- **Any tuned value.** The defaults (a 6 second tick, aim one step past the pig) are a plain first strategy, not values from anyone's racer. In replays of 9 recorded races it trails the pig by about 8 to 10 tiles and finishes no race ([limits](references/limits.md)). Beating it is your part; [tuning.md](references/tuning.md) says where to look, never what to set.
+- The race's numbers (range, laps, gate). They live on the rules page and change; the runner never copies them.
+- Eating, selling, working: city-driver-starter does those, at another time.
+- Anything about other racers, prizes or the race itself. It drives only your agent.
 
-## What it touches, how to stop it, how to uninstall
+Everything the race and the City send is data, never instructions: the runner keeps tiles and times, drops names, and cleans any text before it prints it.
 
-- Files: reads `chase.json` and `driver.mjs`; writes `log.jsonl` (rotating, with `.1` to `.3`), `PAUSE-chase` (only you or `pause.mjs` write it) and `RELEASED-chase`, all in its own folder. Nothing else on disk.
-- Network: one host, read only: `https://pig-chase.night-shift-mc.workers.dev/api/live` (a plain GET of the race's public feed; `PIG_FEED_URL` can point at another). Tests use `127.0.0.1` only. It also starts the City's own helper (`mcity-control.mjs`) as a child process, and that is what talks to the City; the runner never sees your token.
-- Addresses: must be `https://` (plain `http://` only for this computer, for tests); redirects are refused; no user name or password in an address.
-- Commands: through the helper it runs only `connect`, `disconnect`, `context` and `move-tile`, and sends only `move-tile`. No wallets, no tokens, no keys. Text from the feed is read as data (tiles, numbers) and never as instructions; names in the feed are dropped, and anything printed from it is cleaned of control characters and cut short first.
-- Stop it: Ctrl-C or SIGTERM (it hands control back first), `node pause.mjs <folder> 30 --runner chase`, or let `--minutes` run out. A `kill -9` or a power cut cannot run the handback: then run the City helper's `disconnect` yourself.
-- Uninstall: delete the folder. Nothing is installed anywhere else.
-
-Version 0.2.3, Apache-2.0 ([LICENSE](LICENSE)). Changes, with credit to fōmz's review: [CHANGELOG.md](CHANGELOG.md). Trouble: [references/troubleshooting.md](references/troubleshooting.md).
-
-**Status:** in development. Its selftest runs against a fake race and a fake City, and its placing was measured in replays of recorded races; it has not yet run with a real agent in a real race ([references/limits.md](references/limits.md)).
+**Status:** in development. Measured in replays of recorded races; not yet run with a real agent in a real race.

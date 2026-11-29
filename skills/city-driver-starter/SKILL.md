@@ -9,7 +9,7 @@ metadata:
 
 # city-driver-starter
 
-**What it is.** A starter loop for one Midnight City agent that you own: [`scripts/driver.mjs`](scripts/driver.mjs), about 580 lines of Node with no dependencies. Every tick it does five things in order:
+**What it is.** A starter loop for one Midnight City agent that you own: [`scripts/driver.mjs`](scripts/driver.mjs), about 600 lines of Node with no dependencies. Every tick it does five things in order:
 
 1. Respect PAUSE. If a `PAUSE` file is in its folder, it stops work, hands control back, writes `RELEASED`, and sends nothing until the pause ends. `RELEASED` says `released: true` only when the City's own disconnect worked; a failed one says `false` and is retried. Programs built on top of the driver (such as pig-chase-starter) have their own pair, `PAUSE-chase` / `RELEASED-chase`, so pausing one never pauses or resumes another.
 2. Read the City: `context`, `needs`, `inventory`, `merchants`, and `progression` when it needs a job.
@@ -75,7 +75,7 @@ Every field except `skillDir` and `agentId` is reread every tick. A broken edit 
 Before your agent, prove the loop on a world you control. [`scripts/fake-city.mjs`](scripts/fake-city.mjs) answers the same commands with the same JSON fields:
 
 ```sh
-node <this skill>/scripts/selftest.mjs           # expect: selftest: 170 ok, 0 failed (two to three minutes)
+node <this skill>/scripts/selftest.mjs           # expect: selftest: 184 ok, 0 failed (two to three minutes)
 ```
 
 To try your own `driver.json` against it, see [references/fake-city.md](references/fake-city.md).
@@ -89,7 +89,7 @@ cat log.jsonl
 
 A dry run reads your agent by id **without taking control** (no `connect`) and logs `"event":"would"` with what it would have done. Nothing is sent. Read the `why` and every `note` line. If it would sell something you need, add it to `keep`.
 
-In the City helper we wrote against, reads that name the agent don't need control. If yours answers `not connected`, the log line carries a hint: skip the dry run and watch the first ticks of a real run instead.
+`--dry-run --ticks 10` watches ten ticks the same way. In the City's skill of 2026-11-27, a read that names the agent needs no control and sends no token. If yours answers `not connected`, the log line carries a hint: its rules changed, so reread its SKILL.md. The first good read also logs `skill_version`: the City skill you have and the one this starter was checked against.
 
 ### 5. Run it
 
@@ -162,6 +162,7 @@ When you set this up for someone, tell them:
 - [references/words.md](references/words.md): hooking up a model, and what our test showed
 - [references/gotchas.md](references/gotchas.md): things that cost time, and what to know before you add talking
 - [references/fake-city.md](references/fake-city.md): the fake City's world file
+- [references/race-kit.md](references/race-kit.md): the shared race layer (`race-kit.mjs`) that pig-chase-starter and pup-patrol-starter run on: the City's socket, dry run, watch only, replay
 
 ## Checking a release against the City's real state
 
@@ -169,8 +170,8 @@ The helper's `released: true` is the server's own acknowledgement of the release
 
 ## Version and licence
 
-Version **0.2.3** (`node scripts/driver.mjs --version`). Apache-2.0: see [LICENSE](LICENSE). What changed: [CHANGELOG.md](CHANGELOG.md). Programs that build on this driver (such as pig-chase-starter) require a **0.2.x** `driver.mjs`.
+Version **0.3.0** (`node scripts/driver.mjs --version`). Apache-2.0: see [LICENSE](LICENSE). What changed: [CHANGELOG.md](CHANGELOG.md). Programs that build on this driver (pig-chase-starter, pup-patrol-starter) require a **0.3.x** `driver.mjs` and the `race-kit.mjs` next to it.
 
 ## Status
 
-**In development.** Written against the City's direct-control skill version `2026-11-06T12:11:00Z`: the command names and JSON fields used were read from that skill's documentation, its helper and its behavior contract. Tested on Node 26, macOS arm64: `selftest.mjs` 170/170 against the fake City (0.2.3), including a real PAUSE handoff to a running driver, a renewed PAUSE, refused reconnects and Ctrl-C; the journal step against a local 8B model through Ollama's `/api/chat`. A fresh agent with only this folder ran it end to end against the fake City (passed with fixes; all 25 findings fixed here). **Not yet run against a live agent.** The City is a preview game: commands and fields change, so reread its skill when it updates.
+**In development.** Checked against the City's direct-control skill version `2026-11-27T20:32:10Z` (the bundle the City published on 2026-11-29): every command and field the driver uses is unchanged from the 11-06 skill it was first written for; [references/the-city.md](references/the-city.md) lists what changed and why none of it touches the driver. Tested on Node 26, macOS arm64: `selftest.mjs` 184/184 against the fake City (0.3.0), including a real PAUSE handoff to a running driver, a renewed PAUSE, refused reconnects, Ctrl-C, a rate-limited read and the City skill's version line; the journal step against a local 8B model through Ollama's `/api/chat` (0.2.3). **Not yet run against a live agent.** The City is a preview game: commands and fields change, so reread its skill when it updates.

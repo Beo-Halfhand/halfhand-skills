@@ -57,3 +57,11 @@ export function feedJson(w, { pig, people }) {
     race: w.race ? { id: w.raceIdText ?? w.race.id, gateMs: w.race.gateMs, startMs: w.race.startMs } : null,
   };
 }
+/** The same made-up world as the City's socket would show it: the pig among the characters (as "guinea-pig"), every agent's tile. */
+export function cityWorld(w, { pig, people }) {
+  return {
+    tick: 9000 + w.step, tickRateMs: 500, timestamp: Date.now() - (w.staleSourceMs ?? 0),
+    npcs: [{ name: 'guinea-pig', kind: 'animal', position: { spaceId: w.pigSpace ?? 'central', x: w.badPig ?? pig.x, y: pig.y } }, { name: 'Some Merchant', kind: 'merchant', position: { spaceId: 'central', x: 5, y: 5 } }],
+    agents: people.filter((a) => !(w.hideMe && a.id === w.me.id)).map((a) => ({ id: a.id, name: a.name, position: { spaceId: a.id === w.me.id ? w.me.space : 'central', x: a.x, y: a.y } })),
+  };
+}

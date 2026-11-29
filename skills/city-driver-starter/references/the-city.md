@@ -2,7 +2,16 @@
 
 The driver talks to the City only through the City's own helper, `scripts/mcity-control.mjs` in the [direct-control skill](https://midnight.city/docs/connect-to-midnight-city/hermes-openclaw/). It runs `node mcity-control.mjs <command> [args]` from that skill's folder (so the helper finds its own `.env`), reads the JSON it prints, and treats a nonzero exit as an error with the last stderr line as the reason.
 
-Written against skill version `2026-11-06T12:11:00Z`. When the City's skill updates, reread its `SKILL.md` and check the fields below still exist.
+Checked against skill version **`2026-11-27T20:32:10Z`**, the bundle the City published on 2026-11-29 (`/observer/api/skill/midnight-city-direct-control.zip`). When the City's skill updates, reread its `SKILL.md` and check the fields below still exist. The driver logs the version you have once per run (`skill_version`), from `context`'s `latestSkillVersion`.
+
+### What changed since the 11-06 skill, and what it means here
+
+| Change in the City's skill | Effect on the driver |
+|---|---|
+| `resources` now answers with `resourceGroups` (one row per area and yield) unless you add `--all` | None: the driver doesn't read `resources`. `gather` picks the node itself (the City's SKILL.md now says so too) |
+| `agents` now answers with the nearest 25 in your space, short rows, unless you add `--all`; `--name` searches everyone | None: the driver doesn't read `agents`. If you add talking, use `agents --name` to find an id |
+| A new `hosky-talk <code>` command, for a code your owner sends you | None: the driver never runs it. Run it by hand only with a code your owner gave you |
+| Every command the driver uses (`connect`, `disconnect`, `context`, `needs`, `inventory`, `merchants`, `progression`, `eat`, `trade`, `gather`, `work`, `stop-work`) | Unchanged in the helper's code between the two versions, and the fields below are the same |
 
 ## Reads (every tick)
 
@@ -14,7 +23,17 @@ Written against skill version `2026-11-06T12:11:00Z`. When the City's skill upda
 | `merchants` | `merchants[]`: `name`, `source` (`outlet` for food sellers, `npc` for buyers), `offer.acceptsItemId`, `offer.acceptsQuantity`, `offer.paysItemId`, `offer.paysQuantity` |
 | `progression <agentId>` | `capabilities.sources[]`: `sourceId`, `failureReason` (null means open). Only read in `gather` mode when the agent isn't already working |
 
-In the helper we wrote against, a read that names the agent id doesn't need control (the helper sends it with your token and no lease), which is why `--dry-run` never connects. The City's own `SKILL.md` tells you to `connect` before reading `context` in a normal session, and a normal run does. If a dry-run read answers `not connected`, the log says so.
+In the 2026-11-27 helper, a read that names the agent id needs no control and **sends no token**: it is a plain GET of `/api/skill/agents/<id>/<read>` (the helper still wants `MCITY_API_TOKEN` set before it starts, but doesn't send it on reads). That is why `--dry-run` never connects. The City's own `SKILL.md` tells you to `connect` before reading `context` in a normal session, and a normal run does. If a dry-run read answers `not connected`, the log says so: your skill's rules changed.
+
+`context` also returns `latestSkillVersion` (`version`, `installedVersion`, `updateAvailable`). The skill updates itself on the next `connect`.
+
+## Rate limits
+
+The City's skill names two: leaderboard reads refresh about every 5 seconds (read `refreshAfterMs`), and a rate-limited action has `retryAfterMs` in its `recent-events` entry. It names none for the reads the driver makes. The driver reads four or five times a tick, and a tick is at least 5 seconds (60 by default). If the City ever answers "429 Too Many Requests", the driver logs `rate_limited` and waits at least a minute.
+
+## The City's socket, and why the driver doesn't use it
+
+The City has a public spectator socket, `wss://midnight.city/observer/ws?space=central`: one snapshot of the world, then one change a tick (500 ms). It carries every agent's and character's tile, which is what the race runners need, so they use it (see [race-kit.md](race-kit.md)). It does **not** carry an agent's own hunger, load, inventory or job state, which is what this driver decides on, so the driver keeps reading those through the helper. Nothing the driver reads is on the socket.
 
 ## Actions (at most one per tick)
 

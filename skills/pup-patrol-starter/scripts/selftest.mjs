@@ -9,9 +9,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { parseFeed, parseRules, parseGrid, parseLap, locate, trackDog, lapAim, readLap, clean, dist, MAX_TICKS, MAX_AHEAD_STEPS, pointBehind, nearestWalkable, decide, loadConfig, readRules, readGrid, readFeed, MAX_BODY_CHARS, ACTIONS, driverStatus, feedFreshness, VERSION, REQUIRES } from './tail.mjs';
+import { parseFeed, parseRules, parseGrid, parseLap, locate, trackDog, lapAim, readLap, clean, dist, MAX_TICKS, MAX_AHEAD_STEPS, pointBehind, nearestWalkable, decide, loadConfig, readRules, readGrid, readFeed, MAX_BODY_CHARS, ACTIONS, driverStatus, feedFreshness, VERSION, REQUIRES, frameFromWorld, recordingOf } from './tail.mjs';
 import { serve } from './fake-game.mjs';
-import { fresh, load, save, RULES, GRID, LAP } from './fake-world.mjs';
+import { fresh, load, save, RULES, GRID, LAP, advance, bootstrap, dogAt } from './fake-world.mjs';
 process.env.CITY_STARTER_TEST = '1';   // lets the children take the test-only flags (--fast, --crash-after)
 
 const exec = promisify(execFile);
@@ -78,6 +78,7 @@ const envOf = (o = {}) => ({ ...process.env, MCITY_HELPER: helper, PUP_FEED_URL:
 function setup(name, config = {}) {
   const dir = path.join(tmp, name); fs.mkdirSync(dir);
   fs.copyFileSync(path.join(starter, 'driver.mjs'), path.join(dir, 'driver.mjs'));
+  fs.copyFileSync(path.join(starter, 'race-kit.mjs'), path.join(dir, 'race-kit.mjs'));
   fs.copyFileSync(path.join(starter, 'pause.mjs'), path.join(dir, 'pause.mjs'));
   fs.copyFileSync(path.join(here, 'tail.mjs'), path.join(dir, 'tail.mjs'));
   fs.writeFileSync(path.join(dir, 'tail.json'), JSON.stringify({ agentId: 'user-agent-testagent', tickSeconds: 5, ...config }));
@@ -260,9 +261,13 @@ const setupFull = (name, cfg) => { const d = setup(name, cfg); fs.copyFileSync(p
   const env = { ...process.env }; delete env.CITY_DRIVER_FILE;
   const st = await new Promise((resolve) => execFile(process.execPath, [path.join(solo, 'selftest.mjs')], { env, timeout: 60_000 }, (err, so, se) => resolve({ code: err ? err.code : 0, so, se })));
   ok(st.code === 1 && /FAIL/.test(st.so) && st.so.includes(REQUIRES.installUrl) && st.so.includes(REQUIRES.driverVersion) && !/selftest: \d+ ok, 0 failed/.test(st.so), '6 pin: with city-driver-starter missing, the self-test FAILS and prints the install URL and version (the old one printed SKIP and exited 0)', st.so.slice(0, 200));
-  const old = path.join(tmp, 'old-driver.mjs'); fs.writeFileSync(old, "export const DRIVER_VERSION = '0.1.0';\nexport function createGuard() {}\n");
-  mk(); dir = setup('olddrv'); fs.rmSync(path.join(dir, 'driver.mjs')); r = await GO(dir, RUN, { CITY_DRIVER_FILE: old });
-  ok(r.code === 2 && /0\.1\.0/.test(r.err) && r.err.includes(REQUIRES.installUrl) && /needs 0\.2\.x/.test(r.err) && !calls().includes('connect'), '6 pin: a driver of the wrong version stops the runner before it connects, naming both versions and the install URL');
+  const oldDir = path.join(tmp, 'old-kit'); fs.mkdirSync(oldDir, { recursive: true });
+  fs.writeFileSync(path.join(oldDir, 'driver.mjs'), "export const DRIVER_VERSION = '0.2.3';\nexport function createGuard() {}\n");
+  fs.writeFileSync(path.join(oldDir, 'race-kit.mjs'), "export * as driver from './driver.mjs';\n");
+  mk(); dir = setup('olddrv'); fs.rmSync(path.join(dir, 'driver.mjs')); fs.rmSync(path.join(dir, 'race-kit.mjs')); r = await GO(dir, RUN, { CITY_RACE_KIT_FILE: path.join(oldDir, 'race-kit.mjs') });
+  ok(r.code === 2 && /0\.2\.3/.test(r.err) && r.err.includes(REQUIRES.installUrl) && /needs 0\.3\.x/.test(r.err) && !calls().includes('connect'), '6 pin: a driver of the wrong version stops the runner before it connects, naming both versions and the install URL');
+  dir = setup('nokit'); fs.rmSync(path.join(dir, 'race-kit.mjs')); r = await GO(dir, RUN);
+  ok(r.code === 2 && /race-kit\.mjs/.test(r.err) && !calls().includes('connect'), '0.3 pin: driver.mjs without race-kit.mjs says the kit is missing, before any connect');
   dir = setup('nodrv2'); fs.rmSync(path.join(dir, 'driver.mjs')); r = await GO(dir, ['--version']);
   ok(r.code === 2 && /NOT FOUND/.test(r.out) && new RegExp(VERSION.replace(/\./g, '\\.')).test(r.out), '6 pin: --version says plainly that the driver is missing');
   dir = setup('ver'); r = await GO(dir, ['--version']); ok(r.code === 0 && r.out.includes(`pup-patrol-starter ${VERSION}`) && r.out.includes(`city-driver-starter ${driverStatus.version}`), '6 pin: --version prints both versions');
@@ -480,6 +485,59 @@ ok(decide({ feed: feedOf(), agentId: 'a1', ctx: { agent: {} }, trail: tr, last: 
 // M8 of the 2026-11-20 outside audit: every loop has a limit that is a number
 { const code = fs.readFileSync(path.join(here, 'tail.mjs'), 'utf8').replace(/\/\/.*$/gm, '').replace(/'(?:[^'\\\n]|\\.)*'/g, "''");
   ok(!/\bInfinity\b/.test(code) && Number.isInteger(MAX_TICKS) && MAX_TICKS > 0, 'M8: the run loop in tail.mjs has a tick limit and an end time, both numbers, and the word Infinity is nowhere in the code'); }
+
+// =============== 0.3.0: the City's socket (a City snapshot as fallback), watch only, a dry run that loops, replay ===============
+{ const { serveCitySocket } = await import(path.join(starter, 'fake-city-socket.mjs'));
+  let sw = null;
+  const stepSock = () => { try { const w = load(), r = advance(w); save(w); sw = bootstrap(w, r).dynamicWorld; } catch { /* mid-write */ } return sw; };
+  const ctl = () => { try { const w = load(); return { silent: !!w.socketSilent, refuse: !!w.socketRefuse }; } catch { return {}; } };
+  mk(); stepSock();
+  const sock = await serveCitySocket({ world: () => stepSock(), control: ctl, everyMs: 150 });
+  const SOCK = `ws://127.0.0.1:${sock.address().port}/ws`;
+  { const kit = driverStatus.kit, f = kit.openCityFeed({ socketUrl: SOCK, snapshotUrl: null });
+    const r = await f.read({ snapshot: false }); const fr = r.world ? frameFromWorld(r.world, 'Test Patrol') : {};
+    ok(fr.frame?.source === 'city-socket' && fr.frame.dog.space === 'central', 'socket: the dog is found among the City\'s characters by the rules file\'s name', r.error);
+    ok(r.world && frameFromWorld(r.world, 'Other Dog').error?.includes('Other Dog'), 'socket: a dog the City does not have is an error value that names it'); f.close(); }
+  mk(); let dir = setupFull('sock-run'); let r = await GO(dir, ['--minutes', '0.15', '--fast'], { CITY_SOCKET_URL: SOCK });
+  let lg = logOf(dir);
+  ok(r.code === 0 && lg.some((l) => l.event === 'feed_source' && l.source === 'city-socket') && nMoves() > 0, 'run: the dog comes from the City\'s socket when it answers', r.err);
+  ok(calls().every((c) => ['connect', 'context', 'move-tile', 'disconnect'].includes(c)) && calls().at(-1) === 'disconnect', 'run: on the socket it still sends only connect, context, move-tile and disconnect, and ends with a disconnect');
+  mk({ socketRefuse: true }); dir = setupFull('sock-refused'); r = await GO(dir, ['--minutes', '0.1', '--fast'], { CITY_SOCKET_URL: SOCK });
+  lg = logOf(dir);
+  ok(lg.some((l) => l.event === 'feed_source' && l.source === 'city-snapshot' && /403/.test(l.why ?? '')) && nMoves() > 0, 'fallback: a refused socket falls back to a City snapshot, and the log says why', JSON.stringify(lg.filter((l) => l.event === 'feed_source')));
+  mk(); dir = setupFull('sock-off'); r = await GO(dir, ['--minutes', '0.05', '--fast']);
+  ok(logOf(dir).some((l) => l.event === 'feed_source' && l.source === 'city-snapshot' && /off/.test(l.why ?? '')), 'safety: a test feed (PUP_FEED_URL) without CITY_SOCKET_URL never opens the real City socket');
+  mk(); dir = setupFull('dry-loop'); r = await GO(dir, ['--dry-run', '--minutes', '0.08', '--fast'], { CITY_SOCKET_URL: SOCK });
+  ok(r.code === 0 && logOf(dir).filter((l) => l.event === 'would').length >= 2 && calls().every((c) => c === 'context'), 'dry run --minutes: decides every tick, logs "would", and only reads', calls().join(','));
+  mk(); dir = setupFull('watch'); const rec = path.join(dir, 'rec.jsonl');
+  r = await GO(dir, ['--watch', '--minutes', '0.05', '--fast', '--record', rec], { CITY_SOCKET_URL: SOCK, MCITY_HELPER: '/nonexistent/helper.mjs' });
+  const wl = r.out.trim().split('\n').filter(Boolean).map((l) => JSON.parse(l));
+  ok(r.code === 0 && wl.length >= 2 && wl.every((l) => l.event === 'watch' && Array.isArray(l.dog)), 'watch: prints the dog every tick', r.err);
+  ok(calls().length === 0, 'watch: the City helper is never run');
+  const rc = recordingOf(fs.readFileSync(rec, 'utf8'));
+  ok(rc.frames.length >= 2 && rc.rulesRaw?.idealDistance === 6, '--record: the recording carries the rules it was read with, so it replays offline');
+  r = await GO(dir, ['replay', rec], { MCITY_HELPER: '/nonexistent/helper.mjs', PUP_RULES_URL: 'http://127.0.0.1:1/never' });
+  ok(r.code === 0 && JSON.parse(r.out).samples > 0, 'replay: an own recording replays with no network', r.err);
+  sock.close(); }
+// replay over a run file in the game's own shape (made up: the fake dog's loop, the fake rules and map)
+{ const readings = []; const base = 1_000_000_000_000; const w = fresh({});
+  for (let i = 0; i < 900; i++) { const d = dogAt(w, 20 + i); readings.push({ t: new Date(base + i * 500).toISOString(), tick: 5000 + i, pup: { spaceId: 'central', x: d.x, y: d.y } }); }
+  const run = { id: 'fake-official', kind: 'official', readings, rules: { ...RULES, lostSeconds: 8 }, grid: GRID, result: { status: 'finished', startedAt: new Date(base + 120 * 500).toISOString(), endedAt: new Date(base + 880 * 500).toISOString(), laps: 1 } };
+  const file = path.join(tmp, 'run-fake.json'); fs.writeFileSync(file, JSON.stringify(run));
+  const lapf = path.join(tmp, 'lap.json'); fs.writeFileSync(lapf, JSON.stringify(LAP));
+  const dir = setup('replay');
+  let r = await GO(dir, ['replay', file, '--lap', lapf], { MCITY_HELPER: '/nonexistent/helper.mjs', PUP_RULES_URL: 'http://127.0.0.1:1/never', PUP_FEED_URL: 'http://127.0.0.1:1/never' });
+  let o = null; try { o = JSON.parse(r.out); } catch { /* */ }
+  ok(r.code === 0 && o?.rulesRead?.idealDistance === 6 && o.model.aim === 'lap' && o.samples > 500 && o.moves > 0, 'replay: the run file\'s own rules, map and the lap are used, offline', r.err || r.out.slice(0, 300));
+  ok(o && Number.isFinite(o.meanTailError) && /%$/.test(o.withinLostDistance), 'replay: scored against the run\'s own rules (tail error, inside the lost distance)');
+  ok(calls().length === 0, 'replay: the City helper is never run');
+  r = await GO(dir, ['replay', file]); const o2 = JSON.parse(r.out || '{}');
+  ok(r.code === 0 && /trail only/.test(o2.model?.aim ?? ''), 'replay: without --lap it says it aimed from the trail only');
+  const bad = path.join(tmp, 'norules.json'); fs.writeFileSync(bad, JSON.stringify({ readings }));
+  r = await GO(dir, ['replay', bad]); ok(r.code === 2 && /no rules/.test(r.err), 'replay: a recording with no rules is refused with the reason'); }
+{ const dir = setup('no-net'); let r;
+  try { const x = await exec(process.execPath, [path.join(dir, 'tail.mjs'), '--config', path.join(dir, 'tail.json'), 'rules'], { env: { ...process.env, PUP_RULES_URL: '', CITY_STARTER_TEST: '1' }, cwd: dir, timeout: 30_000 }); r = { code: 0, err: x.stderr }; } catch (e) { r = { code: e.code, err: e.stderr || '' }; }
+  ok(r.code === 1 && /test mode: refusing/.test(r.err), 'safety: in test mode a real address is refused, so a test can never reach the game or the City', r.err); }
 const src = fs.readFileSync(path.join(here, 'tail.mjs'), 'utf8').replace(/\/\/.*$/gm, '');
 ok(!/\b(12|19|62|27|33|110|99|94|1\.8|0\.1)\b/.test(src), 'tail.mjs holds none of the game\'s published numbers');
 server.close();

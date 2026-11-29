@@ -24,7 +24,9 @@ Start with the last lines of `log.jsonl` (`tail -20 log.jsonl`) and the exit cod
 | `pause.mjs` exits 1 ("no RELEASED") | The driver isn't running, or you paused the wrong program | Start it, or pass `--runner <name>` for a program built on the driver (`--runner chase` for pig-chase-starter). The base driver ignores `PAUSE-chase`, and a chase ignores a plain `PAUSE` |
 | Exit 2 with "must be a finite number" or "plain number" | A setting such as `tickSeconds` was a string, `Infinity`, or out of range; `--ticks` was not plain digits | Fix the setting. Ranges are in SKILL.md |
 | `config_error` in the log | You saved a bad `driver.json`. The last good config is still in use | Fix the file; `config_ok` appears when it is good |
-| `read_failed` | A City read failed this tick (`error` says why). Nothing was sent | Usually transient. A `hint` about needing control means a dry run was refused: run without `--dry-run` or connect first |
+| `read_failed` | A City read failed this tick (`error` says why). Nothing was sent | Usually transient. A `hint` about needing control means your City skill wants control even for reads: the one we checked (2026-11-27) does not. Reread its SKILL.md |
+| `rate_limited` | The City answered "429 Too Many Requests" (or said "rate limit") | Nothing to do: the driver waits at least a minute. If it keeps happening, raise `tickSeconds` |
+| `skill_version` with a `note` | Your City skill is not the one this starter was checked against (2026-11-27T20:32:10Z) | Usually fine. Read the City's SKILL.md for the commands in [the-city.md](the-city.md); a newer skill installs itself on the next real `connect` |
 | It never acts: lots of `wait` lines | The `why` says: in the middle of an action, working, an event lock, overburdened, no open job, or an action held after `pending` | Read the `why`; see [gotchas.md](gotchas.md) |
 | The log has `log.jsonl.1`, `.2`, `.3` | Rotation at 5 MB | Expected. Change `logMaxMB` if you want more or less |
 | `can't find the City's helper` | `skillDir` is wrong, or the City's skill folder moved when it updated | Set `skillDir` to the full path of the City's direct-control skill folder |
