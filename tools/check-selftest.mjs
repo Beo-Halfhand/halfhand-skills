@@ -59,8 +59,19 @@ expect('rule 8: an unreviewed edit in a commit whose message is over 1 MiB', 'pr
 fs.writeFileSync(path.join(T, path.dirname(heldOut), 'café.test.mjs'), '// a held-out test with a name git would quote\n'); git('add', '-A'); git('commit', '-qm', 'add a held-out test with a non-ASCII name');
 expect('rule 8: a held-out file whose name git quotes, no Reviewed-by-spec line', 'problem', NO_SPEC); reset();
 
+fs.writeFileSync(path.join(T, path.dirname(heldOut), 'a"b.test.mjs'), '// a held-out test whose name git quotes even with core.quotePath=false\n'); git('add', '-A'); git('commit', '-qm', 'add a held-out test with a quote in its name');
+expect('rule 8: a held-out file with a quote in its name, no Reviewed-by-spec line', 'problem', NO_SPEC); reset();
+
 runEnv = { GIT_DIR: path.join(T, 'no-such-git-dir') };
-expect('rules 5 and 8: a git that fails inside a checkout is reported, not skipped', 'problem', /git failed, so rule (5|8) was not checked/); runEnv = {};
+expect('rule 5: a git that fails inside a checkout is reported, not skipped', 'problem', /git failed, so rule 5 was not checked/);
+expect('rule 8: a git that fails inside a checkout is reported, not skipped', 'problem', /git failed, so rule 8 was not checked/); runEnv = {};
+
+const NOREPLY = (who) => [`0+${who}`, 'users.noreply.github.com'].join('@');
+const ELSEWHERE = ['someone', 'example.org'].join('@');
+gitAs({ GIT_AUTHOR_EMAIL: ELSEWHERE }, 'commit', '-q', '--allow-empty', '-m', 'author only, not noreply');
+expect('rule 5: a commit whose author alone is not a noreply address', 'problem', /not a GitHub noreply address/); reset();
+gitAs({ GIT_AUTHOR_EMAIL: `${NOREPLY('x')}\t${NOREPLY('y')}`, GIT_COMMITTER_EMAIL: ELSEWHERE }, 'commit', '-q', '--allow-empty', '-m', 'a tab in the author address');
+expect('rule 5: a tab in the author address does not hide the committer', 'problem', /not a GitHub noreply address/); reset();
 
 // Rule 5 and GitHub's own merge commit on a pull_request run (committer GitHub's noreply address, never landed).
 const GITHUB_NOREPLY = ['noreply', 'github.com'].join('@');
@@ -73,6 +84,18 @@ runEnv = { GITHUB_EVENT_NAME: 'push' };
 expect('rule 5: the same commit on a push run', 'problem', /not a GitHub noreply address/); runEnv = {};
 git('commit', '-q', '--allow-empty', '-m', 'on top'); runEnv = { GITHUB_EVENT_NAME: 'pull_request' };
 expect('rule 5: GitHub\'s committer anywhere but HEAD, even on a pull_request run', 'problem', /not a GitHub noreply address/); runEnv = {}; reset();
+gitAs({ GIT_COMMITTER_NAME: 'GitHub', GIT_COMMITTER_EMAIL: GITHUB_NOREPLY }, 'commit', '-q', '--allow-empty', '-m', 'not a merge');
+runEnv = { GITHUB_EVENT_NAME: 'pull_request' };
+expect('rule 5: GitHub\'s committer on a single-parent commit at HEAD, on a pull_request run', 'problem', /not a GitHub noreply address/); runEnv = {}; reset();
+
+// Rule 8 and GitHub's merge commit: base and PR each carry a reviewed edit to the same held-out file.
+git('checkout', '-qb', 'pr'); edit(heldOut, (s) => `// reviewed edit on the PR\n${s}`); git('commit', '-qam', 'pr edit', '-m', 'Reviewed-by-spec: selftest');
+git('checkout', '-q', 'main'); edit(heldOut, (s) => `${s}\n// reviewed edit on main\n`); git('commit', '-qam', 'main edit', '-m', 'Reviewed-by-spec: selftest');
+gitAs({ GIT_COMMITTER_NAME: 'GitHub', GIT_COMMITTER_EMAIL: GITHUB_NOREPLY }, 'merge', '-q', '--no-ff', '-m', 'Merge pr into main', 'pr');
+runEnv = { GITHUB_EVENT_NAME: 'pull_request' };
+expect('rule 8: GitHub\'s merge of reviewed edits to one held-out file from both sides, on a pull_request run', 'clean');
+runEnv = { GITHUB_EVENT_NAME: 'push' };
+expect('rule 8: the same merge on a push run', 'problem', NO_SPEC); runEnv = {}; reset();
 
 // Rule 7: a guarantee line or a test tag the check can't read must be flagged, not skipped.
 const readme = git('ls-files', 'skills/*/README.md').split('\n').find((f) => /^- \*\*[A-Z]{2,5}-\d{2,3}\*\* `[0-9a-f]{6}` /m.test(fs.readFileSync(path.join(T, f), 'utf8')));
@@ -84,6 +107,8 @@ expect('rule 7: the base', 'clean');
 edit(readme, (s) => s.replace(line, line.replace(`\`${hash}\``, `\`${hash.toUpperCase()}X\``))); expect('rule 7: a guarantee with a malformed hash', 'problem', /not checked/); reset();
 edit(readme, (s) => s.replace(line, `${line}\n  and more text on the next line`)); expect('rule 7: a guarantee wrapped onto a second line', 'problem', /goes on past its line/); reset();
 edit(readme, (s) => s.replace(line, `${line}\nan unindented line that Markdown joins to it`)); expect('rule 7: a guarantee with an unindented continuation line', 'problem', /goes on past its line/); reset();
+edit(readme, (s) => s.replace(line, `${line}\n  - an indented sub-item, part of the same list item`)); expect('rule 7: an indented sub-item under a guarantee', 'problem', /goes on past its line/); reset();
+edit(readme, (s) => s.replace(line, `${line}\n*and only on Tuesdays*`)); expect('rule 7: an unindented emphasis line under a guarantee', 'problem', /goes on past its line/); reset();
 edit(readme, (s) => s.replace(line, `${line} changed`)); expect('rule 7: a guarantee whose text changed', 'problem', /text changed/); reset();
 edit(tagged, (s) => s.replace(`${id}@${hash}`, `${id}@${hash}0`)); expect('rule 7: a test tag with seven hex digits', 'problem', /six lower-case hex digits/); reset();
 edit(tagged, (s) => `${s}\n// covers: nothing readable\n`); expect('rule 7: a covers: line naming no guarantee', 'problem', /names no guarantee/); reset();

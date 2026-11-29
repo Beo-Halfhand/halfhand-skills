@@ -26,10 +26,16 @@ const git = (...a) => execFileSync('git', ['-C', ROOT, '-c', 'core.quotePath=fal
 // A git checkout (or worktree) has a .git entry. In one, a git command that fails is a problem to report, never a reason
 // to skip a rule: rules 5 and 8 skip only where there is no git history at all (a folder copied without .git).
 const IS_GIT = fs.existsSync(path.join(ROOT, '.git'));
+// On a pull_request run, GitHub checks out a merge commit it made itself (committer GitHub's noreply address) to test the
+// PR against its base. It is never landed (the repo lands by fast-forward), so rules 5 and 8 don't hold that one commit,
+// at HEAD and only on such a run, to rules nobody could have met for it. Everything it merges is still checked.
+let HEAD_SHA = '';
+if (IS_GIT) try { HEAD_SHA = execFileSync('git', ['-C', ROOT, 'rev-parse', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { /* reported by the rules below */ }
+const githubTestMerge = (sha, parents, committer) => process.env.GITHUB_EVENT_NAME === 'pull_request' && sha === HEAD_SHA && parents.length > 1 && committer === 'noreply@github.com';
 const gitFailed = (rule, err) => bad('git history', `git failed, so rule ${rule} was not checked: ${String(err?.stderr || err?.message || err).trim().split('\n')[0]}`);
 
 let files;
-try { files = git('ls-files', '-co', '--exclude-standard').split('\n').filter(Boolean); }
+try { files = git('ls-files', '-z', '-co', '--exclude-standard').split('\0').filter(Boolean); }
 catch {
   files = [];
   const walk = (d) => { for (const e of fs.readdirSync(path.join(ROOT, d), { withFileTypes: true })) {
@@ -113,13 +119,11 @@ for (const a of PLACEHOLDERS) {
 for (const f of files) if (FORBIDDEN.test(f)) bad(f, 'file type that must not be published');
 
 // 5. commit identities
-// On a pull_request run, GitHub checks out a merge commit it made itself (committer noreply@github.com) to test the PR
-// against its base. It is never landed (the repo lands by fast-forward), so on such a run that one commit is not held to this.
+// Fields split on NUL, which no name or address can hold (a tab can, and could hide the committer).
 if (IS_GIT) try {
-  const head = git('rev-parse', 'HEAD').trim();
-  for (const l of git('log', '--all', '--format=%H %P%x09%ae%x09%ce').split('\n').filter(Boolean)) {
-    const [hp, ae, ce] = l.split('\t'); const [sha, ...parents] = hp.split(' ');
-    if (process.env.GITHUB_EVENT_NAME === 'pull_request' && sha === head && parents.length > 1 && ce === 'noreply@github.com') continue;
+  for (const l of git('log', '--all', '--format=%H %P%x00%ae%x00%ce').split('\n').filter(Boolean)) {
+    const [hp, ae, ce] = l.split('\0'); const [sha, ...parents] = hp.split(' ');
+    if (githubTestMerge(sha, parents, ce)) continue;
     for (const e of [ae, ce]) if (!/@users\.noreply\.github\.com$/.test(e)) { bad('git history', `commit ${sha.slice(0, 7)}: a commit author or committer is not a GitHub noreply address`); break; }
   }
 } catch (err) { gitFailed(5, err); }
@@ -150,7 +154,7 @@ for (const f of files.filter((x) => /^skills\/[^/]+\/README\.md$/.test(x))) {
       return;
     }
     const next = lines[i + 1] ?? '';
-    if (next.trim() && !/^\s*([-*#|>]|\d+\.\s)/.test(next)) bad(`${f}:${i + 2}`, `${m[1]} goes on past its line: only the first line is hashed, so keep a guarantee on one line`);
+    if (next.trim() && !/^([-*+] |#{1,6} |> |\d+[.)] )/.test(next)) bad(`${f}:${i + 2}`, `${m[1]} goes on past its line: only the first line is hashed, so keep a guarantee on one line`);
     if (reqs.has(m[1])) bad(`${f}:${i + 1}`, `guarantee id ${m[1]} is used twice`);
     if (short(m[3]) !== m[2]) bad(`${f}:${i + 1}`, `${m[1]} says ·${m[2]} but its text hashes to ·${short(m[3])}: the text changed. Update the hash, then re-check every test that names ${m[1]} against the new text`);
     reqs.set(m[1], short(m[3]));
@@ -173,16 +177,19 @@ for (const f of files.filter((x) => /^skills\/.+\.test\.mjs$/.test(x))) {
 // that differs from every parent, so an edit made while merging is seen. A merge that only takes one side's version of
 // each file lists none (so a clean merge of reviewed commits passes); but one that combines reviewed edits from both
 // sides of the same held-out file is listed, and needs the line too; and a merge that keeps one side's version and drops
-// the other side's reviewed edit (-s ours) is not seen. --root: the first commit's files count. Names unquoted (above).
+// the other side's reviewed edit (-s ours) is not seen. --root: the first commit's files count. Names are unquoted for
+// bytes over 0x80 (core.quotePath above); a name with a quote, backslash, tab or newline is still quoted, so a leading
+// quote is dropped before matching.
 if (IS_GIT) try {
   const M = crypto.randomBytes(8).toString('hex');   // record markers no commit message can contain by chance
-  for (const chunk of git('log', '--root', '--no-renames', '--diff-merges=dense-combined', `--format=${M}A%H%n%B${M}B`, '--name-only').split(`${M}A`).slice(1)) {
+  for (const chunk of git('log', '--root', '--no-renames', '--diff-merges=dense-combined', `--format=${M}A%H %P%x00%ce%n%B${M}B`, '--name-only').split(`${M}A`).slice(1)) {
     const [head, names = ''] = chunk.split(`${M}B`);
-    const sha = head.split('\n')[0];
-    const touched = names.split('\n').map((n) => n.trim()).filter((n) => /^skills\/[^/]+\/held-out\//.test(n));
+    const [hp, ce] = head.split('\n')[0].split('\0'); const [sha, ...parents] = hp.split(' ');
+    if (githubTestMerge(sha, parents, ce)) continue;
+    const touched = names.split('\n').map((n) => n.trim().replace(/^"/, '')).filter((n) => /^skills\/[^/]+\/held-out\//.test(n));
     if (touched.length && !/^Reviewed-by-spec: \S/m.test(head)) bad(`commit ${sha.slice(0, 7)}`, `touches ${touched[0]} without a "Reviewed-by-spec:" line: held-out tests are written and changed only by a reviewer who saw the README, not the code`);
   }
 } catch (err) { gitFailed(8, err); }
 
 if (problems.length) { console.log(problems.join('\n')); console.log(`\ncheck: ${problems.length} problem(s)`); process.exit(1); }
-console.log(`check: clean (${skills.length} skill(s), ${files.length} file(s)${extra.length ? `, ${extra.length} private term(s)` : ''})`);
+console.log(`check: clean (${skills.length} skill(s), ${files.length} file(s)${extra.length ? `, ${extra.length} private term(s)` : ''})${IS_GIT ? '' : '; no .git here, so rules 5 and 8 (git history) were not checked'}`);

@@ -12,7 +12,7 @@ jobs:
         with: { node-version: 22 }
       - name: skill lint and leak grep
         run: node tools/check.mjs
-      - name: the check's own self-test (rules 7 and 8, in a temporary git repo)
+      - name: the check's own self-test (rules 5, 7 and 8, in a temporary git repo)
         run: node tools/check-selftest.mjs
       - name: city-driver-starter self-test (fake City, no network)
         run: node skills/city-driver-starter/scripts/selftest.mjs
