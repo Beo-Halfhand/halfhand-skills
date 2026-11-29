@@ -6,9 +6,14 @@
 //   4. no secrets or setup details in tracked files (prints file:line and the rule, never the match)
 //   5. every commit author and committer uses a GitHub noreply address
 //   6. files that ship in more than one skill are the same bytes in each
+//   7. README guarantee lines (- `ID·hash` text) hash to what they say, and every test that names a guarantee names its
+//      current hash, so a test whose guarantee changed since it was written is flagged
+//   8. every commit that touches a skill's held-out/ tests carries a "Reviewed-by-spec:" line: those tests are written and
+//      changed only by a reviewer who saw the README, never by the tab that builds the skill
 // Optional: LEAK_TERMS=<file outside the repo>, one case-insensitive regex per line, for your own
 // names, hosts and ids. Exit 0 clean, 1 findings.
 import { execFileSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -112,6 +117,8 @@ try {
 // 6. shared files: each skill is copied on its own, so a file two skills need ships in both, and must not drift
 const SHARED = [
   ['skills/capped-cage/scripts/harness/sim.mjs', 'skills/sealed-count-proof/scripts/kit/sim.mjs'],
+  ['skills/capped-cage/scripts/harness/mutants.mjs', 'skills/sealed-count-proof/scripts/kit/mutants.mjs'],
+  ['skills/capped-cage/scripts/harness/example/goal.compact', 'skills/sealed-count-proof/scripts/kit/example/goal.compact'],
 ];
 for (const [first, ...rest] of SHARED) {
   const read = (f) => (fs.existsSync(path.join(ROOT, f)) ? fs.readFileSync(path.join(ROOT, f)) : null);
@@ -119,6 +126,37 @@ for (const [first, ...rest] of SHARED) {
   if (!a) { bad(first, 'a shared file is missing'); continue; }
   for (const f of rest) { const b = read(f); if (!b) bad(f, 'a shared file is missing'); else if (!a.equals(b)) bad(f, `differs from ${first}: the two must be the same bytes`); }
 }
+
+// 7. requirement ids: a guarantee's hash is the first 6 hex digits of the sha256 of its text, as written after the id
+const short = (t) => crypto.createHash('sha256').update(t).digest('hex').slice(0, 6);
+const reqs = new Map();
+for (const f of files.filter((x) => /^skills\/[^/]+\/README\.md$/.test(x))) {
+  fs.readFileSync(path.join(ROOT, f), 'utf8').split('\n').forEach((l, i) => {
+    const m = l.match(/^- `([A-Z]+-\d{2})·([0-9a-f]{6})` (.+)$/);
+    if (!m) return;
+    if (reqs.has(m[1])) bad(`${f}:${i + 1}`, `guarantee id ${m[1]} is used twice`);
+    if (short(m[3]) !== m[2]) bad(`${f}:${i + 1}`, `${m[1]} says ·${m[2]} but its text hashes to ·${short(m[3])}: the text changed. Update the hash, then re-check every test that names ${m[1]} against the new text`);
+    reqs.set(m[1], short(m[3]));
+  });
+}
+for (const f of files.filter((x) => /^skills\/.+\.test\.mjs$/.test(x))) {
+  fs.readFileSync(path.join(ROOT, f), 'utf8').split('\n').forEach((l, i) => {
+    for (const m of l.matchAll(/\b([A-Z]+-\d{2})·([0-9a-f]{6})\b/g)) {
+      if (!reqs.has(m[1])) bad(`${f}:${i + 1}`, `names ${m[1]}, which no README defines`);
+      else if (reqs.get(m[1]) !== m[2]) bad(`${f}:${i + 1}`, `names ${m[1]}·${m[2]}, but that guarantee's text has changed (now ·${reqs.get(m[1])}): re-check the test against it, then update the tag`);
+    }
+  });
+}
+
+// 8. held-out tests: only a spec reviewer's commit may touch them
+try {
+  for (const chunk of git('log', '--format=%x01%H%n%B%x02', '--name-only').split('\x01').slice(1)) {
+    const [head, names = ''] = chunk.split('\x02');
+    const sha = head.split('\n')[0];
+    const touched = names.split('\n').map((n) => n.trim()).filter((n) => /^skills\/[^/]+\/held-out\//.test(n));
+    if (touched.length && !/^Reviewed-by-spec: \S/m.test(head)) bad(`commit ${sha.slice(0, 7)}`, `touches ${touched[0]} without a "Reviewed-by-spec:" line: held-out tests are written and changed only by a reviewer who saw the README, not the code`);
+  }
+} catch { /* not a git checkout */ }
 
 if (problems.length) { console.log(problems.join('\n')); console.log(`\ncheck: ${problems.length} problem(s)`); process.exit(1); }
 console.log(`check: clean (${skills.length} skill(s), ${files.length} file(s)${extra.length ? `, ${extra.length} private term(s)` : ''})`);

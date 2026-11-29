@@ -41,18 +41,21 @@ jobs:
           bash tools/ci-compact.sh "$RUNNER_TEMP/compact"
           echo "$RUNNER_TEMP/compact/bin" >> "$GITHUB_PATH"
           echo "COMPACT_DIRECTORY=$RUNNER_TEMP/compact/toolchain" >> "$GITHUB_ENV"
-      - name: capped-cage race harness (simulator, no chain, no keys)
+      - name: capped-cage race harness, its examples, the held-out tests and two mutant sweeps (simulator, no chain; goal is compiled with keys, which fetches proving parameters)
         working-directory: skills/capped-cage/scripts/harness
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
           npm run compile:example
           npm test
-      - name: sealed-count-proof kit and its two mutant sweeps (simulator and circuit checker, no chain, no keys)
+          npm run test:held-out
+          npm run sweep:example
+      - name: sealed-count-proof kit, the held-out tests and two mutant sweeps (simulator and circuit checker, no chain, no keys)
         working-directory: skills/sealed-count-proof/scripts/kit
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
           npm run compile:example
           npm test
+          npm run test:held-out
           npm run sweep:example
       - name: gitleaks (history and tree)
         run: |

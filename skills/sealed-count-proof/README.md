@@ -1,21 +1,87 @@
-# sealed-count-proof skill
+# sealed-count-proof
 
-Teaches an AI agent to design, build or review a Midnight (Compact) contract where parties seal private values on chain and later prove a count over them without showing them, and the chain adds the counts itself. A second example proves whether a group's sealed amounts reached a goal: one yes or no goes public, and a named auditor makes the proof. The worked example is the public [hall-cage](https://github.com/Beo-Halfhand/hall-cage) dice proof at a pinned commit: sealed dice, a count of a face proven with 1s wild, the verdict computed on chain. A small generic example contract and a test kit come with it.
+For Midnight contracts where people seal private values on chain and later prove something about them without showing them. It is a skill an AI coding agent reads (the pattern, the steps, what each proof gives away, what to report), and a test kit you can run without one.
+
+## What it shows
+
+- **How to build the proof**: the seal (a hash with a random nonce, the slot, the round and the contract's address), the proof circuit, totals the chain adds up itself, time windows, and what happens when someone goes quiet. The worked example is the public hall-cage dice proof at a pinned commit.
+- **Two example contracts**, each tested at three levels and with a mutant sweep (one rule taken out at a time; a test must fail for every one):
+  - `tally`: each holder proves how many of their sealed values match a public question; the chain adds the counts.
+  - `goal`: four members each seal an amount, and a named auditor proves whether the amounts reach a goal. One yes or no goes public. Nobody else sees an amount. Another contract can read the result: capped-cage's `match` example pays a sponsor's money out on it.
+- **The three levels of "refused"**: the contract's own code says no; a cheat's edited client is refused by the circuit itself (checked with Midnight's circuit checker); a changed circuit is refused by the real one. Plus a privacy check, a plain-JavaScript copy of the hashes, and tests for transactions that land late or in the same block.
+
+## What it guarantees
+
+Each line has an id and a short hash of its text. Tests name the ids they cover, and the repo check flags a test whose line has changed since it was written. "Guarantees" means shown by the tests on the stack below, in the simulator and the circuit checker; nothing here is audited or shown on a chain.
+
+- `SCP-01·1999ee` The kit lands a transaction built earlier only if what it read and the budget the ledger fixed when it was built still hold, and it lands at most once; it does not check proofs (the circuit checker does).
+- `SCP-02·74e967` The circuit checker passes a transaction only if the circuit accepts it, says refused or crashed (a WebAssembly trap) only when the circuit doesn't, and throws on anything else.
+- `SCP-03·b37e81` A refusal counts only when it is awaited and fails for the expected reason; a misspelt circuit or a mistake in the test is thrown on, and an unawaited refusal fails the run.
+- `SCP-04·0f9f29` The mutant sweep passes only if every mutant is caught by a named failing test or marked equivalent with a reason; a mutant that doesn't compile (unless marked compileError with a pattern its compile error matches), a run that dies, or a failure of the kit's own fails it.
+- `SCP-05·6bc20a` tally: a count is accepted only if it is the count of the values sealed at that slot, answered once, inside the window; the circuit refuses the rest, not just the client.
+- `SCP-06·d4ed18` tally: the result is the sum of the proven counts, and a hand's nonce never appears in what the chain sees.
+- `SCP-07·86c5a7` goal: met is proven only if some sealed amounts, each within the cap, reach the goal; not met only if all sealed amounts fall short; the auditor can make neither false.
+- `SCP-08·038539` goal: silence, or too few sealers, ends the round unproven, never met or not met, and only after the proving window.
+- `SCP-09·81c5fe` goal: one bit goes public: rounds with different amounts look the same to the chain apart from the seals, and which slots a met proof used stays private.
+- `SCP-10·5380c6` goal: a deployment out of bounds, or a first state no round could produce, gives no result and no verdict.
+- `SCP-11·173e8b` goal: outcome() gives anyone, contracts included, the result, the goal and whether the round has started, and changes nothing.
+- `SCP-12·ae5309` The quick start below runs on Compact 0.36.1 with compact-runtime 0.21.0 and zkir-v3 3.2.1 and Node 22 or newer, and npm test passes.
+
+## What it doesn't
+
+- **No chain, no proofs, by default.** The kit runs in a simulator and the circuit checker. One round of `goal` has been run on Midnight Preview (seven transactions, all applied; `references/goal.md`), before its last changes; nothing that should fail has been tried on a chain.
+- **Not an audit.** Six rounds of outside review shaped `goal`; none found a false result. That isn't an audit. Don't rely on it for real money.
+- **The auditor sees every amount** in `goal`. A sum where nobody sees an amount needs a different protocol, not built here.
+- **A sealed amount is a statement.** Unless a contract takes the money in, the proof says what members sealed, not what they paid.
+- **A deployment's first state is not proven.** Anyone deploying can write any starting state. The contracts check what a circuit can; `references/goal.md` says what members must read themselves before sealing.
+
+## Quick start (about 5 minutes)
+
+You need Node 22 or newer and git.
+
+```sh
+# The Compact tool, if you don't have it yet (Midnight's installer):
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/midnightntwrk/compact/releases/latest/download/compact-installer.sh | sh
+# The compiler these examples are built for. Your default compiler stays as it is:
+compact update --no-set-default 0.36.1
+
+git clone https://github.com/Beo-Halfhand/halfhand-skills
+cd halfhand-skills/skills/sealed-count-proof/scripts/kit
+npm ci --ignore-scripts          # compact-runtime 0.21.0 and zkir-v3 3.2.1, from the lockfile
+npm run compile:example          # both contracts, about 2 s
+npm test                         # 77 tests: tally 33, goal 44, about 15 s
+```
+
+Optional: `npm run sweep:tally` (29 mutants, about 1.5 min). `npm run sweep:goal` takes about half an hour (1895 s measured on 29 November, on a machine running other jobs).
+
+## The example to copy: a savings goal
+
+`example/goal.compact` is deployed with the organiser, the auditor, four members, the goal, a cap on one amount, and the windows:
+
+```js
+args: [organiserId, auditorId, [m0, m1, m2, m3], 1500n /* goal */, 1000n /* cap */, 600n /* sealing s */, 900n /* proving s */, 60n /* clock slack s */]
+```
+
+Then `start`, four `seal`s (each a commitment, with a proof that the amount is no more than the cap), and the auditor's `proveMet` or `proveNotMet` once sealing has closed. If the auditor says nothing in time, anyone ends the round as `unproven`. `outcome()` gives the result to anyone, contracts included. The goal must be more than the cap and at most three times it, and a result needs enough members to have sealed that it says nothing about any one of them. `references/goal.md` gives every rule and the test that shows it.
+
+To use it: copy `scripts/kit/` into your project, change the contract, and keep the tests that still apply. `references/kit.md` walks through it.
+
+## Runs on the current stack
+
+Measured on 29 November 2026: Compact compiler 0.36.1 (language 0.28), compact-runtime 0.21.0, `@midnightntwrk/zkir-v3` 3.2.1, Compact tool 0.5.3, on Node 26.12.1 (macOS arm64) and Node 22 (Linux, in a container: 22.23.5, arm64 and x86_64, a clean install from the quick start below). These are the versions Midnight's compatibility matrix lists for Mainnet, Preview and Preprod. 77 tests pass and both sweeps catch every mutant (156 in all, four marked equivalent with the reason). CI runs the tests and both sweeps. hall-cage's dice tests at the pinned commit are an older build (compiler 0.31.1) and run with that compiler.
+
+## Files
 
 | File | For |
 |---|---|
 | `SKILL.md` | The agent: when to use it, the steps, the safety rules, what to report |
 | `references/pattern.md` | The pattern piece by piece, with the dice proof's lines and tests |
-| `references/tests.md` | Three levels of "refused", privacy scan, mirror, stale builds, mutant sweep; expected numbers |
+| `references/tests.md` | The three levels of "refused", privacy, mirror, late and same-block landings, mutant sweep; expected numbers |
 | `references/kit.md` | Using the kit on your own contract |
-| `references/goal.md` | The second kind of proof: a group's sealed amounts against a goal, one yes or no public, a named auditor |
+| `references/goal.md` | The goal example: every rule, what goes public, the deployment, the Preview run |
 | `references/limits.md` | What a count proof does not settle |
 | `references/hall-cage.md` | The dice proof's files at the pin, and the words used in them |
-| `scripts/kit/` | `sim.mjs` (the simulated chain, the same file as in capped-cage), `kit.mjs` (circuit checker, cheat and changed builds), `mutants.mjs` (the sweep), and `example/` (two contracts: `tally`, a count, 32 tests and 29 mutations; `goal`, a sum against a goal with a named auditor, 41 tests and 99 mutations) |
-| `scripts/run-dice-tests.mjs` | Clones hall-cage at the pin and runs the dice tests, optionally the mutant sweep (no chain, no keys) |
-
-**Needs:** nothing to read the skill. For the kit: Node 22+ and the Compact compiler 0.36.1 (it installs compact-runtime 0.21.0 and zkir-v3 3.2.1 from its lockfile). For the hall-cage runner: git, pnpm 10 and the Compact compiler 0.31.1 as the default, because the pinned build is older. No wallet, no endpoints, no keys.
-
-**Runs on the current stack:** the kit passes on Compact 0.36.1 with compact-runtime 0.21.0 (73 tests and two mutant sweeps, 128 mutants), on Node 22 and 26, and CI runs it. The `goal` example has been run once on Midnight Preview (one round, seven transactions, all applied: see `references/goal.md`); `tally` and the race harness have not been on a chain. hall-cage's dice tests at the pin are an 0.31.1 build and run with that compiler.
+| `scripts/kit/` | `sim.mjs` (the simulated chain) and `mutants.mjs` (the sweep), both the same files as in capped-cage; `kit.mjs` (circuit checker, cheat and changed builds); `example/` (`tally` and `goal`) |
+| `scripts/run-dice-tests.mjs` | Clones hall-cage at the pin and runs the dice tests, optionally its mutant sweep (no chain, no keys) |
 
 **Status:** in development. See the table in the [halfhand-skills README](https://github.com/Beo-Halfhand/halfhand-skills#skills).
