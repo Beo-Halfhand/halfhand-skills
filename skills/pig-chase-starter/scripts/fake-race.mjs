@@ -12,7 +12,7 @@ export function serve({ port = 0, reset = false, noRace = false, space } = {}) {
   if (reset || !fs.existsSync(FILE())) save(fresh({ noRace, space }));
   const server = http.createServer(async (req, res) => {
     if (req.url?.startsWith('/api/live')) {
-      const w = load(), r = advance(w); save(w);
+      const w = load(); w.feedReads = (w.feedReads ?? 0) + 1; const r = advance(w); save(w);   // feedReads: tests count how often the race is read
       if (w.feedDelayMs && w.step >= (w.delayFromStep ?? 0)) await new Promise((o) => setTimeout(o, w.feedDelayMs));      // tests only: a slow feed, so a stop or a deadline can arrive mid-read
       res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify(feedJson(w, r)));
     }

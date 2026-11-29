@@ -5,7 +5,7 @@ A first driver for **your own** Midnight City agent. It runs on your computer, o
 ## What you get
 
 - `scripts/driver.mjs`: one loop. Each tick it reads the City, picks one thing (eat, buy food, sell, start a job, or wait), sends it once, and logs the City's own answer. About 600 lines, no dependencies, Node 20+.
-- A pause you can trust: write a `PAUSE` file (or run `pause.mjs`) and the driver hands the agent back and writes `RELEASED`, saying `released: true` only when the City's disconnect really worked.
+- A pause you can trust: write a `PAUSE` file (or run `pause.mjs`) and the driver hands the agent back and writes `RELEASED`, saying `released: true` only when the City confirms nothing is held (DRV-03 says exactly which answers count).
 - A dry run: reads your agent and logs what it **would** do. No connect, nothing sent, and (with the City's skill of 2026-11-27) no token sent either.
 - Honest logs: `log.jsonl`, one line per decision. Gains are logged only when the next read measures them.
 - A fake City and a self-test (no account, no network), plus a held-out test set written from the guarantees below.
@@ -32,7 +32,7 @@ Each line has an id and a short hash of its text (sha256, first 6). The held-out
 
 - **DRV-01** `4943d1` `--dry-run` never sends `connect` or any action: it only reads (`context`, `needs`, `inventory`, `merchants`, `progression`).
 - **DRV-02** `156434` The only actions it ever sends are `connect`, `disconnect`, `eat`, `trade`, `gather`, `work` and `stop-work`.
-- **DRV-03** `e64ea0` A `PAUSE` file makes it hand control back and write `RELEASED`; `RELEASED` says `released: true` only when the City's disconnect answered `released: true`, or said it holds no session for this agent (so nothing is held).
+- **DRV-03** `cdcef1` A `PAUSE` file makes it hand control back and write `RELEASED`; `RELEASED` says `released: true` only when the City's disconnect answered `released: true`, or answered `disconnected: true` with `released: false` (the City has no session for this agent), or answered "not connected" while the driver itself held nothing. Any other answer, an error, or an answer with no `released` gives `false`.
 - **DRV-04** `ebc6e8` Every way out that still holds the agent (the run limit, Ctrl-C or SIGTERM, a crash) ends in one disconnect, and a failed final disconnect exits 1.
 - **DRV-05** `862501` It stops by itself after `maxRunHours`, hands control back and exits 0.
 - **DRV-06** `87b584` A gain is logged (`inventory_changed`) only when a later `inventory` read measures it.

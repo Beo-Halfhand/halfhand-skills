@@ -484,6 +484,17 @@ const setupFull = (name, cfg) => { const d = setup(name, cfg); fs.copyFileSync(p
   const cf2 = path.join(tmp, 'null.json'); fs.writeFileSync(cf2, 'null');
   ok((() => { try { loadConfig(cf2, null); return false; } catch (e) { return /JSON object/.test(e.message); } })(), 'a config of null is refused with the reason (pig review 2, L1)');
   ok(decide({ feed: { ...f0, nowMs: 0, race: null }, agentId: 'a1', ctx: { agent: { position: { spaceId: 'for\u001b[31mest' } } }, last: null, cfg: { reissueTiles: 2, gate: null } }).wait?.includes('not a plain name'), 'a space from the City that is not a plain name: no move, never the feed\'s row instead (held-out PIG-12)'); }
+
+{ // pig review 3, M1: near a gate, the race's feed is read at most once a tick in a run, and on the minute in --watch
+  const { serveCitySocket } = await import(path.join(starter, 'fake-city-socket.mjs'));
+  let sw = null; const step = () => { try { const w = load(), r = advance(w); save(w); sw = cityWorld(w, r); } catch { /* */ } return sw; };
+  const nearGate = () => { const w = fresh({}); w.race.gateMs = Date.now() + 20_000; save(w); step(); };
+  nearGate(); const sock = await serveCitySocket({ world: step, everyMs: 150 }); const SOCK = `ws://127.0.0.1:${sock.address().port}/ws`;
+  let dir = setupFull('gate-watch', { gate: [20, 21] }); await GO(dir, ['--watch', '--minutes', '0.2', '--fast', '--record', path.join(dir, 'r.jsonl')], { CITY_SOCKET_URL: SOCK, MCITY_HELPER: '/nonexistent/helper.mjs' });
+  const wr = load().feedReads ?? 0; ok(wr <= 2, `--watch --record near a gate reads the race feed about once a minute, not every poll (${wr} reads in 12 s)`);
+  nearGate(); dir = setupFull('gate-dry', { gate: [20, 21] }); await GO(dir, ['--dry-run', '--minutes', '0.2', '--fast'], { CITY_SOCKET_URL: SOCK });
+  const dr = load().feedReads ?? 0; ok(dr >= 2 && dr <= 5, `a dry run near a gate reads the schedule at most once a tick (${dr} reads in 12 s, ticks of 5 s)`);
+  sock.close(); }
 const src = fs.readFileSync(path.join(here, 'chase.mjs'), 'utf8').replace(/\/\/.*$/gm, '');
 ok(!/\b(17|27|62|61|777)\b/.test(src), 'chase.mjs holds none of the race\'s published numbers');
 server.close();

@@ -103,7 +103,7 @@ export async function readFeed(url, opts = {}) {
   if (r.error) return { error: `the race feed could not be read: ${r.error}` };
   try { return parseFeed(r.json); } catch (e) { return { error: `the race feed could not be understood: ${clean(e.message, 80)}` }; }
 }
-const ms = (v) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null);
+const ms = (v) => (typeof v === 'number' && Number.isFinite(v) && v > 0 && v <= 8.64e15 ? v : null);   // a time a Date can hold
 const word = (v) => (v == null ? null : clean(typeof v === 'string' ? v : JSON.stringify(v), 40));
 export function parseRace(j) {
   const r = j?.race;
@@ -180,7 +180,7 @@ export function frameFromWorld(world, { pigName, meta = null, now = Date.now() }
   return { frame: { pig, subject: pig, agents: K().agentsOf(world), sequence: String(world.tick ?? ''), tick: world.tick, sourceMs: world.timestampMs, nowMs: now,
     phase: meta?.phase ?? null, mode: meta?.mode ?? null, race: meta?.race ?? null, source: world.source === 'socket' ? 'city-socket' : 'city-snapshot' } };
 }
-function makeSource(cfg, { feedOverridden }) {
+function makeSource(cfg, { feedOverridden, watchOnly = false }) {
   const kit = K();
   const socketUrl = kit.socketUrlFor(cfg, { feedOverridden });
   const feed = socketUrl ? kit.openCityFeed({ socketUrl, snapshotUrl: null }) : null;
@@ -193,12 +193,14 @@ function makeSource(cfg, { feedOverridden }) {
       cfg = c;
       if (feed) {
         const r = await feed.read({ snapshot: false, stop: opts?.stop });
-        if (r.world && r.world.timestampMs != null && Date.now() - r.world.timestampMs > SOCKET_STALE_MS) r.error = `the City's socket reading is ${Math.round((Date.now() - r.world.timestampMs) / 1000)} s old`;
+        if (r.world && r.world.timestampMs == null) r.error = 'the City\'s socket reading carries no time';
+        else if (r.world && Date.now() - r.world.timestampMs > SOCKET_STALE_MS) r.error = `the City's socket reading is ${Math.round((Date.now() - r.world.timestampMs) / 1000)} s old`;
         else if (r.world) {
           // the schedule, from the race: about once a minute, as fōmz asks; every tick only while a gate is set and the start is due (pig review 2, M1)
           const g = meta?.race?.gateMs, raceNow = Date.now() + clockOffset;
-          const startDue = cfg.gate && g && !meta.race.startMs && raceNow >= g - START_WATCH_MS && raceNow < g + GATE_WAIT_MAX_MS;
-          if (startDue || Date.now() - metaAt >= RACE_META_EVERY_MS) {
+          // never in --watch (it decides nothing), never for a cancelled race, and at most once a tick (pig review 3, M1)
+          const startDue = !watchOnly && cfg.gate && g && !meta.race.startMs && meta.race.status !== 'cancelled' && raceNow >= g - START_WATCH_MS && raceNow < g + GATE_WAIT_MAX_MS;
+          if ((startDue && Date.now() - metaAt >= cfg.tickSeconds * 1000) || Date.now() - metaAt >= RACE_META_EVERY_MS) {
             metaAt = Date.now();
             const f = await readFeed(feedUrl());
             if (!f.error) { meta = { phase: f.phase, mode: f.mode, race: f.race }; clockOffset = f.nowMs ? f.nowMs - Date.now() : 0; }
@@ -312,7 +314,7 @@ export async function run(argv = process.argv.slice(2)) {
   let agentOk = agentId;
   if (agentId) { try { drv.checkAgentId(agentId); } catch (e) { if (!watch || opt.cmd === 'check') { console.error(e.message); return 2; } agentOk = ''; console.error('note: "agentId" is not set to a real id yet, so --watch shows the pig only'); } }
   const city = !watch || opt.cmd === 'check' ? drv.makeCity({ helper, cwd: path.dirname(path.dirname(helper)) }) : null;
-  const source = makeSource(cfg, { feedOverridden: !!process.env.PIG_FEED_URL });
+  const source = makeSource(cfg, { feedOverridden: !!process.env.PIG_FEED_URL, watchOnly: watch && opt.cmd !== 'check' });
 
   if (opt.cmd === 'check') {
     const rf = await source.read(cfg), f = rf.frame ?? {}, ctxRaw = await city('context', agentId);
@@ -322,7 +324,8 @@ export async function run(argv = process.argv.slice(2)) {
     const me = f.agents?.find((a) => a.id === agentId);
     const ctxSpace = drv.validSpace(ctx?.agent?.position?.spaceId);
     const fresh = rf.error ? null : feedFreshness(f, { maxAgeMs: cfg.maxFeedAgeSeconds * 1000 });
-    const mySpace = ctx.error ? null : ctxSpace ?? me?.space ?? null;   // this row is the City's word: no answer from the City, no tick (held-out side note)
+    const rawSpace = ctx?.agent?.position?.spaceId;
+    const mySpace = ctx.error || (rawSpace != null && !ctxSpace) ? null : ctxSpace ?? me?.space ?? null;   // this row is the City's word, by the run's own rule
     const sameSpace = !!mySpace && !!f.pig?.space && mySpace === f.pig.space;
     const sv = drv.skillVersionLine(ctx);
     const rows = [['city-driver-starter', true, `${driverStatus.version} with race-kit ${kit.RACE_KIT_VERSION} (needs ${REQUIRES.driver}.x)`],

@@ -364,8 +364,11 @@ export async function run(argv = process.argv.slice(2)) {
     // start on the dog's own path, the ideal distance behind it, a minute before the scored part (so the pace has settled)
     // the same lead-in with or without --start, so runs with different starts score the same window (pup review L4)
     // an own recording has no start time: score from two minutes in, so the lead-in is the same as for a run file (pup review 2, L1)
-    if (rec.fromMs === Number.MIN_SAFE_INTEGER && rec.frames.length > 240) rec.fromMs = rec.frames[240].ms;
-    const s0 = Math.max(0, Math.max(0, rec.frames.findIndex((f) => f.ms >= rec.fromMs)) - 120), from = rec.frames.slice(s0);
+    if (rec.fromMs === Number.MIN_SAFE_INTEGER) rec.fromMs = rec.frames[0].ms + 120_000;   // two minutes by time, whatever the recording's rate (pup review 3, L1)
+    let iFrom = rec.frames.findIndex((f) => f.ms >= rec.fromMs);
+    if (iFrom < 0) { iFrom = 0; rec.fromMs = rec.frames[0].ms; console.error('note: the recording is shorter than the two minute lead-in, so all of it is scored, from the dog\'s first tile'); }   // held-out PUP-10
+    let s0 = iFrom; while (s0 > 0 && rec.frames[iFrom].ms - rec.frames[s0 - 1].ms <= 60_000) s0--;   // a one minute lead-in, by time
+    const from = rec.frames.slice(s0);
     let start = ro.start ?? null;
     if (start && grid && !grid.ok(start.x, start.y)) { console.error(`--start ${start.x},${start.y} is not a walkable tile on the run's map`); return 2; }
     if (!start) { let k = s0; while (k > 0 && dist(rec.frames[k].subject, rec.frames[s0].subject) < rules.idealDistance) k--; start = { x: rec.frames[k].subject.x, y: rec.frames[k].subject.y }; }
@@ -420,7 +423,8 @@ export async function run(argv = process.argv.slice(2)) {
     const me = f.agents?.find((a) => a.id === agentId);
     const ctxSpace = drv.validSpace(ctx?.agent?.position?.spaceId);
     const fresh = rf.error ? null : feedFreshness(f, { maxAgeMs: maxAgeMs() });
-    const mySpace = ctx.error ? null : ctxSpace ?? me?.space ?? null;   // this row is the City's word
+    const rawSpace = ctx?.agent?.position?.spaceId;
+    const mySpace = ctx.error || (rawSpace != null && !ctxSpace) ? null : ctxSpace ?? me?.space ?? null;   // this row is the City's word, by the run's own rule (pup review 3, L2)
     const sameSpace = !!mySpace && !!f.dog?.space && mySpace === f.dog.space;
     const sv = drv.skillVersionLine(ctx);
     const rows = [['city-driver-starter', true, `${driverStatus.version} with race-kit ${kit.RACE_KIT_VERSION} (needs ${REQUIRES.driver}.x)`],

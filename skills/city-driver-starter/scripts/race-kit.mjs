@@ -277,6 +277,7 @@ export function whereAmI({ subject, agents, agentId, ctx, word }) {
   if (ctx?.agent?.activeModule?.locksCommonActions) return { wait: 'an event has the agent; only event actions are allowed' };
   if (!validSpace(subject?.space)) return { wait: `the ${word} reading has no valid space (spaceId), so I cannot tell whether my agent is in the same place. Not moving`, gap: null };
   const rawSpace = ctx?.agent?.position?.spaceId;
+  if (typeof rawSpace === 'string' && /^agent-room:/.test(rawSpace)) return { wait: `my agent is in its private room; move it to ${subject.space} with the City skill`, gap: null };
   if (rawSpace != null && !validSpace(rawSpace)) return { wait: 'the City named a space for my agent that is not a plain name, so I cannot tell where it is. Not moving', gap: null };   // never fall back to a feed's row when the City did answer (held-out PIG-12)
   const ctxSpace = validSpace(rawSpace);
   const mine = agents.filter((a) => a.id === agentId);
@@ -377,7 +378,7 @@ export async function raceLoop(spec, opt) {
     endAt = Date.now() + (opt.minutes ? opt.minutes * 60_000 : mode === 'watch' ? 5 * 60_000 : 120_000);
     const tickCap = oneLook ? 1 : mode === 'watch' ? Number.MAX_SAFE_INTEGER : MAX_TICKS;   // watch only is bounded by its minutes alone (it can poll every half tick while recording)
     for (let tick = 0; tick < tickCap && !G.stop && Date.now() < endAt; tick++) {
-      if (tick === MAX_TICKS - 1 && mode !== 'watch') log({ event: 'note', note: `reached our limit of ${MAX_TICKS} ticks in one run; stopping` });
+      if (tick === MAX_TICKS - 1 && mode !== 'watch') log({ event: 'note', note: `this is the last tick our limit of ${MAX_TICKS} allows in one run` });
       if (opt.crashAfter != null && tick >= opt.crashAfter) throw new Error('test crash');
       cfg = spec.loadConfig(cfgFile, cfg, log); logMax = cfg.logMaxMB ?? 5;
       if (guard) {

@@ -593,6 +593,7 @@ export async function run(argv = process.argv.slice(2)) {
   }
   async function nap(ms) {        // sleep in 5 s slices so a PAUSE or Ctrl-C is seen quickly
     if (opt.fast) ms = 50;
+    ms = Math.min(ms, Math.max(0, endAt - Date.now()));   // never past the run limit (driver review 3, L3)
     for (let left = ms; left > 0 && !stopping; left -= 5_000) {
       const p = readPause(dir);
       if (!pausedFor && p && !p.expired) return;
