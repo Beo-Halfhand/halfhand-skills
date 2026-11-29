@@ -85,7 +85,7 @@ export const noSession = (r) => !!r && typeof r === 'object' && !r.error && r.di
 export const notHeld = (r) => /not connected/i.test(r?.error || '');
 export const isLeaseLost = (r) => /lease expired|not connected/i.test(r?.error || '');
 /** The City (or the helper) says we are asking too often. The helper prints the HTTP status first, so "429 Too Many Requests ...". */
-export const isRateLimited = (r) => /(^|\D)429(\D|$)|too many requests|rate.?limit/i.test(r?.error || '');
+export const isRateLimited = (r) => /^\s*(Error:\s*)?429\b|too many requests|\brate.?limit(ed)?\b/i.test(r?.error || '');   // the status first, as the helper prints it: a 429 elsewhere in a body is not one
 /** How long to wait after a rate-limit answer: never less than a minute, never less than one tick. */
 export const RATE_LIMIT_WAIT_MS = 60_000;
 const leaseLost = (r) => isControlLost(r) || isLeaseLost(r);

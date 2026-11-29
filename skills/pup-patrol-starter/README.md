@@ -18,7 +18,7 @@ You need Node 20+, the City's direct-control skill with an agent you own, in Cen
 
 ```sh
 git clone --depth 1 https://github.com/Beo-Halfhand/halfhand-skills && cd halfhand-skills/skills/pup-patrol-starter
-node scripts/selftest.mjs                                          # 1. the fakes: "selftest: N ok, 0 failed"
+node scripts/selftest.mjs                                          # 1. the fakes: silent for 4 to 5 minutes, then "selftest: N ok, 0 failed"
 mkdir ~/my-tail && cp scripts/tail.mjs ../city-driver-starter/scripts/{driver.mjs,race-kit.mjs,pause.mjs} ~/my-tail/
 cp scripts/tail.example.json ~/my-tail/tail.json && cd ~/my-tail     # 2. set "skillDir" (full path) and "agentId"
 node tail.mjs --watch --minutes 2                                  # 3. the dog, live; your agent untouched
@@ -27,6 +27,23 @@ node tail.mjs --minutes 10                                         # 5. tail; Ct
 ```
 
 Read the game's rules (its Rules tab, or `node tail.mjs rules`) before a real run: they say when runs are and how the dog sees you. [SKILL.md](SKILL.md) has every step and setting.
+
+## What it guarantees
+
+Each line has an id and a short hash of its text (sha256, first 6). Tests name the ids they cover; a changed line gets a new hash, so a test written for the old text shows up.
+
+- **PUP-01** `b014ec` The only action it ever sends to move the agent is `move-tile`; apart from that it sends only `connect` and `disconnect`.
+- **PUP-02** `b79b9c` `--watch` never runs the City's helper: no read of your agent, no connect, nothing sent.
+- **PUP-03** `14ea66` `--dry-run`, with or without `--minutes`, never connects and never sends a move.
+- **PUP-04** `0aa610` A `PAUSE-tail` file makes it hand control back and write `RELEASED-tail` (`released: true` only when the City's disconnect worked); the base driver's plain `PAUSE` does not pause it.
+- **PUP-05** `6db48a` Every way out that still holds the agent (the end of `--minutes`, Ctrl-C or SIGTERM, a crash) ends in one disconnect, and a failed final disconnect exits 1.
+- **PUP-06** `99596c` Every distance it uses comes from the game's rules file at run time: a rules file with other numbers gives other targets, and `rules` prints what it read.
+- **PUP-07** `69370b` A rules file that cannot be read stops it before it connects.
+- **PUP-08** `6f0a50` A dog reading older than `maxFeedAgeSeconds` sends nothing, and the log says `stale feed`.
+- **PUP-09** `d3e1ba` With a test feed set (`PUP_FEED_URL`) and no `CITY_SOCKET_URL`, it never opens the real City socket.
+- **PUP-10** `993e14` `replay` reads a run file from the game (scored by that file's own rules) or a `--watch --record` file, and runs offline: no network, no City helper.
+- **PUP-11** `fc8bb5` Without city-driver-starter 0.3.x (`driver.mjs` and `race-kit.mjs`) it exits 2 before connecting, and says what to install.
+- **PUP-12** `c8bb45` When the City puts your agent in another space than the dog, it sends no move and says why.
 
 ## What's deliberately left out
 

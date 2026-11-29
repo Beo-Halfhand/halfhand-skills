@@ -18,7 +18,7 @@ You need Node 20+, the City's direct-control skill with an agent you own, in Cen
 
 ```sh
 git clone --depth 1 https://github.com/Beo-Halfhand/halfhand-skills && cd halfhand-skills/skills/pig-chase-starter
-node scripts/selftest.mjs                                          # 1. the fakes: "selftest: N ok, 0 failed"
+node scripts/selftest.mjs                                          # 1. the fakes: silent for about 4 minutes, then "selftest: N ok, 0 failed"
 mkdir ~/my-chase && cp scripts/chase.mjs ../city-driver-starter/scripts/{driver.mjs,race-kit.mjs,pause.mjs} ~/my-chase/
 cp scripts/chase.example.json ~/my-chase/chase.json && cd ~/my-chase   # 2. set "skillDir" (full path) and "agentId"
 node chase.mjs --watch --minutes 2                                 # 3. the pig, live; your agent untouched
@@ -27,6 +27,23 @@ node chase.mjs --minutes 10                                        # 5. chase; C
 ```
 
 Read the race's rules page before a real race: it holds every number that matters. [SKILL.md](SKILL.md) has every step and setting.
+
+## What it guarantees
+
+Each line has an id and a short hash of its text (sha256, first 6). Tests name the ids they cover; a changed line gets a new hash, so a test written for the old text shows up.
+
+- **PIG-01** `b014ec` The only action it ever sends to move the agent is `move-tile`; apart from that it sends only `connect` and `disconnect`.
+- **PIG-02** `b79b9c` `--watch` never runs the City's helper: no read of your agent, no connect, nothing sent.
+- **PIG-03** `14ea66` `--dry-run`, with or without `--minutes`, never connects and never sends a move.
+- **PIG-04** `035b65` A `PAUSE-chase` file makes it hand control back and write `RELEASED-chase` (`released: true` only when the City's disconnect worked); the base driver's plain `PAUSE` does not pause it.
+- **PIG-05** `6db48a` Every way out that still holds the agent (the end of `--minutes`, Ctrl-C or SIGTERM, a crash) ends in one disconnect, and a failed final disconnect exits 1.
+- **PIG-06** `3d73a3` A pig reading older than `maxFeedAgeSeconds` sends nothing, and the log says `stale feed`.
+- **PIG-07** `6e5283` With a test feed set (`PIG_FEED_URL`) and no `CITY_SOCKET_URL`, it never opens the real City socket.
+- **PIG-08** `5d563d` `replay` reads a race evidence file or a `--watch --record` file and runs offline: no network, no City helper.
+- **PIG-09** `fc8bb5` Without city-driver-starter 0.3.x (`driver.mjs` and `race-kit.mjs`) it exits 2 before connecting, and says what to install.
+- **PIG-10** `9d8256` A bad setting or `--minutes` value (a string, `Infinity`, out of range) is refused with exit 2 before anything connects.
+- **PIG-11** `b41aaf` Text from the race or the City is printed only after control characters are removed.
+- **PIG-12** `b3ac22` When the City puts your agent in another space than the pig, it sends no move and says why.
 
 ## What's deliberately left out
 

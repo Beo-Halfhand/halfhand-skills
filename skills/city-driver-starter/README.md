@@ -26,6 +26,22 @@ node driver.mjs --config driver.json                    # 5. run it; Ctrl-C hand
 
 Pause it any time with `node pause.mjs . 30` (30 minutes). [SKILL.md](SKILL.md) has every step and setting.
 
+## What it guarantees
+
+Each line has an id and a short hash of its text (sha256, first 6). Tests name the ids they cover; a changed line gets a new hash, so a test written for the old text shows up.
+
+- **DRV-01** `4943d1` `--dry-run` never sends `connect` or any action: it only reads (`context`, `needs`, `inventory`, `merchants`, `progression`).
+- **DRV-02** `156434` The only actions it ever sends are `connect`, `disconnect`, `eat`, `trade`, `gather`, `work` and `stop-work`.
+- **DRV-03** `ad9598` A `PAUSE` file makes it hand control back and write `RELEASED`; `RELEASED` says `released: true` only when the City's disconnect answered `released: true`.
+- **DRV-04** `ebc6e8` Every way out that still holds the agent (the run limit, Ctrl-C or SIGTERM, a crash) ends in one disconnect, and a failed final disconnect exits 1.
+- **DRV-05** `862501` It stops by itself after `maxRunHours`, hands control back and exits 0.
+- **DRV-06** `87b584` A gain is logged (`inventory_changed`) only when a later `inventory` read measures it.
+- **DRV-07** `5caf07` When a call says control was lost, it stops with exit 1 and does not reconnect.
+- **DRV-08** `783e9f` When the City's `context` says which skill version is installed, it logs `skill_version` once, with the version this starter was checked against (`2026-11-27T20:32:10Z`).
+- **DRV-09** `142475` A read answered "429 Too Many Requests" is logged as `rate_limited`, and the next read waits at least a minute.
+- **DRV-10** `682995` A bad setting (a string, `"Infinity"`, out of range) is refused with exit 2 before anything connects.
+- **DRV-11** `eb000f` The self-test needs no account and no network.
+
 ## What's deliberately left out
 
 - Talking, fighting, crafting, quests, groups, events, crystal sends and the owner allowance. The driver refuses any action outside its short list.

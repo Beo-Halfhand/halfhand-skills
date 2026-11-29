@@ -13,7 +13,7 @@ Pig Chase is [fōmz's](https://pig-chase.night-shift-mc.workers.dev/) race in Mi
 
 **What it is.** One script, [`scripts/chase.mjs`](scripts/chase.mjs), that you run on top of [city-driver-starter](../city-driver-starter/SKILL.md) **0.3.x** (pinned: see step 1). Each tick it finds the pig and your agent, decides, and sends one `move-tile` toward the pig. It never touches the race, only your own agent. It holds none of the race's numbers: those are on the rules page, and you read them there.
 
-**Where the pig comes from.** First the City's own spectator socket (`wss://midnight.city/observer/ws`, one change a tick, about half a second old, no key). When the socket is quiet, closed or refused, the race's own feed (`/api/live`, which reads the City every few seconds, so its pig is several seconds older). The race's feed also gives the schedule (the next gate), read about once a minute. `log.jsonl` says which source each reading came from (`feed_source`).
+**Where the pig comes from.** First the City's own spectator socket (`wss://midnight.city/observer/ws`, one change a tick, about half a second old, no key). When the socket is quiet, closed, refused, or its reading is over 10 seconds old, the race's own feed (`/api/live`, which reads the City every few seconds, so its pig is several seconds older), read once a tick for as long as the socket can't answer. While the socket works, the race's feed is read only for the schedule (the next gate), about once a minute. `log.jsonl` says which source each reading came from (`feed_source`).
 
 **Not covered:** eating, selling, gathering or anything else the starter driver does (run that driver before and after, not at the same time); prizes; anything about other racers. It gets your agent onto the practice board and it does not finish a race: read [references/limits.md](references/limits.md) first.
 
@@ -52,7 +52,7 @@ Edit `chase.json`: `skillDir` (full path to the City's skill folder) and `agentI
 | `leadTicks` | how far past the pig to aim, in its own last steps (0 to 20; 0 aims at the pig) |
 | `maxFeedAgeSeconds` | the pig reading must be younger than this (10 to 3600, default 120; our safety limit, not the race's). An older reading sends nothing and the log says `stale feed` |
 | `logMaxMB` | `log.jsonl` rotates at this size (default 5; keeps `log.jsonl.1` to `.3`) |
-| `gate` | `[x, y]` to wait at before a race, or `null` |
+| `gate` | `[x, y]` to wait at before a race, or `null`. The runner waits there until the pig's crossing starts the race (`race.startMs`), and at most 10 minutes past the gate time (our limit) |
 | `startAt` | a date and time; the runner waits for it before connecting, or `null`; more than 7 days ahead is refused at start |
 
 Everything but `skillDir` and `agentId` is reread every tick. Every number must be a real finite number in its range: `"Infinity"` or a string is refused before anything connects, and `--minutes` takes a plain number from above 0 to 1440, such as `30` or `0.5`: `--minutes Infinity` is refused.
@@ -83,7 +83,7 @@ node chase.mjs --config chase.json next                          # the next race
 node chase.mjs --config chase.json --minutes N                   # chase for N minutes, then hand control back
 ```
 
-- `--watch` prints one line a tick (the pig's tile, the source, how old the reading is, and your agent's gap if the feed lists it). It needs no `skillDir`. Add `--record race.jsonl` to save the readings for `replay`.
+- `--watch` prints one line a tick (the pig's tile, the source, how old the reading is, and your agent's gap if the feed lists it). It needs no `skillDir`, and with `agentId` still a placeholder it shows the pig only. Add `--record race.jsonl` (a new file) to save one reading per City tick while the socket gives them, for `replay`.
 - A dry run never connects and sends nothing; with the City's skill of 2026-11-27 its read of your agent sends no token either.
 - Open practice runs all day with no signup: when your agent is near the pig for long enough, it appears on the pursuit board on the race page. The rules page's Practice section says how close, and how many checkpoints make a run count; read it there.
 - Start close. Look at your agent's gap in `--dry-run`: start within the race's range of the pig, or the first minutes go on catching up.
@@ -97,7 +97,7 @@ node chase.mjs --config chase.json --minutes N                   # chase for N m
 Your folder's `log.jsonl` has a `tick` line per reading (the pig's tile, yours, the gap, the source) and an `act` line per move with the City's own outcome. The race publishes its results:
 
 ```sh
-node chase.mjs --config chase.json results       # the last finished races: kind, end time, qualifying finishers, the published standings
+node chase.mjs --config chase.json results       # the last finished races: kind, end time, the race's own count of qualifying finishers, the published standings
 ```
 
 The standings (`presentation.lines`) are the official result. Check your agent's row against your log: the race is the judge, not the log.

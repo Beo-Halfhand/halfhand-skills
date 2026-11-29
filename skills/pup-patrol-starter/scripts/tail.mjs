@@ -1,12 +1,14 @@
 #!/usr/bin/env node
-// tail.mjs: a first Tail the Pup Patrol runner for your own Midnight City agent. It reads the city's public
-// feed, finds the patrol dog and your agent, and walks your agent along the dog's own recent path, a set
-// distance behind it. The distances come from the game's published rules file at run time, and the dog's path from the lap
-// the game publishes next to it: this file holds none of the game's numbers. It sits on top of city-driver-starter 0.2.x: it uses that driver's createGuard()
-// (connect, pause, disconnect rules), makeLogger() (rotating log.jsonl) and its strict checks. No other dependencies; Node 20+.
+// tail.mjs: a first Tail the Pup Patrol runner for your own Midnight City agent. It finds the patrol dog and your agent in the City's
+// own live feed (the spectator socket; a City snapshot when the socket can't answer), and walks your agent along the dog's published
+// lap, a set distance behind it. The distances come from the game's published rules file at run time: this file holds none of the
+// game's numbers. It sits on city-driver-starter 0.3.x: its race-kit.mjs (the loop, the socket, replay) and driver.mjs (connect,
+// pause and disconnect rules, the rotating log). No other dependencies; Node 20+.
 //
 //   node tail.mjs --config tail.json --minutes N     tail for N minutes, then hand control back
-//   node tail.mjs --config tail.json --dry-run       read the game and your agent; send nothing
+//   node tail.mjs --config tail.json --dry-run [--minutes N]   read the game and your agent, decide, send nothing
+//   node tail.mjs --config tail.json --watch [--minutes N] [--record FILE]   the dog only: never reads or touches your agent
+//   node tail.mjs --config tail.json replay FILE [--lap dog-lap.json]       this file's decide() over a recorded run, offline
 //   node tail.mjs --config tail.json rules           print the rules file this runner is reading
 //   node tail.mjs --config tail.json check           is everything in place?
 //   node tail.mjs --version
@@ -114,7 +116,8 @@ export async function readGrid(rulesUrl, rules, opts) {
   let mapUrl; try { mapUrl = new URL(rules.gridPath, rulesUrl); } catch { return null; }
   if (mapUrl.origin !== new URL(rulesUrl).origin) return null;
   const r = await getJson(mapUrl.href, opts);
-  return r.error ? null : parseGrid(r.json);
+  const g = r.error ? null : parseGrid(r.json);
+  return g ? Object.assign(g, { raw: r.json }) : null;   // raw: kept for a --record header, so a recording replays on its map
 }
 
 // ---------- the dog's lap: the game publishes one recorded lap of the dog's real path, next to its rules file ----------
@@ -222,11 +225,13 @@ export function frameFromWorld(world, dogName) {
 /** Safety limits of ours, not the game's: how far a step may be extended ahead of the dog, and how big a dog jump (a teleport, a respawn) restarts its path. */
 export const MAX_LEAD_TILES = 10, JUMP_TILES = 30;
 /** Is the feed's snapshot recent enough to act on? Its own timestamp against this computer's clock. No timestamp = cannot tell = no. */
+/** Our limit: a socket reading older than this makes the runner try a City snapshot instead. */
+export const SOCKET_STALE_MS = 10_000;
 export function feedFreshness(feed, { now = Date.now(), maxAgeMs }) {
   if (feed.timestampMs == null) return { fresh: false, why: 'the feed carries no timestamp (dynamicWorld.timestamp), so I cannot tell if the dog\'s position is current' };
   const age = now - feed.timestampMs;
   if (age > maxAgeMs) return { fresh: false, why: `the feed's snapshot is ${Math.round(age / 1000)} s old (limit ${Math.round(maxAgeMs / 1000)} s): a cached copy, or the clocks disagree` };
-  if (age < -maxAgeMs) return { fresh: false, why: 'the feed\'s snapshot is dated in the future of this computer\'s clock; check the clock' };
+  if (age < -maxAgeMs) return { fresh: false, why: 'the feed\'s reading is dated in the future of this computer\'s clock; check the clock' };
   return { fresh: true };
 }
 
@@ -288,11 +293,12 @@ function makeSource(cfg, rules, { feedOverridden, feedUrl }) {
   return {
     socketUrl,
     close: () => feed.close(),
-    async read(c) {
+    async read(c, opts) {
       let why = socketUrl ? null : 'the City\'s socket is off (citySocket null, CITY_SOCKET_URL=off, or a test feed)';
       if (socketUrl) {
-        const r = await feed.read({ snapshot: false });
-        if (r.world) { const fr = frameFromWorld(r.world, rules.dogName); if (fr.frame) return fr; why = fr.error; }
+        const r = await feed.read({ snapshot: false, stop: opts?.stop });
+        if (r.world && r.world.timestampMs != null && Date.now() - r.world.timestampMs > SOCKET_STALE_MS) why = `the City's socket reading is ${Math.round((Date.now() - r.world.timestampMs) / 1000)} s old`;
+        else if (r.world) { const fr = frameFromWorld(r.world, rules.dogName); if (fr.frame) return fr; why = fr.error; }
         else { if (r.older) return { error: r.error }; why = r.error; }
       }
       // the snapshot: several MB, and since 2026-11-22 often some seconds old and out of order; at most one a tick
@@ -306,7 +312,7 @@ function makeSource(cfg, rules, { feedOverridden, feedUrl }) {
 }
 
 // ---------- replay: a recorded run ----------
-/** kwigbo's run file (readings[], with its rules and map inside), or a `--watch --record` file (its header carries the rules, map and lap). */
+/** kwigbo's run file (readings[], with its rules and map inside), or a `--watch --record` file (its header carries the rules, the map and the lap it was read with). */
 export function recordingOf(text) {
   let j = null; try { j = JSON.parse(text); } catch { /* not one JSON value: maybe our own lines */ }
   if (j && Array.isArray(j.readings)) {
@@ -354,14 +360,11 @@ export async function run(argv = process.argv.slice(2)) {
     if (opt.replay.lap) { try { loop = parseLap(JSON.parse(fs.readFileSync(opt.replay.lap, 'utf8'))); } catch (e) { console.error(`could not read the lap file: ${clean(e.message, 120)}`); return 2; } if (!loop) { console.error('the lap file is not a plain list of tiles (dog-lap.json from the game)'); return 2; } }
     const ro = { tickSeconds: cfg.tickSeconds, feedAgeSeconds: 0.5, actDelaySeconds: 0.5, ...opt.replay };
     // start on the dog's own path, the ideal distance behind it, a minute before the scored part (so the pace has settled)
-    let s0 = Math.max(0, rec.frames.findIndex((f) => f.ms >= rec.fromMs)), from = rec.frames;
+    // the same lead-in with or without --start, so runs with different starts score the same window (pup review L4)
+    const s0 = Math.max(0, Math.max(0, rec.frames.findIndex((f) => f.ms >= rec.fromMs)) - 120), from = rec.frames.slice(s0);
     let start = ro.start ?? null;
-    if (!start) {
-      s0 = Math.max(0, s0 - 120);
-      let k = s0; while (k > 0 && dist(rec.frames[k].subject, rec.frames[s0].subject) < rules.idealDistance) k--;
-      start = { x: rec.frames[k].subject.x, y: rec.frames[k].subject.y };
-      from = rec.frames.slice(s0);
-    }
+    if (start && grid && !grid.ok(start.x, start.y)) { console.error(`--start ${start.x},${start.y} is not a walkable tile on the run's map`); return 2; }
+    if (!start) { let k = s0; while (k > 0 && dist(rec.frames[k].subject, rec.frames[s0].subject) < rules.idealDistance) k--; start = { x: rec.frames[k].subject.x, y: rec.frames[k].subject.y }; }
     const trail = [], st = {};
     const adapter = {
       newMemory: () => ({}),
@@ -401,7 +404,8 @@ export async function run(argv = process.argv.slice(2)) {
     if (!helper || !fs.existsSync(helper)) { console.error(`can't find the City's helper (${helper || 'no skillDir set'}). Set "skillDir" in ${path.basename(cfgFile)} to the City's direct-control skill folder.`); return 2; }
     if (!agentId) { console.error('set "agentId" in the config (or MCITY_AGENT_ID)'); return 2; }
   }
-  if (agentId) { try { drv.checkAgentId(agentId); } catch (e) { console.error(e.message); return 2; } }
+  let agentOk = agentId;
+  if (agentId) { try { drv.checkAgentId(agentId); } catch (e) { if (!watch || opt.cmd === 'check') { console.error(e.message); return 2; } agentOk = ''; console.error('note: "agentId" is not set to a real id yet, so --watch shows the dog only'); } }
   const city = !watch || opt.cmd === 'check' ? drv.makeCity({ helper, cwd: path.dirname(path.dirname(helper)) }) : null;
   const source = makeSource(cfg, rules, { feedOverridden: !!process.env.PUP_FEED_URL, feedUrl: () => urls().feed });
 
@@ -430,21 +434,23 @@ export async function run(argv = process.argv.slice(2)) {
     return rows.filter((r) => !soft(r[0])).every((r) => r[1]) ? 0 : 1;
   }
   if (!opt.dryRun && !watch && !(opt.minutes > 0)) { source.close(); console.error('say how long to tail: --minutes N (or --dry-run, or --watch)'); return 2; }
-  let lastTs = null; const trail = [], st = {};
-  const forget = () => { trail.length = 0; for (const k of Object.keys(st)) delete st[k]; lastTs = null; };
+  let lastTs = null, lastTick = null; const trail = [], st = {};
+  const forget = () => { trail.length = 0; for (const k of Object.keys(st)) delete st[k]; lastTs = null; lastTick = null; };
   return kit.raceLoop({
-    name: 'tail', word: 'dog', label: 'tail', version: VERSION, cfgFile, cfg, loadConfig, agentId, city, feedName: 'city feed', fieldsDoc: 'references/the-game.md',
+    name: 'tail', word: 'dog', label: 'tail', version: VERSION, cfgFile, cfg, loadConfig, agentId: agentOk, city, feedName: 'city feed', fieldsDoc: 'references/the-game.md',
     startFields: { rulesRead: { lost: rules.lostDistance, ideal: rules.idealDistance }, lap: !!loop, socket: !!source.socketUrl },
     startNotes: loop ? [] : ['no lap file: aiming from the trail seen so far, which falls behind the dog between reads'],
-    recordHeader: { game: 'tail', rules: rr.json, lap: loop ? { lap: loop.map((t) => [t.x, t.y]) } : null },
-    readFrame: (c) => source.read(c), closeFeed: () => source.close(),
+    recordHeader: { game: 'tail', rules: rr.json, grid: grid?.raw ?? null, lap: loop ? { lap: loop.map((t) => [t.x, t.y]) } : null },
+    readFrame: (c, o) => { cfg = c; return source.read(c, o); }, closeFeed: () => source.close(),
     freshness: feedFreshness,
     newMemory: () => { forget(); return {}; },
     observe: (m, feed) => {
-      if (lastTs != null && feed.timestampMs <= lastTs) return { skip: 'the feed sent a snapshot no newer than the last one I used' };
-      lastTs = feed.timestampMs;
+      // newer by the City's tick when both readings have one, else by time: one badly dated reading cannot freeze every later one (pup review L2)
+      const older = feed.tick != null && lastTick != null ? feed.tick <= lastTick : lastTs != null && feed.timestampMs <= lastTs;
+      if (older) return { skip: 'the feed sent a snapshot no newer than the last one I used' };
+      lastTs = feed.timestampMs; lastTick = feed.tick ?? null;
       let w = null;
-      if (trail.length && dist(trail.at(-1), feed.dog) > JUMP_TILES) { forget(); lastTs = feed.timestampMs; w = { wait: 'the dog jumped far in one reading; starting its path again' }; }
+      if (trail.length && dist(trail.at(-1), feed.dog) > JUMP_TILES) { forget(); lastTs = feed.timestampMs; lastTick = feed.tick ?? null; w = { wait: 'the dog jumped far in one reading; starting its path again' }; }
       if (!trail.length || dist(trail.at(-1), feed.dog) > 0) { trail.push({ x: feed.dog.x, y: feed.dog.y }); if (trail.length > cfg.trailKeep) trail.shift(); }
       trackDog(st, loop, feed);
       return w;

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // selftest.mjs: checks chase.mjs against a made-up race (fake-race.mjs) and a made-up City helper
 // (fake-city.mjs). No network beyond localhost, no account, no agent. Needs city-driver-starter's
-// 0.2.x in the repo layout (../../city-driver-starter/scripts/driver.mjs) or at CITY_DRIVER_FILE. Without it this FAILS.
+// 0.3.x in the repo layout (../../city-driver-starter/scripts/driver.mjs and race-kit.mjs) or at CITY_RACE_KIT_FILE. Without it this FAILS.
 //   node selftest.mjs
 import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -20,7 +20,7 @@ let pass = 0, fail = 0;
 const ok = (c, name, extra = '') => { if (c) pass++; else { fail++; console.log(`FAIL ${name} ${extra}`); } };
 const eq = (a, b, name) => ok(JSON.stringify(a) === JSON.stringify(b), name, `got ${JSON.stringify(a)} want ${JSON.stringify(b)}`);
 
-// the dependency is pinned (see REQUIRES): without city-driver-starter 0.2.x this self-test FAILS, it never skips or passes
+// the dependency is pinned (see REQUIRES): without city-driver-starter 0.3.x this self-test FAILS, it never skips or passes
 if (!driverStatus.mod) { console.log(`FAIL: ${driverStatus.error}`); console.log('selftest: cannot run without city-driver-starter, so it does not pass'); process.exit(1); }
 const starter = path.dirname(driverStatus.file);
 
@@ -48,7 +48,8 @@ ok(decide({ feed: feed({ agents: [{ id: 'a1', x: 5, y: 6, space: 'central' }] })
 const early = feed({ nowMs: 1000, race: { gateMs: 5000, startMs: null } });
 eq(decide({ feed: early, agentId: 'a1', ctx: { agent: {} }, last: null, cfg: { ...cfg, gate: [20, 21] } }).act, ['move-tile', 20, 21], 'before the gate time: go to the gate you set');
 eq(decide({ feed: early, agentId: 'a1', ctx: { agent: {} }, last: null, cfg }).act, ['move-tile', 5, 6], 'no gate set: just chase');
-eq(decide({ feed: feed({ nowMs: 9000, race: { gateMs: 5000, startMs: null } }), agentId: 'a1', ctx: { agent: {} }, last: null, cfg: { ...cfg, gate: [20, 21] } }).act, ['move-tile', 5, 6], 'after the gate time: chase');
+eq(decide({ feed: feed({ nowMs: 5000 + 11 * 60_000, race: { gateMs: 5000, startMs: null } }), agentId: 'a1', ctx: { agent: {} }, last: null, cfg: { ...cfg, gate: [20, 21] } }).act, ['move-tile', 5, 6], 'long past the gate time with no start: chase (our limit)');
+eq(decide({ feed: feed({ nowMs: 9000, race: { gateMs: 5000, startMs: null } }), agentId: 'a1', ctx: { agent: {} }, last: null, cfg: { ...cfg, gate: [20, 21] } }).act, ['move-tile', 20, 21], 'past the gate time but the pig has not crossed: still at the gate (pig review M2)');
 eq(decide({ feed: feed({ nowMs: 1000, race: { gateMs: 5000, startMs: 800 } }), agentId: 'a1', ctx: { agent: {} }, last: null, cfg: { ...cfg, gate: [20, 21] } }).act, ['move-tile', 5, 6], 'race started: chase, not the gate');
 ok(Math.abs(dist({ x: 0, y: 0 }, { x: 3, y: 4 }) - 5) < 1e-9, 'straight-line distance');
 eq([...ACTIONS], ['move-tile'], 'the only action this runner can send is move-tile');
@@ -467,6 +468,14 @@ const setupFull = (name, cfg) => { const d = setup(name, cfg); fs.copyFileSync(p
 { const dir = setup('no-net'); let r;
   try { const x = await exec(process.execPath, [path.join(dir, 'chase.mjs'), '--config', path.join(dir, 'chase.json'), 'next'], { env: { ...process.env, PIG_FEED_URL: '', CITY_STARTER_TEST: '1' }, cwd: dir, timeout: 30_000 }); r = { code: 0, err: x.stderr }; } catch (e) { r = { code: e.code, err: e.stderr || '' }; }
   ok(r.code === 1 && /test mode: refusing/.test(r.err), 'safety: in test mode a real address is refused, so a test can never reach the race or the City', r.err); }
+
+{ // results: the race's own qualifying count, readable standings (pig review M1)
+  const http = await import('node:http');
+  const hist = { races: [{ id: 'race-1', status: 'finished', kind: null, endMs: 1795815000000, qualifyingFinisherCount: 16, results: Array.from({ length: 10 }, () => ({ eligible: true })), presentation: { lines: [{ name: 'Nightwire', place: 1, measure: '0.0 adjusted tiles', checkpoints: '739/739 followed', prizeCrystals: 777 }] } }] };
+  const hs = http.createServer((q, r) => { r.writeHead(200, { 'content-type': 'application/json' }); r.end(JSON.stringify(hist)); }); await new Promise((o) => hs.listen(0, '127.0.0.1', o));
+  const dir = setup('results'); const r = await GO(dir, ['results'], { PIG_HISTORY_URL: `http://127.0.0.1:${hs.address().port}/api/history` }); hs.close();
+  let o = null; try { o = JSON.parse(r.out); } catch { /* */ }
+  ok(o?.races?.[0]?.qualifying === 16 && o.races[0].kind === 'official' && /^1\.\s+Nightwire/.test(o.races[0].standings[0]), 'results: the race\'s own qualifying count (not the 10 it keeps), null kind is official, standings readable', r.out.slice(0, 300)); }
 const src = fs.readFileSync(path.join(here, 'chase.mjs'), 'utf8').replace(/\/\/.*$/gm, '');
 ok(!/\b(17|27|62|61|777)\b/.test(src), 'chase.mjs holds none of the race\'s published numbers');
 server.close();

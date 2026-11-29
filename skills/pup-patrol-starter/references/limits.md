@@ -15,7 +15,7 @@
 
 Not in a live run. Two kinds of replay, and they measure different things.
 
-**`tail.mjs replay` (2026-11-29).** The game's 9 official run files we kept (2026-11-20 to 2026-11-28), each with its own rules (Season 4: ideal 5, lost 12 for 30 s) and map, with the published lap, this starter's own `decide()`, the default `tickSeconds` (6), and the kit's model of an agent (one tile per City tick on the map, a reading half a second old, a move landing half a second later):
+**`tail.mjs replay` (2026-11-29).** The game's 9 official run files we kept (2026-11-20 to 2026-11-28), each scored by its own rules (`idealDistance`, `lostDistance`, `lostSeconds` as that run's file gives them; `replay` prints what it read) and map, with the published lap, this starter's own `decide()`, the default `tickSeconds` (6), and the kit's model of an agent (one tile per City tick on the map, a reading half a second old, a move landing half a second later):
 
 | | With the lap | Without the lap (trail only) |
 |---|---|---|
@@ -48,6 +48,6 @@ A replay is a model. It assumes your agent walks as fast as the dog and that the
 - Against an invented game, an invented City helper and an invented City socket, with no network: `scripts/selftest.mjs` (the socket, a refused socket falling back to a snapshot, watch only, a dry run that loops, `--record`, replay of a run file and of an own recording), including a pause of its own, a failed handback, a crash and SIGTERM, lost control (on a move and on a read), a lease that ran out and was not given back, a helper that answers nonsense, an agent the feed leaves out, a stale feed, bad coordinates, rules, laps and numbers, a missing dependency, a dead feed or rules file, a missing lap, an agent in the wrong space, a different rules file giving a different spot, hostile text in the feed and the rules file, and `--dry-run` sending nothing.
 - A run whose feed keeps time with its world, where the moves come from the lap.
 - A follower on a clock the test controls, at the dog's own speed with a late feed: with the lap it stays inside the lost distance; from the trail alone it doesn't.
-- Read only against the game's real public files (2026-11-29) and the city's real public feed (0.2.3): the field shapes in [the-game.md](the-game.md). The real City socket: not by us for this release; the tonight sheet's dry run is its first live read.
+- Read only against the game's real public files (2026-11-29) and the City's real snapshot (0.2.3): the field shapes in [the-game.md](the-game.md). The real City socket: not yet read by this release; its protocol is the one the City's own page uses. A dry run against the live City is the next check.
 - In replays of recorded runs, as above.
 - Not yet: a real agent in a recorded run.

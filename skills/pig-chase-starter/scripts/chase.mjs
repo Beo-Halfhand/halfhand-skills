@@ -36,6 +36,8 @@ const DEFAULTS = {
 };
 /** How often the race's own feed is read for its schedule while the City's socket gives the pig: fōmz asks for about once a minute. */
 export const RACE_META_EVERY_MS = 60_000;
+/** Our limits, not the race's: how long past the gate time the runner keeps waiting at your gate for the pig's crossing, and how old a socket reading may be before the race feed is tried instead. */
+export const GATE_WAIT_MAX_MS = 10 * 60_000, SOCKET_STALE_MS = 10_000;
 
 // ---------- the dependency: city-driver-starter 0.3.x (race-kit.mjs, which brings driver.mjs). Missing or wrong = a clear stop ----------
 async function loadKit() {
@@ -138,7 +140,8 @@ export function decide({ feed, agentId, ctx, last, cfg, prevPig = null }) {
   const w = K().whereAmI({ subject: feed?.pig, agents: feed?.agents ?? [], agentId, ctx, word: 'pig' });
   if (w.wait) return w;
   const { me, gap, mySpace, out } = w;
-  const early = feed.race?.gateMs && !feed.race.startMs && feed.nowMs != null && feed.nowMs < feed.race.gateMs;
+  // before the pig's crossing has started the race (the crossing comes some time after the gate time), but never more than our limit past the gate time
+  const early = feed.race?.gateMs && !feed.race.startMs && feed.nowMs != null && feed.nowMs < feed.race.gateMs + GATE_WAIT_MAX_MS;
   const sendTo = (t, why) => {
     if (!validTile({ x: t.x, y: t.y }) || !Number.isInteger(t.x) || !Number.isInteger(t.y) || t.x < 0 || t.y < 0) return { ...out, wait: `refusing a target that is not a plain tile on the map (${t.x}, ${t.y})` };
     return { ...out, act: ['move-tile', t.x, t.y], target: t, why };
@@ -181,11 +184,12 @@ function makeSource(cfg, { feedOverridden }) {
   return {
     socketUrl,
     close: () => feed?.close(),
-    async read(c) {
+    async read(c, opts) {
       cfg = c;
       if (feed) {
-        const r = await feed.read({ snapshot: false });
-        if (r.world) {
+        const r = await feed.read({ snapshot: false, stop: opts?.stop });
+        if (r.world && r.world.timestampMs != null && Date.now() - r.world.timestampMs > SOCKET_STALE_MS) r.error = `the City's socket reading is ${Math.round((Date.now() - r.world.timestampMs) / 1000)} s old`;
+        else if (r.world) {
           if (Date.now() - metaAt >= RACE_META_EVERY_MS) {       // the schedule, from the race: about once a minute, as fōmz asks
             metaAt = Date.now();
             const f = await readFeed(feedUrl());
@@ -212,7 +216,8 @@ export function framesFromRecording(text) {
   let j = null; try { j = JSON.parse(text); } catch { /* not one JSON value: maybe our own lines */ }
   if (j && Array.isArray(j.slots)) {
     const frames = [];
-    for (const s of j.slots) { if (!Array.isArray(s?.pig) || !Number.isFinite(s.ms)) continue; const t = D().validTile({ x: s.pig[0], y: s.pig[1], spaceId: 'central' }); if (t) frames.push({ ms: s.ms, tick: s.tick ?? null, subject: t }); }
+    // a slot the race did not count (a gap in its City reads) is not used
+    for (const s of j.slots) { if (!Array.isArray(s?.pig) || !Number.isFinite(s.ms) || s.usable === false) continue; const t = D().validTile({ x: s.pig[0], y: s.pig[1], spaceId: 'central' }); if (t) frames.push({ ms: s.ms, tick: s.tick ?? null, subject: t }); }
     // the field: each agent's own mean distance over the slots it was in (the race scores differently; this is for a rough place)
     const sum = new Map();
     for (const s of j.slots) for (const [name, a] of Object.entries(s?.a ?? {})) { if (!Array.isArray(a) || !Number.isFinite(a[3])) continue; const e = sum.get(name) ?? { n: 0, d: 0 }; e.n++; e.d += a[3]; sum.set(name, e); }
@@ -256,8 +261,9 @@ export async function run(argv = process.argv.slice(2)) {
     const races = Array.isArray(r.json?.races) ? r.json.races : [];
     const rows = races.filter((x) => x?.status === 'finished').slice(0, 7).map((x) => ({
       id: word(x.id), kind: x.kind == null ? 'official' : word(x.kind), endUtc: ms(x.endMs) ? new Date(x.endMs).toISOString() : null,
-      qualifying: Array.isArray(x.results) ? x.results.filter((e) => e?.eligible === true).length : null,
-      lines: (Array.isArray(x.presentation?.lines) ? x.presentation.lines : []).slice(0, 10).map((l) => clean(typeof l === 'string' ? l : JSON.stringify(l), 120)),
+      // the race's own count; history keeps only the top results, so counting them undercounts (pig review M1)
+      qualifying: Number.isFinite(x.qualifyingFinisherCount) ? x.qualifyingFinisherCount : Array.isArray(x.results) ? x.results.filter((e) => e?.eligible === true).length : null,
+      standings: (Array.isArray(x.presentation?.lines) ? x.presentation.lines : []).slice(0, 10).map((l) => (l && typeof l === 'object' ? clean([l.place != null ? `${l.place}.` : '', l.name, l.measure, l.checkpoints, l.prizeCrystals != null ? `${l.prizeCrystals} crystals` : ''].filter(Boolean).join('  '), 140) : clean(l, 140))),
       ...(x.presentation?.note ? { note: clean(x.presentation.note, 200) } : {}),
       evidence: typeof x.id === 'string' && /^race-\d{1,16}$/.test(x.id) ? `${new URL(process.env.PIG_HISTORY_URL || cfg.historyUrl).origin}/api/races/${x.id}` : null,
     }));
@@ -295,7 +301,8 @@ export async function run(argv = process.argv.slice(2)) {
     if (!helper || !fs.existsSync(helper)) { console.error(`can't find the City's helper (${helper || 'no skillDir set'}). Set "skillDir" in ${path.basename(cfgFile)} to the City's direct-control skill folder.`); return 2; }
     if (!agentId) { console.error('set "agentId" in the config (or MCITY_AGENT_ID)'); return 2; }
   }
-  if (agentId) { try { drv.checkAgentId(agentId); } catch (e) { console.error(e.message); return 2; } }
+  let agentOk = agentId;
+  if (agentId) { try { drv.checkAgentId(agentId); } catch (e) { if (!watch || opt.cmd === 'check') { console.error(e.message); return 2; } agentOk = ''; console.error('note: "agentId" is not set to a real id yet, so --watch shows the pig only'); } }
   const city = !watch || opt.cmd === 'check' ? drv.makeCity({ helper, cwd: path.dirname(path.dirname(helper)) }) : null;
   const source = makeSource(cfg, { feedOverridden: !!process.env.PIG_FEED_URL });
 
@@ -313,7 +320,7 @@ export async function run(argv = process.argv.slice(2)) {
     const rows = [['city-driver-starter', true, `${driverStatus.version} with race-kit ${kit.RACE_KIT_VERSION} (needs ${REQUIRES.driver}.x)`],
       ['pig found', !rf.error, rf.error ? clean(rf.error, 200) : `at ${f.pig.x},${f.pig.y} from the ${f.source}${rf.why ? ` (${clean(rf.why, 120)})` : ''}`],
       ['pig reading is current', fresh ? fresh.fresh : false, rf.error ? 'no reading' : fresh.fresh ? 'ok' : fresh.why],
-      ['race feed readable (the schedule)', !race.error, race.error || `phase ${word(race.phase)}, race ${word(race.race?.id)} (${word(race.race?.kind)})`],
+      [`race feed readable (the schedule${f.source === 'city-socket' ? '; optional while the socket gives the pig' : ''})`, !race.error, race.error || `phase ${word(race.phase)}, race ${word(race.race?.id)} (${word(race.race?.kind)})`],
       ['City helper reads your agent', !ctx.error, ctx.error ? clean(ctx.error, 200) : 'ok'],
       ['your agent is in the pig\'s space (the City\'s word)', sameSpace, mySpace ? (sameSpace ? (me ? `at ${me.x},${me.y}` : `the City says ${mySpace}; the feed does not list it (it is a filtered list), which is fine`) : `the City says ${mySpace}, the pig is in ${f.pig?.space ?? '?'}: move it with the City skill`) : 'the City did not say which space it is in'],
       ['City socket (optional)', source.socketUrl ? f.source === 'city-socket' : false, source.socketUrl ? (f.source === 'city-socket' ? 'live, one change a tick' : `not answering; the race feed is used instead${rf.why ? ` (${clean(rf.why, 120)})` : ''}`) : 'off: the race feed is used (its pig is several seconds older)'],
@@ -323,16 +330,17 @@ export async function run(argv = process.argv.slice(2)) {
     return rows.filter((r) => !r[0].includes('optional')).every((r) => r[1]) ? 0 : 1;
   }
   if (!opt.dryRun && !watch && !(opt.minutes > 0)) { source.close(); console.error('say how long to chase: --minutes N (or --dry-run, or --watch)'); return 2; }
-  let prevPig = null;
+  let prevPig = null, prevSource = null;
   return kit.raceLoop({
-    name: 'chase', word: 'pig', label: 'chase', version: VERSION, cfgFile, cfg, loadConfig, agentId, city, feedName: 'race feed', fieldsDoc: 'references/the-race.md',
+    name: 'chase', word: 'pig', label: 'chase', version: VERSION, cfgFile, cfg, loadConfig, agentId: agentOk, city, feedName: 'race feed', fieldsDoc: 'references/the-race.md',
     startFields: { socket: !!source.socketUrl },
-    readFrame: (c) => source.read(c), closeFeed: () => source.close(),
+    readFrame: (c, o) => source.read(c, o), closeFeed: () => source.close(),
     freshness: feedFreshness,
-    newMemory: () => { prevPig = null; return {}; },
+    newMemory: () => { prevPig = null; prevSource = null; return {}; },
     observe: () => null,
     decide: ({ frame, ctx, last, cfg: c }) => {
       const f = frame.raceNowMs != null ? { ...frame, nowMs: frame.raceNowMs } : frame;
+      if (frame.source !== prevSource) { prevPig = null; prevSource = frame.source; }   // two sources, two ages: a step between them is not the pig's own step (pig review L5)
       const d = decide({ feed: f, agentId, ctx, last, cfg: c, prevPig }); prevPig = { x: frame.pig.x, y: frame.pig.y }; return d;
     },
     tickFields: (frame) => ({ phase: frame.phase == null ? null : clean(typeof frame.phase === 'string' ? frame.phase : JSON.stringify(frame.phase), 40) }),

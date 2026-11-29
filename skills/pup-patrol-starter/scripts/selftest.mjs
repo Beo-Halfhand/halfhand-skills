@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // selftest.mjs: checks tail.mjs against a made-up game (fake-game.mjs) and a made-up City helper
 // (fake-city.mjs). No network beyond localhost, no account, no agent. Needs city-driver-starter's
-// 0.2.x in the repo layout (../../city-driver-starter/scripts/driver.mjs) or at CITY_DRIVER_FILE. Without it this FAILS.
+// 0.3.x in the repo layout (../../city-driver-starter/scripts/driver.mjs and race-kit.mjs) or at CITY_RACE_KIT_FILE. Without it this FAILS.
 //   node selftest.mjs
 import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -19,7 +19,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 let pass = 0, fail = 0;
 const ok = (c, name, extra = '') => { if (c) pass++; else { fail++; console.log(`FAIL ${name} ${extra}`); } };
 const eq = (a, b, name) => ok(JSON.stringify(a) === JSON.stringify(b), name, `got ${JSON.stringify(a)} want ${JSON.stringify(b)}`);
-// the dependency is pinned (see REQUIRES): without city-driver-starter 0.2.x this self-test FAILS, it never skips or passes
+// the dependency is pinned (see REQUIRES): without city-driver-starter 0.3.x this self-test FAILS, it never skips or passes
 if (!driverStatus.mod) { console.log(`FAIL: ${driverStatus.error}`); console.log('selftest: cannot run without city-driver-starter, so it does not pass'); process.exit(1); }
 const starter = path.dirname(driverStatus.file);
 
@@ -538,6 +538,10 @@ ok(decide({ feed: feedOf(), agentId: 'a1', ctx: { agent: {} }, trail: tr, last: 
 { const dir = setup('no-net'); let r;
   try { const x = await exec(process.execPath, [path.join(dir, 'tail.mjs'), '--config', path.join(dir, 'tail.json'), 'rules'], { env: { ...process.env, PUP_RULES_URL: '', CITY_STARTER_TEST: '1' }, cwd: dir, timeout: 30_000 }); r = { code: 0, err: x.stderr }; } catch (e) { r = { code: e.code, err: e.stderr || '' }; }
   ok(r.code === 1 && /test mode: refusing/.test(r.err), 'safety: in test mode a real address is refused, so a test can never reach the game or the City', r.err); }
+
+{
+  const src2 = fs.readFileSync(path.join(here, '..', 'references', 'limits.md'), 'utf8');
+  ok(!/ideal \d|lost \d+ for \d+ s/.test(src2), 'limits.md quotes no distance from the game\'s rules (pup review M1)'); }
 const src = fs.readFileSync(path.join(here, 'tail.mjs'), 'utf8').replace(/\/\/.*$/gm, '');
 ok(!/\b(12|19|62|27|33|110|99|94|1\.8|0\.1)\b/.test(src), 'tail.mjs holds none of the game\'s published numbers');
 server.close();

@@ -520,7 +520,7 @@ for (const d of TEMPS) fs.rmSync(d, { recursive: true, force: true });
   check('0.3.0: an older City skill is named, with the update the City offers', sv2 && sv2.updateAvailable === true && /2026-11-06/.test(sv2.note ?? ''), JSON.stringify(sv2));
   r = await drive({ w: world({ noSkillVersion: true }), args: ['--dry-run', '--once'] });
   check('0.3.0: a City that does not say its version is fine (no line, no crash)', r.code === 0 && !r.log.some((e) => e.event === 'skill_version') && !r.log.some((e) => e.event === 'crashed'));
-  check('0.3.0: "429 Too Many Requests" reads as rate limited; other errors do not', isRateLimited({ error: '429 Too Many Requests {"error":"rate_limited"}' }) && isRateLimited({ error: 'rate limit reached' }) && !isRateLimited({ error: '500 Internal Server Error' }) && !isRateLimited({ error: 'agent 14290 not found' }));
+  check('0.3.0: "429 Too Many Requests" reads as rate limited; other errors do not', isRateLimited({ error: '429 Too Many Requests {"error":"rate_limited"}' }) && isRateLimited({ error: 'rate limit reached' }) && !isRateLimited({ error: '500 Internal Server Error' }) && !isRateLimited({ error: 'agent 14290 not found' }) && !isRateLimited({ error: '400 Bad Request {"tile":"429,12"}' }));
   const t0 = Date.now(); r = await drive({ w: world({ rateLimitReads: 1 }), args: ['--dry-run', '--ticks', '2'] });
   check('0.3.0: a rate-limited read is logged as such and the driver waits instead of asking again at once', r.log.some((e) => e.event === 'rate_limited' && e.waitSeconds >= 60) && r.code === 0, JSON.stringify(r.log.filter((e) => /rate|read_failed/.test(e.event))));
   check('0.3.0: skillVersionLine on nothing is null', skillVersionLine({}) === null && skillVersionLine(null) === null); }
@@ -535,5 +535,40 @@ for (const d of TEMPS) fs.rmSync(d, { recursive: true, force: true });
   const grid = { w: 5, h: 5, ok: (x, y) => !(x === 2 && y < 4) };
   const pth = kit.bfsPath(grid, { x: 0, y: 0 }, { x: 4, y: 0 });
   check('race kit: replay walks round a wall on the map', Array.isArray(pth) && pth.every((t) => grid.ok(t.x, t.y)) && pth.at(-1).x === 4 && pth.length === 12, JSON.stringify(pth)); }
+
+// ---- 0.3.0: the kit's socket client and feed, against the fake socket that ships here (driver review L6) ----
+{ const kit = await import('./race-kit.mjs'); const { serveCitySocket } = await import('./fake-city-socket.mjs');
+  let tick = 100, ts = Date.now(), noTs = false, gap = false, staticV = 'fake';
+  const W = () => ({ tick, timestamp: noTs ? undefined : ts, tickRateMs: 500, agents: [{ id: 'a1', position: { spaceId: 'central', x: tick % 50, y: 1 } }], npcs: [{ name: 'dog', position: { spaceId: 'central', x: 2, y: 3 } }] });
+  const srv = await serveCitySocket({ world: () => { tick++; ts += 500; return W(); }, control: () => { const g = gap; gap = false; return { gapOnce: g }; }, everyMs: 80 });
+  const URL_ = `ws://127.0.0.1:${srv.address().port}/ws`, sleep = (t) => new Promise((o) => setTimeout(o, t));
+  const f = kit.openCityFeed({ socketUrl: URL_, snapshotUrl: null, quietMs: 1500 });
+  let r = await f.read({ snapshot: false });
+  check('kit socket: the first read gives the world with agents and characters', r.world && r.world.agents.get('a1') && kit.tileOf(r.world.npcs.get('dog')), r.error);
+  const t1 = r.world?.tick; await sleep(400); r = await f.read({ snapshot: false });
+  check('kit socket: changes are applied (tick and agent tile move on)', r.world && r.world.tick > t1 && r.world.agents.get('a1').position.x === r.world.tick % 50);
+  noTs = true; const before = r.world.timestampMs; await sleep(400); r = await f.read({ snapshot: false });
+  check('kit socket: a change without a timestamp moves the time on by its ticks (pup review M2)', r.world && r.world.timestampMs > before, `${before} -> ${r.world?.timestampMs}`);
+  noTs = false; gap = true; await sleep(600); const st = f.stats();
+  check('kit socket: a missed change resyncs, with a back-off', st.resyncs >= 1);
+  await sleep(2500); r = await f.read({ snapshot: false }); check('kit socket: and comes back', !!r.world, r.error);
+  tick = 5; srv.close(); f.close();
+  const srv2 = await serveCitySocket({ world: () => { tick++; ts += 500; return W(); }, everyMs: 80 });
+  const f2 = kit.openCityFeed({ socketUrl: `ws://127.0.0.1:${srv2.address().port}/ws`, snapshotUrl: null });
+  // the same feed object would keep its newest tick; a fresh one per run is the normal case, so test the restart rule on one feed through the snapshot path
+  r = await f2.read({ snapshot: false }); check('kit socket: a fresh run after a restart reads low ticks', !!r.world, r.error); f2.close(); srv2.close();
+  let sTick = 900_000; const f3 = kit.openCityFeed({ socketUrl: null, snapshotUrl: 'http://127.0.0.1:9/x', snapshotEveryMs: 0, getJsonImpl: async () => ({ json: { dynamicWorld: { tick: sTick, timestamp: Date.now(), agents: [], npcs: [] } } }) });
+  await f3.read(); sTick = 40; r = await f3.read();
+  check('kit feed: a tick far below the newest is a City restart, not an old copy: it is used (driver review M1)', r.world?.tick === 40, JSON.stringify(r));
+  sTick = 39; check('kit feed: after that, an older copy is still refused', (await f3.read()).older === true); f3.close();
+  const m = new Map(); kit.patchMap(m, [{ id: 'x', set: { id: 'evil', __proto__: { p: 1 } }, merge: { __proto__: { q: 1 } } }], [], 'id');
+  check('kit patch: a patch cannot change the id it is filed under, nor the prototype', m.get('x')?.id === 'x' && Object.getPrototypeOf(m.get('x')) === Object.prototype);
+  // a stray continuation frame closes the socket instead of turning into a message
+  const net = await import('node:net'); const crypto = await import('node:crypto');
+  const raw = net.createServer((c) => { c.once('data', (d) => { const k = /Sec-WebSocket-Key: (.+)\r\n/i.exec(d.toString())[1]; c.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${crypto.createHash('sha1').update(k + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64')}\r\n\r\n`); c.write(Buffer.from([0x81, 3, 0x6f, 0x6e, 0x65, 0x80, 6, ...Buffer.from('orphan')])); }); });
+  await new Promise((o) => raw.listen(0, '127.0.0.1', o));
+  const got = [], why = await new Promise((o) => kit.wsOpen(`ws://127.0.0.1:${raw.address().port}/ws`, { onMessage: (t) => got.push(t), onClose: o }));
+  check('kit ws: a stray continuation frame is refused, not delivered (driver review L3)', got.length === 1 && got[0] === 'one' && /continuation/.test(why), `${JSON.stringify(got)} ${why}`);
+  raw.close(); }
 console.log(`\nselftest: ${ok} ok, ${failed} failed`);
 process.exitCode = failed ? 1 : 0;

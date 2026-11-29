@@ -11,11 +11,11 @@
 
 ## Measured
 
-Not in a live race. In replays (`chase.mjs replay`, 2026-11-29) of the 9 races whose evidence files we kept (2026-11-20 to 2026-11-28: 3 official and 6 practice, one of them cancelled part way), with this starter's own `decide()`, the default `tickSeconds` (6) and `leadTicks` (1), and the kit's model of an agent: one tile per City tick, a move that lands half a second after it is decided, a start on the pig.
+Not in a live race. In replays (`chase.mjs replay`, 2026-11-29) of the 9 races whose evidence files we kept (2026-11-20 to 2026-11-28: 2 official and 7 practice, one practice cancelled part way), with this starter's own `decide()`, the default `tickSeconds` (6) and `leadTicks` (1), and the kit's model of an agent: one tile per City tick, a move that lands half a second after it is decided, a start on the pig.
 
 | Reading age | Mean gap | Within 3 tiles | Rough place |
 |---|---|---|---|
-| 0.5 s (the City's socket) | 8.3 to 9.6 tiles | 4 to 10 % of the time | last or next to last of the 8 to 17 agents recorded in nearly every slot |
+| 0.5 s (the City's socket) | 8.3 to 9.6 tiles | 4 to 10 % of the time | near the bottom of the 8 to 17 agents recorded in nearly every slot (last in 5 of 9 races; at best 7th of 8 and 8th of 10) |
 | 4.5 s (about as old as the race feed's) | 12.8 to 14.1 tiles | 2 to 3 % | last |
 
 - It does not finish a race. Your agent walks about as fast as the pig, and with a 6 second tick it is always heading for where the pig was: it trails by roughly the distance the pig walks in a tick.
@@ -39,6 +39,6 @@ What would change it: knowing where the pig is going. It walks the same ground l
 
 - Against an invented race, an invented City helper and an invented City socket, with no network: `scripts/selftest.mjs` (the socket, a refused socket, a resync after a missed change, a quiet socket, watch only, a dry run that loops, replay), including a pause of its own, a failed handback, a crash and SIGTERM, lost control, an agent the feed leaves out, a stale feed, bad coordinates and numbers, a missing dependency, and `--dry-run` sending nothing.
 - Read only against the race's real public feed and results (2026-11-29): the field shapes in [the-race.md](the-race.md).
-- The real City socket: not by us for this release (its protocol is the one city-feed has used since 2026-11-24). The tonight sheet's dry run is its first live read.
+- The real City socket: not yet read by this release; its protocol is the one the City's own page uses. A dry run against the live City is the next check.
 - In replays of recorded races, as above.
 - Not yet: a real agent in a real race.

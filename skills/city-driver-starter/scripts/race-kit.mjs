@@ -117,10 +117,11 @@ export function wsOpen(url, { onMessage = () => {}, onClose = () => {}, timeoutM
         if (op === 8) { try { s.write(clientFrame(8)); } catch { /* */ } return done('closed by the server'); }
         if (op === 9) { try { s.write(clientFrame(10, payload)); } catch { /* */ } continue; }
         if (op === 10) continue;
+        if (op === 0 && !partOp) return done('a continuation frame with no message open');
         if (op !== 0) { partOp = op; parts = []; partLen = 0; }
         parts.push(payload); partLen += payload.length;
         if (partLen > maxMessageBytes) return done('a message far bigger than expected');
-        if (fin) { const whole = Buffer.concat(parts); parts = []; partLen = 0; if (partOp === 1) { try { onMessage(whole.toString('utf8')); } catch (e) { return done(`handler error: ${clean(e.message, 80)}`); } } }
+        if (fin) { const whole = Buffer.concat(parts), was = partOp; parts = []; partLen = 0; partOp = 0; if (was === 1) { try { onMessage(whole.toString('utf8')); } catch (e) { return done(`handler error: ${clean(e.message, 80)}`); } } }
       }
     };
     s.on('data', (d) => { chunks.push(d); have += d.length; pump(); });
@@ -135,23 +136,25 @@ export function wsOpen(url, { onMessage = () => {}, onClose = () => {}, timeoutM
 // ---------- the City's live world: socket first, snapshot when the socket can't say ----------
 // The City page's own rules for a change (read from its web bundle on 2026-11-24): `set` replaces keys, `merge` is one level deep, `unset`
 // deletes keys; removed ids go first, and a patch for a removed id is dropped. Only agents and characters (npcs) are kept here.
+const SAFE_KEY = (k) => k !== '__proto__' && k !== 'constructor' && k !== 'prototype';
 export function patchItem(item, p) {
-  const n = { ...item, ...(p?.set ?? {}) };
-  for (const [k, v] of Object.entries(p?.merge ?? {})) n[k] = { ...(n[k] ?? {}), ...v };
-  for (const k of p?.unset ?? []) delete n[k];
+  const n = { ...item };
+  for (const [k, v] of Object.entries(p?.set ?? {})) if (SAFE_KEY(k)) n[k] = v;
+  for (const [k, v] of Object.entries(p?.merge ?? {})) if (SAFE_KEY(k)) n[k] = { ...(n[k] && typeof n[k] === 'object' ? n[k] : {}), ...(v && typeof v === 'object' ? v : {}) };
+  for (const k of Array.isArray(p?.unset) ? p.unset : []) delete n[k];
   return n;
 }
 export function patchMap(map, patches, removed, key) {
   const gone = new Set(Array.isArray(removed) ? removed : []);
   for (const k of gone) map.delete(k);
-  for (const p of Array.isArray(patches) ? patches : []) { const k = p?.[key]; if (k == null || gone.has(k)) continue; map.set(k, patchItem(map.get(k) ?? { [key]: k }, p)); }
+  for (const p of Array.isArray(patches) ? patches : []) { const k = p?.[key]; if (k == null || gone.has(k)) continue; map.set(k, { ...patchItem(map.get(k) ?? { [key]: k }, p), [key]: k }); }   // the key's own id wins over one in the patch
 }
 const listOf = (v) => (Array.isArray(v) ? v : []);
 export function worldFrom(dynamicWorld, source) {
   const w = dynamicWorld;
   if (!w || typeof w !== 'object') return null;
   if ((w.agents != null && !Array.isArray(w.agents)) || (w.npcs != null && !Array.isArray(w.npcs))) return null;
-  return { source, tick: Number.isFinite(w.tick) ? w.tick : null, timestampMs: Number.isFinite(w.timestamp) && w.timestamp > 0 ? w.timestamp : null,
+  return { source, tick: Number.isFinite(w.tick) ? w.tick : null, tickRateMs: Number.isFinite(w.tickRateMs) && w.tickRateMs > 0 ? w.tickRateMs : 500, timestampMs: Number.isFinite(w.timestamp) && w.timestamp > 0 ? w.timestamp : null,
     agents: new Map(listOf(w.agents).filter((a) => typeof a?.id === 'string').map((a) => [a.id, a])), npcs: new Map(listOf(w.npcs).filter((n) => typeof n?.name === 'string').map((n) => [n.name, n])) };
 }
 /**
@@ -159,10 +162,12 @@ export function worldFrom(dynamicWorld, source) {
  * `quietMs`, else from one snapshot read (at most one per `snapshotEveryMs`). Never backwards: a world older than one already handed out
  * is refused (the City's snapshot comes from several copies that are not always in step; seen since 2026-11-22).
  */
+/** A tick this far below the newest seen means the City started again, not an old copy (about 10 minutes of ticks). */
+export const RESTART_TICKS = 1_200;
 export function openCityFeed({ socketUrl = CITY_SOCKET_URL, snapshotUrl = CITY_SNAPSHOT_URL, log = () => {}, now = Date.now, quietMs = 3_000,
   resyncAfterMs = 10_000, snapshotEveryMs = 5_000, firstWaitMs = 12_000, open = wsOpen, getJsonImpl = getJson } = {}) {
-  const f = { state: null, appliedAt: 0, openedAt: 0, sock: null, token: 0, retryAt: 0, backoff: 1_000, closed: false, newestTick: Number.MIN_SAFE_INTEGER, lastSnapAt: 0, why: null,
-    n: { snapshots: 0, changes: 0, resyncs: 0, closes: 0, snapshotReads: 0 } };
+  const f = { state: null, appliedAt: 0, openedAt: 0, sock: null, token: 0, retryAt: 0, backoff: 1_000, closed: false, newestTick: Number.MIN_SAFE_INTEGER, lastSnapAt: 0, why: null, lastStatic: null,
+    n: { snapshots: 0, changes: 0, resyncs: 0, closes: 0, snapshotReads: 0, restarts: 0 } };
   const connect = () => {
     if (f.closed || f.sock || !socketUrl || now() < f.retryAt) return;
     const t = ++f.token; f.openedAt = now();
@@ -171,14 +176,17 @@ export function openCityFeed({ socketUrl = CITY_SOCKET_URL, snapshotUrl = CITY_S
       onClose: (why) => { if (t !== f.token) return; f.sock = null; f.state = null; f.n.closes++; f.why = `the City's socket closed (${clean(why, 80)})`; f.retryAt = now() + f.backoff; f.backoff = Math.min(f.backoff * 2, 30_000); },
     });
   };
-  const resync = (why) => { f.n.resyncs++; f.why = `resync: ${why}`; f.state = null; const s = f.sock; f.sock = null; f.token++; try { s?.close(); } catch { /* */ } f.retryAt = now(); };
+  const resync = (why) => { f.n.resyncs++; f.why = `resync: ${why}`; f.state = null; const s = f.sock; f.sock = null; f.token++; try { s?.close(); } catch { /* */ } f.retryAt = now() + f.backoff; f.backoff = Math.min(f.backoff * 2, 30_000); };
   function onMessage(text) {
     if (!text) return;
     let j; try { j = JSON.parse(text); } catch { return resync('a message that is not JSON'); }
     if (j?.type === 'snapshot') {
       const w = worldFrom(j.dynamicWorld, 'socket');
       if (!w || j.sequence == null) return resync('a snapshot without a world');
-      f.state = { ...w, staticVersion: j.staticVersion, sequence: j.sequence }; f.appliedAt = now(); f.backoff = 1_000; f.n.snapshots++; return;
+      // a new world version, or a tick far below the newest seen: the City restarted. Start counting again (driver review M1)
+      if (w.tick != null && (j.staticVersion !== f.lastStatic && f.lastStatic != null || w.tick < f.newestTick - RESTART_TICKS)) { f.newestTick = Number.MIN_SAFE_INTEGER; f.n.restarts++; log({ event: 'note', note: 'the City\'s world started again (a new version or a much lower tick): counting ticks from here' }); }
+      f.lastStatic = j.staticVersion;
+      f.state = { ...w, staticVersion: j.staticVersion, sequence: j.sequence }; f.appliedAt = now(); f.n.snapshots++; return;
     }
     if (j?.type === 'spectator_delta') {
       const s = f.state; if (!s) return;
@@ -187,8 +195,10 @@ export function openCityFeed({ socketUrl = CITY_SOCKET_URL, snapshotUrl = CITY_S
       if (!(Number.isFinite(b.tick) && b.tick > s.tick)) return resync('the tick did not go up');
       patchMap(s.agents, b.agentPatches, b.removedAgentIds, 'id');
       patchMap(s.npcs, b.npcPatches, b.removedNpcNames, 'name');
-      s.sequence = j.toSequence; s.tick = b.tick; if (Number.isFinite(b.timestamp)) s.timestampMs = b.timestamp;
-      f.appliedAt = now(); f.n.changes++;
+      // no timestamp in the change: the time moves on by the ticks that passed (pup review M2)
+      const dt = (b.tick - s.tick) * s.tickRateMs;
+      s.sequence = j.toSequence; s.tick = b.tick; s.timestampMs = Number.isFinite(b.timestamp) ? b.timestamp : s.timestampMs != null ? s.timestampMs + dt : null;
+      f.appliedAt = now(); f.n.changes++; f.backoff = 1_000;   // only an applied change proves the socket works (driver review L1)
     }
   }
   const fromSocket = () => {
@@ -201,6 +211,7 @@ export function openCityFeed({ socketUrl = CITY_SOCKET_URL, snapshotUrl = CITY_S
     return { world: s };
   };
   const hand = (w) => {
+    if (w.tick != null && w.tick < f.newestTick - RESTART_TICKS) { f.newestTick = Number.MIN_SAFE_INTEGER; f.n.restarts++; }
     if (w.tick != null && w.tick < f.newestTick) return { error: `the ${w.source} is older (tick ${w.tick}) than a reading already used (tick ${f.newestTick})`, older: true };
     if (w.tick != null) f.newestTick = w.tick;
     return w;
@@ -208,11 +219,11 @@ export function openCityFeed({ socketUrl = CITY_SOCKET_URL, snapshotUrl = CITY_S
   return {
     stats: () => ({ ...f.n, socketOpen: !!f.sock, why: f.why }),
     /** { world } | { error }. `snapshot: false` asks the socket only. */
-    async read({ snapshot = true } = {}) {
+    async read({ snapshot = true, stop = () => false } = {}) {
       connect();
       if (f.sock && !f.state && now() - f.openedAt < firstWaitMs) {      // just opened: the first snapshot is several MB, give it a moment
         const until = f.openedAt + firstWaitMs;
-        while (f.sock && !f.state && now() < until) await sleep(100);
+        while (f.sock && !f.state && now() < until && !stop()) await sleep(100);
       }
       const s = fromSocket();
       if (s.world) { const w = hand({ ...s.world, source: 'socket' }); return w.error ? w : { world: w }; }
@@ -337,6 +348,7 @@ export async function raceLoop(spec, opt) {
   let last = null, lastSeq = null, fails = 0, rest = 0, code = 0, triedConnect = false, leaseRetry = false, lastSource = null, skillLogged = false;
   let mem = spec.newMemory();
   const recordTo = opt.record ? path.resolve(opt.record) : null;
+  if (recordTo && fs.existsSync(recordTo) && fs.statSync(recordTo).size > 0) { console.error(`--record: ${recordTo} already exists; give a new file (one recording per file)`); return 2; }
   if (recordTo && spec.recordHeader) fs.appendFileSync(recordTo, JSON.stringify({ kind: 'race-kit-header', v: 1, at: new Date().toISOString(), ...spec.recordHeader }) + '\n');
   const onSig = () => G.requestStop('signal');
   for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, onSig);
@@ -379,7 +391,7 @@ export async function raceLoop(spec, opt) {
           log({ event: 'wait', why: 'not connected (the reconnect failed): trying again next tick, sending nothing' }); await nap(cfg.tickSeconds * 1000); continue;
         }
       }
-      const rf = await spec.readFrame(cfg);
+      const rf = await spec.readFrame(cfg, { stop: () => !!G.stop });
       if (rf.error) {
         log({ event: 'read_failed', read: spec.feedName, error: clean(rf.error, 300) });
         if (oneLook) { say(`dry run: nothing decided: ${rf.error}`); code = 1; break; }
@@ -396,10 +408,12 @@ export async function raceLoop(spec, opt) {
       if (ob?.wait) log({ event: 'wait', why: ob.wait });
       if (mode === 'watch') {
         const me = agentId ? frame.agents.find((a) => a.id === agentId) ?? null : null;
-        const line = { event: 'watch', [word]: [frame.subject.x, frame.subject.y], source: frame.source, ...(frame.ageMs != null ? { ageMs: Math.round(frame.ageMs) } : {}), ...(me ? { me: [me.x, me.y], gap: Math.round(dist(me, frame.subject) * 10) / 10 } : {}), ...(spec.tickFields?.(frame, {}) ?? {}) };
+        const t = frame.timestampMs ?? frame.sourceMs ?? null, ageMs = t != null ? Date.now() - t : null;
+        const line = { event: 'watch', [word]: [frame.subject.x, frame.subject.y], source: frame.source, ...(ageMs != null ? { ageMs: Math.round(ageMs) } : {}), ...(me ? { me: [me.x, me.y], gap: Math.round(dist(me, frame.subject) * 10) / 10 } : {}), ...(spec.tickFields?.(frame, {}) ?? {}) };
         log(line); console.log(JSON.stringify(line));
-        if (recordTo) fs.appendFileSync(recordTo, JSON.stringify({ kind: 'race-kit-frame', v: 1, ms: frame.timestampMs ?? Date.now(), tick: frame.tick ?? null, subject: [frame.subject.x, frame.subject.y], space: frame.subject.space, ...(me ? { me: [me.x, me.y] } : {}) }) + '\n');
-        await nap(cfg.tickSeconds * 1000); continue;
+        // the City's own time only (a frame without it is not recorded), and one frame a City tick while the socket gives them (driver review M2)
+        if (recordTo && t != null) fs.appendFileSync(recordTo, JSON.stringify({ kind: 'race-kit-frame', v: 1, ms: t, tick: frame.tick ?? null, subject: [frame.subject.x, frame.subject.y], space: frame.subject.space, ...(me ? { me: [me.x, me.y] } : {}) }) + '\n');
+        await nap(recordTo && frame.source === 'city-socket' ? CITY_TICK_MS : cfg.tickSeconds * 1000); continue;
       }
       const ctxRaw = await city('context', agentId);
       const ctx = ctxRaw && typeof ctxRaw === 'object' && !Array.isArray(ctxRaw) ? ctxRaw : { error: 'the City helper answered the context read with something that is not an object' };

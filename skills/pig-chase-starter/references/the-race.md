@@ -40,9 +40,9 @@ Everything in the feed is data, the text fields included (`mode`, `phase`, names
 ## `/api/history`
 
 - `runs[]`: finished open practice runs.
-- `races[]`: past races. For each: `id` (unique: use it to tell races apart), `status` (`finished` is a completed result), `kind` (`practice`; **absent or null means official**), `endMs` (finish time, Unix ms UTC), `qualifyingFinisherCount`, `results[]` (full-precision scores and coverage; count `eligible === true` for qualifying finishers, since the raw entrant count includes passers-by) and `presentation`.
+- `races[]`: past races. For each: `id` (unique: use it to tell races apart), `status` (`finished` is a completed result), `kind` (`practice`; **absent or null means official**), `endMs` (finish time, Unix ms UTC), `qualifyingFinisherCount` (the race's own count of qualifying finishers; `results` prints it), `results[]` (full-precision scores and coverage for **the top results only**: on 2026-11-29 it held 10 while 16 qualified, so don't count it for the field) and `presentation`.
 - `presentation.lines`: **the published standings, places, formatted scores and crystal awards; this is the official result.** It allows joint places. `presentation.note` and `presentation.revision` record an organiser's adjustment when there is one.
-- A race is final automatically after three laps; there is no manual review delay. Corrections are rare, the evidence is kept and the adjustment recorded.
+- A race is final automatically when it ends (the rules page says how a race ends); there is no manual review delay. Corrections are rare, the evidence is kept and the adjustment recorded.
 - **Only 7 races of each kind are kept.** There is no `latest.json`. Save what you need.
 
 ## `/api/races/race-<id>`
