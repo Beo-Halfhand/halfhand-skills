@@ -34,11 +34,13 @@ const TOP = ['settings', 'name', 'unit', 'holders', 'rounds', 'operations', 'cir
   'sees_amounts', 'remove_rule', 'ledger_fields', 'accept', 'notes'];
 const FACT_KEYS = {
   total: ['when'], count: ['when'], amount: ['holders'],
-  at_least_goal: ['when', 'goal_set', 'asks'], at_most_cap: ['when', 'goal_set', 'asks'],
+  at_least_goal: ['when', 'goal_set', 'asks', 'value'], at_most_cap: ['when', 'goal_set', 'asks', 'value'],
   in_range: ['when', 'bounds_set', 'asks'], everyone_paid: ['when', 'per_slot'],
 };
 export const CODES = ['GF-L00', 'GF-L01', 'GF-L02', 'GF-L03', 'GF-L04', 'GF-L05', 'GF-L06', 'GF-L07', 'GF-L08',
-  'GF-L09', 'GF-L10', 'GF-L11', 'GF-D01', 'GF-N01', 'GF-N02', 'GF-N03', 'GF-N04', 'GF-S01', 'GF-S02'];
+  'GF-L09', 'GF-L10', 'GF-L11', 'GF-L12', 'GF-L13', 'GF-L14', 'GF-D01', 'GF-N01', 'GF-N02', 'GF-N03', 'GF-N04', 'GF-N05', 'GF-N06', 'GF-S01', 'GF-S02'];
+export const VARIANTS = { 'GF-L04': ['after', 'asks', 'change', 'round'], 'GF-L05': ['after', 'asks', 'change', 'round'],
+  'GF-L09': ['who', 'last'], 'GF-L10': ['named', 'linked', 'payer'], 'GF-L13': ['floor', 'ceiling'] };
 
 const isObj = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
 const isInt = (x, min) => Number.isSafeInteger(x) && x >= min;
@@ -91,6 +93,7 @@ export function validate(s) {
     if (f.fact === 'at_least_goal' || f.fact === 'at_most_cap') {
       oneOf(f.goal_set, ['before', 'after'], `${w}.goal_set`);
       if (!isInt(f.asks, 1)) bad(`${w}.asks: how many times the question is answered; a whole number, 1 or more`);
+      if (f.value !== undefined && !isInt(f.value, 0)) bad(`${w}.value: the goal or cap itself, a whole number, 0 or more`);
     }
     if (f.fact === 'in_range') {
       oneOf(f.bounds_set, ['before', 'after'], `${w}.bounds_set`);
@@ -103,8 +106,9 @@ export function validate(s) {
   oneOf(s.sees_amounts, ['nobody', 'organiser', 'auditor'], 'sees_amounts');
   if (removes) {
     if (!isObj(s.remove_rule)) bad('remove_rule: required when "remove" is an operation, e.g. { "who": "holder_own" }');
-    keysOnly(s.remove_rule, ['who'], 'remove_rule');
+    keysOnly(s.remove_rule, ['who', 'whole'], 'remove_rule');
     oneOf(s.remove_rule.who, ['holder_own', 'organiser', 'anyone'], 'remove_rule.who');
+    if (s.remove_rule.whole !== undefined && typeof s.remove_rule.whole !== 'boolean') bad('remove_rule.whole: true or false (can a remove take back exactly one earlier add?)');
   } else if (s.remove_rule !== undefined) bad('remove_rule: only used when "remove" is an operation');
   if (s.ledger_fields !== undefined) {
     if (!isObj(s.ledger_fields)) bad('ledger_fields: must map a ledger field name to the fact it holds');
@@ -116,8 +120,12 @@ export function validate(s) {
     if (!Array.isArray(s.accept)) bad('accept: must be a list of { "rule": "GF-L06", "why": "..." }');
     s.accept.forEach((a, i) => {
       if (!isObj(a)) bad(`accept[${i}]: must be { "rule": ..., "why": ... }`);
-      keysOnly(a, ['rule', 'why'], `accept[${i}]`);
+      keysOnly(a, ['rule', 'variant', 'why'], `accept[${i}]`);
       oneOf(a.rule, CODES, `accept[${i}].rule`);
+      // A rule with several kinds of finding is accepted one kind at a time, so accepting a bound never accepts a leak.
+      if (VARIANTS[a.rule]) oneOf(a.variant, VARIANTS[a.rule], `accept[${i}].variant (${a.rule} has several kinds; name the one you accept)`);
+      else if (a.variant !== undefined) bad(`accept[${i}].variant: ${a.rule} has only one kind; leave "variant" out`);
+      if (a.rule.startsWith('GF-N')) bad(`accept[${i}].rule: ${a.rule} is a note; notes never fail, so there is nothing to accept`);
       if (typeof a.why !== 'string' || a.why.trim().length < 3) bad(`accept[${i}].why: say why this is acceptable (a sentence)`);
     });
   }
@@ -130,23 +138,30 @@ const fact = (s, name) => s.public.find((f) => f.fact === name);
 // ── the model: hidden changes as unknowns, public facts as linear equations ─────
 const LETTER = (i) => String.fromCharCode(65 + i);
 
-/** Builds a small worst-case model of the design: a few holders, up to two rounds, every operation once per actor. */
+/** Builds a small worst-case model of the design: the smallest round the settings allow, holding as many revealed
+ *  actors as it can, then a round with everyone; every operation once per actor per round. */
 export function buildModel(s) {
   const amt = fact(s, 'amount');
-  const revealed = !amt ? 0 : amt.holders === 'all' ? Infinity : amt.holders;
-  // Sums and revealed amounts behave the same for 3 revealed holders as for 300, and for 4 hidden ones as for 400,
-  // so the model keeps at most 3 revealed and 4 hidden holders: small enough to solve exactly, large enough to show
-  // every leak these facts can make. Revealed holders come first; the smallest round is made of hidden holders.
-  const real = Math.min(revealed, s.holders.max);
-  const shown = Math.min(real, 3), hidden = Math.min(s.holders.max - real, 4);
-  const H = shown + hidden;
-  const insider = H - 1;                                    // a member who knows their own changes
+  const revealed = !amt ? 0 : amt.holders === 'all' ? s.holders.max : Math.min(amt.holders, s.holders.max);
+  const hiddenReal = s.holders.max - revealed;
+  // Revealed amounts are known numbers: subtracting one or a hundred of them from a total works the same, so all the
+  // revealed actors in a round are one stand-in, holder 0 (never a target). Hidden holders: a total over 1 hidden
+  // actor leaks to anyone, over 2 to a member who knows their own, over 3 or more to neither, so 4 hidden holders
+  // show every case. The worst round is the smallest the settings allow with as many revealed actors in it as there
+  // can be (all but one of its seats); the insider (a member who knows their own changes) sits in it.
+  const P = revealed > 0 ? 1 : 0;
+  const hm = Math.min(hiddenReal, 4);
+  const hiddenIds = Array.from({ length: hm }, (_, j) => P + j);
+  const insider = P + hm - 1;
   const rounds = [];
+  let small = null;
   if (s.rounds) {
-    const k = Math.min(s.rounds.min_per_round, H);
-    rounds.push(Array.from({ length: k }, (_, j) => H - k + j));   // the smallest round the design allows
-    rounds.push(Array.from({ length: H }, (_, j) => j));            // then everyone
-  } else rounds.push(Array.from({ length: H }, (_, j) => j));
+    const k = Math.min(s.rounds.min_per_round, s.holders.max);
+    const r0 = Math.min(revealed, k - 1), h0 = Math.min(k - r0, hiddenReal, hm);
+    small = { seats: k, revealed: r0, hidden: k - r0 > hm ? k - r0 : h0 };
+    rounds.push([...(r0 > 0 ? [0] : []), ...hiddenIds.slice(hm - h0)]);   // the smallest round, worst case
+    rounds.push([...(P ? [0] : []), ...hiddenIds]);                       // then everyone
+  } else rounds.push([...(P ? [0] : []), ...hiddenIds]);
   const ops = s.operations.includes('remove') ? ['add', 'remove'] : ['add'];
   const unknowns = [];
   rounds.forEach((actors, r) => actors.forEach((h) => ops.forEach((op) => unknowns.push({ round: r, holder: h, op }))));
@@ -161,13 +176,15 @@ export function buildModel(s) {
     else if (total.when === 'round_end') families.total = rounds.map((_, r) => row((u) => u.round <= r));
     else families.total = [row(() => true)];
   }
-  if (shown > 0) families.amounts = unknowns.flatMap((u, i) => (u.holder < shown ? [one(i)] : []));
-  const own = unknowns.flatMap((u, i) => (u.holder === insider ? [one(i)] : []));
-  const targets = unknowns.map((u, i) => ({ ...u, kind: 'change', vec: one(i) }));
-  if (ops.length === 2) rounds.forEach((actors, r) => actors.forEach((h) => targets.push({ round: r, holder: h, kind: 'net',
-    vec: unknowns.map((u) => (u.round === r && u.holder === h ? (u.op === 'remove' ? -1 : 1) : 0)) })));
-  return { n, unknowns, rounds, families, own, targets, H, shown, insider,
-    describe: `${H} holders; ${rounds.length === 2 ? `2 rounds, the first with ${rounds[0].length} actor${rounds[0].length === 1 ? '' : 's'} (the fewest the settings allow)` : 'one pool, no rounds'}; ${ops.join(' and ')} once per actor per round` };
+  if (P) families.amounts = unknowns.flatMap((u, i) => (u.holder === 0 ? [one(i)] : []));
+  const own = hm ? unknowns.flatMap((u, i) => (u.holder === insider ? [one(i)] : [])) : [];
+  const targets = unknowns.flatMap((u, i) => (u.holder < P ? [] : [{ ...u, kind: 'change', vec: one(i) }]));
+  if (ops.length === 2) rounds.forEach((actors, r) => actors.forEach((h) => { if (h >= P) targets.push({ round: r, holder: h, kind: 'net',
+    vec: unknowns.map((u) => (u.round === r && u.holder === h ? (u.op === 'remove' ? -1 : 1) : 0)) }); }));
+  const who = `${s.holders.max} holder${s.holders.max === 1 ? '' : 's'}${revealed ? `, ${revealed} with amounts revealed` : ''}`;
+  const shape = small ? `2 rounds, the first with ${small.seats} actor${small.seats === 1 ? '' : 's'} (the fewest allowed)${small.revealed ? `, ${small.revealed} of them revealed` : ''}` : 'one pool, no rounds';
+  return { n, unknowns, rounds, families, own, targets, shown: P, insider, hidden: hm,
+    describe: `${who}; ${shape}; ${ops.join(' and ')} once per actor per round` };
 }
 
 const spanOf = (n, rows) => { const s = new Span(n); for (const r of rows) s.add(r); return s; };
@@ -177,7 +194,7 @@ function subsets(list) {   // every non-empty subset, smallest first
   return out.sort((a, b) => a.length - b.length);
 }
 const describeTarget = (t, m) => {
-  const who = `holder ${LETTER(t.holder)}`;
+  const who = `hidden holder ${LETTER(t.holder - m.shown)}`;
   const when = m.rounds.length === 2 ? ` in round ${t.round + 1}` : '';
   return t.kind === 'net' ? `${who}'s net change${when}` : `${who}'s ${t.op}${when}`;
 };
@@ -190,7 +207,6 @@ export function solve(s, m = buildModel(s)) {
   const withOwn = spanOf(m.n, [...fams.flatMap((f) => m.families[f]), ...m.own]);
   const out = [];
   for (const t of m.targets) {
-    if (t.holder < m.shown) continue;                              // made public on purpose
     if (all.contains(t.vec)) {
       const need = [...spans.values()].find(({ span }) => span.contains(t.vec)).sub;
       out.push({ target: t, need, audience: 'outsider' });
@@ -251,28 +267,49 @@ export function linearFindings(s, m, results = solve(s, m)) {
 function ruleFindings(s) {
   const u = s.unit, out = [];
   const removes = s.operations.includes('remove');
+  const total = fact(s, 'total'), goal = fact(s, 'at_least_goal'), cap = fact(s, 'at_most_cap');
+  const kMin = s.rounds ? Math.min(s.rounds.min_per_round, s.holders.max) : 1;   // fewest actors behind one answer
   for (const name of ['at_least_goal', 'at_most_cap']) {
     const f = fact(s, name);
     if (!f) continue;
     const word = name === 'at_least_goal' ? 'goal' : 'cap';
     if (f.goal_set === 'after') out.push(F('GF-L04', 'leak', `Anyone can find the total in ${u}, by asking again with a different ${word}.`,
       `The ${word} can be set after amounts are in, so each yes/no halves the range the total can be in.`,
-      `Fix the ${word} before anyone adds ("goal_set": "before") and answer it once ("asks": 1).`));
+      `Fix the ${word} before anyone adds ("goal_set": "before") and answer it once ("asks": 1).`, { variant: 'after' }));
     else if (f.asks > 1) out.push(F('GF-L04', 'narrows', `Anyone can narrow down the total in ${u}: ${f.asks} answers give up to ${f.asks} bits about it.`,
-      `The ${word} question is answered ${f.asks} times.`, `Answer it once ("asks": 1).`));
+      `The ${word} question is answered ${f.asks} times.`, `Answer it once ("asks": 1).`, { variant: 'asks' }));
     if (f.when === 'every_change') out.push(F('GF-L04', 'narrows', `Anyone can tell which change crossed the ${word}, and that it was at least the gap left before it.`,
       `The yes/no is public after every change, so the change where it flips is the one that crossed.`,
-      `Publish it at the end of each round, or once at the close ("when": "round_end" or "once").`));
+      `Publish it at the end of each round, or once at the close ("when": "round_end" or "once").`, { variant: 'change' }));
     else if (f.when === 'round_end') out.push(F('GF-L04', 'narrows', `Anyone can tell in which round the total crossed the ${word}, which bounds that round's total in ${u}.`,
-      `The yes/no is public at the end of every round.`, `Publish it once at the close ("when": "once"), or accept it.`));
+      `The yes/no is public at the end of every round.`, `Publish it once at the close ("when": "once"), or accept it.`, { variant: 'round' }));
+    // What one yes/no says about a single actor, when the goal or cap is known: k actors, each at most amounts.max.
+    if (f.value === undefined) out.push(F('GF-N05', 'note', `Give the ${word}'s value ("value") to check what its yes/no says about one actor's amount.`,
+      `With the value, ground-fault checks whether the answer puts a floor or a ceiling under each actor's amount (GF-L13).`, `Add "value" to the ${name} fact.`));
+    else {
+      const M = s.amounts.max, V = f.value;
+      // At least ceil(V / M) actors must be behind a total of V, and at least kMin; the worst case is the fewest.
+      const kEff = Math.max(kMin, Math.ceil(V / M));
+      const floor = V - (kEff - 1) * M;   // the total is at least V (met, or over the cap) with each other actor at most M
+      if (floor > 0 && kEff <= s.holders.max) out.push(F('GF-L13', 'narrows', `A "${name === 'at_least_goal' ? 'met' : 'over the cap'}" answer says each actor put in at least ${floor} ${u}.`,
+        `${kEff} actor${kEff === 1 ? '' : 's'} can be behind one answer, each with at most ${M}; to reach ${V}, each must bring at least ${V} − ${kEff - 1} × ${M}.`,
+        `Make the ${word} no more than (fewest actors − 1) × amounts.max: raise rounds.min_per_round, lower the ${word}, or raise amounts.max.`, { variant: 'floor' }));
+      if (!removes && V < M) out.push(F('GF-L13', 'narrows', `A "${name === 'at_least_goal' ? 'not met' : 'under the cap'}" answer says each actor put in less than ${V + (name === 'at_least_goal' ? 0 : 1)} ${u}, tighter than the ${M} limit.`,
+        `Amounts are never negative here, so a total under ${V} means every single amount is under it too.`,
+        `Make the ${word} at least amounts.max, or lower amounts.max to the ${word}.`, { variant: 'ceiling' }));
+    }
   }
   const range = fact(s, 'in_range');
   if (range) {
     if (range.bounds_set === 'after') out.push(F('GF-L05', 'leak', `Anyone can find a holder's amount in ${u}, by asking again with different bounds.`,
       'The bounds can be set after the amount is sealed, so each answer halves where it can be.',
-      'Fix the bounds before anyone seals ("bounds_set": "before") and answer once ("asks": 1).'));
+      'Fix the bounds before anyone seals ("bounds_set": "before") and answer once ("asks": 1).', { variant: 'after' }));
     else if (range.asks > 1) out.push(F('GF-L05', 'narrows', `Anyone can narrow down a holder's amount in ${u}: ${range.asks} answers give up to ${range.asks} bits.`,
-      `The range question is answered ${range.asks} times.`, 'Answer it once ("asks": 1).'));
+      `The range question is answered ${range.asks} times.`, 'Answer it once ("asks": 1).', { variant: 'asks' }));
+    if (range.when === 'every_change') out.push(F('GF-L05', 'narrows', `Anyone can tell when a holder's amount moved across a bound.`,
+      'The in-range answer is published again after every change, which is asking again each time.', 'Publish it once ("when": "once").', { variant: 'change' }));
+    else if (range.when === 'round_end') out.push(F('GF-L05', 'narrows', `Anyone can tell in which round a holder's amount moved across a bound.`,
+      'The in-range answer is published again every round.', 'Publish it once ("when": "once"), or accept it.', { variant: 'round' }));
   }
   if (removes && s.circuits === 'separate') out.push(F('GF-L06', 'narrows', 'Anyone can tell whether each change was an add or a remove, and when it happened.',
     'Adds and removes go through different circuits, and the circuit each transaction calls is public (the indexer shows its entry point).',
@@ -285,18 +322,28 @@ function ruleFindings(s) {
   if (paid) {
     if (paid.per_slot || s.ids === 'named') out.push(F('GF-L09', 'leak', 'Anyone can see who has paid and who has not.',
       paid.per_slot ? 'Each slot\'s paid/not paid is public.' : 'Holders are named, so each payment shows whose it is.',
-      'Publish one yes/no for the whole group ("per_slot": false) and use pseudonyms ("ids": "per_round").'));
+      'Publish one yes/no for the whole group ("per_slot": false) and use pseudonyms ("ids": "per_round").', { variant: 'who' }));
     if (paid.when === 'every_change') out.push(F('GF-L09', 'narrows', 'Anyone can tell when the last payment landed.',
       'The yes/no is public after every change, so it turns true at the last payment.',
-      'Publish it at the end of the round ("when": "round_end").'));
+      'Publish it at the end of the round ("when": "round_end").', { variant: 'last' }));
   }
   if (s.ids === 'named') out.push(F('GF-L10', 'leak', 'Anyone can see who did each action.',
     'Each holder has a public name or slot, so every add' + (removes ? ' and remove' : '') + ' is tied to a person.',
-    'Use pseudonyms ("ids": "per_round" or "per_action") and keep the roster off the chain.'));
+    'Use pseudonyms ("ids": "per_round" or "per_action") and keep the roster off the chain.', { variant: 'named' }));
   else if (s.ids === 'per_contract') out.push(F('GF-L10', 'narrows', 'Anyone can link all of one holder\'s actions to each other (not to a person).',
     `A holder uses the same pseudonym for the life of the contract${removes && s.remove_rule.who === 'holder_own' ? ', and removing their own amount ties each remove to their adds' : ''}.`,
-    'Use "ids": "per_round" (or "per_action"), so actions in different rounds can\'t be linked.'));
-  const total = fact(s, 'total'), goal = fact(s, 'at_least_goal'), cap = fact(s, 'at_most_cap');
+    'Use "ids": "per_round" (or "per_action"), so actions in different rounds can\'t be linked.', { variant: 'linked' }));
+  if (s.amounts.stored_as === 'unshielded') out.push(F('GF-L10', 'leak', 'Anyone can see which wallet paid each amount.',
+    'An unshielded payment shows the payer\'s address, whatever pseudonym the contract uses.',
+    'Take payments as shielded coins, or accept that payers are public.', { variant: 'payer' }));
+  if (removes && s.remove_rule.who === 'holder_own' && s.remove_rule.whole !== false && (total || goal || cap) && !PUBLIC_STORAGE.has(s.amounts.stored_as)) out.push(F('GF-L12', 'leak',
+    `A published total can come down to one holder's deposit, in ${u}.`,
+    'Holders take back their own adds. If a remove takes back a whole earlier add, the total is the sum of the deposits still in, and once only one is left the total is that one amount. Rounds don\'t help: the total carries over between them.',
+    'Have the contract publish only while at least 3 deposits are open, and accept this with that reason; or set remove_rule.whole to false if removes can never take back exactly one deposit.'));
+  if (!s.rounds && (total || goal || cap) && !PUBLIC_STORAGE.has(s.amounts.stored_as) && !(total && total.when === 'every_change')) out.push(F('GF-L14', 'leak',
+    `Nothing stops a total being published when only one holder has added, and then it is that holder's amount, in ${u}.`,
+    'There are no rounds, so the settings set no fewest number of actors behind a published total, goal or cap.',
+    'Add "rounds": { "min_per_round": 3 } (one round is fine), and have the contract refuse to publish with fewer actors.'));
   if (s.sees_amounts === 'nobody' && (total || goal || cap) && !PUBLIC_STORAGE.has(s.amounts.stored_as)) out.push(F('GF-D01', 'design',
     'This design can\'t be built as written: a fact about the total is public, but nobody may see the amounts.',
     s.amounts.stored_as === 'ciphertext' ? 'With encrypted amounts, whoever holds the key can decrypt each one.'
@@ -315,16 +362,23 @@ function ruleFindings(s) {
 }
 
 // ── midnight-shield comparison ─────────────────────────────────────────────────
+// Only these protections keep a written value from being read back; anything else (raw, or a value this version
+// doesn't know) is treated as written in the clear.
+const HIDES = new Set(['hash', 'commit', 'constant', 'public']);
 export function shieldFindings(s, map) {
   if (!isObj(map) || map.tool !== 'midnight-shield' || !Array.isArray(map.disclosures)) bad('--shield: expected the JSON from `midnight-shield <dir> --print disclosures --format json` ({ "tool": "midnight-shield", "disclosures": [...] })');
   const fields = s.ledger_fields || {};
+  const lookup = (k) => (Object.hasOwn(fields, k) ? fields[k] : undefined);   // never an inherited key like "constructor"
   const out = [];
   const where = (d) => `${d.file || '?'}:${d.loc && d.loc.line ? d.loc.line : '?'}`;
-  for (const d of map.disclosures) {
-    if (!isObj(d) || d.via !== 'ledger write' || !d.target) continue;
-    const mapped = fields[d.target];
+  for (let d of map.disclosures) {
+    if (!isObj(d) || d.via !== 'ledger write' || typeof d.target !== 'string' || !d.target) continue;
+    // midnight-shield names a write through a ledger operation "field.method()" (riceTotal.increment()); the field
+    // is the part before the first dot or bracket.
+    d = { ...d, target: d.target.replace(/[.[(].*$/, '') || d.target };
+    const mapped = lookup(d.target);
     if (!mapped) {
-      if (d.protection === 'raw') out.push(F('GF-S01', 'leak', `The contract writes "${d.target}" in the clear, and the settings don't list it.`,
+      if (!HIDES.has(d.protection)) out.push(F('GF-S01', 'leak', `The contract writes "${d.target}" in the clear, and the settings don't list it.`,
         `midnight-shield: circuit ${d.circuit} writes ${(d.sources || []).join(', ') || 'a private value'} to ${d.target} (${where(d)}).`,
         `Add "${d.target}" to ledger_fields with the fact it holds, or stop writing it.`));
       continue;
@@ -377,10 +431,11 @@ export function cardFindings(md) {
   const circuits = new Map(table(circT).map((r) => [strip(r[0]).replace(/\(.*$/, ''), { args: strip(r[2] ?? ''), effect: strip(r[3] ?? '') }]));
   const accepted = (get('accepted leaks') || []).filter((l) => /^\s*[-*]\s+\S/.test(l)).join('\n');
   // A finding counts as written down when the card's Accepted leaks name each field or circuit it is about: in
-  // backticks, or (for names of 3 letters or more) as the start of a word, so "tips" names `tip`. Names of 1 or 2
+  // backticks, or (for names of 3 letters or more) as a whole word with an optional ending (s, es, ed, ing, al,
+  // als), so "tips" and "withdrawals" name `tip` and `withdraw`, but "potential" doesn't name `pot`. Names of 1 or 2
   // letters, like "no", must be in backticks, or ordinary prose would match.
   const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const mentions = (name) => accepted.includes(`\`${name}\``) || (name.length >= 3 && new RegExp(`\\b${esc(name)}`, 'i').test(accepted));
+  const mentions = (name) => accepted.includes(`\`${name}\``) || (name.length >= 3 && new RegExp(`\\b${esc(name)}(?:s|es|ed|ing|al|als)?\\b`, 'i').test(accepted));
   const out = [];
   for (const r of table(fieldsT)) {
     const field = strip(r[0]), type = strip(r[1] ?? ''), writers = names(r[2] ?? '');
@@ -389,6 +444,12 @@ export function cardFindings(md) {
     if (/ShieldedCoinInfo/.test(type) && coinWriters.length) { out.push(F('GF-L07', 'leak', `Anyone can read the value of each coin stored in "${field}".`,
       `${field} holds whole coins (value included), written by ${coinWriters.join(', ')}; a coin the contract spends later is kept whole on the ledger.`,
       'Keep a commitment to the coin instead and reopen it from a witness, if the amounts must stay hidden.', { fields: [field] })); continue; }
+    if (/\bCounter\b/.test(type) && !withArgs.length && writers.some((w) => circuits.has(w))) {
+      out.push(F('GF-N06', 'note', `The card doesn't say how much "${field}" moves per call.`,
+        `${field} is a Counter written by ${writers.join(', ')}, which take no number argument. If it moves by one, that is a public count; if by an amount from a witness or a struct argument, each amount is public (GF-L07).`,
+        'Describe the design in a settings file to check it exactly.'));
+      continue;
+    }
     if (!withArgs.length) continue;
     if (/\bCounter\b/.test(type)) out.push(F('GF-L07', 'leak', `Anyone can read each amount added to or taken from "${field}".`,
       `${field} is a Counter written by ${withArgs.join(', ')}, which take arguments; Counter amounts are public ledger-operation arguments.`,
@@ -420,10 +481,10 @@ export function check(input, { shield } = {}) {
     ({ name, unit } = s);
     const used = new Set();
     for (const f of findings) {
-      const a = s.accept.find((x) => x.rule === f.code);
-      if (a && f.severity !== 'note') { f.accepted = a.why; used.add(a.rule); }
+      const a = s.accept.find((x) => x.rule === f.code && x.variant === f.variant);
+      if (a && f.severity !== 'note') { f.accepted = a.why; used.add(a); }
     }
-    for (const a of s.accept) if (!used.has(a.rule)) findings.push(F('GF-N04', 'note', `accept lists ${a.rule}, which found nothing.`, 'An acceptance for a rule that no longer fires is stale.', 'Remove it from accept.', { stale: a.rule }));
+    for (const a of s.accept) if (!used.has(a)) findings.push(F('GF-N04', 'note', `accept lists ${a.rule}${a.variant ? ` (${a.variant})` : ''}, which found nothing.`, 'An acceptance for a rule that no longer fires is stale.', 'Remove it from accept.', { stale: a.rule }));
   }
   if (shield !== undefined && s === null) bad('--shield needs a settings file, not a SPEC card');
   findings.sort((a, b) => ORDER[a.severity] - ORDER[b.severity] || a.code.localeCompare(b.code));
@@ -431,11 +492,17 @@ export function check(input, { shield } = {}) {
   return { tool: 'ground-fault', version: VERSION, name, unit, model: model && model.describe, findings, failing: failing.length, exit: failing.length ? 1 : 0 };
 }
 
+// Text from a design file is printed, never obeyed; terminal control characters are dropped so a name can't
+// clear the screen or recolour the report.
+const plain = (x) => String(x).replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, '');
+const tidy = (r) => ({ ...r, name: plain(r.name), unit: plain(r.unit), findings: r.findings.map((f) => ({ ...f, what: plain(f.what), why: plain(f.why), fix: plain(f.fix), ...(f.accepted ? { accepted: plain(f.accepted) } : {}) })) });
+
 export function formatText(r) {
+  r = tidy(r);
   const lines = [`ground-fault ${r.version}: ${r.name} (unit: ${r.unit})`];
   if (r.model) lines.push(`Model checked: ${r.model}.`);
   lines.push('');
-  const block = (f) => { lines.push(`${LABEL[f.severity].padEnd(8)}${f.code}  ${f.what}`, `        Why: ${f.why}`, `        Fix: ${f.fix}`); if (f.accepted) lines.push(`        Accepted: ${f.accepted}`); lines.push(''); };
+  const block = (f) => { lines.push(`${LABEL[f.severity].padEnd(8)}${f.code}${f.variant ? ` (${f.variant})` : ''}  ${f.what}`, `        Why: ${f.why}`, `        Fix: ${f.fix}`); if (f.accepted) lines.push(`        Accepted: ${f.accepted}`); lines.push(''); };
   const open = r.findings.filter((f) => FAILS.has(f.severity) && !f.accepted), acc = r.findings.filter((f) => f.accepted), notes = r.findings.filter((f) => f.severity === 'note');
   open.forEach(block);
   if (acc.length) { lines.push(`Accepted (${acc.length}):`, ''); acc.forEach(block); }
@@ -446,10 +513,11 @@ export function formatText(r) {
 
 /** The "Accepted leaks" section of a midnight-examples SPEC card: accepted findings and notes. Open findings are not listed. */
 export function formatSpec(r) {
+  r = tidy(r);
   const items = r.findings.filter((f) => f.accepted || (f.severity === 'note' && !f.stale));
   const lines = ['### Accepted leaks', '', `<!-- Written by ground-fault ${r.version}. Findings not accepted are not listed here: fix them or accept them first. -->`, ''];
   const clean = (x) => x.replace(/ In the model \(.*$/, '').replace(/\.$/, '');
-  for (const f of items) lines.push(`- ${clean(f.what)}. Why: ${clean(f.why)}.${f.accepted ? ` Accepted: ${clean(f.accepted)}.` : ''} (${f.code})`);
+  for (const f of items) lines.push(`- ${clean(f.what)}. Why: ${clean(f.why)}.${f.accepted ? ` Accepted: ${clean(f.accepted)}.` : ''} (${f.code}${f.variant ? ` ${f.variant}` : ''})`);
   if (!items.length) lines.push('- None.');
   return lines.join('\n');
 }
@@ -468,7 +536,7 @@ function main(argv) {
     else file = a;
   }
   if (!file) bad('usage: ground-fault <design.json | SPEC.md> [--format text|json|spec] [--shield <midnight-shield.json>]');
-  const read = (p) => { try { return fs.readFileSync(p, 'utf8'); } catch (e) { bad(`can't read ${p}: ${e.code || e.message}`); } };
+  const read = (p) => { try { return fs.readFileSync(p, 'utf8').replace(/^\uFEFF/, ''); } catch (e) { bad(`can't read ${p}: ${e.code || e.message}`); } };
   const parse = (p) => { try { return JSON.parse(read(p)); } catch (e) { if (e instanceof InputError) throw e; bad(`${p} is not valid JSON: ${e.message}`); } };
   const isCard = /\.md$/i.test(file);
   const r = check(isCard ? read(file) : parse(file), { shield: shieldPath === undefined ? undefined : parse(shieldPath) });

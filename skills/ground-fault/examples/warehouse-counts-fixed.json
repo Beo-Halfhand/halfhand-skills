@@ -15,7 +15,7 @@
   "sees_amounts": "auditor",
   "remove_rule": { "who": "organiser" },
   "accept": [
-    { "rule": "GF-L04", "why": "The shift lead needs to know which shift went over the shelf cap; that bound on one shift's total is the point." }
+    { "rule": "GF-L04", "variant": "round", "why": "The shift lead needs to know which shift went over the shelf cap; that bound on one shift's total is the point." }
   ],
   "notes": "The same warehouse after ground-fault: totals per shift with at least 3 movers, one circuit for in and out, a fresh pseudonym per shift."
 }

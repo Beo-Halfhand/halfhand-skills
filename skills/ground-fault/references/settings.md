@@ -17,8 +17,9 @@ One JSON object. This is the draft settings format of the privacy building block
 | `public` | yes | list of facts (may be empty) | What becomes public, and when |
 | `sees_amounts` | yes | `"nobody"`, `"organiser"`, `"auditor"` | Who besides the holder sees a single amount |
 | `remove_rule.who` | with `remove` | `"holder_own"`, `"organiser"`, `"anyone"` | Who may remove |
+| `remove_rule.whole` | no | `true` / `false` | Can a remove take back exactly one earlier add? Left out, ground-fault assumes it can (GF-L12) |
 | `ledger_fields` | no | `{ "fieldName": "total" }` | For `--shield`: which ledger field holds which fact. Use `"other: <why>"` for fields that hold something else (an owner hash) |
-| `accept` | no | `[{ "rule": "GF-L06", "why": "…" }]` | Findings the builder has decided are fine, each with a reason |
+| `accept` | no | `[{ "rule": "GF-L06", "why": "…" }]` | Findings the builder has decided are fine, each with a reason. For GF-L04, L05, L09, L10 and L13 add `"variant"` (the kind shown next to the code); notes can't be accepted |
 | `notes` | no | text | For people; ignored by the checker |
 
 ## `amounts.stored_as`
@@ -49,7 +50,7 @@ Each fact at most once.
 |---|---|---|
 | `total` | `when` | The sum of all changes so far |
 | `count` | `when` | How many changes |
-| `at_least_goal` | `when`, `goal_set` (`before`/`after`), `asks` (1+) | Yes/no: total ≥ goal. `goal_set: after` means the goal can be chosen once amounts are in; `asks` is how many times the question is answered |
+| `at_least_goal` | `when`, `goal_set` (`before`/`after`), `asks` (1+), `value` (optional) | Yes/no: total ≥ goal. `goal_set: after` means the goal can be chosen once amounts are in; `asks` is how many times the question is answered; `value` is the goal itself, used to check what one answer says about one actor (GF-L13) |
 | `at_most_cap` | same as above | Yes/no: total ≤ cap |
 | `in_range` | `when`, `bounds_set`, `asks` | Yes/no per holder: their amount is between two bounds |
 | `everyone_paid` | `when`, `per_slot` (true/false) | Yes/no: every holder paid. `per_slot: true` publishes it per holder |

@@ -35,6 +35,12 @@ Then copy an example, describe your own design in it (`references/settings.md` e
 "accept": [ { "rule": "GF-L06", "why": "Members want to see when money comes in and goes out." } ]
 ```
 
+Rules with several kinds of finding (GF-L04, L05, L09, L10, L13) are accepted kind by kind, with `"variant"`: the kind is printed next to the code, and in `--format json`. Accepting one kind never accepts another:
+
+```json
+"accept": [ { "rule": "GF-L04", "variant": "round", "why": "The shift lead needs to know which shift went over the cap." } ]
+```
+
 Accepted findings stop failing the run and move to the "Accepted" list. When every finding is fixed or accepted, print the section your SPEC card needs:
 
 ```bash
@@ -71,11 +77,20 @@ node scripts/ground-fault.mjs my-design.json --shield shield.json
 - **GF-12** `2f3265` With `--shield`, a field midnight-shield shows written in the clear that the settings don't list is reported (GF-S01), and so is a total written from a call's own argument when the settings say it is public only at round end or once (GF-S02).
 - **GF-13** `823a7d` A SPEC card's Counter, map and running-total fields written from a number argument, its coin-holding fields, and its separate add and remove circuits are reported; a finding whose fields and circuits are all named in the card's Accepted leaks counts as accepted.
 - **GF-14** `f354d3` It reads only the files it is given, writes only to standard output and standard error, starts no process and opens no connection.
+- **GF-15** `379460` Amounts paid as unshielded tokens are reported as showing which wallet paid (GF-L10, kind `payer`), even when the amounts themselves are public on purpose.
+- **GF-16** `ac5bee` An acceptance covers one kind of finding: rules with several kinds (GF-L04, L05, L09, L10, L13) must be accepted kind by kind, so accepting a bound never accepts a leak under the same rule, and a note can't be accepted.
+- **GF-17** `1569ce` Revealed amounts are placed in the smallest round the settings allow: a round that can hold one hidden actor among revealed ones is reported (GF-L03), two (GF-L11).
+- **GF-18** `f7f22b` When holders remove their own adds and a total, goal or cap is public, it is reported that the total can come down to one holder's deposit (GF-L12), unless the settings say a remove never takes back a whole deposit.
+- **GF-19** `1739be` With a goal's or cap's value, a yes/no that puts a floor under each actor's amount, or a ceiling tighter than amounts.max, is reported (GF-L13); without the value, a note asks for it.
+- **GF-20** `67fcdb` An in-range answer published again after every change or every round is reported as narrowing (GF-L05).
+- **GF-21** `be78ad` A design with no rounds that publishes a total (other than after every change), a goal or a cap is reported as able to publish one holder's amount (GF-L14), since nothing sets the fewest actors behind it.
 
 ## What it can't do
 
 - **It checks the design, not the code.** It believes the settings: if they say a round needs 3 actors, it assumes the contract enforces that. `--shield` narrows the gap for what midnight-shield can see; nothing here proves the contract matches the settings.
-- **It reasons about sums and revealed amounts exactly, and about yes/no facts by rule.** Totals and revealed amounts are linear facts, solved exactly on a small worst-case model (up to 12 holders, two rounds, the smallest round the settings allow). Goals, caps, ranges and "everyone paid" are yes/no facts; for those it knows the leaks listed under GF-05 and GF-07, not every possible inference.
+- **It reasons about sums and revealed amounts exactly, and about yes/no facts by rule.** Totals and revealed amounts are linear facts, solved exactly on a small worst-case model: up to 4 hidden holders plus one stand-in for all the revealed ones, and two rounds, the first the smallest the settings allow with as many revealed actors in it as it can hold. Goals, caps, ranges and "everyone paid" are yes/no facts; for those it knows the leaks listed under GF-05, GF-07, GF-19 and GF-20, not every possible inference. GF-L00 is a fallback: no design in the current settings format reaches it, and it is tested by feeding the classifier a solved value directly.
+- **Rounds are modelled as two.** A total that carries over many rounds is covered for the cases above; when holders take back their own deposits, the many-round case is a rule (GF-L12), not solved.
+- **The member it models knows their own amounts.** An organiser who makes the removes, or several members who share what they know, are not modelled; a round of k actors with k − 1 of them sharing gives away the last.
 - **It doesn't know what an outsider already knows.** Prices, a member who talks, a shop's opening hours. It models two observers: anyone reading the chain, and one member who knows their own amounts.
 - **Timing and metadata are noted, not analysed.** When calls land, how many there are, fee payment and network metadata can link actions to people. It says so (GF-N01) and leaves it there.
 - **SPEC cards are read by their words.** It finds Counters, maps, running totals and add/remove circuit names from the tables; a card that describes things differently gets fewer findings. A settings file is the precise input.
