@@ -15,23 +15,18 @@
 //
 // A caller ("who") is the private state your witnesses read. Scratch builds go under <this folder>/managed/, where Node finds the
 // runtime this folder installs, wherever your .compact source is.
-import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
 import { Worker } from 'node:worker_threads';
 import { proofDataIntoSerializedPreimage } from '@midnight-ntwrk/compact-runtime';
-import { COMPILER, hex, loadBuild } from './sim.mjs';
+import { hex, removeOnExit, INFRA } from './sim.mjs';
 
-export { COMPILER, makeWorld, refused, bytes32, hex } from './sim.mjs';
+// compileChanged lives in sim.mjs now, so capped-cage's harness has it too; it is the same function as before.
+export { COMPILER, makeWorld, refused, bytes32, hex, compileChanged, moneyOf, NATIVE, INFRA } from './sim.mjs';
 
-// Scratch folders are per process (two test runs at once must not write each other's files) and are removed when the process exits.
-const RUN = `${process.pid}-${randomBytes(3).toString('hex')}`;
-const KIT = path.dirname(fileURLToPath(import.meta.url));
-const scratch = new Set();
 const CHECK_MS = 60_000; // one check takes well under a second; a minute means it will never answer
-process.on('exit', () => { for (const d of scratch) rmSync(d, { recursive: true, force: true }); });
 
 /**
  * The circuit checker over a build's ZKIR. It decides whether what a client built (its inputs, outputs, public transcript and
@@ -40,9 +35,12 @@ process.on('exit', () => { for (const d of scratch) rmSync(d, { recursive: true,
  *
  * Each check runs in a thread of its own (check-worker.mjs). The checker has two ways of not accepting:
  *   'refused'  it answered no: the values don't satisfy the circuit.
- *   'crashed'  it stopped without answering. zkir-v3 3.2.1 does this when the transaction's shape doesn't fit the circuit at
- *              all, e.g. a changed circuit that reads the ledger fewer times. No proof can be made from it either way, but a
- *              crash shows less than a no, so `refuses` returns which one it was. Say which in your report.
+ *   'crashed'  it stopped on a WebAssembly trap without answering. zkir-v3 3.2.1 does this when the transaction's shape
+ *              doesn't fit the circuit at all, e.g. a changed circuit that reads the ledger fewer times. No proof can be made
+ *              from it either way, but a crash shows less than a no, so `refuses` returns which one it was. Say which in your
+ *              report, and assert the one you expect.
+ * Any other way the check can fail (the checker package missing, the thread failing to start, running out of memory, a
+ * check that never answers) throws: it says nothing about the circuit, so it can never pass as a refusal.
  */
 export function makeChecker(build) {
   const cache = new Map();
@@ -67,10 +65,15 @@ export function makeChecker(build) {
       const wk = new Worker(new URL('./check-worker.mjs', import.meta.url), { workerData: { irJson: irJson(name), preimage } });
       let done = false;
       const end = (v, fail) => { if (done) return; done = true; clearTimeout(late); wk.terminate(); if (fail) reject(fail); else resolve(v); };
-      const late = setTimeout(() => end(null, new Error(`the checker gave no answer for ${name} in ${CHECK_MS / 1000} s`)), CHECK_MS);
-      wk.once('message', (m) => end(m.ok ? { ok: true } : { ok: false, how: 'refused', error: m.error }));
-      wk.once('error', (e) => end({ ok: false, how: 'crashed', error: String(e?.message ?? e) }));
-      wk.once('exit', (code) => end({ ok: false, how: 'crashed', error: `the checker's thread ended with code ${code}` }));
+      const late = setTimeout(() => end(null, new Error(`${INFRA} the checker gave no answer for ${name} in ${CHECK_MS / 1000} s`)), CHECK_MS);
+      const trap = (e) => e instanceof WebAssembly.RuntimeError || e?.name === 'RuntimeError';
+      wk.once('message', (m) => {
+        if (m.ok) end({ ok: true });
+        else if (m.stage !== 'check') end(null, new Error(`${INFRA} the checker could not start on ${name} (${m.stage}): ${m.error}`));
+        else end({ ok: false, how: m.trap ? 'crashed' : 'refused', error: m.error });
+      });
+      wk.once('error', (e) => (trap(e) ? end({ ok: false, how: 'crashed', error: String(e?.message ?? e) }) : end(null, new Error(`${INFRA} the checker's thread failed on ${name}, which says nothing about the circuit: ${String(e?.message ?? e)}`))));
+      wk.once('exit', (code) => end(null, new Error(`${INFRA} the checker's thread ended (code ${code}) without an answer for ${name}`)));
     });
   };
   return {
@@ -92,39 +95,13 @@ export function makeChecker(build) {
 
 /** The compiled contract with every assert made a no-op: what a cheat gets by editing the client's JavaScript. Default folder: next to the build, removed on exit. */
 export async function cheatBuild(build, out) {
-  if (!out) { out = path.resolve(build, '..', `.cheat-${path.basename(build)}-${RUN}`); scratch.add(out); }
+  if (!out) out = removeOnExit(path.resolve(build, '..', `.cheat-${path.basename(build)}-${process.pid}-${randomBytes(3).toString('hex')}`));
   const src = readFileSync(path.resolve(build, 'contract/index.js'), 'utf8');
   const stripped = src.replaceAll('__compactRuntime.assert(', '((..._a) => {})(');
   if (stripped === src) throw new Error('found no asserts to take out: the compiled code has changed shape, so this cheat build would prove nothing');
   mkdirSync(out, { recursive: true });
   writeFileSync(path.join(out, 'index.js'), stripped);
   return import(pathToFileURL(path.join(out, 'index.js')).href);
-}
-
-/**
- * A real compile of a changed source, with --skip-zk. Two forms:
- *   compileChanged(source, from, to, { out })          `from` replaced once by `to`
- *   compileChanged(source, [[from, to], ...], { out }) several changes
- * Each `from` must appear exactly once. Returns { module, build }. `out` defaults to <kit>/managed/.changed-*, removed on exit.
- * Build with the changed module, then check against the REAL build's ZKIR: that's a house running its own circuit.
- */
-export async function compileChanged(source, from, to, opts) {
-  const many = Array.isArray(from);
-  const changes = many ? from : [[from, to]];
-  const out = (many ? to : opts)?.out;
-  let text = readFileSync(source, 'utf8');
-  for (const [f, t] of changes) {
-    const n = text.split(f).length - 1;
-    if (n !== 1) throw new Error(`the change no longer applies: "${f.slice(0, 60)}" appears ${n} times in ${source}, needs exactly 1`);
-    text = text.replace(f, t);
-  }
-  let dir = out;
-  if (!dir) { dir = path.join(KIT, 'managed', `.changed-${RUN}-${scratch.size}`); scratch.add(dir); }
-  rmSync(dir, { recursive: true, force: true });
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(path.join(dir, 'src.compact'), text);
-  execFileSync('compact', ['compile', `+${COMPILER}`, '--skip-zk', path.join(dir, 'src.compact'), path.join(dir, 'out')], { stdio: 'pipe' });
-  return { module: await loadBuild(path.join(dir, 'out')), build: path.join(dir, 'out') };
 }
 
 /** JSON of anything, with bigints and bytes made searchable (bytes as hex). For privacy scans. */

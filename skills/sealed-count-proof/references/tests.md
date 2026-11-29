@@ -14,8 +14,10 @@ The checker is `check` from `@midnightntwrk/zkir-v3` (hall-cage at the pin: `@mi
 
 **Two ways of saying no.** With zkir-v3 3.2.1 the checker doesn't accept a bad transaction in one of two ways, and the kit's `refuses` tells you which:
 
-- `'refused'`: it answered no. The values don't satisfy the circuit. Every level-2 test in the kit's example ends this way, and three of its four level-3 tests.
-- `'crashed'`: it stopped without answering (a WebAssembly trap). This happens when the transaction doesn't have the circuit's shape at all. In the example, a changed circuit with the seal check taken out reads the ledger fewer times than the real one, and the checker stops on its transaction.
+- `'refused'`: it answered no. The values don't satisfy the circuit. Every level-2 test in both examples asserts this, and so do all of goal's level-3 tests and three of tally's four.
+- `'crashed'`: it stopped on a WebAssembly trap without answering (the trap's whole message is `unreachable`). This happens when the transaction doesn't have the circuit's shape at all. In the tally example, a changed circuit with the seal check taken out reads the ledger fewer times than the real one, and the checker stops on its transaction.
+
+Anything else that stops a check (the checker package missing, ZKIR it can't read, the thread failing to start or running out of memory, no answer in a minute) throws instead: it says nothing about the circuit, so it never counts as either. The test `kit: a checker that cannot run says so…` pins this. One case the kit can't tell apart: the WebAssembly engine failing for its own reasons (running out of memory inside the module, say) also ends in a trap, and would read as `'crashed'`. Run a surprising crash again on its own before you report it.
 
 No proof can be made either way, since the same check runs before proving. But a crash shows less than a no: it says the transaction doesn't fit, not which rule it broke. Assert the one you expect (the example does, in `EXPECT_HOW`), and say which in your report. With zkir-v2 both cases were a plain refusal.
 
@@ -42,8 +44,8 @@ hall-cage's level-2 and level-3 tests, at [T L987–L1120](https://github.com/Be
 |---|---|---|---|
 | **Privacy scan** | Serialize the public part of what was built (inputs, outputs, public transcript) and the ledger, and search for the secret's hex. Then search the **private** part and require the secret there, so a scan that finds nothing anywhere fails | `a shut cup: its seed appears nowhere public` ([T L875](https://github.com/Beo-Halfhand/hall-cage/blob/e5ce2d1f2a657cb00fce8e9a8828a5e5f3a4d614/test/dice-proof.test.mjs#L875)) | `a hand stays private` |
 | **Plain-JavaScript mirror** | The hashes and counting rewritten with `node:crypto` only, compared with the pure circuits on random inputs, bit for bit. Clients and pages can then compute seals without Midnight code, and test vectors stay honest | `plain JavaScript matches the circuits, bit for bit` (T L840), `the vectors the Worker tests against are current` (T L855) | `plain JavaScript matches the circuits, bit for bit` |
-| **Stale builds** | Build a transaction, change the state, then land it with `land()`: the chain replays its public transcript against the state of the moment | `a stale build can't land` (T L922), `the same-block case` (T L898) | `same block: ... all land, in any order`, `an answer built in time but landing after the window`, `two finishes built at once`, `why Counters` |
-| **Mutant sweep** | Change one rule at a time, recompile, run every test against it; each mutant must make a test fail | `scripts/dice-mutants.mjs`: 99 mutants | `mutants.mjs` + `example/tally-mutations.json`: 29 mutants (and `goal-mutations.json`: 99) |
+| **Stale builds** | Build a transaction, change the state, then land it with `land()`: the chain replays its public transcript against the state of the moment, within the budget the transaction declared when it was built (see [kit.md](kit.md#notes)) | `a stale build can't land` (T L922), `the same-block case` (T L898) | `same block: …never conflict in what they read; only the first fits its declared budget…`, `an answer built in time but landing after the window`, `two finishes built at once`, `why Counters` |
+| **Mutant sweep** | Change one rule at a time, recompile, run every test against it; each mutant must make a named test fail | `scripts/dice-mutants.mjs`: 99 mutants | `mutants.mjs` + `example/tally-mutations.json`: 29 mutants (and `goal-mutations.json`: 127) |
 
 The scan can only look for things that are unlikely to appear by chance: a 32-byte nonce or seed, not a small value like a die. Small values are hidden by the nonce in the seal, not by the scan.
 
@@ -51,18 +53,18 @@ The scan can only look for things that are unlikely to appear by chance: a 32-by
 
 ## Expected results
 
-The kit: checked on 28 November 2026 with Compact 0.36.1, compact-runtime 0.21.0 and zkir-v3 3.2.1, on Node 26 (macOS arm64) and Node 22 (Linux arm64 and x86_64, in a container). The hall-cage runner: checked on 13 November 2026 with Node 26, pnpm 10.32.1 and Compact 0.31.1, and run again on 28 November 2026 (72 of 72; the sweep was not repeated).
+The kit: checked on 29 November 2026 with Compact 0.36.1, compact-runtime 0.21.0 and zkir-v3 3.2.1, on Node 26 (macOS arm64) and Node 22 (Linux, in a container: 22.23.5, arm64 and x86_64, a clean install from the README's quick start). The hall-cage runner: checked on 13 November 2026 with Node 26, pnpm 10.32.1 and Compact 0.31.1, and run again on 28 November 2026 (72 of 72; the sweep was not repeated).
 
 | Run | Result | Time |
 |---|---|---|
 | `run-dice-tests.mjs <folder>` (fresh clone at `e5ce2d1`) | `tests: 72 passed, 0 failed, 0 skipped, of 72` | install 2 s, compile 13 s, tests 9 s |
 | `run-dice-tests.mjs <folder> --mutants` | the above, then `99 mutants · 99 caught · 0 alive · 0 didn't apply` | sweep about 11 min |
-| kit: `npm run compile:example && npm test` | 73 of 73 (tally 32, goal 41) | about 8 s after the compile |
-| kit: `npm run sweep:example` | tally: `29 mutants · 28 caught · 1 equivalent · 0 alive · 0 didn't apply`, `PASS`; then goal: `99 mutants · 98 caught · 1 equivalent · 0 alive · 0 didn't apply`, `PASS` | about 1.5 min, then 19 min (26 in a Linux container), both on a machine busy with other jobs; not timed on an idle one |
+| kit: `npm run compile:example && npm test` | 77 of 77 (tally 33, goal 44) | about 15 s after the compile |
+| kit: `npm run sweep:example` | tally: `29 mutants · 29 caught · 0 equivalent · 0 alive · 0 broken`, `PASS`; then goal: `127 mutants · 123 caught · 4 equivalent · 0 alive · 0 broken`, `PASS` | 84 to 87 s, then 1895 s (29 November, macOS, on a machine running other jobs; goal had 114 mutants then) |
 
-The equivalent mutant in the goal sweep is `an opening for an unsealed slot may be used`: an unsealed slot reads as zero bytes, which no opening hashes to, so the seal check alone refuses it. Two more were marked equivalent at first and the sweep caught them, because a test names the message it expects; the marks were wrong and came off.
+The four equivalent mutants in the goal sweep: the sixth review's `fits ternary else branch` (the else side runs only when the guard beside it is already false) and `finish checks bounds only after the clock` (both asserts must pass either way); and `an opening for an unsealed slot may be used` (an unsealed slot reads as zero bytes, which no opening hashes to, so the seal check alone refuses it), and the fourth review's `setup check misses an empty slot 3` (a lookup of a slot with no member fails the circuit by itself). Two more were marked equivalent at first and the sweep caught them, because a test names the message it expects; the marks were wrong and came off.
 
-The one equivalent mutant in the tally sweep is `answer before the question`: `answerBy` is 0 until the question is asked, so the window check already refuses an early answer. The first run of the sweep also found a real hole: no test checked that a sealed slot can't be sealed again, which would let anyone overwrite another's seal. The test `a sealed slot can't be sealed again, by anyone` was added, and the sweep now catches it. That is what the sweep is for.
+The tally sweep has no equivalent mutant left. `answer before the question` was marked equivalent until 29 November (the window check refuses an early answer anyway); once the tests named the message they expect, the sweep told the two refusals apart and caught it, and the mark came off. The first run of the sweep also found a real hole: no test checked that a sealed slot can't be sealed again, which would let anyone overwrite another's seal. The test `a sealed slot can't be sealed again, by anyone` was added, and the sweep now catches it. That is what the sweep is for.
 
 ## When something fails
 
@@ -73,11 +75,17 @@ The one equivalent mutant in the tally sweep is `answer before the question`: `a
 | `pnpm X: the lockfile at the pin is pnpm 10's` | pnpm 9 or 11 | `corepack use pnpm@10` |
 | `Cannot find package '@midnight-ntwrk/compact-runtime'` from a `contract/index.js` | the build is in a folder where Node can't find the runtime | compile into a folder under the kit (or your project) that has `node_modules` with compact-runtime 0.21.0. `compileChanged` and `mutants.mjs` already build under `<kit>/managed/`, wherever the source is |
 | `checkRuntimeVersion` error on import | compiler and runtime don't match | Compact 0.36.1 output checks for compact-runtime 0.21.0 (0.31.1 output for 0.16.0); another compiler needs the version its output names |
-| every `land` returns false, even for a transaction built a moment ago | the replay declares more deleted bytes than the transaction deletes, which this runtime rejects as `ran out of gas budget` | use the kit's `sim.mjs` unchanged: its replay declares none. If you wrote your own replay, set `bytesDeleted` to 0 |
+| `land` returns false and `w.lastLandError` says `ran out of gas budget` | what landed since the build makes this call cost more than it declared (a map that grew, a value that got longer, something it would delete already gone). The chain refuses it the same way | rebuild on the state now and land that. To see whether the reads alone would still apply, `land(tx, { wide: true })`; say so in the test if you rely on it |
+| every `land` returns false, even for a transaction built a moment ago | a replay of your own that declares more deleted bytes than the transaction deletes, or uses the runtime's running total (`context.gasCosts`, several times the real bytes) as the budget | use the kit's `sim.mjs` unchanged: it measures each transcript once and declares what the ledger would |
+| `already landed` in `w.lastLandError` | the transaction (or a `call()` result) was landed before | the chain refuses a repeat too; build a new one |
+| `this transaction was built at <address>; land it on that world` | it was built on another deployment | land it on the world that built it |
 | `N refused(...) call(s) were never awaited` and exit 1 | a `refused(...)` without `await` in a test | add the `await`: without it the check never ran |
 | `the checker gave no answer for <circuit> in 60 s` | the checker's thread hung | a fault, not a refusal: run that one test alone and report it |
+| `the checker could not start on <circuit> (load / read the ZKIR)` or `the checker's thread failed on <circuit>` | the checker package is missing, the `.zkir` file is damaged, or the thread died for another reason | reinstall from the lockfile, recompile; never a refusal |
 | `not a built transaction but a promise of one` | a `w.build(...)` passed on without `await` | await it |
-| `the change no longer applies` | the source changed under a mutation or changed-circuit test | update the `from` text; the sweep reports these as "didn't apply" |
+| `the change no longer applies` | the source changed under a mutation or changed-circuit test | update the `from` text; the sweep reports these as "broken" |
+| `doesn't compile, and isn't marked "compileError"` (sweep) | the mutant's `to` is not valid Compact, or the compiler refuses it for a reason of its own | fix the `to`; if the compiler refusing it is the point (a disclosure it catches, say), add `"compileError": "<a regex its compile error must match>"` |
+| `the test run ended with code N and no named test failing` or `was killed` (sweep) | the test file failed to load, or the run died (memory, a signal) | not a catch: run the test file by hand against that mutant's build |
 | `the tests fail against the unchanged contract` (sweep) | the baseline is red | fix the tests first; a caught mutant means nothing otherwise |
 | `the checker accepted this <circuit>` | a level-2 or level-3 test found the circuit doesn't enforce the rule | the rule is only in the client, or the test is wrong: read the circuit |
 | `CompactError: expected a cell, received null` from a cheat build | the cheat needs a map entry that doesn't exist; the runtime's `lookup` throws with or without asserts | that rule can't reach level 2 with the kit: keep it at level 1 and say so |

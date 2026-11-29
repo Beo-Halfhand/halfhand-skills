@@ -10,7 +10,7 @@ The code is `world()` in [`test/attacks.test.mjs`](https://github.com/Beo-Halfha
 |---|---|---|
 | `build(who, circuit, ...args)` | runs the compiled circuit as `who` (their private state supplies the `secretKey()` witness) against the current state and block time. Returns the result, including the public transcript and its effects. Throws if an `assert` fails, which is the "refused when built" case | no |
 | `call(who, circuit, ...args)` | `build`, then adopt its resulting state: built and landed at once | yes |
-| `land(built)` | replays `built`'s public transcript and effects against the **current** state with `QueryContext.runTranscript`. Returns `true` if it applied, `false` if the chain would reject it now | yes, if it applied |
+| `land(built)` | replays `built`'s public transcript and effects against the **current** state with `QueryContext.runTranscript`, within the budget it declared when it was built. Returns `true` if it applied, `false` if the chain would reject it now | yes, if it applied |
 
 Plus `at(t)` to move the block clock, and read helpers (`bal`, `seat`, `state`).
 
@@ -44,10 +44,35 @@ hall-cage's harness at the pin is written for compact-runtime 0.16.0 (Compact 0.
 | The context a `build` runs in | `createCircuitContext(address, coinPublicKey, state, privateState, ..., blockTimeSeconds)` | `createCircuitContext({ circuitId, contractAddress, coinPublicKeyOrZswapState, contractState, privateState, time })` |
 | Running the circuit | `contract.impureCircuits[name](ctx, ...args)`, at once | the same call, **awaited**: every circuit is async |
 | What was built | `result.proofData` and `result.context.currentQueryContext` | the last entry of `result.context.callProofDataTrace`: its `publicTranscript`, and the state before and after as `initialQueryContext` and `finalQueryContext` |
-| `land` | `new QueryContext(state, address)` with the block time set, then `runTranscript({ gas, effects, program }, CostModel.initialCostModel())` | `createInitialQueryContext(state, address, time)`, then the same `runTranscript`. A throw means "rejected" |
-| The `gas` in that call | any large numbers | time and bytes written are ceilings; **bytes deleted is a floor**. Declare more deleting than the transaction does and every replay is rejected as `ran out of gas budget`. `sim.mjs` declares 0 |
+| `land` | `new QueryContext(state, address)` with the block time set, then `runTranscript({ gas, effects, program }, CostModel.initialCostModel())` | `createInitialQueryContext(state, address, time)`, then the same `runTranscript`. A throw means "rejected"; `w.lastLandError` keeps the message |
+| The `gas` in that call | any large numbers | what the ledger would declare: the transcript's cost when built, measured in one run, with read and compute time and net bytes written ×1.2 and bytes deleted ×0.95 (a floor). See "The budget" below |
 
 These are checked against the two runtimes named, by running them. They're not promised stable across versions: when you change compiler, expect to re-check this layer.
+
+## The budget
+
+A Midnight transaction declares, for each contract call, the most it may cost, and that figure is fixed when the transaction is built: the ledger runs the call's transcript against the state it was built on and adds a margin (`gas_heuristic` in the ledger's `construct.rs`: time and net bytes written ×1.2, bytes deleted ×0.95, since deletes are a floor). If what lands first makes the call cost more than that, the chain refuses it with `ran out of gas budget`, even though nothing it read has changed.
+
+`sim.mjs` declares the same figure. Checked on 29 November 2026: its numbers matched `@midnightntwrk/ledger-v9` 1.0.2's `partitionTranscripts` exactly for a deposit and a withdraw, and that library's own VM refused a withdraw raced by another player's deposit into a one-entry map, and applied the same race in a four-entry map, as `land()` did. Not tried on a chain, and the live chain's cost parameters may differ from the runtime's initial ones.
+
+What it means for a race test:
+
+- **A map's cost depends on its size.** In `pot.test.mjs`, a withdraw built before another player's deposit lands when the map already holds four balances and is refused when it holds one. Which sizes do this is a property of the map, not of the contract.
+- **Tell the two kinds of refusal apart.** `land(tx, { wide: true })` replays with no budget limit, so only the reads decide. A stale read fails both ways; a budget overrun fails only the plain `land`. The examples assert which one they mean.
+- **The fix for an overrun is a rebuild**, on the state now. Write that into the test too: it is what a real client does, and it shows the refusal was about the budget.
+- The old harness (and hall-cage's at the pin) declared any large numbers, so every race there that "still lands" was shown with no budget at all.
+
+## Contracts that call other contracts
+
+On ledger 9 one contract's circuit can call another's (Compact 0.34 and later; 0.31.1 refuses them). `sim.mjs` runs these: make the called contract's world first, from a build **with keys** (compile without `--skip-zk`: the runtime checks that the code it runs is the code deployed there, by verifier key), then pass it in `calls`:
+
+```js
+const goal = await makeWorld({ build: './example/managed/goal-keys', witnesses, args: [...] });
+const pot = await makeWorld({ build: './example/managed/match', witnesses: {}, args: [{ bytes: goal.self }, ...], calls: [goal] });
+await pot.call({}, 'release');   // runs goal's outcome() inside, on goal's state
+```
+
+The worlds share one block clock. A built transaction's `trace` holds every call, the called contract's first. `land` replays each one against its own contract's state and lands all of them or none. A world built without keys can't be called (`makeWorld` says so). `example/match.test.mjs` uses all of this.
 
 ## Using the template
 
@@ -56,19 +81,24 @@ These are checked against the two runtimes named, by running them. They're not p
 ```sh
 cp -R <this skill>/scripts/harness my-cage-tests && cd my-cage-tests
 npm ci --ignore-scripts          # compact-runtime 0.21.0, from the lockfile, for Compact 0.36.1 output
-npm run compile:example          # compact compile +0.36.1 --skip-zk example/pot.compact example/managed/pot
-npm test                         # 4 tests, all pass
+npm run compile:example          # compact compile +0.36.1: pot, allowance and match with --skip-zk; goal with keys (about 5 s)
+npm test                         # 47 tests (pot 6, allowance 24, match 17), about 3 s
+npm run sweep:example            # the mutant sweeps for allowance (48) and match (28): about 4 min (139 s and 117 s, measured 29 November on a busy machine)
 ```
 
 Needs Node 22+ and the Compact compiler 0.36.1 installed (`compact update 0.36.1 --no-set-default` leaves your default compiler alone; the scripts ask for `+0.36.1` by name).
 
-Checked 28 November 2026 with Compact 0.36.1 and compact-runtime 0.21.0, on Node 26 (macOS arm64) and Node 22 (Linux, in a container): 4 of 4 pass, including a withdraw that lands across another player's deposit and one that does not land across the same player's.
+Checked 29 November 2026 with Compact 0.36.1 and compact-runtime 0.21.0, on Node 26 (macOS arm64) and Node 22 (Linux, in a container: 22.23.5, arm64 and x86_64, a clean install from the README's quick start): 47 of 47 pass, and both sweeps catch every mutant. The examples are [`pot`](../scripts/harness/example/pot.compact) (the smallest: I1 and the races), [`allowance`](../scripts/harness/example/allowance.compact) (an operator spending under a cap, with the two switches: [allowance.md](allowance.md)) and [`match`](../scripts/harness/example/match.compact) (a pot that pays out on a sealed-count verdict: [match.md](match.md)).
+
+The first compile with keys fetches the proving parameters it needs from Midnight's server into `~/.cache/midnight/zk-params` (the compiler's key generator checks each file against a hash it carries).
 
 For your contract: compile it with `--skip-zk` into a folder, then `await makeWorld({ build: '<that folder>', witnesses, args: [<constructor args>] })`. A caller is the private state your witnesses read.
 
 - **Await everything that runs a circuit**: `await w.build(...)`, `await w.call(...)`. `w.land(tx)` and `w.state()` answer at once.
 - **Refusals**: `assert.ok(await refused(() => w.build(who, 'circuit', ...), /the assert's message/))`. Give the regex, so a refusal for another reason doesn't pass for the one you mean. A misspelt circuit name is thrown on, not counted. An unawaited `refused(...)` would pass any `assert.ok`, so the harness ends the run with an error if one is left unawaited.
-- `harness.mjs` is a thin front for `sim.mjs`, the simulated chain. The same `sim.mjs`, byte for byte, ships in the [sealed-count-proof](https://github.com/Beo-Halfhand/halfhand-skills/tree/main/skills/sealed-count-proof) skill's kit, which adds a circuit checker and a mutant sweep on top.
+- **Starting states written by hand**: a deployment carries its first state with no proof the constructor made it. `compileChanged(source, from, to)` compiles a changed constructor to stand for one; run the real contract's circuits on it with `w.buildWith(new real.Contract(witnesses), …)`. The allowance and match tests do.
+- **The sweep**: `node mutants.mjs <contract> <mutations.json> <test file>` changes one rule at a time and requires a test to fail for each (step 4 of the skill). The test file reads its build from `process.env.BUILD`.
+- `harness.mjs` is a thin front for `sim.mjs`, the simulated chain. The same `sim.mjs` and `mutants.mjs`, byte for byte, ship in the [sealed-count-proof](https://github.com/Beo-Halfhand/halfhand-skills/tree/main/skills/sealed-count-proof) skill's kit, which adds a circuit checker on top.
 
 **Compiler and runtime go together.** The generated `contract/index.js` checks the compact-runtime version it was built for and refuses another. Compact 0.36.1 output needs compact-runtime 0.21.0; 0.31.1 output needs 0.16.0 (hall-cage pins it in `contracts/package.json` for this reason). `sim.mjs` is written for 0.21.0. With another compiler, set `@midnight-ntwrk/compact-runtime` in `package.json` to the version your output names when it refuses, and re-check the four example tests before you trust anything else.
 
@@ -76,6 +106,10 @@ For your contract: compile it with `--skip-zk` into a folder, then `await makeWo
 
 - **No proofs.** The tests check the circuit's logic and transcript, not that a proof verifies. hall-cage checks the proof side separately with the zkir checker (`test/zkir.test.mjs`), and the live contract on Preprod.
 - **No fees, no mempool, no block size.** Whether a transaction fits a block or can be dismissed in time is a separate check (hall-cage's batch width of 4 comes from one: see the comment above `settleBatch`).
-- **The budget is set wide** in `land` (and no deleting is claimed), so a transaction that would run out of budget on chain still lands here.
-- **No token balance.** The simulator runs a `sendUnshielded` whether or not the contract holds the tokens. Checked: a contract holding 1 built and landed a send of 1000. Add up what went in and out yourself (the built transaction's effects list both) if your test depends on it.
+- **The budget is the ledger's, with the runtime's initial cost model.** The live chain's parameters may differ, so a race near the margin may go the other way there.
+- **One landing per transaction.** Landing it again, or landing a `call()` result, returns false, as the chain refuses a repeat. A transaction built on one world can't land on another. Time to live and dismissal aren't modelled.
+- **Token holdings, unshielded only.** Each contract starts with none (the ledger refuses a deploy that carries a balance) and gains and loses what each landed call's effects say; a call that would send more than its contract then holds is refused (`call` throws, `land` returns false), and the kernel's balance checks see the holdings. `w.holdings()` reads them, `moneyOf(tx)` says what a call received and sent where. Shielded coins are not modelled.
+- **Refused, or a mistake.** `land` returns false for what the chain would refuse (a stale read, the budget, money it can't cover, a repeat). It throws for a mistake in the test: something that is not a built transaction, a copy of one, or one built on another world.
+- **Two calls to one callee in one transaction.** When a transaction calls the same contract twice, the runtime builds the second call on its cached view of that contract, so a balance check there sees the holdings from before the first call. `build` can then refuse a transaction the chain would accept; it can't pass one falsely, because `land` gives each call the holdings at its own turn. The examples never call one contract twice.
+- **What the simulator can't show: addresses.** You choose a world's address freely, so a test can build a first state that names its own address, which no real deployment can (the address is the hash of the deploy, first state included). The allowance example's defence against planted entries rests on that hash; no test can show it, and none passes because of it.
 - **Your clock.** `at(t)` sets block time for everything after it. The real chain's clock only goes up; keep tests that way, or you're testing something the chain can't do.
