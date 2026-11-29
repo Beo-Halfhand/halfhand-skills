@@ -16,6 +16,6 @@ Teaches an AI agent to design, build or review a Midnight (Compact) contract whe
 
 **Needs:** nothing to read the skill. For the kit: Node 22+ and the Compact compiler 0.36.1 (it installs compact-runtime 0.21.0 and zkir-v3 3.2.1 from its lockfile). For the hall-cage runner: git, pnpm 10 and the Compact compiler 0.31.1 as the default, because the pinned build is older. No wallet, no endpoints, no keys.
 
-**Runs on the current stack:** the kit passes on Compact 0.36.1 with compact-runtime 0.21.0 (73 tests and two mutant sweeps, 128 mutants), on Node 22 and 26, and CI runs it. It has not been run on a chain. hall-cage's dice tests at the pin are an 0.31.1 build and run with that compiler.
+**Runs on the current stack:** the kit passes on Compact 0.36.1 with compact-runtime 0.21.0 (73 tests and two mutant sweeps, 128 mutants), on Node 22 and 26, and CI runs it. The `goal` example has been run once on Midnight Preview (one round, seven transactions, all applied: see `references/goal.md`); `tally` and the race harness have not been on a chain. hall-cage's dice tests at the pin are an 0.31.1 build and run with that compiler.
 
 **Status:** in development. See the table in the [halfhand-skills README](https://github.com/Beo-Halfhand/halfhand-skills#skills).

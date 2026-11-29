@@ -2,7 +2,7 @@
 
 The count pattern makes each owner's count public. Some questions can't afford that: did a savings group's contributions reach its goal, did the pledges reach the amount that unlocks a purchase. Here each amount has to stay private, and one yes or no goes public.
 
-[`scripts/kit/example/goal.compact`](../scripts/kit/example/goal.compact) is the smallest version: four members, one goal, one named auditor. It runs in the kit's simulator and circuit checker on Compact 0.36.1. It has not been on a chain, and it is not audited. Three rounds of outside review shaped it; their findings are folded into the rules below.
+[`scripts/kit/example/goal.compact`](../scripts/kit/example/goal.compact) is the smallest version: four members, one goal, one named auditor. It runs in the kit's simulator and circuit checker on Compact 0.36.1. It is not audited. One round has been run on a live test network (below); everything else here was shown in the simulator. Three rounds of outside review shaped it; their findings are folded into the rules below.
 
 ## The shape
 
@@ -84,6 +84,24 @@ So no circuit here relies on an earlier one having run. Three layers, and what e
 - **When the proof comes.** If all four seal early, proving opens at once. An auditor who then waits for the last opening before posting shows that the first three didn't reach the goal without it. An auditor should post at a fixed time, such as the end of the sealing window, whatever it holds.
 - **What the compiler checks for you, and what it doesn't.** Compact 0.36.1 refuses a ledger read or write inside a branch on a witness value (it calls it an undeclared disclosure). The first draft of this contract read the contract's own address inside such a branch and didn't compile. It does **not** check an `assert`: an assert on a witness value compiles without `disclose()`, and that it passed is public once the transaction lands. The privacy tests are the check there.
 - **Many rounds.** This example is one round. A running hidden balance across rounds leaks through change over time; use a fresh round with fresh seals per period, and expect one bit per period.
+
+## One live round, on Preview
+
+On 28 November 2026 one round was run on Midnight Preview, from this file compiled with proving keys (Compact 0.36.1, Midnight.js 5.0.1, a local proof server 9.0.2): goal 1500, cap 1000, four members sealing 700, 500, 400 and 300, and the auditor proving `met` from the first three openings only.
+
+| Step | Transaction (first 16 hex digits) | Block |
+|---|---|---|
+| deploy | `ede167a5db60cade…` | 315346 |
+| `start` | `0a44101772d07bf4…` | 315350 |
+| `seal`, slot 0 | `91ce607583115d14…` | 315354 |
+| `seal`, slot 1 | `e6d3cf72f215bde4…` | 315358 |
+| `seal`, slot 2 | `45c878232456fcc7…` | 315362 |
+| `seal`, slot 3 | `d3e2b0ca93a4f6c2…` | 315365 |
+| `proveMet` | `c608166a6af61333…` | 315369 |
+
+Contract `d762269d6663fd3f…`. The ids are cut short here because this repo's leak check treats any 64-digit hex value as a possible key; the block numbers find them. All seven were applied (`SUCCESS`), and the ledger then read `phase done`, `result met`, four seals, and no amount anywhere.
+
+What that shows: each circuit's proof is made and accepted on a live network, the contract's own address is what `kernel.self()` gives a seal, and the declared-time rule works against real block time. What it doesn't show: any refusal (nothing was tried that should fail), `notMet`, `unproven`, or any of the planted-state cases; those rest on the simulator and the circuit checker. The run's deployment kept the deploy tooling's default maintenance key, the limit described above.
 
 ## Tests
 
