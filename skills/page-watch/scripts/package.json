@@ -8,5 +8,5 @@
   "bin": { "page-watch": "watch.mjs" },
   "scripts": { "test": "node selftest.mjs" },
   "engines": { "node": ">=20" },
-  "dependencies": { "playwright-core": "1.64.1" }
+  "dependencies": { "playwright-core": "1.65.1" }
 }

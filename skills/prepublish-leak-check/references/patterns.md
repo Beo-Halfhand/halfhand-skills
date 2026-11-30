@@ -1,22 +1,34 @@
 # The rules
 
-`leak-check.mjs` tests every line against each rule. The rule's regex is in the script; this is what each one is for and where it goes wrong.
+`leak-check.mjs` tests every line against each rule. The key shapes, the seed-phrase shape and the private-key header come from `redact.mjs`, which is safe-logs' rule list (the same file, byte for byte); the rest are in the script. This is what each one is for and where it goes wrong.
 
 | Rule | Catches | False positives | Misses |
 |---|---|---|---|
 | `private key` | PEM private key headers (RSA, EC, OpenSSH, PKCS#8) | Docs that quote the header | Keys stored as bare base64 or hex (the 64-hex rule catches some) |
-| `api key` | Anthropic, OpenAI (including project keys), Google, GitHub (classic and fine-grained), AWS access key ids, xAI, Slack tokens | Rare | Most other providers: that's what gitleaks is for |
-| `secret assignment` | `NAME_TOKEN=…`, `SECRET`, `PASSWORD`, `API_KEY`, `SEED`, `MNEMONIC` assigned a 12+ character value | Long placeholder values after the `=`: use `<your key>` instead | Lowercase names (`api_secret = …`), a value split over lines. gitleaks misses these too; read your diff |
+| `api key` | safe-logs' known shapes: Anthropic, OpenAI (including project keys), Google, GitHub (classic and fine-grained), GitLab, npm (`npm_`), Hugging Face, AWS access key ids, xAI, Slack, payment-style keys (`sk_live_`, `rk_test_` …), network-prefixed project ids, JSON web tokens | Rare; a JWT pasted in docs as an example | Most other providers: that's what gitleaks is for. A key with letters or digits run straight on after it (the shape must end there) |
+| `seed phrase` | 12 to 24 lower-case words of 3 to 8 letters in a row, at least 10 different (safe-logs' shape), after cutting out the everyday words a recovery phrase can't hold (`the`, `and`, `with`, `from` … each checked against the BIP39 English list), so prose doesn't match but a phrase inside a sentence does | A list of 12+ plain words with none of those, such as a word list in a test | Words split by commas, numbered or capitalized, or one per line: strict mode finds those. Non-English word lists |
+| `secret assignment` | A name holding `secret`, `token`, `password`, `passwd`, `api_key`/`apikey`, `private_key`/`privateKey`, `seed` or `mnemonic`, in any case, assigned a 12+ character value with `=`, `:` or `=>`: `AGENT_TOKEN=…`, `password = "…"`, `walletSeed: …`, `'password' => '…'`. A quoted value may hold any punctuation; an unquoted one is letters, digits and `+ / _ -` | Long placeholder values after the `=`: use `<your key>` instead | Skipped on purpose: a value that is an env-variable name (`apiKeyEnv: 'MY_MODEL_KEY'`, capitals joined by `_`, no digits), and for a name in lower or mixed case an unquoted value with no digit (a plain word, or a call like `token = getAccessTokenFrom(req)` or `apiToken = getTokenFrom(req)`). A call with a capitals name or a digit is flagged (a capitals `API_TOKEN` name set to a call of 12+ characters, such as `loadV2TokenFrom(req)`): read it and move on. So an unquoted lower-case `password =` value is found only if it has a digit; a value split over lines |
 | `key in url` | `?api_key=`, `apikey`, `project_id`, `access_token`, `auth`, `token`, `secret`, `key` with an 8+ character value | Docs showing a URL shape: write `project_id=<your id>` | A key in the URL *path* (`/v1/<key>/…`); other parameter names |
 | `password in url` | A user name and password written before the host in a URL | Rare | |
 | `bearer token` | `Bearer <20+ characters>` in headers, curl lines, logs | Docs: write `Bearer <token>` | |
-| `64-hex value` | 32-byte values in hex: seeds, private keys, also hashes and addresses | Many: transaction hashes, commit-like ids, public addresses. Read each | Shorter or longer secrets |
+| `64-hex value` | 32-byte values in hex, with or without `0x`: seeds, private keys, also hashes and addresses | Many: transaction hashes, checksums, public addresses. Read each | Shorter or longer secrets |
 | `home path` | `/Users/<name>` and `/home/<name>/`, any case | Docs about paths: use `~/` | Windows paths |
 | `synced folder` | Paths into Dropbox and macOS cloud-sync folders | | Other sync services: add them to your terms |
 | `private network` | Tailnet hostnames, the tailnet product's name, private IPv4 (10.x, 192.168.x, 172.16–31.x) | Example IPs in docs: use the documentation ranges (192.0.2.x) | IPv6, CGNAT ranges; add yours to your terms |
 | `machine name` | Default macOS hostnames like `name-MacBook-Pro`, and hostnames ending in `.local` | Rare: `.env.local` and `settings.local.json` style file names are not flagged | Custom hostnames: add them to your terms |
 | `scheduler label` | launchd-style labels ending in -sync, -watch, -digest or -agent, and LaunchAgents paths | | Other label shapes: add your prefix to your terms |
-| `email` | Any email address except GitHub noreply, `example.com`/`example.org` and `anthropic.com` (for co-author lines) | Public contact addresses you mean to publish: the rule can't know | Obfuscated addresses |
+| `email` | Any email address except GitHub noreply, `example.com`/`example.org` and `anthropic.com` (for co-author lines). The part after the last dot must be letters, so `name@1.2.3` (a package version) is not an email | Public contact addresses you mean to publish: the rule can't know | Obfuscated addresses |
+
+## Strict mode (release branches)
+
+| Rule | Adds |
+|---|---|
+| `seed phrase (any layout)` | Each file read as one stream of words (numbers, punctuation, line breaks and capitals dropped): 12 or more words in a row that are **all** on the BIP39 English list, at least 10 different. Catches commas, numbering, capitals, one word per line, three to a row, tables, HTML lists, JSON and YAML lists, `\n` escapes, and short keys (`{ w: 'word' }`: words of one or two letters neither count nor break a run). Prose rarely has 12 list words in a row, but simple children's prose and word lists in code can: read each hit. Misses: a phrase with another word of three or more letters between its words, words run together (camelCase), a phrase with fewer than 10 different words (a real phrase can repeat words), a phrase split across two commits, and non-English word lists |
+| history | Every commit on every branch and tag that isn't in the version tag before HEAD (so a release tagged at HEAD, and unmerged branches, are read in full), merges included, with the any-layout seed check on what each commit added; with `--history`, every commit. A shallow clone stops the run |
+
+Turned on by `--strict`, `LEAK_STRICT=1`, a branch named `release/…`, `release-…`, `release_…`, `releases/…` or `rel/…`, a version tag at HEAD (`v1.2.3`, `1.2.3`, a package tag (its name, `@`, then the version)), or CI's `GITHUB_REF_NAME`, `GITHUB_BASE_REF` or `GITHUB_HEAD_REF` naming one of those.
+
+The test-fake marker: a comment `leak-check: fake` at the very end of a line, in a test file only (a `test/`, `tests/`, `__tests__/`, `spec/` or `fixtures/` folder, or a `selftest`, `.test.` or `.spec.` file). The line's other rules are skipped; `private key` and `api key` still run. A phrase over several lines is skipped only if every one of its lines is marked. Every marked line is printed, also from files that exist only in history. GitLab's `CI_COMMIT_REF_NAME`, `CI_COMMIT_TAG` and `CI_MERGE_REQUEST_TARGET_BRANCH_NAME` turn strict on like GitHub's.
 
 ## Files that must never ship
 

@@ -2,6 +2,20 @@
 
 Teaches an AI agent to set up a Midnight wallet that pays its own fees: make a seed, fund it from the faucet, sync, register its NIGHT for DUST once, wait for spendable DUST, and know what a call costs. Ledger 9 stack (wallet SDK 2, ledger-v9). Preprod and preview only; mainnet is refused.
 
+## Quick start (5 minutes, offline)
+
+From this folder:
+
+```sh
+cd scripts
+npm ci --ignore-scripts               # the locked tree, no install scripts
+node dust-wallet.mjs self-test        # self-test: 18 ok, 0 failed (offline; it runs before npm ci too)
+```
+
+That is all that runs without a network. A real wallet needs a node and indexer address for Preview or Preprod and a faucet request: SKILL.md, steps 2 to 6. It refuses mainnet.
+
+**Runs on:** wallet SDK 2.0.1, ledger-v9 1.0.2, `@polkadot/api` 16.5.6, ws 8.23.1, Node 26.12.1, macOS arm64: offline self-test 18/18 on 2026-11-29 (it loads none of those packages, so the versions are what is installed, not what was exercised). The last live sync was on wallet SDK 2.0.0 (Preview); Preprod not yet. Its record: [`built-against.json`](built-against.json).
+
 | File | For |
 |---|---|
 | `SKILL.md` | The agent: when to use it, the steps, safety rules, what to report |

@@ -1,0 +1,31 @@
+{
+  "_what": "What this skill was last measured on. tools/freshness.mjs compares it with what is current; update it after every measured run.",
+  "skill": "nightgate-anchor",
+  "version": null,
+  "measured": "2026-11-26",
+  "platform": "macOS arm64 (Darwin 27.2)",
+  "runtime": {
+    "node": null
+  },
+  "npm": {
+    "@odatano/nightgate-tx": "0.26.1"
+  },
+  "mcp": {
+    "@odatano/nightgate-mcp": "0.24.1"
+  },
+  "github": {},
+  "city": null,
+  "other": {
+    "NIGHTGATE gateway": "0.47.5"
+  },
+  "tests": [
+    {
+      "run": "keyed anchor_document + verify_attestation + one-character control on Preprod (gateway 0.47.5)",
+      "passed": 3,
+      "total": 3
+    }
+  ],
+  "notMeasured": [
+    "nightgate-mcp 0.24.2: its dist is byte-identical to 0.24.1 (only engines >=22.12 and docs changed), but no run was made on it"
+  ]
+}

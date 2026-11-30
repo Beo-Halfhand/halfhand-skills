@@ -10,6 +10,11 @@
 //      current hash, so a test whose guarantee changed since it was written is flagged
 //   8. every commit that touches a skill's held-out/ tests carries a "Reviewed-by-spec:" line: those tests are written and
 //      changed only by a reviewer who saw the README, never by the tab that builds the skill
+//   9. leak-check's copy of safe-logs' rule list (redact.mjs) matches the original byte for byte
+//   10. every skill has a built-against.json (what it was last measured on) that reads, and that names the same
+//      versions its package.json files pin (tools/freshness.mjs compares the records with what is current)
+//   11. requirement ids: README "What it guarantees" hashes match their text, and tests name current ones
+//      (tools/requirements.mjs). Commits that weaken tests are checked by tools/commit-guard.mjs, in CI.
 // Optional: LEAK_TERMS=<file outside the repo>, one case-insensitive regex per line, for your own
 // names, hosts and ids. Exit 0 clean, 1 findings.
 import { execFileSync } from 'node:child_process';
@@ -63,6 +68,7 @@ for (const name of skills) {
   }
   if (!fm.description) bad(`${dir}/SKILL.md`, 'frontmatter has no description');
   else if (fm.description.length > 1024) bad(`${dir}/SKILL.md`, `description is ${fm.description.length} chars (max 1024)`);
+  else if (/[<>]/.test(fm.description)) bad(`${dir}/SKILL.md`, 'description has an angle bracket (< or >); some skill loaders refuse it');
 }
 
 // 3. relative links in markdown
@@ -117,6 +123,30 @@ for (const a of PLACEHOLDERS) {
   if (n > a.maxLines) bad(a.file, `${n} lines use the documented placeholders, more than the ${a.maxLines} allowed`);
 }
 for (const f of files) if (FORBIDDEN.test(f)) bad(f, 'file type that must not be published');
+// 9. leak-check's key and seed shapes are safe-logs' rule list: the two copies of redact.mjs must be the same bytes
+{
+  const src = 'skills/safe-logs/scripts/redact.mjs', copy = 'skills/prepublish-leak-check/scripts/redact.mjs';
+  const read = (f) => { try { return fs.readFileSync(path.join(ROOT, f)); } catch { return null; } };
+  const a = read(src), b = read(copy);
+  if (!a || !b || !a.equals(b)) bad(copy, `must be a byte-identical copy of ${src} (cp ${src} ${copy})`);
+}
+
+// 10. built-against records (offline: the shape, and the package.json pins). The two Compact kits get theirs with their
+// port to the current compiler (on their own branch); when that lands, this list goes.
+const NO_RECORD_YET = ['capped-cage', 'sealed-count-proof'];
+{
+  const { readRecords, RECORD } = await import(new URL('./freshness.mjs', import.meta.url));
+  for (const r of readRecords(ROOT)) {
+    if (r.missing) { if (!NO_RECORD_YET.includes(r.name)) bad(`skills/${r.name}`, `no ${RECORD} (what it was last measured on; see tools/freshness.mjs)`); continue; }
+    for (const p of r.problems) bad(`skills/${r.name}/${RECORD}`, p);
+  }
+}
+
+// 11. requirement ids (tools/requirements.mjs; rule 7 above checks the same formats inline)
+{
+  const { checkRepo } = await import(new URL('./requirements.mjs', import.meta.url));
+  for (const p of checkRepo(ROOT).problems) bad('requirements', p);
+}
 
 // 5. commit identities
 // Fields split on NUL, which no name or address can hold (a tab can, and could hide the committer).

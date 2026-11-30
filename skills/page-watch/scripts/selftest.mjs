@@ -93,6 +93,17 @@ console.log('self-check');
 }
 
 // ---------- 4. a full run against a site served here
+let installed = true;
+if (!offline) { try { await import('playwright-core'); } catch { installed = false; } }
+if (!offline && !installed) {
+  console.log('full run against a local site: SKIPPED, playwright-core is not installed');
+  // The missing install must not look like a pass, and must not crash: say what to do, exit 2.
+  const r = run(['--now', '--config', writeCfg('noinstall.json', { pages: [{ url: 'http://127.0.0.1:9/', name: 'x' }], state: { dir: path.join(tmp, 'ni-state') }, report: { dir: path.join(tmp, 'ni-out') } })]);
+  check('without playwright-core, a run says "run npm install" and exits 1, no stack trace', r.status === 1 && /playwright-core is not installed: run `npm install`/.test(r.stdout) && !/at .*watch\.mjs/.test(r.stdout + r.stderr), (r.stdout + r.stderr).split('\n').slice(0, 2).join(' '));
+  fs.rmSync(tmp, { recursive: true, force: true });
+  console.log(`\nselftest: ${ok} ok, ${bad.length} failed. NOT FINISHED: playwright-core is not installed. Run \`npm install\` in ${HERE}, then run this again (or use --offline for the checks that need no browser).`);
+  process.exit(2);
+}
 if (!offline) {
   console.log('full run against a local site (needs Chromium)');
   const now = new Date().toISOString(), old = new Date(Date.now() - 2 * 3600e3).toISOString();

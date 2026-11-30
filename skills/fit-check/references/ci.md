@@ -10,7 +10,7 @@ Run it against the **preview** before you promote, and stop when it exits non-ze
 BASE=${1:-https://my-site-preview.example.com}
 LIST=$(mktemp)
 grep -v '^\s*#' scripts/fit-urls.txt | grep -v '^\s*$' | sed "s#^/#${BASE%/}/#" > "$LIST"
-npx --yes github:Beo-Halfhand/fit-check#v0.1.3 --quiet --urls-file "$LIST" --out fit-report
+npx --yes github:Beo-Halfhand/fit-check#19e69f791765249e002d45c2b7aa361fb0ec5cfc --quiet --urls-file "$LIST" --out fit-report
 rc=$?
 rm -f "$LIST"
 [ $rc -eq 0 ] || echo "fit-check: not clean (exit $rc). See fit-report/report.md"
@@ -32,7 +32,7 @@ When you add a page to the site, add it here.
 
 ```json
 "scripts": { "fit": "fit-check --urls-file scripts/fit-urls.txt" },
-"devDependencies": { "fit-check": "github:Beo-Halfhand/fit-check#v0.1.3" }
+"devDependencies": { "fit-check": "github:Beo-Halfhand/fit-check#19e69f791765249e002d45c2b7aa361fb0ec5cfc" }
 ```
 
 ## GitHub Actions
@@ -42,13 +42,13 @@ jobs:
   fit:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020   # v4.4.0
         with: { node-version: 22 }
       - run: npx playwright install --with-deps chromium-headless-shell
-      - run: npx --yes github:Beo-Halfhand/fit-check#v0.1.3 --quiet --urls-file scripts/fit-urls.txt --out fit-report
+      - run: npx --yes github:Beo-Halfhand/fit-check#19e69f791765249e002d45c2b7aa361fb0ec5cfc --quiet --urls-file scripts/fit-urls.txt --out fit-report
       - if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4.6.2
         with: { name: fit-report, path: fit-report }
 ```
 

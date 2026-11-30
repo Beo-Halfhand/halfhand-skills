@@ -44,11 +44,11 @@ Copy [`scripts/`](scripts/) into an empty folder of your project and install the
 
 ```sh
 cp -R <this skill>/scripts ./dust-wallet && cd dust-wallet
-npm install
+npm ci --ignore-scripts                 # the exact tree in package-lock.json, no install scripts
 node dust-wallet.mjs self-test          # expect: self-test: 18 ok, 0 failed
 ```
 
-Pins (tested together): `@midnightntwrk/wallet-sdk` 2.0.1, `@midnightntwrk/ledger-v9` 1.0.2 (held there with `overrides`; the Midnight.js 5.0.1 patch set of 17 November 2026, which needs ledger-v9 1.0.2 or later), `@polkadot/api` 16.5.6. Don't float them: a wallet SDK 1.x can't read Ledger 9 events at all.
+Pins (tested together): `@midnightntwrk/wallet-sdk` 2.0.1, `@midnightntwrk/ledger-v9` 1.0.2 (held there with `overrides`; the Midnight.js 5.0.1 patch set of 17 November 2026, which needs ledger-v9 1.0.2 or later), `@polkadot/api` 16.5.6. Don't float them: a wallet SDK 1.x can't read Ledger 9 events at all. `package-lock.json` pins every package under them too; `--ignore-scripts` skips the one optional native build (msgpackr-extract), which falls back to plain JavaScript.
 
 ### 3. Put the endpoints in a `.env` and ignore it
 

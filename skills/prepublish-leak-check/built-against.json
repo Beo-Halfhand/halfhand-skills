@@ -1,0 +1,27 @@
+{
+  "_what": "What this skill was last measured on. tools/freshness.mjs compares it with what is current; update it after every measured run.",
+  "skill": "prepublish-leak-check",
+  "version": null,
+  "measured": "2026-11-29",
+  "platform": "macOS arm64 (Darwin 27.2)",
+  "runtime": {
+    "node": "26.12.1"
+  },
+  "npm": {},
+  "mcp": {},
+  "github": {
+    "gitleaks/gitleaks": "v8.30.1",
+    "actions/checkout": "v4.4.0",
+    "actions/setup-node": "v4.4.0"
+  },
+  "city": null,
+  "other": {},
+  "tests": [
+    {
+      "run": "node scripts/selftest.mjs",
+      "passed": 138,
+      "total": 138
+    }
+  ],
+  "notMeasured": []
+}

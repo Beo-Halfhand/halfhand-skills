@@ -47,7 +47,8 @@ export function readPause(dir, { now = Date.now(), staleMinutes = Number(process
 /** True while a PAUSE exists and hasn't expired. Anything that shows "paused" should use this, not "the file exists". */
 export const isPaused = (dir, opts) => { const p = readPause(dir, opts); return Boolean(p && !p.expired); };
 
-export function writeReleased(dir, pause, { stoppedWork = false, released = true, ...extra } = {}) {
+// released defaults to false: a driver that doesn't say it let go has not proved it did (11-20 review L2).
+export function writeReleased(dir, pause, { stoppedWork = false, released = false, ...extra } = {}) {
   const r = { at: new Date().toISOString(), for: pause.at, by: pause.by, stoppedWork, released, ...extra };
   writeJson(releasedFile(dir), r);
   return r;
@@ -77,7 +78,7 @@ export function watchPause(dir, { onPause, onRenew, onResume, onStale, intervalM
           pausedFor = p.at; lastPause = p;
         } else if (pausedFor !== p.at) {
           const prev = readJson(releasedFile(dir));
-          writeReleased(dir, p, { stoppedWork: prev?.stoppedWork ?? false, released: prev?.released ?? null });
+          writeReleased(dir, p, { stoppedWork: prev?.stoppedWork ?? false, released: prev?.released === true });
           pausedFor = p.at; lastPause = p;
           await onRenew?.(p);
         }
@@ -118,7 +119,7 @@ export async function hold(dir, { minutes, by = 'script', waitSeconds = Number(p
   while (Date.now() < deadline) {
     const r = readJson(releasedFile(dir));
     if (r && r.for === at) {
-      if (r.released === false) { off(); unhook(); return { ok: false, reason: 'the driver paused but could not hand back control', release: r }; }
+      if (r.released !== true) { off(); unhook(); return { ok: false, reason: 'the driver paused but could not hand back control (or did not say it had)', release: r }; }
       // stillMine(): check before every action. False once the pause has expired (the driver takes the agent back at
       // `until`, even mid-task) or someone replaced the PAUSE.
       const stillMine = () => { const p = readPause(dir); return Boolean(p && p.at === at && !p.expired); };

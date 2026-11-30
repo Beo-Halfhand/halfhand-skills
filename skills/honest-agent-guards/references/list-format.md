@@ -1,6 +1,6 @@
 # The list file
 
-One markdown file. The guards read three sections by their headings, `## Claims`, `## Places not on the map` and `## Map`, and ignore everything else, so you can keep notes around them. The file is re-read whenever its modified time changes, so edit it while the agent runs. `node guards.mjs list --list <file>` shows what was read: ✓ on, – off, ✗ a line it couldn't use (exit 1).
+One markdown file. The guards read four sections by their headings, `## Claims`, `## Places not on the map` and `## Map`, and ignore everything else, so you can keep notes around them. The file is re-read whenever its modified time changes, so edit it while the agent runs. `node guards.mjs list --list <file>` shows what was read: ✓ on, – off, ✗ a line it couldn't use (exit 1).
 
 Which file: `loadList(path)` in code, `--list <path>` on the command line, or `GUARDS_LIST=<path>` for both. A list that is missing, unreadable or holds no claims falls back to the shipped `example-list.md`. The tag then says so, as `example (your list: not found)`. Log the tag when the agent starts so you'd notice.
 
@@ -53,6 +53,16 @@ The only place names the agent may use. Group names before the colon are for you
 **Place-shaped** means a capitalized run ending in a place word (Market, Forge, Plaza, Docks, House, Tower and about 90 more), or starting with the first word of a multi-word name on your map ("Central …", "Bison …").
 
 **No map section:** only the `Places not on the map` lines are checked. Use this if your agent's world has no fixed places.
+
+## Modes
+
+```
+## Modes
+- places: log
+- claims: block
+```
+
+Optional. The heading must start with `## Modes`; a `###` heading under it ends the section. One guard per line, `- <guard>: <mode>`. Guards: `claims`, `places`, `state`, `actions`, `extra`. Modes: `rewrite` (the default), `block`, `log`, `off`. The file is re-read when it changes, so this is the switch to flip while the agent runs. A mode set in code with `guard(…, { modes })` wins over this section; `GUARDS_MODE` and `guard(…, { mode })` lose to it. Every line under the heading must be exactly `- <guard>: <mode>` (blank lines are fine). Any other line (a capital letter, a comment after it, `*` instead of `-`, a guard or mode that doesn't exist) is an error that stops every send, with a `config:` reason, until it is fixed: a typo can never switch a guard off or weaken it. `guards.mjs list` shows it as ✗. A `### Modes` heading is not read, nor is any other `##` heading that doesn't start with Modes.
 
 ### Regenerating the map (Midnight City)
 

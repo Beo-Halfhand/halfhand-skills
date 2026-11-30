@@ -1,0 +1,28 @@
+{
+  "_what": "What this skill was last measured on. tools/freshness.mjs compares it with what is current; update it after every measured run.",
+  "skill": "pup-patrol-starter",
+  "version": "0.2.3",
+  "measured": "2026-11-29",
+  "platform": "macOS arm64 (Darwin 27.2)",
+  "runtime": {
+    "node": "26.12.1"
+  },
+  "npm": {},
+  "mcp": {},
+  "github": {},
+  "city": {
+    "skill": "2026-11-06T12:11:00Z",
+    "note": "command names and fields read from that version of the City skill; the self-test runs against a fake City"
+  },
+  "other": {},
+  "tests": [
+    {
+      "run": "node scripts/selftest.mjs",
+      "passed": 209,
+      "total": 209
+    }
+  ],
+  "notMeasured": [
+    "a real agent in a recorded run"
+  ]
+}

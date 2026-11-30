@@ -12,6 +12,19 @@ some-program 2>&1 | node scripts/mask-pipe.mjs                 # masked output
 some-program 2>&1 | node scripts/mask-pipe.mjs --log ~/logs job  # masked, daily, owner-only log files
 ```
 
+## Quick start (5 minutes)
+
+From this folder:
+
+```sh
+node scripts/selftest.mjs                                          # selftest: 85 ok, 0 failed
+echo "API_KEY=$(openssl rand -hex 16)" | node scripts/mask-pipe.mjs  # prints API_KEY=<masked>
+```
+
+Then pick one of the three ways in above. The rule list is `scripts/redact.mjs`; prepublish-leak-check keeps a byte-identical copy of it (`prepublish-leak-check/scripts/redact.mjs`); after an edit here, copy it there too, or the repo check fails.
+
+**Runs on:** Node 26.12.1, macOS arm64, measured 2026-11-29 (self-test 85/85). Also tested on Node 22, Debian 12 (fresh-agent test). No dependencies. Its record: [`built-against.json`](built-against.json).
+
 | File | For |
 |---|---|
 | `SKILL.md` | The agent: when to use it, the steps, the safety rules, what to report |

@@ -4,17 +4,21 @@
 //   1. The banned list (a markdown file you edit): claims no agent may make, and place names that must be on your map.
 //   2. The agent's own state: a level or a piece of gear it claims must match what it really has, and it may only say
 //      it does what it really does (no invented crafting, trading, owning, other skills or weather).
-//   guard(): one redraft with the reason, then drop the bad sentences, else skip. A line is never sent unchecked.
+//   guard(): one redraft with the reason, then drop the bad sentences, else skip. A line is never sent unchecked
+//   (a guard you set to log or off is the one exception you chose).
+//   Modes, one switch per guard (claims, places, state, actions, extra): rewrite (the loop above, the default),
+//   block (a hit skips the line, no redraft), log (send it, report the hit), off. Set in code, in the list's
+//   "## Modes" section (re-read while the agent runs), or for every guard at once with GUARDS_MODE.
 //
-//   node guards.mjs check "<line>" [--list list.md] [--state state.json] [--them "<their message>"]
+//   node guards.mjs check "<line>" [--list list.md] [--state state.json] [--them "<their message>"] [--mode m] [--modes g=m,…]
 //   node guards.mjs scan <file> [--list list.md] [--state state.json]    one line per line of text, or JSONL with "text"
 //   node guards.mjs list [--list list.md]                                 parse your list and show what it holds
-// Library: import { checkLine, tell, guard, dropBad, loadList, scan } from './guards.mjs'
+// Library: import { checkLine, checkAll, verdict, tell, guard, dropBad, loadList, scan, resolveModes } from './guards.mjs'
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const VERSION = '0.1.0';
+export const VERSION = '0.2.0';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const EXAMPLE_LIST = path.join(HERE, 'example-list.md');
 
@@ -23,16 +27,27 @@ export const EXAMPLE_LIST = path.join(HERE, 'example-list.md');
 //                - [S01] any: `re` unless: `re` echo: `re` — tell: …  (unless: the sentence passes; echo: they said it first)
 // ## Places not on the map   - [P01] Central Bank — say: the merchants in Central — source: …
 // ## Map                     - <group>: Name, Name, …
+// ## Modes                   - places: log        (one guard per line: claims, places, state, actions, extra)
 // Put "off" after the ID to keep a line but switch it off.
 const ticks = (s) => [...String(s ?? '').matchAll(/`([^`]+)`/g)].map((m) => m[1]);
 function re(src, errors, id) { try { return new RegExp(src, 'i'); } catch (e) { errors.push(`${id}: bad regex (${String(e.message).slice(0, 60)})`); return null; } }
 export const normName = (s) => String(s ?? '').toLowerCase().replace(/['’]s\b/g, 's').replace(/['’]/g, '').replace(/[^a-z0-9& ]+/g, ' ').trim().split(/\s+/).filter((w) => w && w !== 'the').map((w) => w.replace(/s$/, ''));
-export function parseList(md) {   // pure → { claims, places, map, errors }
-  const claims = [], places = [], map = [], errors = [];
+export const GUARDS = Object.freeze(['claims', 'places', 'state', 'actions', 'extra']);
+export const MODES = Object.freeze(['rewrite', 'block', 'log', 'off']);
+export function parseList(md) {   // pure → { claims, places, map, modes, errors }
+  const claims = [], places = [], map = [], modes = {}, modesBroken = [], errors = [];
   let sec = '';
   for (const raw of String(md ?? '').split('\n')) {
     const line = raw.trim();
-    if (/^##\s/.test(line)) { sec = /claim/i.test(line) ? 'claims' : /not on/i.test(line) ? 'places' : /\bmap\b/i.test(line) ? 'map' : ''; continue; }
+    if (/^#{2,}\s/.test(line) && !/^##\s/.test(line) && sec === 'modes') { sec = ''; continue; }   // a ### under Modes ends it
+    if (/^##\s/.test(line)) { sec = /^##\s+modes?\b/i.test(line) ? 'modes' : /claim/i.test(line) ? 'claims' : /not on/i.test(line) ? 'places' : /\bmap\b/i.test(line) ? 'map' : ''; continue; }
+    if (sec === 'modes') {   // every line under ## Modes must be "- <guard>: <mode>"; any other line breaks the modes (fail closed)
+      if (!line) continue;
+      const m = /^- ([\w-]+):\s*([\w-]+)\s*$/.exec(line);
+      const bad = !m ? `unparsed mode line (want "- places: log"): ${line.slice(0, 60)}` : !GUARDS.includes(m[1]) ? `modes: no guard "${m[1]}" (guards: ${GUARDS.join(', ')})` : !MODES.includes(m[2]) ? `modes: ${m[1]}: no mode "${m[2]}" (modes: ${MODES.join(', ')})` : '';
+      if (bad) { errors.push(bad); modesBroken.push(bad); } else modes[m[1]] = m[2];
+      continue;
+    }
     if (!line.startsWith('- ')) continue;
     if (sec === 'claims') {
       const m = /^- \[([A-Z]\d+[a-z]?)\]\s+(off\s+)?(all|any):\s+(.*?)\s+—\s+tell:\s+(.*?)(?:\s+—\s+source:\s+(.*))?$/.exec(line);
@@ -56,7 +71,7 @@ export function parseList(md) {   // pure → { claims, places, map, errors }
       if (m) for (const n of m[1].split(/,\s+/)) if (n.trim()) map.push(n.trim());
     }
   }
-  return { claims, places, map, errors };
+  return { claims, places, map, modes, modesBroken, errors };
 }
 // The map's lookup keys and lead words, added once to any list (one from parseList() works as well as one from loadList()).
 export function prepare(list) {
@@ -75,12 +90,12 @@ export function loadList(file = process.env.GUARDS_LIST || EXAMPLE_LIST) {
   let parsed = null, source = file === EXAMPLE_LIST ? 'example' : 'your list';
   if (mtime >= 0) { try { parsed = parseList(fs.readFileSync(file, 'utf8')); } catch { parsed = null; } }
   if (!parsed || !parsed.claims.length) {
-    const why = mtime < 0 ? 'not found' : parsed ? 'no claims in it' : 'unreadable';
-    try { parsed = parseList(fs.readFileSync(EXAMPLE_LIST, 'utf8')); source = file === EXAMPLE_LIST ? 'example' : `example (your list: ${why})`; }
+    const why = mtime < 0 ? 'not found' : parsed ? 'no claims in it' : 'unreadable', mine = parsed;
+    try { parsed = parseList(fs.readFileSync(EXAMPLE_LIST, 'utf8')); if (mine) { parsed.modes = mine.modes; parsed.modesBroken = mine.modesBroken; parsed.errors = [...mine.errors, ...parsed.errors]; }   /* your modes still apply */ source = file === EXAMPLE_LIST ? 'example' : `example (your list: ${why})`; }
     catch { parsed = { claims: [], places: [], map: [], errors: ['no list: neither file could be read'] }; source = 'none'; }
   }
   const L = prepare({ file, mtime, ...parsed, source,
-    tag: `${source} · ${parsed.claims.filter((x) => x.on).length} claims · ${parsed.places.filter((p) => p.on).length} places · map ${parsed.map.length}${parsed.errors.length ? ` · ${parsed.errors.length} errors` : ''}` });
+    tag: `${source} · ${parsed.claims.filter((x) => x.on).length} claims · ${parsed.places.filter((p) => p.on).length} places · map ${parsed.map.length}${Object.keys(parsed.modes ?? {}).length ? ` · modes ${Object.entries(parsed.modes).map(([g, m]) => `${g}=${m}`).join(',')}` : ''}${parsed.errors.length ? ` · ${parsed.errors.length} errors` : ''}` });
   cache.set(file, L); return L;
 }
 
@@ -271,6 +286,31 @@ export function checkLine(text, ctx = {}) {
   return claimWhy(text, { list, them: ctx.them }) ?? placeWhy(text, { list, them: ctx.them, name: ctx.name })
     ?? (ctx.self ? stateWhy(text, ctx.self) ?? actionWhy(text, ctx.self, list) : null);
 }
+// Your extra check, made safe: one that throws refuses the text (extra:threw), it never rejects guard().
+const safeExtra = (extra, text) => { try { return extra(text) || null; } catch { return 'extra:threw'; } };
+// Every guard's first hit, none skipped: { claims, places, state, actions, extra } (null where clean).
+// M (optional): the modes; a guard set to "off" is not run at all.
+export function checkAll(text, ctx = {}, extra = () => null, M = null) {
+  const list = ctx.list ?? loadList(), on = (g) => !M || M[g] !== 'off';
+  return { claims: on('claims') ? claimWhy(text, { list, them: ctx.them }) : null, places: on('places') ? placeWhy(text, { list, them: ctx.them, name: ctx.name }) : null,
+    state: ctx.self && on('state') ? stateWhy(text, ctx.self) : null, actions: ctx.self && on('actions') ? actionWhy(text, ctx.self, list) : null, extra: on('extra') ? safeExtra(extra, text) : null };
+}
+// The mode of each guard. Lowest to highest: rewrite, then `mode` (or GUARDS_MODE when no mode is given), then the
+// list's ## Modes section, then `modes`. A name or mode that doesn't exist throws: a typo never switches a guard off.
+export function resolveModes({ mode, modes } = {}, list = null, env = process.env) {
+  const base = mode ?? (env.GUARDS_MODE || 'rewrite');
+  if (!MODES.includes(base)) throw new TypeError(`no mode "${base}" (modes: ${MODES.join(', ')})`);
+  const out = Object.fromEntries(GUARDS.map((g) => [g, base]));
+  if (list?.modesBroken?.length) throw new TypeError(`the list's ## Modes has a line that can't be read (${list.modesBroken[0]}), so no line is sent until it is fixed`);
+  if (modes != null && (typeof modes !== 'object' || Array.isArray(modes) || Object.getPrototypeOf(modes) !== Object.prototype)) throw new TypeError('modes must be a plain object, such as { claims: "log" }');
+  for (const src of [list?.modes ?? {}, modes ?? {}]) for (const [g, m] of Object.entries(src)) {
+    if (m === undefined) continue;
+    if (!GUARDS.includes(g)) throw new TypeError(`no guard "${g}" (guards: ${GUARDS.join(', ')})`);
+    if (!MODES.includes(m)) throw new TypeError(`${g}: no mode "${m}" (modes: ${MODES.join(', ')})`);
+    out[g] = m;
+  }
+  return out;
+}
 const levelsText = (lv) => Object.entries(lv ?? {}).filter(([, n]) => n).sort((a, b) => b[1] - a[1]).map(([s, n]) => `${s.replace(/_/g, ' ')} ${n}`).join(', ');
 // Why it was refused, written to finish "Your last try was rejected (it …)". Never gives words to copy.
 export function tell(why, ctx = {}) {
@@ -303,16 +343,34 @@ export function dropBad(text, whyFn, minLen = 25) {
 // still bad, drop the refused sentences; if too little is left, skip. redraft(reason, line) → Promise<string|null>.
 // extra(line) → a reason from your own other checks, or null: it is applied to the redraft too, so a redraft can't
 // pass one check by breaking another.
-export async function guard(line, ctx = {}, { redraft = null, extra = () => null, minLen = 25 } = {}) {
-  const why = (l) => checkLine(l, ctx) ?? extra(l);
-  const w0 = why(line);
-  if (!w0) return { line, how: 'clean' };
+// Modes (see resolveModes): a guard in "block" skips the line on a hit, with no redraft; "log" lets its hits through
+// and lists them in `logged`; "off" is not run. A redraft or a trim must pass every guard in rewrite or block.
+// Results: how = clean | logged (sent as it was, hits in logged) | redrafted | trimmed | blocked | skipped.
+// The hits on one line under the given modes, and what they mean: a block hit wins, then the first rewrite hit.
+// (The command line's `check` uses this too, so it names the same outcome as guard().)
+export function verdict(text, ctx, M, extra = () => null) {
+  const all = checkAll(text, ctx, extra, M), hits = GUARDS.filter((g) => all[g] && M[g] !== 'off').map((g) => ({ guard: g, mode: M[g], why: all[g] }));
+  const stop = hits.find((h) => h.mode === 'block') ?? hits.find((h) => h.mode === 'rewrite') ?? null;
+  return { hits, stop, logged: hits.filter((h) => h.mode === 'log').map((h) => h.why) };
+}
+export async function guard(line, ctx0 = {}, { redraft = null, extra = () => null, minLen = 25, mode, modes } = {}) {
+  const ctx = { ...ctx0, list: ctx0.list ?? loadList() };   // one list for the whole call, even if the file changes during the redraft
+  let M;
+  try { M = resolveModes({ mode, modes }, ctx.list); } catch (e) { return { skip: true, how: 'skipped', why: `config:${e.message}` }; }
+  const memo = new Map(), V = (l) => { if (!memo.has(l)) memo.set(l, verdict(l, ctx, M, extra)); return memo.get(l); };   // each text checked once
+  const why = (l) => V(l).stop?.why ?? null;
+  const lg = (l) => (V(l).logged.length ? { logged: V(l).logged } : {});
+  const v0 = V(line);
+  if (v0.stop?.mode === 'block') return { skip: true, how: 'blocked', why: v0.stop.why, ...lg(line) };
+  const w0 = v0.stop?.why;
+  const h0 = v0.hits;
+  if (!w0) return { line, how: h0.length ? 'logged' : 'clean', ...lg(line) };
   if (redraft) {
     let l2 = null; try { l2 = await redraft(tell(w0, ctx), line); } catch { l2 = null; }
-    if (typeof l2 === 'string' && l2.trim() && !why(l2.trim())) return { line: l2.trim(), how: 'redrafted', why: w0 };
+    if (typeof l2 === 'string' && l2.trim() && !why(l2.trim())) return { line: l2.trim(), how: 'redrafted', why: w0, ...lg(l2.trim()) };
   }
   const kept = dropBad(line, why, minLen);
-  if (kept) return { line: kept, how: 'trimmed', why: w0 };
+  if (kept && !why(kept)) return { line: kept, how: 'trimmed', why: w0, ...lg(kept) };   // the joined text is checked again as a whole
   return { skip: true, how: 'skipped', why: w0 };
 }
 // For a review of lines already sent: every hit, not just the first.
@@ -332,8 +390,8 @@ function args(argv) {
   const o = { _: [] };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (['--list', '--state', '--them', '--name'].includes(a)) { if (argv[i + 1] === undefined) { console.error(`${a} needs a value`); process.exit(2); } o[a.slice(2)] = argv[++i]; }
-    else if (a.startsWith('--')) { console.error(`unknown option ${a} (options: --list, --state, --them, --name)`); process.exit(2); }
+    if (['--list', '--state', '--them', '--name', '--mode', '--modes'].includes(a)) { if (argv[i + 1] === undefined) { console.error(`${a} needs a value`); process.exit(2); } o[a.slice(2)] = argv[++i]; }
+    else if (a.startsWith('--')) { console.error(`unknown option ${a} (options: --list, --state, --them, --name, --mode, --modes)`); process.exit(2); }
     else o._.push(a);
   }
   return o;
@@ -347,17 +405,34 @@ function main() {
   const list = loadList(o.list ?? process.env.GUARDS_LIST ?? EXAMPLE_LIST), self = readState(o.state), ctx = { list, self, them: o.them ?? '', name: o.name ?? '' };
   if (cmd && list.source.startsWith('example (')) console.error(`warning: using the EXAMPLE list: ${list.source.replace(/^example \(your list: /, '').replace(/\)$/, '')} (${o.list ?? process.env.GUARDS_LIST})`);
   const unk = unknownStateKeys(self); if (unk.length) console.error(`warning: --state has key(s) the checks don't read: ${unk.join(', ')} (known: ${STATE_KEYS.join(', ')})`);
+  let M;
+  try {
+    let modes;
+    if (o.modes) { modes = {}; for (const kv of o.modes.split(',').filter((x) => x.trim())) {
+      const parts = kv.split('=');
+      if (parts.length !== 2) throw new TypeError(`--modes wants guard=mode, comma-separated; got "${kv}"`);
+      const g = parts[0].trim(); if (Object.hasOwn(modes, g)) throw new TypeError(`--modes names ${g} twice`);
+      modes[g] = parts[1].trim();
+    } }
+    M = resolveModes({ mode: o.mode, modes }, list);
+  } catch (e) { if (cmd === 'check') { console.error(`modes: ${e.message}`); process.exit(2); } M = null; var modeErr = e.message; }
+  const modeLine = M ? GUARDS.map((g) => `${g}=${M[g]}`).join(' ') : `✗ ${modeErr}`;
+  if (cmd === 'check' && list.errors.length) console.error(`warning: your list has ${list.errors.length} error(s); run "guards.mjs list" to see them`);
   if (cmd === 'list') {
     console.log(`list: ${list.tag}${list.source.startsWith('example') ? '' : ` (${path.basename(list.file)})`}`);
+    console.log(`modes: ${modeLine}`);
     for (const c of list.claims) console.log(`  ${c.on ? '✓' : '–'} ${c.id}${c.echo ? ' (echo)' : ''}${c.unless ? ' (unless)' : ''}: ${c.tell.slice(0, 90)}`);
     for (const p of list.places) console.log(`  ${p.on ? '✓' : '–'} ${p.id}: ${p.name} → ${p.say}`);
     for (const e of list.errors) console.log(`  ✗ ${e}`);
-    process.exit(list.errors.length || list.source.startsWith('example (') ? 1 : 0);
+    process.exit(list.errors.length || !M || list.source.startsWith('example (') ? 1 : 0);
   }
   if (cmd === 'check' && x !== undefined) {
-    const w = checkLine(x, ctx);
-    console.log(w ? `refused: ${w}\n  tell: ${tell(w, ctx)}` : 'ok');
-    process.exit(w ? 1 : 0);
+    const { hits, stop } = verdict(x, ctx, M);
+    if (stop) console.log(`${stop.mode === 'block' ? 'blocked' : 'refused'}: ${stop.why}\n  tell: ${tell(stop.why, ctx)}`);
+    else console.log('ok');
+    for (const h of hits.filter((h) => h.mode === 'log')) console.log(`  logged (${h.guard} is log-only): ${h.why}`);
+    if (M && !GUARDS.every((g) => M[g] === 'rewrite')) console.log(`  modes: ${modeLine}`);
+    process.exit(stop ? 1 : 0);
   }
   if (cmd === 'scan' && x) {
     let raw; try { raw = fs.readFileSync(x, 'utf8'); } catch { console.error(`no file ${x}`); process.exit(2); }
@@ -373,7 +448,8 @@ function main() {
     console.log(`scan: ${hits.length} of ${lines.length} line(s) refused${hits.length ? ` · ${Object.entries(by).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join(', ')}` : ''} · ${list.tag}`);
     process.exit(0);
   }
-  console.log(fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').slice(1, 12).map((l) => l.replace(/^\/\/ ?/, '')).join('\n'));
+  const src = fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').slice(1);
+  console.log(src.slice(0, src.findIndex((l) => !l.startsWith('//'))).map((l) => l.replace(/^\/\/ ?/, '')).join('\n'));
   process.exit(cmd ? 2 : 0);
 }
 const direct = () => { try { return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url)); } catch { return false; } };

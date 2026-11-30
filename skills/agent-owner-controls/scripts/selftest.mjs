@@ -130,6 +130,12 @@ try {
     const s = await hold(stuck, { minutes: 1, pollMs: 30, waitSeconds: 3, cleanupOnSignal: false });
     check('hold: a driver that could not hand back -> not ok, PAUSE removed', !s.ok && /could not hand back/.test(s.reason) && !fs.existsSync(path.join(stuck, 'PAUSE')));
     w2.stop();
+    // a driver that says nothing about the hand-back: RELEASED must not claim it (11-20 review L2)
+    const quiet = tmp();
+    const w3 = watchPause(quiet, { intervalMs: 40, onPause: async () => ({}) });
+    const q = await hold(quiet, { minutes: 1, pollMs: 30, waitSeconds: 3, cleanupOnSignal: false });
+    check('a driver whose onPause returns {} -> RELEASED says released: false, and hold is not ok', q.release?.released === false && !q.ok && /could not hand back/.test(q.reason), JSON.stringify(q.release));
+    w3.stop();
   }
   {
     // a holder killed mid-hold removes its PAUSE on the way out

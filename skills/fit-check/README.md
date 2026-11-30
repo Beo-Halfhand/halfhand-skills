@@ -4,6 +4,17 @@ Teaches an AI agent to check web pages for text-fit bugs before they ship: words
 
 The work is done by [fit-check](https://github.com/Beo-Halfhand/fit-check), pinned at **v0.1.3**. This folder adds when to run it, how to read the report, how to fix each kind of hit, when an allow-marker is honest, and how to make it a deploy gate.
 
+## Quick start (5 minutes)
+
+```sh
+npx --yes playwright-core install chromium-headless-shell     # once, if you have no Chromium (fit-check finds any revision)
+npx --yes github:Beo-Halfhand/fit-check#19e69f791765249e002d45c2b7aa361fb0ec5cfc --out fit-report https://your-preview.example.com/
+```
+
+The commit is the v0.1.3 tag, pinned so a moved tag can't change what runs. Exit 0 is no hits. Read `fit-report/report.md`; each kind of hit has its fix in `references/fixes.md`.
+
+**Runs on:** fit-check v0.1.3 (commit `19e69f7`), Node 26.12.1, macOS arm64, measured 2026-11-29 (a local page at all nine widths: 0 hits, exit 0). Its CI example pins actions v4.4.0; v7 is out. Its record: [`built-against.json`](built-against.json).
+
 | File | For |
 |---|---|
 | `SKILL.md` | The agent: when to use it, the steps, safety rules, what to report |
@@ -11,6 +22,6 @@ The work is done by [fit-check](https://github.com/Beo-Halfhand/fit-check), pinn
 | `references/fixes.md` | The CSS fix for each kind of hit |
 | `references/ci.md` | A deploy script, an npm script and a GitHub Actions job |
 
-**Needs:** Node 20+ and a Chromium (`npx playwright install chromium-headless-shell` if you don't have one). No keys, no accounts. It talks only to the URLs you give it and whatever those pages load.
+**Needs:** Node 20+ and a Chromium (`npx --yes playwright-core install chromium-headless-shell` if you don't have one). No keys, no accounts. It talks only to the URLs you give it and whatever those pages load.
 
 **Status:** see the table in the [repo README](../../README.md).

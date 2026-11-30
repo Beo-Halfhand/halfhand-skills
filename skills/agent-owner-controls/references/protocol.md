@@ -9,7 +9,7 @@ Everything is a plain file, so any program in any language can take part. **Ever
 | File | Writer | Format | Meaning |
 |---|---|---|---|
 | `PAUSE` | the owner, or a script taking the agent | `{"by", "at", "until"}`, all optional | The driver hands off while it exists and `until` hasn't passed. Scripts always set `until`. Empty file (`touch PAUSE`) = paused until deleted |
-| `RELEASED` | the driver | `{"at", "for", "by", "stoppedWork", "released"}` | Hands-off confirmed for the PAUSE whose `at` equals `for`. `released: false` = it could not let go: don't touch the agent. The driver deletes it when it resumes |
+| `RELEASED` | the driver | `{"at", "for", "by", "stoppedWork", "released"}` | Hands-off confirmed for the PAUSE whose `at` equals `for`. Only `released: true` means handed back. `released: false`, or no `released` at all, = it could not let go or didn't say: don't touch the agent (`writeReleased` writes `false` unless the driver passes `true`). The driver deletes it when it resumes |
 | `STOP` | the owner | anything (the command writes `{"by", "at"}`) | Every action except read-only ones is refused while it exists |
 | `policy.json` | the owner | see [limits.md](limits.md) | What the agent may do. Re-read on every check |
 | `spent.json` | the driver | `{"day", "dayKey", "week", "weekKey", "frozen"?}` | Spend in the owner's day and week; the freeze latch |

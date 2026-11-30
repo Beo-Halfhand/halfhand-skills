@@ -6,14 +6,39 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0, pinned by commit
         with: { fetch-depth: 0 }
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020   # v4.4.0, pinned by commit
         with: { node-version: 22 }
-      - name: skill lint and leak grep
+      - name: skill lint, leak grep and built-against records
         run: node tools/check.mjs
       - name: the check's own self-test (rules 5, 7 and 8, in a temporary git repo)
         run: node tools/check-selftest.mjs
+      - name: freshness checker self-test (made-up sources; one git ls-remote of a repo that does not exist)
+        run: node tools/freshness.test.mjs
+      - name: commits that could weaken tests need "Reviewed-by-spec:" (run from the base commit's copy of the guard)
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        shell: bash
+        run: |
+          set -o pipefail
+          # a pull request: its commits; a push to main: the pushed commits; a push to any other branch: everything it
+          # has that main doesn't (so a change can't be split over two pushes)
+          if [ "$GITHUB_REF" != "refs/heads/main" ] && [ -z "$PR_BASE" ]; then BASE=""; fi
+          if [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then BASE="$(git merge-base origin/main HEAD)"; fi
+          if git cat-file -e "$BASE:tools/commit-guard.mjs" 2>/dev/null; then
+            git show "$BASE:tools/commit-guard.mjs" > "$RUNNER_TEMP/commit-guard.mjs"
+            node "$RUNNER_TEMP/commit-guard.mjs" --range "$BASE..HEAD" | tee "$RUNNER_TEMP/guard.out"   # run from the checkout: it reads the repo it is run in
+            grep -q '^commit-guard: clean' "$RUNNER_TEMP/guard.out"   # a run that printed no verdict is a failure, never a pass
+          else
+            echo "the base commit has no commit guard yet: not run (it applies from the commit after the one that adds it)"
+          fi
+      - name: commit guard, requirement ids and land gate self-tests (temporary repos, no network)
+        run: |
+          node tools/commit-guard.test.mjs
+          node tools/requirements.test.mjs
+          bash tools/land.test.sh
       - name: city-driver-starter self-test (fake City, no network)
         run: node skills/city-driver-starter/scripts/selftest.mjs
       - name: honest-agent-guards self-test (no model, no network)
@@ -36,6 +61,19 @@ jobs:
         run: bash skills/agent-memory-vault/scripts/selftest.sh
       - name: pig-chase-starter self-test (fake race and City; needs city-driver-starter 0.2.x, fails without it)
         run: node skills/pig-chase-starter/scripts/selftest.mjs
+      - name: prepublish-leak-check self-test (planted fakes in a temporary repo, no network)
+        run: node skills/prepublish-leak-check/scripts/selftest.mjs
+      - name: dust-wallet self-test (offline; installs the locked tree with no install scripts)
+        working-directory: skills/dust-wallet/scripts
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          node dust-wallet.mjs self-test
+      - name: page-watch self-test (a small site served on 127.0.0.1; installs the locked tree and a headless Chromium)
+        working-directory: skills/page-watch/scripts
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npx playwright-core install --with-deps chromium-headless-shell
+          node selftest.mjs
       - name: pup-patrol-starter self-test (fake game and City; needs city-driver-starter 0.2.x, fails without it)
         run: node skills/pup-patrol-starter/scripts/selftest.mjs
       - name: Compact compiler 0.36.1 (fixed versions, each checked against its sha256)
@@ -62,6 +100,10 @@ jobs:
           npm run sweep:example
       - name: gitleaks (history and tree)
         run: |
-          curl -sSfL https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz | tar -xz gitleaks
+          curl -sSfL -o gitleaks.tar.gz https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          # sha256 from the release's gitleaks_8.30.1_checksums.txt; the step stops here if the download differs.
+          # Written in two halves so the repo's own 64-hex leak rule stays quiet (a checksum is public, not a secret).
+          echo "551f6fc83ea457d62a0d98237cbad105""af8d557003051f41f3e7ca7b3f2470eb  gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf gitleaks.tar.gz gitleaks && rm gitleaks.tar.gz
           ./gitleaks git . --redact --no-banner
           ./gitleaks dir . --redact --no-banner

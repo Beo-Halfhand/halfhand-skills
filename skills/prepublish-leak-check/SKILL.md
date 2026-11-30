@@ -11,7 +11,7 @@ Two tools, run together:
 
 | Tool | Finds |
 |---|---|
-| [`scripts/leak-check.mjs`](scripts/leak-check.mjs) | 13 rules for keys **and** setup details, files that must never ship (`.env*`, `*.pem`, seed and wallet files, `*.plist`), commit authors that aren't a noreply address, and your own private terms. Prints `file:line: rule`, **never the matching text** |
+| [`scripts/leak-check.mjs`](scripts/leak-check.mjs) | 14 rules for keys, seed phrases **and** setup details (the key and seed shapes are safe-logs' own list), files that must never ship (`.env*`, `*.pem`, seed and wallet files, `*.plist`), commit authors that aren't a noreply address, and your own private terms. Prints `file:line: rule`, **never the matching text** |
 | [gitleaks](https://github.com/gitleaks/gitleaks) | Several hundred known key formats, with entropy checks, in files and history |
 
 The rules are listed with what they catch and miss in [references/patterns.md](references/patterns.md).
@@ -34,7 +34,7 @@ node --version        # 20 or newer
 gitleaks version      # 8.x; install from its releases page or your package manager
 ```
 
-The scanner is `scripts/leak-check.mjs` in this skill's folder. It has no dependencies; run it from where it is, or copy it somewhere **outside** the folder you're checking. Below, `<skill>` means this skill's folder. Run the self-test once: `node <skill>/scripts/selftest.mjs` plants fakes in a temporary repo and expects `selftest: 31 ok, 0 failed`.
+The scanner is `scripts/leak-check.mjs` in this skill's folder. It has no dependencies outside its folder: it reads its key and seed shapes from `scripts/redact.mjs` beside it (a byte-identical copy of safe-logs' rule list). Run it from where it is, or copy both files together somewhere **outside** the folder you're checking. Below, `<skill>` means this skill's folder. Run the self-test once: `node <skill>/scripts/selftest.mjs` plants fakes in a temporary repo and expects `selftest: 138 ok, 0 failed`.
 
 ### 2. Write your private terms file (once)
 
@@ -56,7 +56,16 @@ gitleaks git . --redact --no-banner; echo "exit=$?"     # every commit
 gitleaks dir . --redact --no-banner; echo "exit=$?"     # files as they are now, committed or not
 ```
 
-`leak-check.mjs` without `--history` checks the files git would publish (tracked, plus untracked files that aren't ignored). With `--history` it also checks every line ever added on any branch, and every file name ever committed. A key deleted in the last commit is still in the repo.
+`leak-check.mjs` without `--history` checks the files git would publish (tracked, plus untracked files that aren't ignored), text in any encoding (a file holding a NUL byte is read too; UTF-16 is decoded); images, fonts, archives and compiled files are not read, and the summary counts them. With `--history` it also checks every line ever added on any branch, merges included (a conflict fix counts), whatever `.gitattributes` says, and every file name ever committed. A key deleted in the last commit is still in the repo. A tracked file you changed or deleted but haven't committed is read as committed too (`HEAD:<file>`), since that is what a push sends. Not read: commit and tag messages. If git can't show the history (a missing object, an old git, a repo it refuses), the run stops with exit 2 rather than pass; on a shallow clone `--history` warns that it sees only part of it. A bad line in your terms file stops it too, named by its line number, never its text.
+
+**On a release branch, strict mode.** On a branch named `release/…`, `release-…`, `release_…`, `releases/…` or `rel/…`, at a version tag (`v1.2.3`, `1.2.3`, a package tag (its name, `@`, then the version)), or in CI when the push, the tag or the pull request's target is one of those (`GITHUB_REF_NAME`, `GITHUB_BASE_REF`, `GITHUB_HEAD_REF`), the check turns strict by itself and says so on its first line. Force it anywhere with `--strict` or `LEAK_STRICT=1`. It can't be turned off on a release branch. Strict mode adds:
+
+- seed phrases in any layout: each file is read as one stream of words, and 12 or more words in a row that are all on the BIP39 English list (`scripts/bip39-english.mjs`) are a phrase, whatever is between them: commas, numbers, capitals, one word per line, three to a row, a table, a JSON or YAML list;
+- the git history: every commit on every branch and tag that isn't already in the version tag before this commit, so a release tagged at HEAD and unmerged branches are read in full (`--history`: every commit), with the same any-layout seed check on what each commit added;
+- a shallow clone stops the run (exit 2): the history isn't there to read. In CI, check out with `fetch-depth: 0`;
+- a `LEAK_TERMS` file inside the folder stops the run (exit 2) instead of a warning.
+
+A test file that plants fakes on purpose can end a line with the comment `// leak-check: fake` (or `# leak-check: fake`, `<!-- leak-check: fake -->`). It counts only in a test file (a `test/`, `tests/`, `__tests__/`, `spec/` or `fixtures/` folder, or a `selftest`, `.test.` or `.spec.` file), never hides a private key or an API key, and every marked line is listed in the output. Use it for test fakes only, one line at a time.
 
 A real run always ends with a `leak-check:` summary line. Exit 0 is clean, 1 is findings, 2 is a usage error. No summary line means the script didn't run (a wrong path also exits 1), so check for it.
 
@@ -90,7 +99,7 @@ Add the same checks to CI so a push can't skip them: [references/ci.md](referenc
 ## Safety rules
 
 1. **Never print a secret to check it.** Check that a variable is set, not what it holds: [references/redact.md](references/redact.md) has a name-only printer. Never paste a key into a chat or a model to ask whether it's valid.
-2. **Never weaken the check to get a pass.** No deleting a rule, no skipping a folder, no "allow" for a whole file. Change the matching text, or remove it.
+2. **Never weaken the check to get a pass.** No deleting a rule, no skipping a folder, no "allow" for a whole file, and no `leak-check: fake` marker on anything that isn't a planted test fake. Change the matching text, or remove it.
 3. **Keep `~/.leakterms` out of every repo.** It's a list of exactly what you don't want published. `leak-check.mjs` warns if the file is inside the folder it's checking.
 4. **A clean run isn't permission.** It means these patterns didn't match. Read the diff of what you're publishing anyway.
 5. **Redaction isn't rotation.** Anything that was ever written in plain text somewhere you don't control needs a new value.
@@ -98,7 +107,7 @@ Add the same checks to CI so a push can't skip them: [references/ci.md](referenc
 ## Report back
 
 Tell the user:
-- what was checked (folder, history or not, private terms or not) and the exit code of each of the three checks;
+- what was checked (folder, history or not, strict or not and why, private terms or not, which lines were marked as test fakes) and the exit code of each of the three checks;
 - every hit as `file:line: rule` with your decision (removed, rewritten, harmless and why). Never the matching text;
 - the commit authors found;
 - anything that needs rotating, said plainly at the top.

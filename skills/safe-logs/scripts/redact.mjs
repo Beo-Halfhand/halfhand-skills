@@ -40,7 +40,9 @@ const NAME = String.raw`(?:[A-Za-z0-9_]*(?:SECRET|TOKEN|PASSWORD|PASSWD|API_?KEY
 // URL query names whose value is a secret, at any length.
 const QKEY = String.raw`(?:api[_-]?key|apikey|project[_-]?id|access[_-]?token|refresh[_-]?token|auth|token|secret|key|sig|signature|password|passwd|client[_-]?secret|code)`;
 const QSTART = String.raw`(?:[?&;]|%3[Ff]|%26)`, QEQ = String.raw`(?:=|%3[Dd])`, QVAL = String.raw`(?:(?!%26)[^&\s"'<>#:,;)])`;   // a key never holds : , ; )
-const KNOWN = new RegExp(String.raw`(?<![A-Za-z0-9])(?:` + [
+// Key formats with a known shape, by name. prepublish-leak-check reads this same list (its copy of this file
+// must stay byte-identical; the repo's tools/check.mjs fails if it drifts).
+export const SHAPES = Object.freeze([
   String.raw`sk-ant-[\w-]{10,}`,                          // Anthropic
   String.raw`sk-(?:proj-)?[A-Za-z0-9_-]{20,}`,            // OpenAI-style
   String.raw`AIza[0-9A-Za-z_-]{35}`,                      // Google
@@ -55,9 +57,14 @@ const KNOWN = new RegExp(String.raw`(?<![A-Za-z0-9])(?:` + [
   String.raw`(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{10,}`,  // payment-style
   String.raw`[a-z]{0,10}(?:mainnet|preprod|preview|testnet|ipfs)[A-Za-z0-9]{32}`,   // network-prefixed project ids
   String.raw`eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}`,          // JSON web tokens
-  String.raw`(?:0x)?[0-9a-fA-F]{64}`,                     // 64 hex: private keys, seeds
-].join('|') + String.raw`)(?![A-Za-z0-9])`, 'g');
-const BEGIN_KEY = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY( BLOCK)?-----/, END_KEY = /-----END [A-Z0-9 ]*PRIVATE KEY( BLOCK)?-----/;
+  String.raw`(?:0x)?[0-9a-fA-F]{64}`,                     // 64 hex: private keys, seeds (keep this one last)
+]);
+export const shapeRe = (shapes = SHAPES, flags = 'g') => new RegExp(String.raw`(?<![A-Za-z0-9])(?:` + shapes.join('|') + String.raw`)(?![A-Za-z0-9])`, flags);
+const KNOWN = shapeRe();
+// A recovery phrase: 12 to 24 short lower-case words in a row, at least 10 of them different.
+export const SEED_RUN = /\b[a-z]{3,8}(?: [a-z]{3,8}){11,23}\b/;   // no g: each user makes its own global copy
+export const seedLike = (m) => new Set(m.split(' ')).size >= 10;
+export const BEGIN_KEY = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY( BLOCK)?-----/, END_KEY = /-----END [A-Z0-9 ]*PRIVATE KEY( BLOCK)?-----/;
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 // opts: { mark, generic (true), homePaths (true), seedWords (true), ansi ('keep' | 'strip'), extra: RegExp[], secrets: string[] }
@@ -77,7 +84,7 @@ export function makeRedactor(opts = {}) {
     ['known-shape', KNOWN, M],
     ...(exact ? [['exact', exact, M]] : []),
     ...extra.map((re) => ['extra', re, M]),
-    ...(seedWords ? [['seed-words', /\b[a-z]{3,8}(?: [a-z]{3,8}){11,23}\b/g, (m) => (new Set(m.split(' ')).size >= 10 ? `${M} (words)` : m)]] : []),   // mostly different words, like a real phrase
+    ...(seedWords ? [['seed-words', new RegExp(SEED_RUN.source, 'g'), (m) => (seedLike(m) ? `${M} (words)` : m)]] : []),   // mostly different words, like a real phrase
     ...(homePaths ? [['home-path', /(?:\/Users|\/home)\/[A-Za-z0-9._-]+|\b[A-Za-z]:\\Users\\[^\\\s"']+/g, '~']] : []),
     ...(generic ? [['catch-all', /(?<![A-Za-z0-9_+=.-])(?=[A-Za-z0-9_-]*[A-Z])(?=[A-Za-z0-9_-]*[a-z])(?=[A-Za-z0-9_-]*[0-9])[A-Za-z0-9_-]{24,}(?![A-Za-z0-9_+=-])/g, M]] : []),
   ];

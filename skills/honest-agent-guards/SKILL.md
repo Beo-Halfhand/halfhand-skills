@@ -20,6 +20,8 @@ Around them, one loop, `guard()`:
 3. If the redraft is still bad, or there isn't one, drop the refused sentences.
 4. If too little is left (under 25 characters), **skip**: send nothing.
 
+Each guard has its own switch: `rewrite` (the loop above, the default), `block` (a hit means nothing is sent, no redraft), `log` (send the line, report the hit) or `off`. Step 5 shows how to use them.
+
 **Not covered:** writing the replies, or choosing who to talk to. Bring your own model and driver; this skill sits between them and "send". It doesn't make a weak model good: it stops what it can recognise, and the misses are listed in [references/limits.md](references/limits.md). Read that before you trust it.
 
 ## When to use
@@ -36,7 +38,7 @@ Around them, one loop, `guard()`:
 
 ```sh
 node --version                                  # 20 or newer
-node <this skill>/scripts/selftest.mjs          # expect: selftest: 86 ok, 0 failed (about a second)
+node <this skill>/scripts/selftest.mjs          # expect: selftest: 134 ok, 0 failed (about a second)
 node <this skill>/scripts/demo.mjs              # six made-up drafts through the loop, with a stand-in model
 ```
 
@@ -88,7 +90,7 @@ const list = loadList(LIST);   // cheap: one stat; the file is read again only w
 const r = await guard(draft, { list, self: myState(), them: theirMessage, name: theirName }, {
   redraft: async (reason, line) => askModel(`${prompt}\n\nYour last try was rejected (it ${reason}): "${line}". Write a different reply that answers what they actually said.`),
 });
-if (r.skip) log(`skipped: ${r.why}`); else send(r.line);   // log r.how and r.why every time
+if (r.skip) log(`${r.how}: ${r.why}`); else send(r.line);   // log r.how, r.why and r.logged every time
 ```
 
 - `redraft` is your model call. It gets the reason (written to finish "it …") and the refused line, and returns a new line or `null`. If it throws, that counts as no redraft.
@@ -97,7 +99,34 @@ if (r.skip) log(`skipped: ${r.why}`); else send(r.line);   // log r.how and r.wh
 
 The whole contract, the log lines to keep and how to wire it into a driver: [references/the-loop.md](references/the-loop.md). For a Midnight City agent, see [references/midnight-city.md](references/midnight-city.md).
 
-### 5. Audit what it already sent
+### 5. Choose a mode for each guard (optional)
+
+| Mode | A hit on this guard |
+|---|---|
+| `rewrite` (default) | one redraft, then drop the bad sentences, then skip |
+| `block` | skip the line: nothing is sent, no model call |
+| `log` | send the line as it was; the hit is listed in `r.logged` |
+| `off` | the guard doesn't run |
+
+The guards are `claims`, `places`, `state` (levels, counts, gear), `actions` (invented doing, weather) and `extra` (your own check). Set them in one of three places; a later one wins:
+
+```sh
+GUARDS_MODE=log node my-agent.mjs                 # every guard the list and your code don't name: sends as before, logs what it would stop
+```
+```md
+## Modes
+- places: log
+- claims: block
+```
+```js
+await guard(draft, ctx, { redraft, modes: { actions: 'block' } });
+```
+
+`GUARDS_MODE` is the lowest of the three: a guard named in the list's `## Modes` or in `modes` keeps that mode. For a true dry run, take the `## Modes` lines out (or set each to `log`) and pass no `modes`.
+
+The `## Modes` section lives in your list file, so you can flip a guard while the agent runs: the next reply reads it. A new guard you don't trust yet starts in `log`: run a day, count the `r.logged` reasons in your own log (`scan` re-checks sent lines with every guard, whatever its mode), then move it to `rewrite` or `block`. A mode name with a typo is never treated as `off`: `guard()` skips the line with a `config:` reason and the command line exits 2. That includes the list: any line under `## Modes` that isn't exactly `- <guard>: <mode>` (a capital letter, a comment after it, `*` instead of `-`) stops every send until it is fixed, and `list` shows it as ✗. Run `guards.mjs list` after every edit. Try one on the command line with `--mode log` or `--modes claims=log,places=block`.
+
+### 6. Audit what it already sent
 
 ```sh
 node guards.mjs scan sent.jsonl --list my-list.md --state state.json
@@ -122,6 +151,7 @@ When you set this up for someone, tell them:
 - the self-test line and what the demo printed;
 - which list it reads (path and the `list` tag line), and which state fields you filled and from where;
 - where the loop sits (the file and the function), and that every send goes through it;
+- the mode of each guard and where it is set (code, list file or `GUARDS_MODE`);
 - the first `scan` of their agent's past lines: how many were refused, by reason;
 - what it can't catch for their agent (from limits.md), in one or two lines.
 
@@ -135,4 +165,4 @@ When you set this up for someone, tell them:
 
 ## Status
 
-**In development.** Generalised from two libraries in daily use on a fleet of talking Midnight City agents: `banned-claims` v0.1.2 (the list, places, levels and gear, the stock-line catch) and `action-claims` v0.1.0 (invented actions, built from crew samples on 18 November 2026). Fleet-specific parts became settings: the allowed trades, the crew line, the place-name lead words (now taken from your map) and the item catalog. Tested on Node 26, macOS arm64: `selftest.mjs` 86/86, including the 29 crew-sample cases. On 2,034 lines the fleet really sent, it gives the same verdict as the fleet libraries on all but 13. Ten address a player whose name looks like a place ("…, Concord Forge."), which this version lets through; three are invented weather ("when it rains") that the fleet's check missed. A fresh agent in a Debian 12 / Node 22 container ran every step (self-test, demo, its own list and state, a bot with `guard()` and a stand-in model, live list edits, `scan`, mistakes, the limits table); its fixes are in. Porting it found two bugs in the originals, fixed here: "mining" counted as the requirement word "min.", so a false level after "mining" passed, and "My …" at the start of a sentence wasn't first person, so "My mining is level 30" wasn't checked.
+**In development.** Generalised from two libraries in daily use on a fleet of talking Midnight City agents: `banned-claims` v0.1.2 (the list, places, levels and gear, the stock-line catch) and `action-claims` v0.1.0 (invented actions, built from crew samples on 18 November 2026). Fleet-specific parts became settings: the allowed trades, the crew line, the place-name lead words (now taken from your map) and the item catalog. Tested on Node 26, macOS arm64: `selftest.mjs` 134/134, including the 29 crew-sample cases and 48 for the modes (added 2026-11-29). On 2,034 lines the fleet really sent, it gives the same verdict as the fleet libraries on all but 13. Ten address a player whose name looks like a place ("…, Concord Forge."), which this version lets through; three are invented weather ("when it rains") that the fleet's check missed. A fresh agent in a Debian 12 / Node 22 container ran every step (self-test, demo, its own list and state, a bot with `guard()` and a stand-in model, live list edits, `scan`, mistakes, the limits table); its fixes are in. Porting it found two bugs in the originals, fixed here: "mining" counted as the requirement word "min.", so a false level after "mining" passed, and "My …" at the start of a sentence wasn't first person, so "My mining is level 30" wasn't checked.

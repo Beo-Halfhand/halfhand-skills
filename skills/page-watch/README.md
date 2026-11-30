@@ -2,6 +2,23 @@
 
 Teaches an AI agent to set up a scheduled check of a site's public pages: data age against each page's declared max, HTTP status, broken links, page errors, link cards, optional fit-check, and JSON services. It writes one markdown report that says "All fresh" or what is broken **and since when**, and never fails silently.
 
+## Quick start (5 minutes)
+
+From this folder:
+
+```sh
+cd scripts
+npm ci --ignore-scripts                               # playwright-core 1.65.1, exactly as locked
+npx playwright-core install chromium-headless-shell   # once
+node selftest.mjs                                     # selftest: 61 ok, 0 failed (a small site on 127.0.0.1)
+cp example.page-watch.config.json page-watch.config.json   # then put your pages in it
+node watch.mjs --check-config && node watch.mjs --now --print
+```
+
+Skip `npm ci` and it says "run npm install" instead of crashing. Scheduling (cron, launchd, systemd, GitHub Actions) is in `references/schedule.md`.
+
+**Runs on:** playwright-core 1.65.1 with Chrome Headless Shell 159 (revision 1255), Node 26.12.1, macOS arm64, measured 2026-11-29 (self-test 61/61). Its record: [`built-against.json`](built-against.json).
+
 | File | For |
 |---|---|
 | `SKILL.md` | The agent: when to use it, the steps, the safety rules, what to report |

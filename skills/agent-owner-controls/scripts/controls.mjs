@@ -68,7 +68,7 @@ async function main() {
       const dir = needDir(args[0]);
       const p = readPause(dir), r = readJson(releasedFile(dir)), L = createLimits(dir).status();
       console.log(`pause:    ${!p ? 'none' : p.expired ? `expired at ${when(p.until)} (by ${p.by}); not paused` : `PAUSED by ${p.by} until ${p.until ? when(p.until) : 'removed (no end time)'}${p.stale ? ', STALE' : ''}`}`);
-      console.log(`released: ${!r ? 'no' : r.for === p?.at ? `yes, for this pause (work ${r.stoppedWork ? 'stopped' : 'not running'}, control ${r.released === false ? 'NOT handed over' : 'handed over'})` : 'an old RELEASED, not for the current pause'}`);
+      console.log(`released: ${!r ? 'no' : r.for === p?.at ? `yes, for this pause (work ${r.stoppedWork ? 'stopped' : 'not running'}, control ${r.released === true ? 'handed over' : 'NOT handed over'})` : 'an old RELEASED, not for the current pause'}`);
       console.log(`limits:   ${L.policyOk ? `mode ${L.mode}, ${L.stop ? 'STOP on' : 'no STOP'}${L.frozen ? `, FROZEN (${L.frozen})` : ''}, spent today ${L.spentToday}${L.caps.perDay !== undefined ? `/${L.caps.perDay}` : ''}, this week ${L.spentWeek}${L.caps.perWeek !== undefined ? `/${L.caps.perWeek}` : ''} (${L.tz})` : `REFUSING EVERYTHING: ${L.problems.join('; ')}`}`);
       const tz = L.tz || 'UTC', dayOf = (t) => { try { return new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(t)); } catch { return ''; } };
       const today = dayOf(Date.now());

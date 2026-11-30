@@ -56,12 +56,13 @@ const cfg = (agents, extra = {}) => parseConfig({ agents, ...extra }, path.join(
 // ── masking ──
 {
   const home = os.platform() === 'win32' ? ['C:', 'Users', 'someone'].join('\\') : ['', 'Users', 'someone'].join('/');   // built at run time so the repo's leak gate stays quiet
+  const WORDS = ['abandon ability able about above absent', 'absorb abstract absurd abuse access accident'].join(' ');   // built at run time, like home above   // leak-check: fake
   const cases = [
-    [['api', 'key'].join('_') + '=' + 'abcd1234efgh5678', 'abcd1234'], ['token: "s3cr3tvalue99"', 's3cr3t'], ['Authorization: Bearer abc.def-ghi_jkl123', 'abc.def'],
+    [['api', 'key'].join('_') + '=' + 'abcd1234efgh5678', 'abcd1234'], [['token', ': "s3cr3tvalue99"'].join(''), 's3cr3t'], ['Authorization: Bearer abc.def-ghi_jkl123', 'abc.def'],
     ['key ' + ['sk', 'ant', 'api03', 'A'.repeat(24)].join('-'), 'AAAAAAAAAAAAAAAA'], ['ghp_' + 'a'.repeat(36), 'ghp_aaaa'],
     [['eyJhbGciOiJIUzI1NiJ9', 'eyJzdWIiOiIxMjM0NTY3ODkwIn0', 'c2lnbmF0dXJlMTIz'].join('.'), 'eyJhbGci'], ['blob ' + 'Q'.repeat(40), 'QQQQQQQQ'],
-    [`file ${home}/agents/log.txt`, 'someone'], ['seed: abandon ability able about above absent absorb abstract absurd abuse access accident', 'abandon ability'],
-    ['words abandon ability able about above absent absorb abstract absurd abuse access accident', 'abandon ability'],
+    [`file ${home}/agents/log.txt`, 'someone'], ['seed: ' + WORDS, 'abandon ability'],
+    ['words ' + WORDS, 'abandon ability'],
   ];
   for (const [inp, leak] of cases) check(`mask hides "${inp.slice(0, 22)}…"`, !mask(inp).includes(leak), mask(inp));
   check('mask keeps agent ids with dashes and plain words', mask('agent user-agent-1234abcd-12ab mined 40 ore') === 'agent user-agent-1234abcd-12ab mined 40 ore');

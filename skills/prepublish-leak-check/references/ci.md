@@ -2,7 +2,7 @@
 
 ## GitHub Actions
 
-Put `leak-check.mjs` in your repo (for example `tools/leak-check.mjs`; it scans itself without matching itself), then:
+Put `leak-check.mjs`, `redact.mjs` (its rule list, shared with safe-logs) and `bip39-english.mjs` (strict mode's word list) side by side in your repo, for example in `tools/`. Neither one matches its own rules. Then:
 
 ```yaml
 name: leak-check
@@ -13,20 +13,25 @@ jobs:
   leaks:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
         with: { fetch-depth: 0 }          # full history, or --history and gitleaks git see one commit
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020   # v4.4.0
         with: { node-version: 22 }
       - name: leak-check (files, history, commit authors)
         run: node tools/leak-check.mjs . --history
       - name: gitleaks
         run: |
-          curl -sSfL https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz | tar -xz gitleaks
+          curl -sSfL -o gitleaks.tar.gz https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          # sha256 from the release's gitleaks_8.30.1_checksums.txt (two halves so the 64-hex rule stays quiet)
+          echo "551f6fc83ea457d62a0d98237cbad105""af8d557003051f41f3e7ca7b3f2470eb  gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf gitleaks.tar.gz gitleaks && rm gitleaks.tar.gz
           ./gitleaks git . --redact --no-banner
           ./gitleaks dir . --redact --no-banner
 ```
 
-Pin the gitleaks version, as above, so a new release can't change your gate without you noticing. This is what the halfhand-skills repo itself runs (its `tools/check.mjs` imports the same rules and adds skill linting).
+A push of a version tag, a push to a `release/…` branch, or a pull request into or from one runs the check in strict mode by itself (it reads `GITHUB_REF_NAME`, `GITHUB_BASE_REF` and `GITHUB_HEAD_REF`). Strict mode needs the full history: keep `fetch-depth: 0` as above, or a shallow checkout stops it with exit 2.
+
+Pin the gitleaks version and its checksum, and the actions by commit, as above, so a new release or a moved tag can't change your gate without you noticing. When you move to a new gitleaks, take the sha256 for `linux_x64.tar.gz` from that release's `checksums.txt`. The halfhand-skills repo runs the same rules in its own CI (its `tools/check.mjs` imports them and adds skill linting); it does not run strict mode.
 
 Your private terms file doesn't belong in CI: CI logs and repo secrets are the wrong place for a list of what you're hiding. Run the private-terms pass locally, before you push.
 

@@ -2,11 +2,40 @@
 
 Teaches an AI agent to check anything for secrets **and** setup details before it leaves the machine: keys and tokens, but also home paths, hostnames, private IPs, scheduler labels, personal emails and real names in commit metadata, in the files and in git history.
 
+## Quick start (5 minutes)
+
+From this folder:
+
+```sh
+node scripts/selftest.mjs                       # selftest: 138 ok, 0 failed (plants fakes in a temporary repo)
+node scripts/leak-check.mjs ~/my-project        # what git would publish; prints file:line: rule, never the secret
+node scripts/leak-check.mjs ~/my-project --history   # also every line ever committed
+node scripts/leak-check.mjs ~/my-project --strict    # release mode: seed phrases in any layout, stricter rules
+gitleaks git ~/my-project --redact --no-banner  # the other half: hundreds of known key formats
+```
+
+Exit 0 is clean, 1 is findings, 2 a usage error. Read every finding: most are harmless, a few are not. On a release branch (`release/…`) or a version tag the check turns strict by itself.
+
+**Runs on:** Node 26.12.1, gitleaks 8.30.1, macOS arm64, measured 2026-11-29 (self-test 138/138). Its record: [`built-against.json`](built-against.json).
+
+## What it guarantees
+
+- **LC-01** `e420a2` It never prints the text that matched: only the file, the line and the rule.
+- **LC-02** `cf11f4` On a release branch, at a version tag, or when CI names one, it runs in strict mode by itself, and nothing turns that off.
+- **LC-03** `b4379d` A history git cannot show (a missing object, an old git, a repository git refuses, a shallow clone in strict mode) stops the run with exit 2; it is never reported clean.
+
+Each line is checked by the self-test (`covers:` comments in `scripts/selftest.mjs`); see the repo's CONTRIBUTING.md for how the ids work.
+
+## Files
+
 | File | For |
 |---|---|
 | `SKILL.md` | The agent: when to use it, the steps, safety rules, what to report |
-| `scripts/leak-check.mjs` | The scanner: 13 rules, forbidden file names, commit identities, your private terms. No dependencies. Prints `file:line: rule`, never the match |
-| `scripts/selftest.mjs` | Plants fakes in a temporary repo and checks each is found (31 checks) |
+| `scripts/leak-check.mjs` | The scanner: 14 rules, forbidden file names, commit identities, your private terms, strict mode for release branches. No dependencies outside this folder. Prints `file:line: rule`, never the match |
+| `scripts/bip39-english.mjs` | The BIP39 English word list, for strict mode's seed-phrase check |
+| `scripts/redact.mjs` | The key and seed shapes: a byte-identical copy of safe-logs' rule list, so both tools find the same things. The repo's CI fails if the copies differ |
+| `built-against.json` | What it was last measured on (tools/freshness.mjs reads it) |
+| `scripts/selftest.mjs` | Plants fakes in a temporary repo and checks each is found (138 checks; 137 when the folder is copied out alone, since the check that its `redact.mjs` matches safe-logs' needs safe-logs beside it) |
 | `references/patterns.md` | Each rule: what it catches, false positives, what it misses |
 | `references/leakterms.md` | Your private terms file: what goes in it and how to check it loads |
 | `references/redact.md` | Printing names not values; masking a process's output |

@@ -30,7 +30,7 @@ Unknown fields are refused at every level (top, `report`, `state`, `fit`, `links
 | `userAgent` | `page-watch/<version>` | sent on every page, link and service request |
 | `fit.enabled` | `false` | run fit-check on every page after the other checks |
 | `fit.widths` | `[390, 1440]` | widths in px |
-| `fit.command` | `["npx", "--yes", "github:Beo-Halfhand/fit-check#v0.1.3"]` | the fit-check command as an array, if you have it installed elsewhere, e.g. `["node", "/path/to/fit-check/bin/fit-check.mjs"]` |
+| `fit.command` | `["npx", "--yes", "github:Beo-Halfhand/fit-check#19e69f791765249e002d45c2b7aa361fb0ec5cfc"]` | the fit-check command as an array, if you have it installed elsewhere, e.g. `["node", "/path/to/fit-check/bin/fit-check.mjs"]` |
 | `links.concurrency` | 6 | link checks at a time, 1 to 32 |
 | `links.skip` | `[]` | regular expressions; matching links aren't checked (e.g. `"^https://x\\.com/"`) |
 

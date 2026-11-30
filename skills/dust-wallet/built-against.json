@@ -1,0 +1,33 @@
+{
+  "_what": "What this skill was last measured on. tools/freshness.mjs compares it with what is current; update it after every measured run.",
+  "skill": "dust-wallet",
+  "version": "0.1.0",
+  "measured": "2026-11-29",
+  "platform": "macOS arm64 (Darwin 27.2)",
+  "runtime": {
+    "node": "26.12.1"
+  },
+  "npm": {
+    "@midnightntwrk/ledger-v9": "1.0.2",
+    "@midnightntwrk/wallet-sdk": "2.0.1",
+    "@polkadot/api": "16.5.6",
+    "rxjs": "7.8.2",
+    "ws": "8.23.1"
+  },
+  "mcp": {},
+  "github": {},
+  "city": null,
+  "other": {},
+  "tests": [
+    {
+      "run": "node dust-wallet.mjs self-test (offline)",
+      "passed": 18,
+      "total": 18
+    }
+  ],
+  "notMeasured": [
+    "the offline self-test loads none of the packages (ws, @polkadot/api, the wallet SDK): it checks the code paths that need no network",
+    "a live sync on Preview or Preprod (needs endpoints and a funded wallet)",
+    "@polkadot/api 17: the wallet SDK 2.0.1 node client asks for ^16.5.4"
+  ]
+}

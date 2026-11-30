@@ -2,6 +2,20 @@
 
 Teaches an AI agent to set up a terminal workspace it can see: one tmux session per job on an always-on machine, each logged to a private folder, plus a masked snapshot of every pane every 60 seconds and an index to read first. Other machines (laptop, phone) attach to the same live tabs with mosh over a private mesh network. Nothing reaches disk without passing the masker, and if the masker can't run, nothing is written.
 
+## Quick start (5 minutes)
+
+From this folder:
+
+```sh
+bash scripts/try.sh            # its own tmux server: two tabs, snapshots updating, a fake id masked; nothing installed
+bash scripts/selftest.sh       # selftest: 56 ok, 0 failed, 0 skipped (private tmux server, temporary folders)
+bash scripts/install.sh --dry-run   # what a real install would add (mw, tmux hooks, the snapper), without doing it
+```
+
+A real install adds a LaunchAgent or a systemd timer and lines in `~/.tmux.conf`; `install.sh --uninstall` takes them out again.
+
+**Runs on:** tmux 3.8, Node 26.12.1, macOS arm64, measured 2026-11-29 (self-test 56/56). Also tested on tmux 3.3a, Node 22, Debian 12 (fresh-agent test). Its record: [`built-against.json`](built-against.json).
+
 | File | For |
 |---|---|
 | `SKILL.md` | The agent: what it is, the steps, the private network, phone access, safety, what to report |

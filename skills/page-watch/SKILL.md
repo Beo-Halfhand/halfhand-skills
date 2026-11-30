@@ -41,12 +41,12 @@ Copy [`scripts/`](scripts/) to its own folder (outside your site's web root), in
 
 ```sh
 cp -R <this skill>/scripts ./page-watch && cd page-watch
-npm install                                          # playwright-core 1.64.1
+npm ci --ignore-scripts                              # playwright-core 1.65.1, exactly as in package-lock.json
 npx playwright-core install chromium-headless-shell  # once; or set PAGE_WATCH_CHROMIUM to a Chromium you have
 node selftest.mjs                                    # expect: selftest: 61 ok, 0 failed
 ```
 
-`node selftest.mjs --offline` runs the 36 checks that need no browser. The full self-test serves a small site on 127.0.0.1 and runs page-watch against it.
+`node selftest.mjs --offline` runs the 36 checks that need no browser. If you skipped the install, the full self-test stops with "playwright-core is not installed" and exit 2 instead of passing. The full self-test serves a small site on 127.0.0.1 and runs page-watch against it.
 
 The browser goes into Playwright's shared cache in your home folder. To keep it inside this folder instead, set `PLAYWRIGHT_BROWSERS_PATH=$PWD/browsers` for the install **and** in the scheduler's environment (step 6). If the version playwright-core expects isn't installed, page-watch falls back to the newest headless shell it finds there and names it in the report's footer ("Browser: a fallback ..."); install the matching one to get rid of that.
 

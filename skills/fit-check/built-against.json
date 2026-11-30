@@ -1,0 +1,35 @@
+{
+  "_what": "What this skill was last measured on. tools/freshness.mjs compares it with what is current; update it after every measured run.",
+  "skill": "fit-check",
+  "version": null,
+  "measured": "2026-11-29",
+  "platform": "macOS arm64 (Darwin 27.2)",
+  "runtime": {
+    "node": "26.12.1"
+  },
+  "npm": {},
+  "mcp": {},
+  "github": {
+    "Beo-Halfhand/fit-check": "v0.1.3",
+    "actions/checkout": "v4.4.0",
+    "actions/setup-node": "v4.4.0",
+    "actions/upload-artifact": "v4.6.2"
+  },
+  "commits": {
+    "Beo-Halfhand/fit-check": "19e69f791765249e002d45c2b7aa361fb0ec5cfc"
+  },
+  "city": null,
+  "other": {
+    "fit-check commit": "19e69f7"
+  },
+  "tests": [
+    {
+      "run": "npx github:Beo-Halfhand/fit-check (v0.1.3 commit) on a local page at its nine widths, 320 to 1920 px: 0 hits, exit 0",
+      "passed": 1,
+      "total": 1
+    }
+  ],
+  "notMeasured": [
+    "fit-check itself runs on playwright-core 1.64.1 (its own pin); npx skips the integrity check for a git dependency, so the commit pin is what protects it"
+  ]
+}
