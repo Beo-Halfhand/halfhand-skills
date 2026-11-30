@@ -72,14 +72,14 @@ const gc = (min, goal, cap) => base({ holders: { max: 10 }, rounds: { min_per_ro
   const r0 = check(d);
   const abouts = r0.find('GF-L04').map(f => f.about);
   ok(abouts.includes('at_least_goal') && abouts.includes('at_most_cap'), '(setup) GF-24 GF-L04 asks fires for both facts, each with its "about"', r0.find('GF-L04'));
-  const r = check({ ...d, accept: [...L17, { rule: 'GF-L04', variant: 'asks', about: 'at_most_cap', why: 'Asking the cap twice is fine.' }] });
+  const r = check({ ...d, accept: [...L17, { rule: 'GF-L04', variant: 'asks', about: 'at_most_cap', severity: 'narrows', why: 'Asking the cap twice is fine.' }] });
   ok(r.code === 1 && r.find('GF-L04').some(f => f.about === 'at_least_goal' && !f.accepted), 'GF-24 accepting GF-L04 about the cap leaves the goal one open', r.find('GF-L04'));
   ok(r.find('GF-L04').some(f => f.about === 'at_most_cap' && f.accepted), 'GF-24 GF-L04 about the cap is marked accepted', r.find('GF-L04'));
   const both = check({ ...d, accept: [...L17, 
-    { rule: 'GF-L04', variant: 'asks', about: 'at_most_cap', why: 'Asking the cap twice is fine.' },
-    { rule: 'GF-L04', variant: 'asks', about: 'at_least_goal', why: 'Asking the goal twice is fine.' }] });
+    { rule: 'GF-L04', variant: 'asks', about: 'at_most_cap', severity: 'narrows', why: 'Asking the cap twice is fine.' },
+    { rule: 'GF-L04', variant: 'asks', about: 'at_least_goal', severity: 'narrows', why: 'Asking the goal twice is fine.' }] });
   ok(both.code === 0, 'GF-24 accepting both by "about" -> exit 0', brief(both));
-  const none = run(file({ ...d, accept: [...L17, { rule: 'GF-L04', variant: 'asks', why: 'x' }] }), []);
+  const none = run(file({ ...d, accept: [...L17, { rule: 'GF-L04', variant: 'asks', severity: 'narrows', why: 'x' }] }), []);
   ok(none.code !== 0 && none.code !== null, 'GF-24 GF-L04 accepted without "about" -> not exit 0', { code: none.code, stderr: none.stderr });
 }
 {
@@ -87,7 +87,7 @@ const gc = (min, goal, cap) => base({ holders: { max: 10 }, rounds: { min_per_ro
   const design = base({ ledger_fields: { riceTotal: 'total' } });
   const e = (target, line) => ({ file: 'r.compact', circuit: 'deposit', loc: { line, column: 1 }, via: 'ledger write', target, sources: ['param:sacks'], protection: 'raw', snippet: '', findings: [] });
   const sh = file({ tool: 'midnight-shield', disclosures: [e('lastSack', 3), e('lastFarmer', 9)] }, 'shield.json');
-  const r = check({ ...design, accept: [...L17, { rule: 'GF-S01', about: 'lastSack', why: 'Demo field.' }] }, ['--shield', sh]);
+  const r = check({ ...design, accept: [...L17, { rule: 'GF-S01', about: 'lastSack', severity: 'leak', why: 'Demo field.' }] }, ['--shield', sh]);
   ok(r.code === 1 && r.find('GF-S01').some(f => !f.accepted && JSON.stringify(f).includes('lastFarmer')), 'GF-24 GF-S01 accepted about lastSack leaves lastFarmer open', r.find('GF-S01'));
 }
 

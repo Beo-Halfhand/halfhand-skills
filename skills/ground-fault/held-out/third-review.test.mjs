@@ -92,7 +92,7 @@ const rm = { operations: ['add', 'remove'], circuits: 'one', remove_rule: { who:
   ok(!r.has('GF-L17'), 'GF-30 a goal alone (no total pinned) -> no GF-L17', brief(r));
 }
 {
-  const r = check({ ...tot(3, 500), accept: [{ rule: 'GF-L17', variant: 'all', why: 'Extremes are rare enough here.' }] });
+  const r = check({ ...tot(3, 500), accept: [{ rule: 'GF-L17', variant: 'all', severity: 'narrows', why: 'Extremes are rare enough here.' }] });
   ok(r.code === 1 && r.find('GF-L17').some(f => f.variant === 'member' && !f.accepted), 'GF-30 accepting GF-L17 all leaves member open', r.find('GF-L17'));
 }
 {

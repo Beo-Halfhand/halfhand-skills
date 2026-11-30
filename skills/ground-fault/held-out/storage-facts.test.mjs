@@ -53,19 +53,20 @@ for (const fact of ['at_least_goal', 'at_most_cap']) {
 const range = o => ({ fact: 'in_range', when: 'once', bounds_set: 'before', asks: 1, ...o });
 {
   const r = check(base({ public: [range()] }));
-  ok(!r.has('GF-L05'), 'GF-05 in_range bounds before, asked once, once -> no GF-L05', brief(r));
+  // GF-38 (a745e9) now reports every in-range answer as GF-L05 kind bound; only that kind may appear here
+  ok(r.find('GF-L05').every(f => f.variant === 'bound'), 'GF-05 in_range bounds before, asked once, once -> no GF-L05 beyond kind bound', r.find('GF-L05'));
 }
 {
   const r = check(base({ public: [range({ bounds_set: 'after' })] }));
-  ok(r.has('GF-L05'), 'GF-05 in_range bounds set after -> GF-L05', brief(r));
+  ok(r.find('GF-L05').some(f => f.variant === 'after'), 'GF-05 in_range bounds set after -> GF-L05 kind after', brief(r));
 }
 {
   const r = check(base({ public: [range({ asks: 3 })] }));
-  ok(r.has('GF-L05'), 'GF-05 in_range asked 3 times -> GF-L05', brief(r));
+  ok(r.find('GF-L05').some(f => f.variant === 'asks'), 'GF-05 in_range asked 3 times -> GF-L05 kind asks', brief(r));
 }
 {
   const r = check(base({ public: [range({ when: 'every_change' })] }));
-  ok(r.has('GF-L05'), 'GF-05 in_range published every change -> GF-L05 ("Range bounds the same way")', brief(r));
+  ok(r.find('GF-L05').some(f => f.variant === 'change'), 'GF-05 in_range published every change -> GF-L05 kind change ("Range bounds the same way")', brief(r));
 }
 
 // ---- GF-06: separate add and remove circuits -> GF-L06

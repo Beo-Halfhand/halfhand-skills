@@ -62,7 +62,7 @@ for (const src of ['witness:sacks', 'param:sacks']) {
   ok(r.has('GF-S01'), 'GF-12 raw write to a field mapped to a fact that is not public -> GF-S01', brief(r));
 }
 {
-  const r = withShield({ ...design, accept: [...L17, { rule: 'GF-S01', about: 'lastSack', why: 'lastSack is a demo field we will drop.' }], /* GF-24: names the field */ }, entry('deposit', 'lastSack', ['param:sacks']));
+  const r = withShield({ ...design, accept: [...L17, { rule: 'GF-S01', about: 'lastSack', severity: 'leak', why: 'lastSack is a demo field we will drop.' }], /* GF-24: names the field */ }, entry('deposit', 'lastSack', ['param:sacks']));
   ok(r.code === 0, 'GF-12 GF-S01 accepted with a reason -> exit 0', brief(r));
 }
 

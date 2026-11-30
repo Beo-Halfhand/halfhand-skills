@@ -62,8 +62,8 @@ export function check(design, extra = []) {
 // The baseline accepts both with a reason so it stays clean; an entry that finds nothing is only a
 // note (GF-N04). Tests about GF-L17 itself build designs without these.
 export const L17 = [
-  { rule: 'GF-L17', variant: 'all', why: 'A total at its very lowest or highest is rare enough for this co-op.' },
-  { rule: 'GF-L17', variant: 'member', why: 'A total at its very lowest or highest is rare enough for this co-op.' },
+  { rule: 'GF-L17', variant: 'all', severity: 'leak', why: 'A total at its very lowest or highest is rare enough for this co-op.' },
+  { rule: 'GF-L17', variant: 'member', severity: 'leak', why: 'A total at its very lowest or highest is rare enough for this co-op.' },
 ];
 export function base(over = {}) {
   return {

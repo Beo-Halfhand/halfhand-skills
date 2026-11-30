@@ -15,13 +15,13 @@ const leaky = () => base({ ids: 'per_contract', operations: ['add', 'remove'], c
   ok(r.json?.exit === r.code, 'GF-10 JSON "exit" matches the process exit code', { json: r.json?.exit, code: r.code });
 }
 {
-  const r = check({ ...leaky(), accept: [...L17, { rule: 'GF-L06', why: 'The co-op wants to see when rice goes in and out.' }] });
+  const r = check({ ...leaky(), accept: [...L17, { rule: 'GF-L06', severity: 'narrows', why: 'The co-op wants to see when rice goes in and out.' }] });
   ok(r.code === 1, 'GF-10 one of two findings accepted -> still exit 1', brief(r));
 }
 {
   const r = check({ ...leaky(), accept: [...L17, 
-    { rule: 'GF-L06', why: 'The co-op wants to see when rice goes in and out.' },
-    { rule: 'GF-L10', variant: 'linked', why: 'Members are happy for their sacks to be linked to one pseudonym.' },
+    { rule: 'GF-L06', severity: 'narrows', why: 'The co-op wants to see when rice goes in and out.' },
+    { rule: 'GF-L10', variant: 'linked', severity: 'narrows', why: 'Members are happy for their sacks to be linked to one pseudonym.' },
   ] });
   ok(r.code === 0, 'GF-10 both findings accepted with reasons -> exit 0', brief(r));
   ok(r.find('GF-L06')[0]?.accepted && r.find('GF-L10')[0]?.accepted, 'GF-10 accepted findings still listed, marked accepted', r.findings);
@@ -31,24 +31,24 @@ const leaky = () => base({ ids: 'per_contract', operations: ['add', 'remove'], c
   const d = base({ amounts: { max: 70000, stored_as: 'counter' } });
   const r0 = check(d);
   const r = check({ ...d, accept: [...L17, 
-    { rule: 'GF-L07', why: 'Buy-ins are meant to be public in this game.' },
-    { rule: 'GF-L08', why: 'The client splits big buy-ins; we accept the rough size showing.' },
+    { rule: 'GF-L07', severity: 'leak', why: 'Buy-ins are meant to be public in this game.' },
+    { rule: 'GF-L08', severity: 'limit', why: 'The client splits big buy-ins; we accept the rough size showing.' },
   ] });
   ok(r0.code === 1 && r.code === 0, 'GF-10 a limit (GF-L08) plus a leak, both accepted -> exit 0 (1 before)', { before: brief(r0), after: brief(r) });
 }
 {
   // a DESIGN accepted
   const d = base({ sees_amounts: 'nobody' });
-  const r = check({ ...d, accept: [...L17, { rule: 'GF-D01', why: 'We will use a masking protocol for the total.' }] });
+  const r = check({ ...d, accept: [...L17, { rule: 'GF-D01', severity: 'design', why: 'We will use a masking protocol for the total.' }] });
   ok(r.code === 0, 'GF-10 a design finding (GF-D01) accepted with a reason -> exit 0', brief(r));
 }
 {
   // accept with an empty reason is not "with a reason"
-  const r = check({ ...leaky(), accept: [...L17, { rule: 'GF-L06', why: '' }, { rule: 'GF-L10', variant: 'linked', why: '   ' }] });
+  const r = check({ ...leaky(), accept: [...L17, { rule: 'GF-L06', severity: 'narrows', why: '' }, { rule: 'GF-L10', variant: 'linked', severity: 'narrows', why: '   ' }] });
   ok(r.code !== 0, 'GF-10 accept entries with empty reasons -> not exit 0', brief(r));
 }
 {
-  const r = check({ ...leaky(), accept: [...L17, { rule: 'GF-L06' }, { rule: 'GF-L10', variant: 'linked' }] });
+  const r = check({ ...leaky(), accept: [...L17, { rule: 'GF-L06', severity: 'narrows' }, { rule: 'GF-L10', variant: 'linked', severity: 'narrows' }] });
   ok(r.code !== 0, 'GF-10 accept entries without "why" -> not exit 0', brief(r));
 }
 {
@@ -62,7 +62,7 @@ const bad = [
   ['unknown top-level key', { ...base(), colour: 'red' }, /colour/],
   ['unknown key inside amounts', base({ amounts: { max: 10, stored_as: 'commitment', currency: 'KES' } }), /currency/],
   ['unknown key inside a public fact', base({ public: [{ fact: 'total', when: 'round_end', delay: 3 }] }), /delay/],
-  ['unknown key inside an accept entry', { ...base(), accept: [...L17, { rule: 'GF-L06', why: 'x', by: 'me' }] }, /by/],
+  ['unknown key inside an accept entry', { ...base(), accept: [...L17, { rule: 'GF-L06', severity: 'narrows', why: 'x', by: 'me' }] }, /by/],
   ['bad stored_as value', base({ amounts: { max: 10, stored_as: 'paper' } }), /paper|stored_as/],
   ['bad ids value', base({ ids: 'nicknames' }), /nicknames|ids/],
   ['bad when value', base({ public: [{ fact: 'total', when: 'hourly' }] }), /hourly|when/],
@@ -94,7 +94,7 @@ for (const [label, design, re] of bad) {
 
 // ---- GF-11: --format spec lists accepted findings and notes, never an open finding
 {
-  const d = { ...leaky(), accept: [...L17, { rule: 'GF-L06', why: 'The co-op wants to see when rice goes in and out.' }] };
+  const d = { ...leaky(), accept: [...L17, { rule: 'GF-L06', severity: 'narrows', why: 'The co-op wants to see when rice goes in and out.' }] };
   const r = run(file(d), ['--format', 'spec']);
   ok(/### Accepted leaks/.test(r.stdout), 'GF-11 spec output has an "### Accepted leaks" heading', r.stdout);
   ok(/GF-L06/.test(r.stdout) && r.stdout.includes('The co-op wants to see when rice goes in and out.'), 'GF-11 spec lists the accepted finding with its reason', r.stdout);
@@ -117,7 +117,7 @@ for (const [label, design, re] of bad) {
 }
 {
   const d = { ...leaky(), accept: [...L17, 
-    { rule: 'GF-L06', why: 'Reason six.' }, { rule: 'GF-L10', variant: 'linked', why: 'Reason ten.' },
+    { rule: 'GF-L06', severity: 'narrows', why: 'Reason six.' }, { rule: 'GF-L10', variant: 'linked', severity: 'narrows', why: 'Reason ten.' },
   ] };
   const r = run(file(d), ['--format', 'spec']);
   ok(r.code === 0 && /GF-L06/.test(r.stdout) && /GF-L10/.test(r.stdout) && /Reason six\./.test(r.stdout) && /Reason ten\./.test(r.stdout),
