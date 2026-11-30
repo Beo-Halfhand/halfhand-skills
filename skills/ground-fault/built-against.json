@@ -18,11 +18,25 @@
     "compact": "the rules cite Compact language 0.28 / compiler 0.36.1 docs: Counter increment and decrement take Uint<16>; ledger operation arguments are public; circuit names are public through the indexer"
   },
   "tests": [
-    { "run": "node scripts/selftest.mjs", "passed": 213, "total": 213 },
-    { "run": "node scripts/mutants.mjs", "passed": 72, "total": 72 }
+    {
+      "run": "node scripts/selftest.mjs",
+      "passed": 213,
+      "total": 213
+    },
+    {
+      "run": "node scripts/mutants.mjs",
+      "passed": 72,
+      "total": 72
+    },
+    {
+      "run": "node held-out/*.test.mjs (7 files)",
+      "passed": 315,
+      "total": 315
+    }
   ],
   "notMeasured": [
     "midnight-shield was not installed or run; --shield is tested with hand-made maps in its documented shape",
-    "no contract was compiled: the Counter and visibility rules come from the official docs, not from a run"
+    "no contract was compiled: the Counter and visibility rules come from the official docs, not from a run",
+    "outside review round 3 (2026-11-29) left 1 High and 2 Medium open: goal/cap rules ignore revealed amounts (GF-19), near-equal goal and cap, --shield witness sources (GF-S02)"
   ]
 }
