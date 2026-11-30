@@ -1,14 +1,19 @@
 name: check
-on: [push, pull_request]
+# Branch pushes and pull requests only. A tag points at a commit that was already checked when its branch was pushed
+# (tools/land.sh lands only a commit whose check passed), so a tag push doesn't run the check again.
+on:
+  push:
+    branches: ['**']
+  pull_request:
 permissions:
   contents: read
 jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0, pinned by commit
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09   # v5.1.0, pinned by commit
         with: { fetch-depth: 0 }
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020   # v4.4.0, pinned by commit
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444   # v5.0.0, pinned by commit
         with: { node-version: 22 }
       - name: skill lint, leak grep and built-against records
         run: node tools/check.mjs
@@ -90,12 +95,13 @@ jobs:
           npm run test:sim
           npm run test:held-out
           npm run sweep:example
-      - name: sealed-count-proof kit, the held-out tests and two mutant sweeps (simulator and circuit checker, no chain, no keys)
+      - name: sealed-count-proof kit, the sweep's timeout test, the held-out tests and two mutant sweeps (simulator and circuit checker, no chain, no keys)
         working-directory: skills/sealed-count-proof/scripts/kit
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
           npm run compile:example
           npm test
+          npm run test:sweep
           npm run test:held-out
           npm run sweep:example
       - name: gitleaks (history and tree)

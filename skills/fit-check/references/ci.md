@@ -42,8 +42,8 @@ jobs:
   fit:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020   # v4.4.0
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09   # v5.1.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444   # v5.0.0
         with: { node-version: 22 }
       - run: npx playwright install --with-deps chromium-headless-shell
       - run: npx --yes github:Beo-Halfhand/fit-check#19e69f791765249e002d45c2b7aa361fb0ec5cfc --quiet --urls-file scripts/fit-urls.txt --out fit-report

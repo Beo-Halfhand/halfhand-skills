@@ -15,16 +15,18 @@
 // A mutant is caught only when the test run ends normally with at least one named test failing. A run killed by a signal, a
 // timeout, a test file that fails to load, or any run in which the kit reports its own failure ("[kit-infra]": a checker
 // that couldn't start, a compile inside a test that failed) fails the sweep instead: none of those says a test noticed.
+// A timeout is never a verdict: a run that times out (ETIMEDOUT) is run once more with a longer limit, and only that second
+// run counts. If it times out too, the mutant counts as broken (the sweep fails), never as caught. The limits are 5 and 15
+// minutes; MUTANT_TIMEOUT_MS and MUTANT_RETRY_TIMEOUT_MS change them (whole milliseconds; the retry defaults to 3 times the first, at least 15 minutes).
 // The test file must read its build from process.env.BUILD (a folder `compact compile` wrote), and should skip anything that compiles
 // on its own when process.env.SWEEP === '1'. The example tests next to this file do both.
 //
 // First runs the tests against the unchanged contract: if that fails, nothing else means anything. Exit 0 = every mutant caught.
 // Works under <this folder>/managed/.sweep-* (where Node finds the runtime this folder installs), which it deletes when done.
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { COMPILER, INFRA } from './sim.mjs';
 
 const USAGE = 'usage: node mutants.mjs <contract.compact> <mutations.json> <test file> [--only <text>]';
 const argv = process.argv.slice(2);
@@ -45,7 +47,17 @@ if (!Array.isArray(M) || M.some((m) => typeof m?.name !== 'string' || typeof m?.
   console.error(`${list}: expected [{ "name", "from", "to" }, ...]`); process.exit(2);
 }
 const work = path.join(path.dirname(fileURLToPath(import.meta.url)), 'managed', `.sweep-${process.pid}`);
-const TIMEOUT = 5 * 60 * 1000;
+const MAX_TIMER = 2 ** 31 - 1;   // a longer setTimeout fires at once
+const limit = (name, dflt) => {
+  const v = process.env[name];
+  if (v === undefined || v === '') return dflt;
+  if (!/^[1-9]\d*$/.test(v) || Number(v) > MAX_TIMER) { console.error(`${name} must be a whole number of milliseconds up to ${MAX_TIMER} (Node's longest timer), not "${v}"`); process.exit(2); }
+  return Number(v);
+};
+const TIMEOUT = limit('MUTANT_TIMEOUT_MS', 5 * 60 * 1000);
+const RETRY_TIMEOUT = limit('MUTANT_RETRY_TIMEOUT_MS', Math.min(MAX_TIMER, Math.max(15 * 60 * 1000, 3 * TIMEOUT)));
+if (RETRY_TIMEOUT <= TIMEOUT) { console.error(`MUTANT_RETRY_TIMEOUT_MS (${RETRY_TIMEOUT}) must be longer than MUTANT_TIMEOUT_MS (${TIMEOUT}): the retry is the longer run`); process.exit(2); }
+const { COMPILER, INFRA } = await import('./sim.mjs');   // after the usage and limit checks, so those exit 2 even without node_modules
 
 function build(text, dir) {
   rmSync(dir, { recursive: true, force: true });
@@ -54,10 +66,52 @@ function build(text, dir) {
   execFileSync('compact', ['compile', `+${COMPILER}`, '--skip-zk', path.join(dir, path.basename(source)), path.join(dir, 'build')], { stdio: 'pipe' });
   return path.join(dir, 'build');
 }
-const runTests = (buildDir) => spawnSync(process.execPath, ['--test', '--test-reporter=tap', testFile], { encoding: 'utf8', timeout: TIMEOUT, maxBuffer: 64 * 1024 * 1024, env: { ...process.env, BUILD: buildDir, SWEEP: '1' } });
+// Each run is its own process group (detached), and the whole group is killed when the run ends or times out: node --test
+// runs the test file in a child process, and killing only the runner would leave that child (and any checker it started)
+// running next to the retry, on the same build. The sweep kills a group still running if it is stopped itself.
+const MAX_OUTPUT = 64 * 1024 * 1024;
+const live = new Set();
+const killGroup = (pid) => { try { process.kill(-pid, 'SIGKILL'); } catch { /* already gone */ } };
+process.on('exit', () => { for (const pid of live) killGroup(pid); });
+// Stopped by a signal: kill the live groups (the exit handler) and remove the work folder, then exit 128 + the signal's number.
+// A hard kill of the sweep (SIGKILL, out of memory) runs no handler, and a test run still going is in its own group, so it
+// keeps running: after one, look for leftover `node --test` processes (pgrep -f 'node --test') and stop them.
+for (const [sig, n] of [['SIGINT', 2], ['SIGTERM', 15], ['SIGHUP', 1]]) process.on(sig, () => { rmSync(work, { recursive: true, force: true }); process.exit(128 + n); });
+const runOnce = (buildDir, timeout) => new Promise((resolve) => {
+  const child = spawn(process.execPath, ['--test', '--test-reporter=tap', testFile], { detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, BUILD: buildDir, SWEEP: '1' } });
+  let stdout = '', stderr = '', size = 0, error = null;
+  if (child.pid) live.add(child.pid);
+  const stop = (code, message) => { error ??= Object.assign(new Error(message), { code }); if (child.pid) killGroup(child.pid); };
+  const timer = setTimeout(() => stop('ETIMEDOUT', `the test run went over ${timeout} ms`), timeout);
+  const take = (which) => (d) => {
+    size += d.length;
+    if (size > MAX_OUTPUT) return stop('ENOBUFS', 'the test run wrote more than 64 MB');
+    if (which === 'out') stdout += d; else stderr += d;
+  };
+  child.stdout.setEncoding('utf8').on('data', take('out'));
+  child.stderr.setEncoding('utf8').on('data', take('err'));
+  child.on('error', (e) => { error ??= e; });
+  child.on('close', (status, signal) => {
+    clearTimeout(timer);
+    if (child.pid) { killGroup(child.pid); live.delete(child.pid); }   // and anything the run left behind
+    resolve({ status, signal: error ? null : signal, stdout, stderr, error });
+  });
+});
+// A timeout is never a verdict: one more run with the longer limit, and that run is the one judged. `retried` lists who needed it.
+const retried = [];
+const runTests = async (buildDir, name) => {
+  const r = await runOnce(buildDir, TIMEOUT);
+  if (r.error?.code !== 'ETIMEDOUT') return r;
+  console.log(`timeout ${name} after ${Math.round(TIMEOUT / 1000)} s: running it once more with ${Math.round(RETRY_TIMEOUT / 1000)} s`);
+  retried.push(name);
+  const again = await runOnce(buildDir, RETRY_TIMEOUT);
+  if (again.error?.code === 'ETIMEDOUT') again.timedOutTwice = true;
+  return again;
+};
 // The named tests that failed. A file that fails to load shows up as one failing "test" named after the file: not counted.
 const failedTests = (r) => [...String(r.stdout ?? '').matchAll(/^not ok \d+ - (.*)$/gm)].map((x) => x[1].trim()).filter((n) => n !== testFile && !n.endsWith(path.basename(testFile)));
 const verdictOf = (r) => {
+  if (r.timedOutTwice) return { broke: `timed out twice (${Math.round(TIMEOUT / 1000)} s, then ${Math.round(RETRY_TIMEOUT / 1000)} s): a timeout is never a verdict, so it is not counted as caught` };
   if (r.error) return { broke: r.error.code ?? r.error.message };
   if (r.signal) return { broke: `the test run was killed (${r.signal})` };
   if (`${r.stdout ?? ''}${r.stderr ?? ''}`.includes(INFRA)) return { broke: 'the kit reported a failure of its own ([kit-infra]) in this run: run the mutant again, alone' };
@@ -68,8 +122,12 @@ const verdictOf = (r) => {
 
 const t0 = Date.now();
 let base;
-try { base = runTests(build(SRC, path.join(work, 'base'))); } catch (e) { console.error(`FAILED: the unchanged contract doesn't compile: ${String(e.stderr ?? e.message).trim().split('\n').slice(-5).join('\n')}`); process.exit(1); }
-if (!verdictOf(base).passed) {
+let baseDir;
+try { baseDir = build(SRC, path.join(work, 'base')); } catch (e) { console.error(`FAILED: the unchanged contract doesn't compile: ${String(e.stderr ?? e.message).trim().split('\n').slice(-5).join('\n')}`); process.exit(1); }
+base = await runTests(baseDir, 'the unchanged contract');
+const baseVerdict = verdictOf(base);
+if (base.timedOutTwice) { console.error(`FAILED: the unchanged contract's test run ${baseVerdict.broke}`); rmSync(work, { recursive: true, force: true }); process.exit(1); }
+if (!baseVerdict.passed) {
   const out = `${base.stdout ?? ''}${base.stderr ?? ''}`;
   for (const l of out.split('\n').filter((l) => /^\s*(✖|not ok)/.test(l))) console.error(l);
   console.error(out.trim().split('\n').slice(-30).join('\n'));
@@ -92,7 +150,7 @@ for (const [i, m] of M.entries()) {
     continue;
   }
   if (m.compileError) { wrongly.push(`${m.name} (marked compileError, but it compiles)`); console.log(`WRONG   ${m.name} (compiles)`); continue; }
-  const v = verdictOf(runTests(dir));
+  const v = verdictOf(await runTests(dir, m.name));
   if (v.broke) { broke.push(`${m.name}: ${v.broke}`); console.log(`BROKE   ${m.name}`); continue; }
   if (v.passed && m.equivalent) { explained.push(`${m.name}: ${m.equivalent}`); console.log(`equiv.  ${m.name}`); }
   else if (v.passed) { alive.push(m.name); console.log(`ALIVE   ${m.name}`); }
@@ -102,6 +160,7 @@ rmSync(work, { recursive: true, force: true });
 const ran = caught.length + alive.length + broke.length + explained.length + wrongly.filter((x) => x.includes('marked compileError')).length;
 console.log(`\n${ran} mutants · ${caught.length} caught · ${explained.length} equivalent · ${alive.length} alive · ${broke.length} broken · ${Math.round((Date.now() - t0) / 1000)} s`);
 for (const x of explained) console.log(`  equivalent: ${x}`);
+for (const x of retried) console.log(`  timed out once, run again with the longer limit: ${x}`);
 for (const x of wrongly) console.log(`  marked wrongly (fix the list): ${x}`);
 for (const x of broke) console.log(`  broken (didn't apply, didn't compile, or the run said nothing): ${x}`);
 for (const x of alive) console.log(`  alive: ${x}`);

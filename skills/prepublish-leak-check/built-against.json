@@ -11,8 +11,8 @@
   "mcp": {},
   "github": {
     "gitleaks/gitleaks": "v8.30.1",
-    "actions/checkout": "v4.4.0",
-    "actions/setup-node": "v4.4.0"
+    "actions/checkout": "v5.1.0",
+    "actions/setup-node": "v5.0.0"
   },
   "city": null,
   "other": {},

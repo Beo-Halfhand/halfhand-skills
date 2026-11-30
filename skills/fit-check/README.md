@@ -13,7 +13,7 @@ npx --yes github:Beo-Halfhand/fit-check#19e69f791765249e002d45c2b7aa361fb0ec5cfc
 
 The commit is the v0.1.3 tag, pinned so a moved tag can't change what runs. Exit 0 is no hits. Read `fit-report/report.md`; each kind of hit has its fix in `references/fixes.md`.
 
-**Runs on:** fit-check v0.1.3 (commit `19e69f7`), Node 26.12.1, macOS arm64, measured 2026-11-29 (a local page at all nine widths: 0 hits, exit 0). Its CI example pins actions v4.4.0; v7 is out. Its record: [`built-against.json`](built-against.json).
+**Runs on:** fit-check v0.1.3 (commit `19e69f7`), Node 26.12.1, macOS arm64, measured 2026-11-29 (a local page at all nine widths: 0 hits, exit 0). Its CI example pins actions/checkout v5.1.0 and actions/setup-node v5.0.0 (v5 runs on GitHub's Node 24 action runtime); v7 is out. Its record: [`built-against.json`](built-against.json).
 
 | File | For |
 |---|---|
