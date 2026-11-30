@@ -1,0 +1,59 @@
+# The settings file (`disclosure-kit/0`)
+
+One JSON object. This is the draft settings format of the privacy building block ground-fault belongs to: the same file will later drive a generator. Unknown keys are refused (exit 2) so a typo can't silently switch a check off.
+
+| Key | Required | Values | Meaning |
+|---|---|---|---|
+| `settings` | yes | `"disclosure-kit/0"` | The format version |
+| `name` | no | text | Shown in the report |
+| `unit` | no | text, e.g. `"cases"` | Shown in the report. Any unit; default `"units"` |
+| `holders.max` | yes | 1 or more | How many holders (members, players, movers) the contract allows |
+| `rounds` | no | `{ "min_per_round": n }` | The contract works in rounds and refuses to publish a round with fewer than `n` actors. Leave it out for one ongoing pool |
+| `operations` | yes | `["add"]` or `["add", "remove"]` | What holders or the organiser can do |
+| `circuits` | with `remove` | `"one"` or `"separate"` | One circuit for both directions (sign inside the proof), or separate `add` and `remove` circuits |
+| `amounts.max` | yes | 1 or more | The largest single amount |
+| `amounts.stored_as` | yes | see below | How each amount reaches the ledger |
+| `ids` | yes | see below | How holders are identified on chain |
+| `public` | yes | list of facts (may be empty) | What becomes public, and when |
+| `sees_amounts` | yes | `"nobody"`, `"organiser"`, `"auditor"` | Who besides the holder sees a single amount |
+| `remove_rule.who` | with `remove` | `"holder_own"`, `"organiser"`, `"anyone"` | Who may remove |
+| `remove_rule.whole` | no | `true` / `false` | Can a remove take back exactly one earlier add? Left out: assumed `true` when holders remove their own adds, `false` otherwise. `true` makes GF-L12 apply whoever removes |
+| `ledger_fields` | no | `{ "fieldName": "total" }` | For `--shield`: which ledger field holds which fact. Use `"other: <why>"` for fields that hold something else (an owner hash) |
+| `accept` | no | `[{ "rule": "GF-L06", "severity": "narrows", "why": "…" }]` | Findings the builder has decided are fine, each with a reason and the severity it covers (`narrows`, `limit`, `leak`, `design`). A finding that becomes more severe than its acceptance re-opens. The levels, lowest first: `narrows` and `limit` (one level: either covers the other), then `leak`, then `design`; an acceptance covers its own level and the ones below it. For GF-L04, L05, L09, L10, L13 and L17 add `"variant"` (the kind shown next to the code); for GF-L04, L13, S01, S02 and D03 also `"about"` (the fact, e.g. `"at_most_cap"`, or the ledger field). An entry for a note is refused (exit 2): notes never fail, so there is nothing to accept |
+| `notes` | no | text | For people; ignored by the checker |
+
+## `amounts.stored_as`
+
+| Value | What it means | Amounts public? |
+|---|---|---|
+| `commitment` | A salted commitment per amount; openings kept off chain or by the party in `sees_amounts` | No |
+| `ciphertext` | Encrypted to a key (for example OpenZeppelin's ElGamal) | No to outsiders; the key holder can read each one |
+| `counter` | Added to or taken from a public `Counter` | Yes: Counter arguments are public |
+| `public_value` | Written to the ledger in the clear (a map, a cell) | Yes |
+| `shielded_coin` | A shielded coin the contract holds and spends later | Yes: the contract keeps the whole coin, value included |
+| `unshielded` | Paid as an unshielded token | Yes, and the payer's address |
+
+## `ids`
+
+| Value | Meaning |
+|---|---|
+| `named` | Each holder has a public name or slot (a published roster, a member address) |
+| `per_contract` | One pseudonym per holder for the life of the contract |
+| `per_round` | A fresh pseudonym each round (for example a hash bound to the round and the contract address) |
+| `per_action` | Nothing links two actions (for example note and nullifier) |
+
+## Facts in `public`
+
+Each fact at most once.
+
+| `fact` | Extra keys | Means |
+|---|---|---|
+| `total` | `when` | The sum of all changes so far |
+| `count` | `when` | How many changes |
+| `at_least_goal` | `when`, `goal_set` (`before`/`after`), `asks` (1+), `value` (optional; required in effect when only 1 or 2 hidden actors can be behind an answer, GF-D03) | Yes/no: total ≥ goal. `goal_set: after` means the goal can be chosen once amounts are in; `asks` is how many times the question is answered; `value` is the goal itself, used to check what one answer says about one actor (GF-L13) |
+| `at_most_cap` | same as above | Yes/no: total ≤ cap. With both a goal and a cap, give both values (GF-D02) |
+| `in_range` | `when`, `bounds_set`, `asks` | Yes/no per holder: their amount is between two bounds. Always reported as a bound on each holder (GF-L05 `bound`) |
+| `everyone_paid` | `when`, `per_slot` (true/false) | Yes/no: every holder paid. `per_slot: true` publishes it per holder |
+| `amount` | `holders` (`"all"` or a number) | That many holders' single amounts are made public on purpose |
+
+`when` is `every_change`, `round_end` (needs `rounds`) or `once` (at the close).

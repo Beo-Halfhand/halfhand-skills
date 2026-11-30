@@ -6,6 +6,10 @@ What changed in each release of the `halfhand` plugin and its skills. Versions f
 
 Supply chain and small fixes from the 2026-11-20 outside review and the 2026-11-28 stack audit. No skill's behaviour changes except where it says so.
 
+### Added
+
+- **ground-fault** (in development): a leak checker for Midnight contract designs that keep amounts hidden and publish chosen facts. Reads a settings file (`disclosure-kit/0`) or a midnight-examples SPEC card and says what anyone reading the chain can work out, alone and in combination, with the setting that fixes each finding. The sum facts are solved exactly on a small worst-case model; goals, caps, ranges and "everyone paid" by rule. Prints the "Accepted leaks" section of a SPEC card, and compares a design with midnight-shield's disclosure map when given one. Self-test with a planted leak for every rule, a mutant sweep, and held-out tests written from the README by a separate reviewer. CI runs the self-test and the held-out tests.
+
 ### Changed
 
 - **prepublish-leak-check**: the key shapes, the seed-phrase shape and the private-key header now come from safe-logs' rule list (`scripts/redact.mjs`, a byte-identical copy; CI fails if the two differ). It now finds 12 to 24 word seed phrases, `0x` 64-hex keys, JSON web tokens, `sk_live_`-style keys, `npm_` tokens and GitLab and Hugging Face tokens, and secret assignments in any case (`password = "…"`, `walletSeed:`), skipping env-variable names and, for names in lower or mixed case, unquoted values with no digit. Everyday words no recovery phrase can hold (checked against the BIP39 English list) are cut out of a word run before it is judged, so prose is not called a seed and a phrase inside prose is still found. 14 rules.

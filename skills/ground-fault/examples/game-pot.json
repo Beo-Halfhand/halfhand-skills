@@ -1,0 +1,15 @@
+{
+  "settings": "disclosure-kit/0",
+  "name": "Game pot",
+  "unit": "chips",
+  "holders": { "max": 6 },
+  "rounds": { "min_per_round": 2 },
+  "operations": ["add", "remove"],
+  "circuits": "one",
+  "amounts": { "max": 100000, "stored_as": "counter" },
+  "ids": "per_round",
+  "public": [ { "fact": "total", "when": "round_end" } ],
+  "sees_amounts": "nobody",
+  "remove_rule": { "who": "organiser" },
+  "notes": "Players buy in and the winner takes the pot. Kept on a public Counter, every buy-in is public, and the biggest one doesn't fit in one step."
+}

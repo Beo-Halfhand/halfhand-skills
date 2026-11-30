@@ -1,0 +1,41 @@
+{
+  "_what": "What this skill was last measured on. tools/freshness.mjs compares it with what is current; update it after every measured run.",
+  "skill": "ground-fault",
+  "version": "0.1.0",
+  "measured": "2026-11-29",
+  "platform": "macOS arm64 (Darwin 27.2)",
+  "runtime": {
+    "node": "26.12.1"
+  },
+  "npm": {},
+  "mcp": {},
+  "github": {
+    "midnightntwrk/midnight-examples": "4c4614c (SPEC card format and two real cards, read 2026-11-29)",
+    "efforthye/midnight-shield": "v0.6.1 (disclosure map JSON shape, read from source 2026-11-29; not run)"
+  },
+  "city": null,
+  "other": {
+    "compact": "the rules cite Compact language 0.28 / compiler 0.36.1 docs: Counter increment and decrement take Uint<16>; ledger operation arguments are public; circuit names are public through the indexer"
+  },
+  "tests": [
+    {
+      "run": "node scripts/selftest.mjs",
+      "passed": 284,
+      "total": 284
+    },
+    {
+      "run": "node scripts/mutants.mjs",
+      "passed": 99,
+      "total": 99
+    },
+    {
+      "run": "node held-out/*.test.mjs (9 files)",
+      "passed": 384,
+      "total": 384
+    }
+  ],
+  "notMeasured": [
+    "midnight-shield was not installed or run; --shield is tested with hand-made maps in its documented shape",
+    "no contract was compiled: the Counter and visibility rules come from the official docs, not from a run"
+  ]
+}
