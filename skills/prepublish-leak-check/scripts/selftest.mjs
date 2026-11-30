@@ -13,7 +13,11 @@ const CHECK = path.join(HERE, 'leak-check.mjs');
 const j = (...p) => p.join('');
 const tmp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'leak-check-test-'));
 const git = (...a) => execFileSync('git', ['-C', tmp, ...a], { stdio: 'ignore' });
-const run = (args, env = {}) => { try { return { code: 0, out: execFileSync('node', [CHECK, tmp, ...args], { encoding: 'utf8', env: { ...process.env, ...env } }) }; } catch (e) { return { code: e.status, out: e.stdout }; } };
+// The scanner turns strict by itself on a release branch or version tag, read from git or from these CI variables (and
+// LEAK_STRICT=1). This self-test runs in CI on release branches too, so every scan starts with them cleared; a case that
+// wants one sets it. (On GitHub, GITHUB_REF_NAME=release-… made the deleted-secret case read history.)
+const NO_CI_REF = { GITHUB_REF_NAME: '', GITHUB_BASE_REF: '', GITHUB_HEAD_REF: '', CI_COMMIT_REF_NAME: '', CI_COMMIT_TAG: '', CI_MERGE_REQUEST_TARGET_BRANCH_NAME: '', LEAK_STRICT: '' };
+const run = (args, env = {}) => { try { return { code: 0, out: execFileSync('node', [CHECK, tmp, ...args], { encoding: 'utf8', env: { ...process.env, ...NO_CI_REF, ...env } }) }; } catch (e) { return { code: e.status, out: e.stdout }; } };
 
 const PLANTS = {
   'anthropic.txt': ['api key', j('key = "sk-', 'ant-', 'api03-', 'x'.repeat(24), '"')],
@@ -119,7 +123,7 @@ try {
   // strict mode (release branches), each case in a repo of its own
   const W = ['abandon ability able about above absent', 'absorb abstract absurd abuse access accident'].join(' ').split(' ');   // leak-check: fake
   const cap = (w) => w[0].toUpperCase() + w.slice(1);
-  const ENV0 = { GITHUB_REF_NAME: '', GITHUB_BASE_REF: '', GITHUB_HEAD_REF: '', LEAK_STRICT: '' };
+  const ENV0 = NO_CI_REF;
   const repo = (branch = 'main') => {
     const dir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'leak-strict-test-'));
     const g = (...a) => execFileSync('git', ['-C', dir, ...a], { stdio: 'ignore' });
