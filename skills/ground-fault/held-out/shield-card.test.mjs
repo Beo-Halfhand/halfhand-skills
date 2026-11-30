@@ -1,6 +1,7 @@
 // Held-out tests: --shield comparison and SPEC card reading.
 // covers: GF-12@2f3265
 // covers: GF-13@823a7d
+// covers: GF-24@6dbe32
 //
 // The --shield input follows midnight-shield's `--print disclosures --format json` output:
 // { "tool": "midnight-shield", "disclosures": [ { file, circuit, loc, via, target, sources, protection, snippet, findings } ] }
@@ -41,7 +42,7 @@ for (const protection of ['hash', 'commit']) {
   ok(r.has('GF-S01'), 'GF-12 raw write to a field mapped to a fact that is not public -> GF-S01', brief(r));
 }
 {
-  const r = withShield({ ...design, accept: [{ rule: 'GF-S01', why: 'lastSack is a demo field we will drop.' }] }, entry('deposit', 'lastSack', ['param:sacks']));
+  const r = withShield({ ...design, accept: [{ rule: 'GF-S01', about: 'lastSack', why: 'lastSack is a demo field we will drop.' }], /* GF-24: names the field */ }, entry('deposit', 'lastSack', ['param:sacks']));
   ok(r.code === 0, 'GF-12 GF-S01 accepted with a reason -> exit 0', brief(r));
 }
 

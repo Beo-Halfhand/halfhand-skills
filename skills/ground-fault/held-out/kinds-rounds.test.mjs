@@ -35,7 +35,7 @@ for (const stored_as of ['shielded_coin', 'commitment', 'counter']) {
   const d = base({ public: [{ fact: 'at_least_goal', when: 'round_end', goal_set: 'after', asks: 1, value: 900 }], amounts: { max: 500, stored_as: 'commitment' } });
   const r0 = check(d);
   ok(kinds(r0, 'GF-L04').includes('after') && kinds(r0, 'GF-L04').includes('round'), '(setup) GF-16 design opens GF-L04 kinds after and round', r0.findings);
-  const r = check({ ...d, accept: [{ rule: 'GF-L04', variant: 'round', why: 'Which round crossed is fine.' }] });
+  const r = check({ ...d, accept: [{ rule: 'GF-L04', variant: 'round', about: 'at_least_goal', why: 'Which round crossed is fine.' }], /* GF-24: names the fact */ });
   ok(r.code === 1 && r.find('GF-L04').some(f => f.variant === 'after' && !f.accepted), 'GF-16 accepting GF-L04 round leaves GF-L04 after (the leak) open, exit 1', r.findings);
   ok(r.find('GF-L04').some(f => f.variant === 'round' && f.accepted), 'GF-16 GF-L04 round is marked accepted', r.find('GF-L04'));
 }
@@ -62,10 +62,9 @@ for (const stored_as of ['shielded_coin', 'commitment', 'counter']) {
   ok(r.code === 0, 'GF-16 a one-kind rule (GF-L06) is still accepted without "variant"', brief(r));
 }
 {
-  // a note can't be accepted: either the input is refused, or the note is not marked accepted
+  // a note can't be accepted; settings.md now says such an entry is refused (exit 2)
   const r = check({ ...base(), accept: [{ rule: 'GF-N01', why: 'We know about timing.' }] });
-  const n = r.find('GF-N01');
-  ok(r.code === 2 || (n.length > 0 && n.every(f => !f.accepted)), 'GF-16 accepting a note (GF-N01) never marks it accepted', { code: r.code, stderr: r.stderr, n });
+  ok(r.code === 2, 'GF-16 accepting a note (GF-N01) is refused, exit 2', { code: r.code, stderr: r.stderr });
 }
 
 // ---- GF-17: revealed amounts sit in the smallest round
