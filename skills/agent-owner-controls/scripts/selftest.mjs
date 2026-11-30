@@ -398,9 +398,11 @@ try {
     const w = path.join(d, 'w', 'events.jsonl');
     const writer = `import { appendLine } from ${JSON.stringify(new URL('./lib/files.mjs', import.meta.url).href)}; for (let i = 0; i < 300; i++) appendLine(${JSON.stringify(w)}, { at: new Date().toISOString(), by: 'w' + process.argv[1], text: 'x'.repeat(60), i }, { maxBytes: 4096 });`;
     await Promise.all([1, 2, 3, 4].map((n) => new Promise((res) => execFile(process.execPath, ['--input-type=module', '-e', writer, String(n)], { timeout: 20_000 }, res))));
-    const raw = [w, previousPart(w)].map((x) => fs.readFileSync(x, 'utf8')).join('');
+    // the last append of all can be the one that rolls the log, and then there is no current part until the next line
+    // is written: a current part that isn't there is an empty one (the rolled part must be there)
+    const raw = [w, previousPart(w)].map((x) => (x === w && !fs.existsSync(x) ? '' : fs.readFileSync(x, 'utf8'))).join('');
     const torn = raw.split('\n').filter((l) => l.trim()).filter((l) => { try { JSON.parse(l); return false; } catch { return true; } }).length;
-    check('log rolls: four writers at once leave no torn line and no lock file, and stay bounded', torn === 0 && !fs.existsSync(`${w}.roll`) && fs.statSync(w).size < 4096 * 2 && fs.statSync(previousPart(w)).size < 4096 * 2, `torn=${torn}`);
+    check('log rolls: four writers at once leave no torn line and no lock file, and stay bounded', torn === 0 && raw.length > 0 && !fs.existsSync(`${w}.roll`) && (!fs.existsSync(w) || fs.statSync(w).size < 4096 * 2) && fs.statSync(previousPart(w)).size < 4096 * 2, `torn=${torn}`);
   }
 } finally {
   for (const d of TEMPS) fs.rmSync(d, { recursive: true, force: true });

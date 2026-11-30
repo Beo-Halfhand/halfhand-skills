@@ -1,6 +1,9 @@
 ---
 name: ground-fault
 description: Check a Midnight (Compact) contract design for privacy leaks before building it. Reads a settings file or a midnight-examples SPEC card and says in plain words what anyone reading the chain can work out, alone and in combination - each change from a total published after every change, one person's amount from a round with too few actors, the last amount from a total plus the rest, the total from a goal asked twice, add or remove from circuit names, amounts from Counter arguments, the 16-bit Counter step limit - with the setting that fixes each. Prints the Accepted leaks section of a SPEC card, and can compare the design with midnight-shield's disclosure map. Any quantity, any unit (money, stock, votes, chips). Use when designing or reviewing a contract that keeps amounts private and publishes totals, counts, goals, caps, ranges or "everyone paid". Offline, no keys, no chain.
+metadata:
+  status: in development
+  status-note: "waits on fixes for three known limits where a leaky design still passes"
 ---
 
 # ground-fault

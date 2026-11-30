@@ -70,6 +70,44 @@ Run **main's** copy, as above, never the one in your checkout: a branch could ch
 
 It looks the CI result up by the commit's sha and needs both: every latest `check` run that GitHub Actions made for that sha passed (GitHub's `filter=latest`, the first 100) (another app's run or a queued re-run can't stand in), and the latest run of `.github/workflows/check.yml` for that sha passed. Then it runs main's own `tools/commit-guard.mjs` over every commit it would land. It refuses anything that isn't a plain branch name, isn't pushed as it is locally, isn't a fast-forward, isn't green, or that main's guard refuses; it never force-pushes, and it reads `main` back afterwards. It needs `gh` (signed in) and `node`. The first landing of the guard itself can't be checked by a guard main doesn't have yet: `LAND_FIRST_GUARD=<that exact sha> tools/land.sh <branch>` lands it once. On GitHub, branch protection on `main` should require the `check` job and refuse direct and force pushes (set once, in the repository's settings; not set on 2026-11-29).
 
+## Skill status
+
+A skill's status is kept in its own `SKILL.md`, in the frontmatter, under `metadata`:
+
+```yaml
+metadata:
+  status: released
+  status-date: "2026-11-30"
+```
+
+`status` is `in development`, `tested` or `released`. `status-date` is the day a fresh agent, given only the skill's folder, last did the skill's task and found nothing wrong. `tested` and `released` need that date, and need the run written in the skill's `built-against.json`:
+
+```json
+"freshAgentRun": { "date": "2026-11-30", "result": "clean", "where": "Debian 12, Node 22", "task": "what the agent was asked to do" }
+```
+
+All four fields must be there. A date that is not a real day, or lies in the future, is refused.
+
+`in development` takes no date. It needs a `status-note`, one line a visitor can read that says what the skill waits on. A `tested` or `released` may carry a note too, after its date.
+
+The check reads one shape and no other: `metadata:` on a line of its own, and under it lines of two spaces, a key and a value in double quotes (`status` alone may be plain words). Single quotes, a tab, a bare date or a key given twice are refused, so a status the check can't read is never guessed at. A note is plain words, 160 characters at most, with no `|` and no brackets. To link some of its words, put the link in the README cell: a link there counts as its words.
+
+A run is clean when the agent finished the task and met no step it could not get past, no statement or command in the docs that was wrong, and nothing it needed that the docs didn't give. Notes on wording don't count against it. A run that was not clean goes in the record too, with `"result": "not clean"` and what it found. `freshAgentRun` is the run the status rests on (for a skill in development, the latest run). A run made after it that did not change the status goes in a list next to it, `laterRuns`, in the same form: all four fields, and the check refuses an entry without them. When a later run was not clean, a `tested` or `released` has to say so in its note, also when a clean run followed. An entry dated before the status day is not a later run and is not counted.
+
+What the check can't see, and whoever lands the commit has to, the same as the review line above:
+
+- The record is written by hand. Nothing proves a run happened or went as the record says.
+- A status is not tied to the folder as it is today. A skill that changed after its run keeps its date until someone changes it.
+- What a note says. A later run that was not clean needs a note; the check does not read whether the note mentions it.
+- For a skill in development, the run on record is not read at all.
+- Status written in another form than the two bold ones below (a plain `Status: released`, a heading), in a SKILL.md or a skill's README.
+
+The Status column in the README repeats the SKILL.md (`released (2026-11-30)`, `in development; waits on a run on Preprod`). `node tools/check.mjs` fails when a cell and its SKILL.md disagree, when a skill has no row or two rows, when a row names a skill with no folder or has a cell too many, and when a `tested` or `released` has no clean run on record for that day. A row has to start with `|` at the left edge and end with one, in a table whose header names `Skill` and `Status`, and its first cell is a link to the skill's folder with the folder's name as its text, as in `[fit-check](skills/fit-check/)`; a row anywhere else (indented, in a comment or a code block, in another table) is refused, and so are an HTML link into `skills/` and a README with no such table. Change the SKILL.md first, then the cell.
+
+The text of every SKILL.md has to state the status as well, where a person reads it: a line that starts `**Status:**` followed by the word, or a `## Status` section whose first line starts `**In development.**`, `**Tested.**` or `**Released.**`. A skill's README may carry such a line too. The check refuses a SKILL.md with none, and holds every such line (a quoted one, after `>`, included) to the word in the frontmatter, or to "see the table".
+
+The same check holds every frontmatter line to `key: value` on one line, each key once, and each value to a plain string as YAML readers take it (checked against PyYAML and Ruby's Psych): no tab or control character anywhere in the line, no colon followed by a space or at the end, no space followed by `#`, no quote or YAML sign at the start (``- [ ] { } | * & ! % @ ` # , ?``), and not a bare word, number or date YAML reads as something else (`true`, `2026`, `0x1F`, `2026-11-30`). A strict skill loader refuses the whole file for some of those and reads another value for the rest.
+
 ## Release reports
 
 A release report starts with a `PREDICT:` line written before CI and the reviews run (for example `PREDICT: CI green in about 20 minutes; outside review 0 High, at most 2 Medium`) and ends with `RESULT:` saying, for each part, met or missed and what really happened.

@@ -1,6 +1,9 @@
 ---
 name: fleet-experiment-kit
 description: Run AI agents against each other and judge them on outcomes, not impressions. A register where every change gets a row and a bar written before any data; head-to-head setups (treatment vs control at the same time, paired windows with a coin flip, shadow runs); one shared outcome log where only what the world confirmed (a receipt, the sampler's history, a second read) is scored and what an agent claims is shown but never counted; a daily review that reads raw lines and writes OK, LOOKS WRONG, READY TO DECIDE or STOP per row, and pushes repeats to the top; and a gate runner that makes every bar, guard and checker prove it says no to known-bad cases and to mutants before you trust it. Zero dependencies, Node 20+. Reads fleet-dashboard history for free measurement. Use for "is this change to my agent working", "A/B test my agents", "compare two prompts or schedulers on real results", "experiment register", "shadow mode", "my dashboard says it worked, is that true", or "does this check ever reject anything".
+metadata:
+  status: in development
+  status-note: "waits on fixes from a 30 November fresh-agent run, first the self-test count without fleet-dashboard and a schedule of its own"
 ---
 
 # fleet-experiment-kit
@@ -164,4 +167,4 @@ When you set this up for someone, tell them:
 
 ## Status
 
-**In development.** Rewritten from the experiment practice of a private agent fleet run daily for about a month: a register, a collector, a daily raw-output review and guards, with every name, number and result replaced by an invented crew. Tested on Node 26, macOS arm64: `selftest.mjs` 130/130 (stats, the outcome log, register rules, the reward guard and confirm-before-log, the coin flip, the collector on hand-made history **and on fleet-dashboard's own demo history**, all four bar types, the review on the demo including STOP, REPEAT and masking, the gate runner failing broken gates, every command). Not yet tried by a fresh agent with only this folder. Not yet run against a live fleet in this form.
+**In development.** Rewritten from the experiment practice of a private agent fleet run daily for about a month: a register, a collector, a daily raw-output review and guards, with every name, number and result replaced by an invented crew. Tested on Node 26, macOS arm64: `selftest.mjs` 130/130 (stats, the outcome log, register rules, the reward guard and confirm-before-log, the coin flip, the collector on hand-made history **and on fleet-dashboard's own demo history**, all four bar types, the review on the demo including STOP, REPEAT and masking, the gate runner failing broken gates, every command). A fresh agent ran it from this folder alone on 30 November 2026 (Debian 12, Node 22) and finished the task; what that run found, and what the skill waits on, is in `built-against.json` and the repo README's Status column. Not yet run against a live fleet in this form.

@@ -88,9 +88,11 @@ export function recordProblems(rec, { name, dir, today = new Date() } = {}) {
 }
 // Pins written as text in a skill's markdown and scripts: npm's exact form (name@=1.2.3, a pre-release too), an action
 // or repo pinned by commit with its tag in a comment (owner/repo@<40 hex> # v1.2.3), and an npx-from-git commit
-// (github:owner/repo#<40 hex>, or the same commit as a tarball, https://github.com/owner/repo/archive/<40 hex>.tar.gz).
+// (github:owner/repo#<40 hex>, or the same commit as an archive, https://github.com/owner/repo/archive/<40 hex>.tar.gz, .tgz or .zip).
 // Returns [[file, 'npm' | 'github' | 'commit' | 'untagged', name, version or sha]].
-// Not read: a bare name@1.2.3 (lockfiles and prose use that form for other things).
+// Not read: a bare name@1.2.3 (lockfiles and prose use that form for other things), and other ways to fetch a repo
+// (codeload.github.com, /tarball/, an archive of a branch, a tag or a short commit id): a skill that uses one is not held
+// to its record.
 export function textPins(dir) {
   const out = [];
   const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) {

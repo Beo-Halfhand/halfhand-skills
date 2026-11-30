@@ -5,7 +5,7 @@ Teaches an AI agent to keep secrets out of what programs print and what gets sav
 - **As a pipe** around any program: `… | node mask-pipe.mjs`.
 - **As masked daily log files:** `--log`.
 
-All three use one rule list. It fails closed and has no dependencies. There's also a tool to count a leaked key's copies without printing it, and the after-a-leak checklist: rotate first.
+All three use one rule list. The pipe and the log files fail closed. The import does not yet: when the extra-terms file named in `SAFE_LOGS_EXTRA` is missing or unreadable, it warns, keeps only the default rules, and also drops the values named in `SAFE_LOGS_SECRET_VARS` (found on 2026-11-30, not fixed yet). No dependencies. There's also a tool to count a leaked key's copies without printing it, and the after-a-leak checklist: rotate first.
 
 ```sh
 some-program 2>&1 | node scripts/mask-pipe.mjs                 # masked output

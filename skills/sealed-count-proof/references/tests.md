@@ -10,7 +10,7 @@ A count proof is only as good as the cheats it has been shown to refuse. hall-ca
 | 2. A cheat's client | the compiled JavaScript with every assert made a no-op (`cheatBuild`), so it builds whatever it's asked | the **circuit checker** over the real circuit's ZKIR | The circuit itself enforces the rule, whatever the client's code does |
 | 3. A house running its own circuit | a changed `.compact` source, really compiled (`compileChanged`), builds with its own rules | the checker over the **real** circuit's ZKIR | A changed circuit's transcript doesn't satisfy the real circuit, which is all the chain's verifier keys know |
 
-The checker is `check` from `@midnightntwrk/zkir-v3` (hall-cage at the pin: `@midnight-ntwrk/zkir-v2`) over `proofDataIntoSerializedPreimage(...)` from compact-runtime: it decides whether what was built (inputs, outputs, public transcript, private values) satisfies the circuit, with no proving keys. hall-cage's tests call it the check the proof server runs before proving. A compile with `--skip-zk` writes the `.zkir` files it needs.
+The checker is `check` from `@midnightntwrk/zkir-v3` (hall-cage at the pin uses zkir-v2 2.2.0, from the older hyphenated scope) over `proofDataIntoSerializedPreimage(...)` from compact-runtime: it decides whether what was built (inputs, outputs, public transcript, private values) satisfies the circuit, with no proving keys. hall-cage's tests call it the check the proof server runs before proving. A compile with `--skip-zk` writes the `.zkir` files it needs.
 
 **Two ways of saying no.** With zkir-v3 3.2.1 the checker doesn't accept a bad transaction in one of two ways, and the kit's `refuses` tells you which:
 

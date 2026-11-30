@@ -1,6 +1,6 @@
 # The list file
 
-One markdown file. The guards read four sections by their headings, `## Claims`, `## Places not on the map` and `## Map`, and ignore everything else, so you can keep notes around them. The file is re-read whenever its modified time changes, so edit it while the agent runs. `node guards.mjs list --list <file>` shows what was read: ✓ on, – off, ✗ a line it couldn't use (exit 1).
+One markdown file. The guards read four sections by their headings, `## Claims`, `## Places not on the map`, `## Map` and `## Modes`, and ignore everything else, so you can keep notes around them. The file is re-read whenever its modified time changes, so edit it while the agent runs. `node guards.mjs list --list <file>` shows what was read: ✓ on, – off, ✗ a line it couldn't use (exit 1).
 
 Which file: `loadList(path)` in code, `--list <path>` on the command line, or `GUARDS_LIST=<path>` for both. A list that is missing, unreadable or holds no claims falls back to the shipped `example-list.md`. The tag then says so, as `example (your list: not found)`. Log the tag when the agent starts so you'd notice.
 

@@ -1,6 +1,9 @@
 ---
 name: fleet-dashboard
 description: Set up one private web page that shows every AI agent someone runs. Each agent gets a card with a status light (green, yellow, red, and why), its job in words with one number for it, what it is doing now, where it is, the last thing it did, and a 6-hour graph of its XP or work by skill. Retired agents drop off the cards into one grey strip. Each agent's Details page adds a map of where it is now, a 24-hour graph, its skills and its recent log with keys masked. Agents can leave questions in an "Asks for you" inbox and get answers back as files. There is a phone layout too. One Node process with zero dependencies, bound to 127.0.0.1, read-only toward agents. Adapters plug agents in. Midnight City is built in, any program that prints JSON or writes a status file also works, and a fake fleet gives a working demo in one command. Use for "a dashboard for my agents", "see all my bots on one page", "is my agent stuck", "monitor my Midnight City agents", "watch my fleet from my phone", or "keep a dashboard running".
+metadata:
+  status: in development
+  status-note: "waits on fixes from a 30 November fresh-agent run, first a wrong error message when an agent's folder is missing"
 ---
 
 # fleet-dashboard

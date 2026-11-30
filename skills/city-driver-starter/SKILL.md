@@ -2,6 +2,9 @@
 name: city-driver-starter
 license: Apache-2.0
 description: Set up a first driver for your own Midnight City agent, a small loop on your machine that reads the City, picks a job, acts, steps aside when you write a PAUSE file, and logs only what the City confirmed. It runs on top of the City's own direct-control skill, with no dependencies. An optional local model (or any AI with an OpenAI style API) writes a journal line from facts and never presses a button. Use for "run my City agent on its own", "my first driver", "keep my agent gathering", "pause my agent", "my agent is idle", or before writing a bigger bot.
+metadata:
+  status: in development
+  status-note: "waits on a run with a real City agent"
 ---
 
 # city-driver-starter

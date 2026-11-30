@@ -1,6 +1,9 @@
 ---
 name: dust-wallet
 description: Set up a self-funded Midnight wallet that pays its own transaction fees in DUST, on the Ledger 9 stack (wallet SDK 2, ledger-v9). Covers making the seed, the funding address, the faucet, the slow first sync from genesis, registering NIGHT for DUST once, waiting for spendable DUST, and what a call costs. Use it when a Midnight script, agent or service must submit its own transactions on preprod or preview, when a transaction fails for lack of DUST, or when "register for DUST" or "fee wallet" comes up. Refuses mainnet.
+metadata:
+  status: in development
+  status-note: "waits on a run on Preprod"
 ---
 
 # dust-wallet
@@ -48,7 +51,7 @@ npm ci --ignore-scripts                 # the exact tree in package-lock.json, n
 node dust-wallet.mjs self-test          # expect: self-test: 18 ok, 0 failed
 ```
 
-Pins (tested together): `@midnightntwrk/wallet-sdk` 2.0.1, `@midnightntwrk/ledger-v9` 1.0.2 (held there with `overrides`; the Midnight.js 5.0.1 patch set of 17 November 2026, which needs ledger-v9 1.0.2 or later), `@polkadot/api` 16.5.6. Don't float them: a wallet SDK 1.x can't read Ledger 9 events at all. `package-lock.json` pins every package under them too; `--ignore-scripts` skips the one optional native build (msgpackr-extract), which falls back to plain JavaScript.
+Pins (tested together): `@midnightntwrk/wallet-sdk` 2.0.1, `@midnightntwrk/ledger-v9` 1.0.2 (held there with `overrides`; both came out with the Midnight.js 5.0.1 patch set of 17 November 2026 and were still the latest of each on 30 November), `@polkadot/api` 16.5.6. Don't float them: a wallet SDK 1.x can't read Ledger 9 events at all. `package-lock.json` pins every package under them too; `--ignore-scripts` skips the one optional native build (msgpackr-extract), which falls back to plain JavaScript.
 
 ### 3. Put the endpoints in a `.env` and ignore it
 
@@ -80,7 +83,7 @@ Paste that address into the network's faucet page and press "Request tokens" (UR
 node --env-file=.env dust-wallet.mjs balance fees
 ```
 
-The first sync starts from genesis. On **Preprod** it is **slow**: measured in November 2026 at 1 h 40 min to 3 h, most of it the DUST events. On **Preview** (a younger chain, reset on 6 November 2026) it took 65 seconds. Progress prints every 30 s. Let it finish; later syncs restore from `state.json` and take seconds to minutes. The script waits for "synced" twice on a fresh wallet, because the first "synced" can fire before the DUST side has caught up. A wallet that reads as unregistered after a too-early "synced" could register a second time.
+The first sync starts from genesis. On **Preprod** it is **slow**: measured in November 2026 at 1 h 40 min to 3 h, most of it the DUST events. On **Preview** (a younger chain, reset on 6 November 2026) it took 65 seconds on 13 November and 6 min 26 s on 30 November: it grows with the chain. Progress prints every 30 s. Let it finish; later syncs restore from `state.json` and take seconds to minutes. The script waits for "synced" twice on a fresh wallet, because the first "synced" can fire before the DUST side has caught up. A wallet that reads as unregistered after a too-early "synced" could register a second time.
 
 Run it in the background or a terminal multiplexer if your agent's commands time out. Don't start a second process on the same wallet: the lock refuses it.
 
@@ -140,4 +143,8 @@ Tell the user:
 - [references/endpoints.md](references/endpoints.md): node, indexer, proof server.
 - [references/hall-cage.md](references/hall-cage.md): the same pattern in a public, working project (pinned commit).
 
-Tested on: `@midnightntwrk/wallet-sdk` 2.0.0, `@midnightntwrk/ledger-v9` 1.0.0, `@polkadot/api` 16.5.6, Node 26 (22 is the floor the packages need; not tested on 22), macOS arm64. Full live run on **Preview** (Ledger 9, 13 November 2026): init → faucet → sync → `dust --send` → DUST READY. On **Preprod**, only the timings above were measured, with the same wallet SDK in another project; this script's own Preprod run is pending. On the 5.0.1 patch set (wallet SDK 2.0.1, ledger-v9 1.0.2, 17 November 2026) only the self-test and an offline `init` + `address` were run; the live Preview run above was on 2.0.0 / 1.0.0. Status: in development.
+Tested on: `@midnightntwrk/wallet-sdk` 2.0.1, `@midnightntwrk/ledger-v9` 1.0.2, `@polkadot/api` 16.5.6, Node 22.23.5 on Debian 12 (30 November 2026): the locked install, the self-test, `init`, `address` and a first sync from genesis on **Preview** with an unfunded wallet (`balance` synced in 6 min 26 s and read tNIGHT 0). Funding, registering NIGHT and spendable DUST were last run on wallet SDK 2.0.0 and ledger-v9 1.0.0 (Preview, 13 November 2026, Node 26, macOS arm64: init → faucet → sync → `dust --send` → DUST READY) and have not been repeated on 2.0.1 / 1.0.2. On **Preprod**, only the timings above were measured, with the same wallet SDK in another project; this script's own Preprod run is pending.
+
+## Status
+
+**In development.** What it waits on is in the Status column of the [halfhand-skills README](https://github.com/Beo-Halfhand/halfhand-skills#skills).

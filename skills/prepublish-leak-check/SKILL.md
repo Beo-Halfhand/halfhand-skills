@@ -1,6 +1,9 @@
 ---
 name: prepublish-leak-check
 description: Check anything for secrets and setup details before it leaves the machine, whether a git push, a repo going public, a post, a pasted log or a screenshot. It finds API keys, private keys, tokens in URLs, seeds, home paths, private hostnames and IPs, scheduler labels, personal emails and real names in commit metadata, in the files and in git history. Use it for "is this safe to push/post", "scan for secrets", "redact this log", before flipping a repo public, or to add a leak gate to CI. Runs a small Node scanner plus gitleaks.
+metadata:
+  status: in development
+  status-note: "waits on fixes from a 30 November fresh-agent run, first a gitleaks install step and the self-test count on Linux"
 ---
 
 # prepublish-leak-check
@@ -113,3 +116,7 @@ Tell the user:
 - anything that needs rotating, said plainly at the top.
 
 Tested on Node 26 and gitleaks 8.30.1, macOS arm64.
+
+## Status
+
+**In development.** What it waits on is in the Status column of the [halfhand-skills README](https://github.com/Beo-Halfhand/halfhand-skills#skills).

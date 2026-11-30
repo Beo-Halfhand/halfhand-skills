@@ -1,4 +1,5 @@
-// check-selftest.mjs: shows that tools/check.mjs rules 5, 7 and 8 fail when they should and pass when they should.
+// check-selftest.mjs: shows that tools/check.mjs rules 1 (a description YAML can read), 5, 7, 8 and 12 (status) fail when
+// they should and pass when they should.
 // Copies this repo's tracked files into a temporary git repo (nothing here is touched, nothing is pushed) and runs the
 // copy's check after each change.  Run from the repo root:  node tools/check-selftest.mjs
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -114,6 +115,151 @@ edit(tagged, (s) => s.replace(`${id}@${hash}`, `${id}@${hash}0`)); expect('rule 
 edit(tagged, (s) => `${s}\n// covers: nothing readable\n`); expect('rule 7: a covers: line naming no guarantee', 'problem', /names no guarantee/); reset();
 edit(tagged, (s) => `${s}\n// Covers: nothing readable\n`); expect('rule 7: a Covers: line (capital C) naming no guarantee', 'problem', /names no guarantee/); reset();
 edit(tagged, (s) => `${s}\n// covers: ${id}@${hash} ${id}@${hash.slice(0, 5)}\n`); expect('rule 7: a malformed tag next to a valid one', 'problem', /six lower-case hex digits/); reset();
+
+// Rule 12: a skill's status (SKILL.md metadata), the README's Status column and the fresh-agent run on record agree.
+// Each case sets the SKILL.md, the cell and the run itself, so it does not depend on what any skill's status is today.
+// A refusal is shown with expectOnly: the check must report exactly that many problems, so the case fails for the
+// reason it names and for no other (a cell left out of step, say).
+const expectOnly = (name, pattern, n = 1) => {
+  const r = check();
+  const count = Number((r.out.match(/check: (\d+) problem\(s\)/) ?? [])[1]);
+  const good = !r.ok && count === n && pattern.test(r.out);
+  console.log(`${good ? 'ok  ' : 'FAIL'} ${name}: expected ${n} problem(s), one matching ${pattern}`);
+  if (!good) { failed++; console.log(r.out.split('\n').slice(0, 6).map((l) => `     ${l}`).join('\n')); }
+};
+const S = git('ls-files', 'skills/*/built-against.json').split('\n').filter(Boolean)[0].split('/')[1];
+const setMeta = (lines, n = S) => edit(`skills/${n}/SKILL.md`, (s) => { if (!/\nmetadata:\n(?:  .*\n)*/.test(s)) throw new Error(`${n}: no metadata block to replace`); return s.replace(/\nmetadata:\n(?:  .*\n)*/, `\n${lines.map((l) => `${l}\n`).join('')}`); });
+const setCell = (cell, n = S) => edit('README.md', (s) => { let hit = 0; const out = s.split('\n').map((l) => { if (!l.startsWith(`| [${n}](skills/${n}/) |`)) return l; hit++; const c = l.split('|'); c[3] = ` ${cell} `; return c.join('|'); }).join('\n'); if (hit !== 1) throw new Error(`${n}: ${hit} README rows`); return out; });
+const setRun = (run, n = S) => edit(`skills/${n}/built-against.json`, (s) => { const r = JSON.parse(s); if (run === null) delete r.freshAgentRun; else r.freshAgentRun = run; return `${JSON.stringify(r, null, 2)}\n`; });
+const DAY = '2026-11-01', CLEAN = { date: DAY, result: 'clean', where: 'a test container', task: 'do the task' };
+// the skill's own README repeats the status in a line of its own; the cases keep it in step unless that line is the case
+const setOwn = (line, n = S) => edit(`skills/${n}/README.md`, (s) => { if (!/^\*\*Status:\*\*.*$/m.test(s)) throw new Error(`${n}: no **Status:** line in its README`); return s.replace(/^\*\*Status:\*\*.*$/m, line); });
+// ... and so does the SKILL.md's own text, in the first line of its "## Status" section
+const setBody = (word, n = S) => edit(`skills/${n}/SKILL.md`, (s) => { const rx = /^\*\*(?:In development|Tested|Released)\.\*\*.*$/m; if (!rx.test(s)) throw new Error(`${n}: no status line in the text of its SKILL.md`); return s.replace(rx, `**${word[0].toUpperCase()}${word.slice(1)}.** See the README.`); });
+const dated = (word, { quoted = false } = {}) => { setMeta(['metadata:', `  status: ${quoted ? `"${word}"` : word}`, `  status-date: "${DAY}"`]); setCell(`${word} (${DAY})`); setRun(CLEAN); setOwn(`**Status:** ${word}. See the table in the repo README.`); setBody(word); };
+const released = () => dated('released');
+const inDev = (note = 'waits on a run') => { setMeta(['metadata:', '  status: in development', `  status-note: "${note}"`]); setCell(`in development; ${note}`); setOwn('**Status:** in development. See the table in the repo README.'); setBody('in development'); };
+const row = (fn) => edit('README.md', (s) => { let hit = 0; const out = s.split('\n').flatMap((l) => { if (!l.startsWith(`| [${S}](skills/${S}/) |`)) return [l]; hit++; return [fn(l)].flat(); }).join('\n'); if (hit !== 1) throw new Error(`${hit} rows for ${S}`); return out; });
+const NO_RUN = /records no clean fresh-agent run on that day/, UNREADABLE = /two spaces, a key, and a value in double quotes/;
+const CELL = (cell, skill) => new RegExp(`the Status cell for ${S} says "${cell.replace(/[()]/g, '\\$&')}" but skills/${S}/SKILL\\.md says "${skill.replace(/[()]/g, '\\$&')}"`);
+
+expect('rule 12: the base', 'clean');
+released(); expect('rule 12: released, with the cell and a clean run on that day', 'clean'); reset();
+dated('tested'); expect('rule 12: tested, with the cell and a clean run on that day', 'clean'); reset();
+dated('released', { quoted: true }); expect('rule 12: the status word in double quotes', 'clean'); reset();
+inDev(); expect('rule 12: in development with a note and the same words in the cell', 'clean'); reset();
+inDev(); setRun({ date: DAY, result: 'not clean', where: 'a test container', task: 'do the task', found: 'a wrong command' }); expect('rule 12: in development with a run on record that was not clean', 'clean'); reset();
+dated('tested'); setMeta(['metadata:', '  status: tested', `  status-date: "${DAY}"`, '  status-note: "a later run found fixes"']); setCell(`tested (${DAY}); a later run found fixes`); expect('rule 12: tested with a note after the date', 'clean'); reset();
+inDev('waits on the known limits'); setCell(`in development; waits on the [known limits](skills/${S}/README.md)`); expect('rule 12: a link in the cell counts as its words', 'clean'); reset();
+
+released(); setCell('in development; waits on a run'); expectOnly('rule 12: SKILL.md says released, the cell says in development', CELL('in development; waits on a run', `released (${DAY})`)); reset();
+inDev(); setCell(`released (${DAY})`); expectOnly('rule 12: the cell says released, the SKILL.md says in development', CELL(`released (${DAY})`, 'in development; waits on a run')); reset();
+released(); setCell('released (2026-11-02)'); expectOnly('rule 12: the cell has another date', CELL('released (2026-11-02)', `released (${DAY})`)); reset();
+inDev(); setCell('in development'); expectOnly('rule 12: the cell leaves out the note', CELL('in development', 'in development; waits on a run')); reset();
+inDev('waits on the known limits'); setCell(`in development; waits on the [known limits](skills/${S}/README.md) and more`); expectOnly('rule 12: the cell says more than the SKILL.md', CELL('in development; waits on the known limits and more', 'in development; waits on the known limits')); reset();
+for (const word of ['released', 'tested']) {
+  dated(word); setRun(null); expectOnly(`rule 12: ${word} with no fresh-agent run on record`, NO_RUN); reset();
+  dated(word); setRun({ ...CLEAN, result: 'not clean' }); expectOnly(`rule 12: ${word} on a run that was not clean`, NO_RUN); reset();
+  dated(word); setRun({ ...CLEAN, date: '2026-10-31' }); expectOnly(`rule 12: ${word} on a clean run from another day`, NO_RUN); reset();
+  dated(word); setMeta(['metadata:', `  status: ${word}`]); expectOnly(`rule 12: ${word} with no status-date`, /needs a status-date/); reset();
+}
+released(); setRun('clean'); expectOnly('rule 12: a run on record that is not an object', NO_RUN); reset();
+released(); setRun({ date: DAY, result: 'clean', task: 'do the task' }); expectOnly('rule 12: a clean run that does not say where it ran', /needs "where" and "task"/); reset();
+released(); setRun({ date: DAY, result: 'clean', where: 'a test container', task: ' ' }); expectOnly('rule 12: a clean run with an empty task', /needs "where" and "task"/); reset();
+released(); setMeta(['metadata:', '  status: released', '  status-date: "2999-01-01"']); setRun({ ...CLEAN, date: '2999-01-01' }); setCell('released (2999-01-01)'); expectOnly('rule 12: a status-date in the future', /is in the future/); reset();
+released(); setMeta(['metadata:', '  status: released', '  status-date: "2026-02-31"']); expectOnly('rule 12: a status-date that is no day of the calendar', /is not a date/); reset();
+released(); setMeta(['metadata:', '  status: released', `  status-date: ${DAY}`]); expectOnly('rule 12: a status-date without quotes (YAML reads a date, not a string)', UNREADABLE); reset();
+released(); setMeta(['metadata:', '  status: shipped', `  status-date: "${DAY}"`]); expectOnly('rule 12: a status word that is not one of the three', /must be one of/); reset();
+released(); setMeta(['metadata:', '  status: Released', `  status-date: "${DAY}"`]); expectOnly('rule 12: a status word with a capital letter', /must be one of/); reset();
+inDev(); setMeta(['metadata:', '  status: in development']); expectOnly('rule 12: in development with no status-note', /needs a status-note/); reset();
+inDev(); setMeta(['metadata:', '  status: in development', `  status-date: "${DAY}"`, '  status-note: "waits on a run"']); expectOnly('rule 12: in development with a date', /takes no status-date/); reset();
+inDev(); setMeta(['metadata:', '  status: in development', '  status-note: "waits on a run | released"']); expectOnly('rule 12: a status-note with a | in it', /status-note must be one short line/); reset();
+inDev(); setMeta(['metadata:', '  status: in development', '  status-note: "waits on the [known limits](README.md)"']); expectOnly('rule 12: a status-note with a link in it (links go in the README cell)', /status-note must be one short line/); reset();
+inDev(); setMeta([]); expectOnly('rule 12: a SKILL.md with no metadata block', /no `metadata:` block/); reset();
+inDev(); setMeta(['metadata: { status: released }']); expectOnly('rule 12: metadata written on one line', /on a line of its own/); reset();
+inDev(); setMeta(['metadata:', '  status: in development', "  status-note: 'waits on a run'"]); expectOnly('rule 12: a value in single quotes', UNREADABLE); reset();
+inDev(); setMeta(['metadata:', '\tstatus: in development', '\tstatus-note: "waits on a run"']); expectOnly('rule 12: metadata indented with a tab', UNREADABLE); reset();
+inDev(); setMeta(['metadata:', '  status: in development', '  status: released', '  status-note: "waits on a run"']); expectOnly('rule 12: the status given twice', /is there twice/); reset();
+inDev(); setMeta(['metadata:', '  status: in development', '  status-note: "waits on a run"', 'metadata:', '  status: released']); expectOnly('rule 12: two metadata blocks', /on a line of its own, once/); reset();
+inDev(); setMeta(['metadata:', '  status: in development', '  status-note: waits on a run']); expectOnly('rule 12: a status-note without quotes', /must be in double quotes/); reset();
+edit('README.md', (s) => s.split('\n').filter((l) => !l.startsWith(`| [${S}](skills/${S}/) |`)).join('\n')); expectOnly('rule 12: a skill with no row in the README', new RegExp(`${S} has no row`)); reset();
+edit('README.md', (s) => s.split('\n').flatMap((l) => (l.startsWith(`| [${S}](skills/${S}/) |`) ? [l, l] : [l])).join('\n')); expectOnly('rule 12: a skill with two rows', /has two rows/); reset();
+edit('README.md', (s) => s.split('\n').flatMap((l) => (l.startsWith(`| [${S}](skills/${S}/) |`) ? [l, '| [no-such-skill](skills/no-such-skill/) | x | released (2026-11-01) | x |'] : [l])).join('\n')); expectOnly('rule 12: a row for a skill with no folder (its link is broken too: rule 3)', /which has no folder under skills/, 2); reset();
+released(); edit('README.md', (s) => s.split('\n').map((l) => (l.startsWith(`| [${S}](skills/${S}/) |`) ? l.replace(`| released (${DAY}) |`, `| in development | released (${DAY}) |`) : l)).join('\n')); expectOnly('rule 12: a row with one cell too many is not read (so the skill has no row either)', /a stray \|/, 2); reset();
+const ROWS = fs.readFileSync(path.join(T, 'README.md'), 'utf8').split('\n').filter((l) => /^\| \[[^\]]+\]\(skills\//.test(l)).length;
+edit('README.md', (s) => s.replace(/^\| Skill \| What it does \| Status \| Tested on \|$/gm, '| Skill | What it does | State | Tested on |')); expectOnly('rule 12: a README whose tables have no Status column (every row is reported, and that there is no skills table)', /no skills table/, ROWS + 1); reset();
+
+// A later run on record that was not clean has to show in the status.
+const LATER = (more) => edit(`skills/${S}/built-against.json`, (s) => `${JSON.stringify({ ...JSON.parse(s), laterRuns: more }, null, 2)}\n`);
+const RUN = (date, result) => ({ date, result, where: 'a test container', task: 'do the task', ...(result === 'clean' ? {} : { found: 'a wrong command' }) });
+for (const word of ['released', 'tested']) { dated(word); LATER([RUN('2026-11-02', 'not clean')]); expectOnly(`rule 12: ${word} with a later run on record that was not clean, and no note`, /a later fresh-agent run on record/); reset(); }
+released(); LATER([RUN('2026-11-02', 'not clean')]); setMeta(['metadata:', '  status: released', `  status-date: "${DAY}"`, '  status-note: "a later run found fixes"']); setCell(`released (${DAY}); a later run found fixes`); expect('rule 12: the same with a note that says so', 'clean'); reset();
+released(); LATER([RUN('2026-11-02', 'clean')]); expect('rule 12: a later run that was clean needs no note', 'clean'); reset();
+released(); LATER([RUN('2026-11-02', 'not clean'), RUN('2026-11-03', 'clean')]); expectOnly('rule 12: a later run that was not clean still needs the note when a clean one followed', /a later fresh-agent run on record/); reset();
+released(); LATER([RUN('2026-10-01', 'not clean')]); expect('rule 12: an entry dated before the status day is not a later run, and needs no note', 'clean'); reset();
+released(); LATER([RUN(DAY, 'not clean')]); expectOnly('rule 12: a second run on the status day itself that was not clean needs the note too', /a later fresh-agent run on record/); reset();
+released(); LATER(RUN('2026-11-02', 'not clean')); expectOnly('rule 12: laterRuns that is not a list', /"laterRuns" in built-against\.json must be a list/); reset();
+released(); LATER([{ result: 'not clean', where: 'a test container', task: 'do the task' }]); expectOnly('rule 12: a later run with no date', /"laterRuns" in built-against\.json must be a list/); reset();
+released(); LATER([{ date: '2026-11-02', where: 'a test container', task: 'do the task' }]); expectOnly('rule 12: a later run with no result', /"laterRuns" in built-against\.json must be a list/); reset();
+released(); LATER([{ date: '2026-11-02', result: 'clean', task: 'do the task' }]); expectOnly('rule 12: a later run that does not say where it ran', /"laterRuns" in built-against\.json must be a list/); reset();
+released(); LATER([{ date: '2026-11-02', result: 'clean', where: 'a test container' }]); expectOnly('rule 12: a later run that does not say what was asked', /"laterRuns" in built-against\.json must be a list/); reset();
+released(); LATER([{ ...RUN('2026-11-31', 'clean') }]); expectOnly('rule 12: a later run on a day that is no day of the calendar', /"laterRuns" in built-against\.json must be a list/); reset();
+
+// The status a skill repeats in its own README or SKILL.md.
+released(); setOwn('**Status:** in development. See the table.'); expectOnly('rule 12: the skill\'s own README still says in development', /README\.md:\d+: says "in development\. See the table\." where the SKILL\.md metadata says "released"/); reset();
+released(); setOwn('**Status:** see the table in the repo README.'); expect('rule 12: a status line that sends the reader to the table', 'clean'); reset();
+released(); edit(`skills/${S}/SKILL.md`, (s) => `${s}\n**In development.** Written last month.\n`); expectOnly('rule 12: a bold "In development." line left in the SKILL.md', /SKILL\.md:\d+: says "in development" where the SKILL\.md metadata says "released"/i); reset();
+inDev(); edit(`skills/${S}/SKILL.md`, (s) => `${s}\n> **In development.** Read the limits first.\n`); expect('rule 12: the same line when the skill is in development', 'clean'); reset();
+released(); edit(`skills/${S}/SKILL.md`, (s) => `${s}\n> **In development.** Read the limits first.\n`); expectOnly('rule 12: a quoted "In development." line (>) left in a released skill\'s SKILL.md', /SKILL\.md:\d+: says "in development" where the SKILL\.md metadata says "released"/i); reset();
+released(); edit(`skills/${S}/README.md`, (s) => `${s}\n**In development.** Written last month.\n`); expectOnly('rule 12: a bold "In development." line left in the skill\'s README', /README\.md:\d+: says "in development" where the SKILL\.md metadata says "released"/i); reset();
+released(); edit(`skills/${S}/SKILL.md`, (s) => `${s}\n**Status:** tested. See the table.\n`); expectOnly('rule 12: a "**Status:**" line in the SKILL.md with another word', /SKILL\.md:\d+: says "tested\. See the table\." where the SKILL\.md metadata says "released"/); reset();
+inDev(); edit(`skills/${S}/SKILL.md`, (s) => { const out = s.split('\n').filter((l) => !/^(?:> ?)?\*\*(?:Status:|In development\.|Tested\.|Released\.)\*\*/i.test(l)).join('\n'); if (out === s) throw new Error('no status line to take out'); return out; }); expectOnly('rule 12: a SKILL.md whose text never states the status', /its text never states the status/); reset();
+released(); setBody('in development'); expectOnly('rule 12: the SKILL.md\'s own Status section still says In development', /SKILL\.md:\d+: says "in development" where the SKILL\.md metadata says "released"/i); reset();
+
+// Rows a reader sees and the check must not miss, and rows the check must not take from where no reader sees them.
+released(); row((l) => [l, ` ${l.replace(`released (${DAY})`, 'in development')}`]); expectOnly('rule 12: a second row, indented one space, saying something else', /does not start with \| at the left edge/); reset();
+released(); row((l) => [l.replace(/^\| /, '')]); expectOnly('rule 12: a row with no | at its start (and so no row that is read)', /does not start with \| at the left edge/, 2); reset();
+released(); edit('README.md', (s) => `${s}\n<!-- | [${S}](skills/${S}/) | x | in development | x | -->\n`); expectOnly('rule 12: a row inside an HTML comment', /inside an HTML comment or a code block/); reset();
+const moveRow = (fn) => { let kept; row((l) => { kept = l; return []; }); edit('README.md', (s) => `${s}\n${fn(kept).join('\n')}\n`); };   // take the row out of its table and put lines at the end of the file
+released(); moveRow((l) => ['<!--', l, '-->', '', l.replace(/^\| /, '').replace(`released (${DAY})`, 'tested (2026-01-01)')]); expectOnly('rule 12: the true row hidden in a comment, a false one shown without its first | (and no row that is read)', /inside an HTML comment or a code block/, 3); reset();
+released(); moveRow((l) => ['```', l, '```']); expectOnly('rule 12: the row inside a code block (and so no row that is read)', /inside an HTML comment or a code block/, 2); reset();
+released(); edit('README.md', (s) => `${s}\n| Name | State |\n|---|---|\n| [${S}](skills/${S}/) | in development |\n`); expectOnly('rule 12: a skills row in a table with other column names', /header has no Skill and Status columns/); reset();
+released(); edit('README.md', (s) => `${s}\n| Name | State |\n|---|---|\n| [${S}](./skills/${S}/) | in development |\n`); expectOnly('rule 12: the same with the link written ./skills/', /header has no Skill and Status columns/); reset();
+released(); edit('README.md', (s) => `${s}\n| [${S}](skills/${S}/) | x | in development | x |\n|---|---|---|---|\n`); expectOnly('rule 12: a skills row as the first row of a table of its own (where a header goes)', /no Skill and Status header row above it/); reset();
+released(); edit('README.md', (s) => `${s}\n| [${S}](skills/${S}/) | x | in development | x |\n`); expectOnly('rule 12: a lone skills row after a blank line', /no Skill and Status header row above it/); reset();
+released(); edit('README.md', (s) => `${s}\n<table><tr><td><a href="skills/${S}/">${S}</a></td><td>in development</td></tr></table>\n`); expectOnly('rule 12: an HTML table that links the skill', /an HTML link into skills\//); reset();
+inDev(); setCell('[in development; waits on a run](not true any more, it is released)'); expectOnly('rule 12: brackets followed by text with spaces are not a link, and the reader sees all of it', /the Status cell for/); reset();
+released(); row((l) => [l.replace(`[${S}](skills/${S}/)`, S)]); expectOnly('rule 12: a row whose first cell is not a link', /first cell is not \[name\]\(skills\/name\/\)/, 2); reset();
+released(); row((l) => [l.replace(`[${S}](skills/${S}/)`, `[another name](skills/${S}/)`)]); expectOnly('rule 12: a row whose link text is not the folder name', /first cell is not \[name\]\(skills\/name\/\)/, 2); reset();
+released(); row((l) => [l.replace(/ \|$/, '')]); expectOnly('rule 12: a row with no closing |', /a stray \|/, 2); reset();
+released(); row((l) => [`${l} and a last cell with no bar after it`]); expectOnly('rule 12: a row with the right number of | and text after the last one', /a stray \|/, 2); reset();
+fs.rmSync(path.join(T, 'README.md')); expect('rule 12: no README at all', 'problem', /README\.md: missing, so no skill's status is shown/); reset();
+inDev(); setMeta(['metadata:', '  status: in development', `  status-note: "${'waits on a very long list of things'.repeat(5)}"`]); expectOnly('rule 12: a status-note over 160 characters', /status-note must be one short line/); reset();
+inDev(); setMeta(['metadata:', '  status: in development', '  status-note: ""']); expectOnly('rule 12: an empty status-note', /status-note must be one short line/); reset();
+
+// Rule 1: a description some YAML readers refuse.
+const setDescription = (d) => edit(`skills/${S}/SKILL.md`, (s) => { if (!/^description: .*$/m.test(s)) throw new Error('no description line'); return s.replace(/^description: .*$/m, `description: ${d}`); });
+setDescription('See https://example.org/a#b for what it checks, at 10:30 or later.'); expect('rule 1: a colon or a # with no space next to it', 'clean'); reset();
+setDescription('Does two things: this and that.'); expectOnly('rule 1: a description with a colon and a space', /not a plain YAML string/); reset();
+setDescription('"Quoted from the start" and then more.'); expectOnly('rule 1: a description that starts with a quote', /not a plain YAML string/); reset();
+for (const sign of ["'", '-', '[', ']', '{', '}', '|', '*', '&', '!', '%', '@', '`', '#', ',', '?']) { setDescription(`${sign}starts with a sign YAML reads, then goes on.`); expectOnly(`rule 1: a description that starts with ${sign}`, /not a plain YAML string/); reset(); }
+setDescription('Checks things #1 and others.'); expectOnly('rule 1: a description with a space and a #', /not a plain YAML string/); reset();
+setDescription('Does these things:'); expectOnly('rule 1: a description that ends with a colon', /not a plain YAML string/); reset();
+setDescription('Does two things:\tthis and that.'); expectOnly('rule 1: a description with a colon and a tab', /has a tab or a control character/); reset();
+setDescription('Checks pages and reports.\t'); expectOnly('rule 1: a description with a tab at its end, which nobody sees', /frontmatter description has a tab or a control character/); reset();
+setDescription('Checks pages\tand reports.'); expectOnly('rule 1: a description with a tab between two words', /has a tab or a control character/); reset();
+setDescription('Checks pages \x1b[1mand reports.'); expectOnly('rule 1: a description with an escape character', /has a tab or a control character/); reset();
+setDescription('true'); expectOnly('rule 1: a description YAML reads as a boolean', /not a plain YAML string/); reset();
+setDescription('2026'); expectOnly('rule 1: a description YAML reads as a number', /not a plain YAML string/); reset();
+for (const word of ['Yes', 'no', 'on', 'OFF', 'NULL', '~', '1.5', '2026-11-30', '2026-11-30 10:00:00', '0x1F', '0b1010', '.inf', '-.NaN', '=']) { setDescription(word); expectOnly(`rule 1: a description that is only ${word}`, /not a plain YAML string/); reset(); }
+const front = (fn) => edit(`skills/${S}/SKILL.md`, (s) => { const m = s.match(/^---\n([\s\S]*?)\n---\n/); if (!m) throw new Error('no frontmatter'); return `---\n${fn(m[1])}\n---\n${s.slice(m[0].length)}`; });
+const NOT_A_LINE = /is not "key: value" on one line/;
+front((f) => f.replace(/^(description: .*)$/m, '$1\n  and a second line with a colon: here')); expectOnly('rule 1: a description carried onto a second line', NOT_A_LINE); reset();
+front((f) => `${f}\n"metadata":\n  status: released`); expectOnly('rule 1: a second metadata block under a quoted key (a YAML reader would take that one)', NOT_A_LINE, 2); reset();
+front((f) => `${f}\n# a comment`); expectOnly('rule 1: a comment line in the frontmatter', NOT_A_LINE); reset();
+front((f) => f.replace(/^(description: .*)$/m, '$1\nlicense:')); expectOnly('rule 1: a key with nothing after its colon', NOT_A_LINE); reset();
+front((f) => f.replace(/^(description: .*)$/m, '$1\nlicense: Apache-2.0: see LICENSE')); expectOnly('rule 1: another key whose value has a colon and a space', /frontmatter license is not a plain YAML string/); reset();
+front((f) => f.replace(/^(description: .*)$/m, `$1\nname: ${S}`)); expectOnly('rule 1: a key given twice', /frontmatter key "name" is there twice/); reset();
 
 console.log(failed ? `\ncheck-selftest: ${failed} FAILED` : '\ncheck-selftest: all passed');
 process.exit(failed ? 1 : 0);

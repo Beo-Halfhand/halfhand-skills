@@ -17,7 +17,7 @@ jobs:
         with: { node-version: 22 }
       - name: skill lint, leak grep and built-against records
         run: node tools/check.mjs
-      - name: the check's own self-test (rules 5, 7 and 8, in a temporary git repo)
+      - name: the check's own self-test (rules 1, 5, 7, 8 and 12, in a temporary git repo)
         run: node tools/check-selftest.mjs
       - name: freshness checker self-test (made-up sources; one git ls-remote of a repo that does not exist)
         run: node tools/freshness.test.mjs

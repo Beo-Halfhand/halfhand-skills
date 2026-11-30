@@ -1,6 +1,9 @@
 ---
 name: mirrored-workspace
 description: Set up a terminal workspace an AI can see. One tmux session per job ("tab") on an always-on machine, each logged to a private folder, plus a masked snapshot of every pane refreshed every 60 seconds by launchd (macOS) or a systemd timer (Linux), with an INDEX the AI reads first. Any other machine (laptop, phone) attaches over a private mesh network with mosh and `tmux new -A -s` plus the tab's name, so it is a window into the same live tabs. Everything passes through a masker before it reaches disk (API keys, tokens, keys in URLs, project ids, private keys, your own terms), and if the masker can't run, nothing is written. Logs rotate by day and size and are pruned. Includes a one-command demo, an installer with a dry run, a doctor check and a scrubber for old logs. Use it when someone wants an assistant to read what their terminals are doing, wants to reach long-running jobs from another machine or a phone, or has had a secret show up in a terminal log.
+metadata:
+  status: in development
+  status-note: "waits on fixes from a 30 November fresh-agent run, first two masking gaps (a token right after = and a secret split by a line wrap)"
 ---
 
 # mirrored-workspace
@@ -149,3 +152,7 @@ Tell the person: where `MW_HOME` is, which snapper was installed (`mw doctor` ou
 - Never kill, rename or attach to the person's existing tmux sessions to test. `try.sh` and `selftest.sh` use their own tmux server.
 - Never write a real hostname, private network name, IP address or key into an example, test or screenshot. Use `always-on` and the placeholders in references/private-network.md.
 - Never move `MW_HOME` into a shared folder or a repo, and never make a share link to it.
+
+## Status
+
+**In development.** What it waits on is in the Status column of the [halfhand-skills README](https://github.com/Beo-Halfhand/halfhand-skills#skills).

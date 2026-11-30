@@ -1,6 +1,9 @@
 ---
 name: honest-agent-guards
-description: Add honesty checks to an AI agent that talks to people, so it stops sending made-up claims. Every line the agent wants to send is checked before it goes out against two things. The first is a banned list in a markdown file you edit while the agent runs: claims no agent may make (invented price swings, queues, stock phrases it keeps repeating) and place names that must be on your map. The second is the agent's own state: a level, a count or a piece of gear it claims must match what it really has, and it may only say it does what it really does (no invented crafting, trading, owning, other skills or weather). A refused line gets one redraft with the reason, then the bad sentences are dropped, else nothing is sent. Zero dependencies, pure functions plus a command line. Built for Midnight City agents and usable for any talking bot. Use for "my agent makes things up", "stop my bot inventing facts", "check replies before they're sent", "my agent keeps repeating the same line", or "audit what my agent said".
+description: Add honesty checks to an AI agent that talks to people, so it stops sending made-up claims. Every line the agent wants to send is checked before it goes out against two things. The first is a banned list in a markdown file you edit while the agent runs, with claims no agent may make (invented price swings, queues, stock phrases it keeps repeating) and place names that must be on your map. The second is the agent's own state; a level, a count or a piece of gear it claims must match what it really has, and it may only say it does what it really does (no invented crafting, trading, owning, other skills or weather). A refused line gets one redraft with the reason, then the bad sentences are dropped, else nothing is sent. Zero dependencies, pure functions plus a command line. Built for Midnight City agents and usable for any talking bot. Use for "my agent makes things up", "stop my bot inventing facts", "check replies before they're sent", "my agent keeps repeating the same line", or "audit what my agent said".
+metadata:
+  status: in development
+  status-note: "waits on a clean fresh-agent run; two on 30 November each found a wrong line in its docs, since corrected"
 ---
 
 # honest-agent-guards
@@ -59,11 +62,11 @@ The example list holds five claims, one listed place and the Midnight City map, 
 The state checks need a small object, fresh before each reply, made from what the agent can actually read about itself:
 
 ```json
-{ "specialty": "woodcutting", "levels": { "woodcutting": 9 }, "inv": { "cinder_axe": 1, "wood_log": 40 },
+{ "specialty": "woodcutting", "levels": { "woodcutting": 9, "hacking": 4 }, "inv": { "cinder_axe": 1, "wood_log": 40, "meme_coin": 12 },
   "crafts": [], "trades": ["meme coins", "food"], "ownOk": [], "world": false }
 ```
 
-Every field and where to get it, for a City agent and for any other bot: [references/state.md](references/state.md). **Read the state, don't type it.** Levels and inventory typed by hand go stale and the checks will refuse true lines. A field you leave out is a field it can't check.
+Every field and where to get it, for a City agent and for any other bot: [references/state.md](references/state.md). **Read the state, don't type it.** Levels and inventory typed by hand go stale and the checks will refuse true lines. A field you leave out counts as the agent having none of it, so a line that claims it is refused (the table there says what each missing field does).
 
 Start from `cp ~/agent-guards/state.example.json ~/agent-guards/state.json` and fill it in. Try lines against it before you wire anything:
 
@@ -71,11 +74,11 @@ Start from `cp ~/agent-guards/state.example.json ~/agent-guards/state.json` and 
 cd ~/agent-guards
 node guards.mjs check "I'm level 30 in woodcutting now." --list my-list.md --state state.json
 #   refused: state:level:woodcutting 30
-#     tell: gives a level for yourself that is not yours (woodcutting 30). Your levels right now: woodcutting 9. …
+#     tell: gives a level for yourself that is not yours (woodcutting 30). Your levels right now: woodcutting 9, hacking 4. …
 node guards.mjs check "I cut wood at the tree stands." --list my-list.md --state state.json        # ok
 ```
 
-Exit code: 0 ok, 1 refused, 2 a usage error (an unknown option, a missing state file). A warning on stderr means it used the **example** list because yours wasn't found, or that your state has a key the checks don't read (a typo such as `speciality` fails safe, but silently, so the warning names it). Add `--name "<their name>"` to try a line the way the loop does.
+`check` exits 0 for ok, 1 for refused and 2 for a usage error (an unknown option, a missing state file). A warning on stderr means it used the **example** list because yours wasn't found, or that your state has a key the checks don't read (a typo such as `speciality` fails safe, but silently, so the warning names it). Add `--name "<their name>"` to try a line the way the loop does.
 
 ### 4. Put the loop in front of "send"
 
@@ -124,7 +127,7 @@ await guard(draft, ctx, { redraft, modes: { actions: 'block' } });
 
 `GUARDS_MODE` is the lowest of the three: a guard named in the list's `## Modes` or in `modes` keeps that mode. For a true dry run, take the `## Modes` lines out (or set each to `log`) and pass no `modes`.
 
-The `## Modes` section lives in your list file, so you can flip a guard while the agent runs: the next reply reads it. A new guard you don't trust yet starts in `log`: run a day, count the `r.logged` reasons in your own log (`scan` re-checks sent lines with every guard, whatever its mode), then move it to `rewrite` or `block`. A mode name with a typo is never treated as `off`: `guard()` skips the line with a `config:` reason and the command line exits 2. That includes the list: any line under `## Modes` that isn't exactly `- <guard>: <mode>` (a capital letter, a comment after it, `*` instead of `-`) stops every send until it is fixed, and `list` shows it as ✗. Run `guards.mjs list` after every edit. Try one on the command line with `--mode log` or `--modes claims=log,places=block`.
+The `## Modes` section lives in your list file, so you can flip a guard while the agent runs: the next reply reads it. A new guard you don't trust yet starts in `log`: run a day, count the `r.logged` reasons in your own log (`scan` re-checks sent lines with every guard except your own `extra` check, whatever its mode), then move it to `rewrite` or `block`. A mode name with a typo is never treated as `off`: `guard()` skips the line with a `config:` reason and the command line exits 2. That includes the list: any line under `## Modes` that isn't exactly `- <guard>: <mode>` (a capital letter, a comment after it, `*` instead of `-`) stops every send until it is fixed, and `list` shows it as ✗. Run `guards.mjs list` after every edit. Try one on the command line with `--mode log` or `--modes claims=log,places=block`.
 
 ### 6. Audit what it already sent
 
@@ -134,7 +137,7 @@ node guards.mjs scan sent.jsonl --list my-list.md --state state.json
 #   scan: 3 of 410 line(s) refused · banned:B01 2, invented:craft 1 · your list · 5 claims · …
 ```
 
-The file holds one line of text per line, or JSONL with `text` (and `them`, if you have it). Run a scan after every list or prompt change, and once a day on what was really sent. A rise in one reason means the model has found a new habit, so add a line for it.
+The file holds one line of text per line, or JSONL with `text` (and `them`, if you have it). `scan` exits 0 even when it lists refused lines, so read its count line. Run a scan after every list or prompt change, and once a day on what was really sent. A rise in one reason means the model has found a new habit, so add a line for it.
 
 ## Safety rules
 

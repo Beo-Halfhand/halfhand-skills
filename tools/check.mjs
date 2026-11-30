@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // tools/check.mjs: the repo's release gate, run in CI and before any visibility change.
-//   1. every skills/<name>/SKILL.md has frontmatter with a valid `name` (= folder) and a `description`
+//   1. every skills/<name>/SKILL.md has frontmatter with a valid `name` (= folder) and a `description` that YAML readers
+//      take as one plain string
 //   2. every skill folder has a README.md
 //   3. relative links in every .md file resolve
 //   4. no secrets or setup details in tracked files (prints file:line and the rule, never the match)
@@ -15,6 +16,9 @@
 //      versions its package.json files pin (tools/freshness.mjs compares the records with what is current)
 //   11. requirement ids: README "What it guarantees" hashes match their text, and tests name current ones
 //      (tools/requirements.mjs). Commits that weaken tests are checked by tools/commit-guard.mjs, in CI.
+//   12. status: every SKILL.md says its own status under `metadata:` (status, status-date, status-note), the README's
+//      Status column says the same for every skill, and "tested" or "released" needs a clean fresh-agent run on that
+//      day in the skill's built-against.json. The README column is never the source: change the SKILL.md.
 // Optional: LEAK_TERMS=<file outside the repo>, one case-insensitive regex per line, for your own
 // names, hosts and ids. Exit 0 clean, 1 findings.
 import { execFileSync } from 'node:child_process';
@@ -51,6 +55,58 @@ catch {
 }
 files = files.filter((f) => fs.existsSync(path.join(ROOT, f)));
 
+// 12 (first half). A skill's status lives in its SKILL.md, under `metadata:` (the one frontmatter key the Agent Skills
+// format leaves free). Each line there is two spaces, a key, and a value in double quotes; `status` alone may be plain
+// words. Anything else is reported, never guessed at: a status this check can't read is not a status.
+const STATUS_WORDS = ['in development', 'tested', 'released'];
+// A frontmatter value YAML readers take as the same plain string: no colon or # where YAML gives them meaning, no quote
+// or indicator at the start, and not a word, number, date or sign YAML types as something else. (Tabs and control
+// characters are refused for the whole line, below: PyYAML stops on them.) Checked against PyYAML and Ruby's Psych.
+const notPlain = (v) => /: | #|:$/.test(v) || /^[\s"'\[\]{}>|*&!%@`#,?-]/.test(v) || /^(?:true|false|yes|no|on|off|null|~|=|[-+]?\.(?:inf|nan))$/i.test(v) || /^[-+.]?\d[\da-fA-F_.,:xXoO+-]*$/.test(v) || /^\d{4}-\d{2}-\d{2}(?:[Tt ]|$)/.test(v);
+const CONTROL = /[\t\x00-\x08\x0b-\x1f\x7f-\x9f]/;
+const RUN_KEY = 'freshAgentRun';
+function metadataOf(front) {
+  const lines = front.split('\n');
+  const heads = lines.map((l, i) => (/^metadata\s*:/.test(l) ? i : -1)).filter((i) => i >= 0);
+  if (!heads.length) return { error: 'frontmatter has no `metadata:` block (it holds the skill\'s status)' };
+  if (heads.length > 1 || lines[heads[0]] !== 'metadata:') return { error: '`metadata:` must be on a line of its own, once' };
+  const values = {};
+  for (let i = heads[0] + 1; i < lines.length && !/^\S/.test(lines[i]); i++) {
+    const m = lines[i].match(/^  ([a-z][a-z0-9-]*): (?:"([^"\\]*)"|([A-Za-z]+(?: [A-Za-z]+)*))$/);
+    if (!m) return { error: `metadata line ${JSON.stringify(lines[i])} is not two spaces, a key, and a value in double quotes with no quote or backslash inside` };
+    if (m[3] !== undefined && m[1] !== 'status') return { error: `metadata ${m[1]} must be in double quotes (a bare date or word is not a string to a YAML reader)` };
+    if (m[1] in values) return { error: `metadata key "${m[1]}" is there twice` };
+    values[m[1]] = m[2] ?? m[3];
+  }
+  return { values };
+}
+const isDay = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(`${d}T00:00:00Z`)) && new Date(`${d}T00:00:00Z`).toISOString().slice(0, 10) === d;
+/** What is wrong with a status (a list of strings), given the skill's built-against record (or null). */
+function statusProblems(v, record, now = Date.now()) {
+  const p = [], status = v.status, date = v['status-date'], note = v['status-note'];
+  if (!STATUS_WORDS.includes(status)) return [`metadata status is ${JSON.stringify(status ?? null)}: it must be one of ${STATUS_WORDS.map((w) => `"${w}"`).join(', ')}`];
+  if (note !== undefined && (!note.trim() || note !== note.trim() || /[|\[\]]/.test(note) || note.length > 160)) p.push('metadata status-note must be one short line of plain words (no |, no brackets, 160 characters at most)');
+  if (status === 'in development') {
+    if (date !== undefined) p.push('"in development" takes no status-date (a date says when a fresh agent last did the task)');
+    if (note === undefined) p.push('"in development" needs a status-note: one line a visitor can read, saying what it waits on');
+    return p;
+  }
+  if (date === undefined) { p.push(`"${status}" needs a status-date: the day of the fresh-agent run it rests on`); return p; }
+  if (!isDay(date)) { p.push(`metadata status-date ${JSON.stringify(date)} is not a date, YYYY-MM-DD`); return p; }
+  if (Date.parse(`${date}T00:00:00Z`) > now + 864e5) p.push(`metadata status-date ${date} is in the future`);
+  const run = record?.[RUN_KEY];
+  if (!run || typeof run !== 'object' || run.date !== date || run.result !== 'clean') p.push(`status is "${status} (${date})" but built-against.json records no clean fresh-agent run on that day ("${RUN_KEY}": { "date": "${date}", "result": "clean", ... })`);
+  else if (![run.where, run.task].every((x) => typeof x === 'string' && x.trim())) p.push(`"${RUN_KEY}" in built-against.json needs "where" and "task": where the agent ran and what it was asked to do`);
+  // runs made after the one the status rests on: one that was not clean has to show in the status
+  const later = record?.laterRuns;
+  const whole = (r) => r && typeof r === 'object' && isDay(String(r.date)) && [r.result, r.where, r.task].every((x) => typeof x === 'string' && x.trim());
+  if (later !== undefined && !(Array.isArray(later) && later.every(whole))) p.push('"laterRuns" in built-against.json must be a list of runs, each with "date", "result", "where" and "task"');
+  else if (note === undefined && (later ?? []).some((r) => r.result !== 'clean' && r.date >= date)) p.push('a later fresh-agent run on record ("laterRuns") was not clean: say so in a status-note after the date, or change the status');
+  return p;
+}
+const statusText = (v) => `${v.status}${v['status-date'] ? ` (${v['status-date']})` : ''}${v['status-note'] ? `; ${v['status-note']}` : ''}`;
+const statusOf = new Map();   // skill → the text its README Status cell must have
+
 // 1-2. skills
 const skillsDir = path.join(ROOT, 'skills');
 const skills = fs.existsSync(skillsDir) ? fs.readdirSync(skillsDir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name) : [];
@@ -61,6 +117,23 @@ for (const name of skills) {
   const m = fs.readFileSync(skillMd, 'utf8').match(/^---\n([\s\S]*?)\n---\n/);
   if (!m) { bad(`${dir}/SKILL.md`, 'no frontmatter'); continue; }
   const fm = Object.fromEntries(m[1].split('\n').map((l) => l.match(/^([a-z][\w-]*):\s*(.*)$/)).filter(Boolean).map((x) => [x[1], x[2].trim()]));
+  // Every frontmatter line is `key: value` on one line (a bare lower-case key, once), or belongs to the metadata block.
+  // A line that is neither (a value carried onto a second line, a quoted key, a comment) is refused: this check would
+  // read one thing there and a YAML reader another.
+  {
+    const seen = new Set(); let inMeta = false;
+    for (const l of m[1].split('\n')) {
+      if (inMeta && /^\s/.test(l)) continue;   // a line of the metadata block: metadataOf below reads it, and says so if it can't
+      inMeta = /^metadata\s*:/.test(l);
+      if (inMeta) continue;   // the `metadata:` line itself is metadataOf's too (one line, once, nothing after the colon)
+      const k = l.match(/^([a-z][\w-]*):(?: (\S.*))?$/);
+      if (!k || k[2] === undefined) { bad(`${dir}/SKILL.md`, `frontmatter line ${JSON.stringify(l.length > 60 ? `${l.slice(0, 60)}…` : l)} is not "key: value" on one line with a bare lower-case key, so it is not read the way a YAML reader reads it`); continue; }
+      if (CONTROL.test(l)) { bad(`${dir}/SKILL.md`, `frontmatter ${k[1]} has a tab or a control character in it (one at the end of the line can't be seen): some YAML readers stop on it`); continue; }
+      if (seen.has(k[1])) bad(`${dir}/SKILL.md`, `frontmatter key "${k[1]}" is there twice`);
+      seen.add(k[1]);
+      if (k[1] !== 'description' && k[2] !== undefined && notPlain(k[2])) bad(`${dir}/SKILL.md`, `frontmatter ${k[1]} is not a plain YAML string: a strict skill loader reads something else there, or refuses the whole file`);
+    }
+  }
   if (!fm.name) bad(`${dir}/SKILL.md`, 'frontmatter has no name');
   else {
     if (fm.name !== name) bad(`${dir}/SKILL.md`, `name "${fm.name}" does not match folder "${name}"`);
@@ -69,6 +142,72 @@ for (const name of skills) {
   if (!fm.description) bad(`${dir}/SKILL.md`, 'frontmatter has no description');
   else if (fm.description.length > 1024) bad(`${dir}/SKILL.md`, `description is ${fm.description.length} chars (max 1024)`);
   else if (/[<>]/.test(fm.description)) bad(`${dir}/SKILL.md`, 'description has an angle bracket (< or >); some skill loaders refuse it');
+  else if (!CONTROL.test(fm.description) && notPlain(fm.description)) bad(`${dir}/SKILL.md`, 'description is not a plain YAML string (it has a colon followed by a space or at its end, a space followed by #, starts with a quote or a sign YAML reads, or is a word or number YAML takes for something else): a strict skill loader refuses the whole file, or reads another value. Reword it');
+  const meta = metadataOf(m[1]);
+  if (meta.error) { bad(`${dir}/SKILL.md`, meta.error); continue; }
+  let record = null; try { record = JSON.parse(fs.readFileSync(path.join(ROOT, dir, 'built-against.json'), 'utf8')); } catch { /* none, or unreadable: rule 10 says so */ }
+  const sp = statusProblems(meta.values, record);
+  for (const x of sp) bad(`${dir}/SKILL.md`, x);
+  if (!sp.length) statusOf.set(name, statusText(meta.values));
+  // A skill's SKILL.md states the status in its text too, and its README may: a line of its own ("**Status:** in
+  // development. …", or "**In development.** …" as under a "## Status" heading). Such a line starts with the status
+  // word the metadata gives, or sends the reader to the table.
+  if (!sp.length) for (const f of ['README.md', 'SKILL.md']) {
+    let text = ''; try { text = fs.readFileSync(path.join(ROOT, dir, f), 'utf8'); } catch { continue; }
+    let stated = 0;
+    text.split('\n').forEach((l, i) => {
+      const said = l.match(/^(?:> ?)?\*\*Status:\*\*\s*(.*)$/i)?.[1] ?? l.match(/^(?:> ?)?\*\*(in development|tested|released)\.\*\*/i)?.[1];
+      if (said === undefined) return;
+      stated++;
+      const t = said.toLowerCase();
+      if (!t.startsWith(meta.values.status) && !t.startsWith('see the table')) bad(`${dir}/${f}:${i + 1}`, `says "${said.slice(0, 40)}" where the SKILL.md metadata says "${meta.values.status}": start the line with that word, or with "see the table"`);
+    });
+    // the SKILL.md is what an agent is handed: its text says the status too, where a person or a page checker reads it
+    if (f === 'SKILL.md' && !stated) bad(`${dir}/SKILL.md`, 'its text never states the status: add a line that starts "**Status:**", or a "## Status" section whose first line starts "**In development.**", "**Tested.**" or "**Released.**"');
+  }
+}
+
+// 12 (second half). The README's skills tables: one row per skill folder, and each Status cell says what the SKILL.md
+// says. A link in the cell counts as its words. A row this can't read is reported, never skipped.
+{
+  // a link in a cell counts as its words; brackets followed by text with a space in it are not a link, and count whole
+  const plain = (c) => c.replace(/\[([^\]]*)\]\([^)\s]*\)/g, '$1').replace(/\s+/g, ' ').trim();
+  const rows = new Map(); let head = null, tables = 0;
+  let readme = ''; try { readme = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8'); } catch { bad('README.md', 'missing, so no skill\'s status is shown'); }
+  // A line that puts a link into skills/ in front of a cell bar is a skills row to a reader, wherever it sits.
+  const ROWLIKE = /\]\((?:\.?\/)?skills\/[^)\s]*\)\s*\|/, HTML_LINK = /href\s*=\s*["']?(?:\.?\/)?skills\//i;
+  let inComment = false, inFence = false;
+  readme.split('\n').forEach((l, i) => {
+    const where = `README.md:${i + 1}`;
+    // lines inside an HTML comment or a fenced block are not shown as rows, so they can't stand in for one that is
+    let hidden = inFence || inComment;
+    if (!inComment && /^\s*(?:```|~~~)/.test(l)) { inFence = !inFence; hidden = true; }
+    else if (!inFence) for (let at = 0; ;) { const j = l.indexOf(inComment ? '-->' : '<!--', at); if (j < 0) break; hidden = true; inComment = !inComment; at = j + 3; }
+    if (HTML_LINK.test(l)) bad(where, 'an HTML link into skills/: the check reads the markdown skills tables only, so a status written next to this link is not checked');
+    if (hidden) { if (ROWLIKE.test(l)) bad(where, 'a skills table row inside an HTML comment or a code block: it is not shown as a row, so it is not read as one'); head = null; return; }
+    // a row without its first |, or indented, still continues the table for a reader: report it and stay in the table
+    if (!l.startsWith('|')) { if (ROWLIKE.test(l)) bad(where, 'looks like a skills table row but does not start with | at the left edge, so its status is not checked'); else head = null; return; }
+    const parts = l.trimEnd().split(/(?<!\\)\|/), c = parts.slice(1, -1).map((x) => x.trim());
+    if (!head) {   // the first row of a table is its header; a skills row there has no Skill/Status header over it
+      head = c.includes('Skill') && c.includes('Status') ? { skill: c.indexOf('Skill'), status: c.indexOf('Status'), n: c.length } : { other: true };
+      if (!head.other) tables++; else if (ROWLIKE.test(l)) bad(where, 'a skills row with no Skill and Status header row above it, so its status is not checked');
+      return;
+    }
+    if (head.other) { if (ROWLIKE.test(l)) bad(where, 'a skills row in a table whose header has no Skill and Status columns, so its status is not checked'); return; }
+    if (c.every((x) => /^:?-+:?$/.test(x))) return;
+    if (parts.at(-1) !== '' || c.length !== head.n) { bad(where, `a skills table row with ${c.length} cells where the header has ${head.n} (a stray | ?), so its status is not checked`); return; }
+    const m = c[head.skill].match(/^\[([^\]]+)\]\(skills\/([^)/]+)\/\)$/);
+    if (!m || m[1] !== m[2]) { bad(where, 'a skills table row whose first cell is not [name](skills/name/), so its status is not checked'); return; }
+    if (rows.has(m[1])) { bad(where, `${m[1]} has two rows in the skills tables`); return; }
+    rows.set(m[1], { where, cell: plain(c[head.status]) });
+  });
+  if (readme && !tables) bad('README.md', 'no skills table (a header row with Skill and Status), so no skill\'s status is shown');
+  for (const name of skills) {
+    const row = rows.get(name);
+    if (!row) { if (tables) bad('README.md', `${name} has no row in the skills tables`); continue; }
+    if (statusOf.has(name) && row.cell !== statusOf.get(name)) bad(row.where, `the Status cell for ${name} says "${row.cell}" but skills/${name}/SKILL.md says "${statusOf.get(name)}". The SKILL.md is the source: make the cell say that`);
+  }
+  for (const [name, row] of rows) if (!skills.includes(name)) bad(row.where, `a row for ${name}, which has no folder under skills/`);
 }
 
 // 3. relative links in markdown

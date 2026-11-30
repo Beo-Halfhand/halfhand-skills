@@ -1,6 +1,9 @@
 ---
 name: agent-memory-vault
 description: Set up a memory vault for AI assistants, a plain folder of markdown notes that the owner keeps and can move between tools. One router file every session reads first (standing rules, a pointer table, what's in flight), day logs split by machine, a single-writer core file with an append-only inbox other agents sign, a decisions ledger, lessons, a key index that holds names and locations only (never values), and a files layout. Works with any assistant that can read files (paste-in instructions block included), opens in Obsidian (wikilinks and a map-of-content index) and reads fine on GitHub. Includes a one-command setup and a checker that fails on secrets, value-shaped key-index cells, unsigned inbox lines and broken links. Use it when someone wants their assistant to remember across sessions, tools or machines without a vendor's memory feature, wants several agents to share one memory safely, or asks how to keep secrets out of an assistant's notes.
+metadata:
+  status: in development
+  status-note: "waits on fixes from a 30 November fresh-agent run, first the perl install line, which fails in a fresh Debian container"
 ---
 
 # agent-memory-vault
@@ -112,3 +115,7 @@ Tell the owner: where the vault is, the core writer's and machine's names, that 
 - Never write a secret into the vault, even if the owner pastes one and asks you to "remember it". Offer a KEY-INDEX line (name and where it's kept) instead.
 - Never run `new-vault.sh` on a folder that already has notes; it refuses, and you shouldn't work around it.
 - Never push a vault to a remote or create a share link for it.
+
+## Status
+
+**In development.** What it waits on is in the Status column of the [halfhand-skills README](https://github.com/Beo-Halfhand/halfhand-skills#skills).

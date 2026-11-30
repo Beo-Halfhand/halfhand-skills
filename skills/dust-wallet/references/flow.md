@@ -32,7 +32,7 @@ init ─► address file ─► faucet (user) ─► first sync (slow) ─► tN
 | Step | Time |
 |---|---|
 | `init` / `address` | about 1 s (no network) |
-| First sync from genesis | Preprod: 1 h 40 min for one wallet, about 3 h for another on a busier day. Most of it is the DUST events (about 1.9 million at the time), at 70 to 150 events a second. Preview (reset 6 November): 65 s for about 25,000 DUST events |
+| First sync from genesis | Preprod: 1 h 40 min for one wallet, about 3 h for another on a busier day. Most of it is the DUST events (about 1.9 million at the time), at 70 to 150 events a second. Preview (reset 6 November): 65 s on 13 November for about 25,000 DUST events, and 6 min 26 s on 30 November for about 229,000 |
 | Later syncs from `state.json` | seconds to a few minutes, depending on how long since the last save |
 | Registration: build and prove | 2 s with the in-process prover (Preview) |
 | Registration: land on chain | 20 s from submit to SUCCESS on the indexer (Preview) |

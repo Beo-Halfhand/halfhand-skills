@@ -1,6 +1,9 @@
 ---
 name: page-watch
 description: Set up a scheduled check of a site's public pages that reports what is stale or broken and since when. For each page in a JSON config it checks data age against the page's declared max (via meta tags a small fresh.js fills from a /data-status.json heartbeat), HTTP status, broken internal and external links, JavaScript page errors and failed requests, the link card (og/twitter tags and the image as X and Discord fetch it), optional fit-check at phone and desktop widths, and JSON "services" that must read a given value. Writes latest.md plus one file per day, never fails silently (a self-check flags a missed run, a crash writes status failed). Use it when someone wants to know before visitors do that a page went stale, a link broke or a feed stopped, or asks for uptime, freshness or link monitoring of their own pages without a hosted service.
+metadata:
+  status: in development
+  status-note: "waits on fixes from a 30 November fresh-agent run, first the Linux libraries the browser needs, which the steps leave out"
 ---
 
 # page-watch
@@ -104,3 +107,7 @@ Exit 0 = all fresh, 1 = problems (or a failed run), 2 = bad arguments or config.
 4. The schedule you installed and how to check it's loaded.
 
 Errors and what to do: [references/errors.md](references/errors.md).
+
+## Status
+
+**In development.** What it waits on is in the Status column of the [halfhand-skills README](https://github.com/Beo-Halfhand/halfhand-skills#skills).
