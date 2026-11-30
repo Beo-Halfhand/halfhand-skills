@@ -2,20 +2,55 @@
   "settings": "disclosure-kit/0",
   "name": "Warehouse counts (fixed)",
   "unit": "cases",
-  "holders": { "max": 8 },
-  "rounds": { "min_per_round": 3 },
-  "operations": ["add", "remove"],
+  "holders": {
+    "max": 8
+  },
+  "rounds": {
+    "min_per_round": 3
+  },
+  "operations": [
+    "add",
+    "remove"
+  ],
   "circuits": "one",
-  "amounts": { "max": 2000, "stored_as": "commitment" },
+  "amounts": {
+    "max": 2000,
+    "stored_as": "commitment"
+  },
   "ids": "per_round",
   "public": [
-    { "fact": "total", "when": "round_end" },
-    { "fact": "at_most_cap", "when": "round_end", "goal_set": "before", "asks": 1 }
+    {
+      "fact": "total",
+      "when": "round_end"
+    },
+    {
+      "fact": "at_most_cap",
+      "when": "round_end",
+      "goal_set": "before",
+      "asks": 1
+    }
   ],
   "sees_amounts": "auditor",
-  "remove_rule": { "who": "organiser" },
+  "remove_rule": {
+    "who": "organiser"
+  },
   "accept": [
-    { "rule": "GF-L04", "variant": "round", "about": "at_most_cap", "why": "The shift lead needs to know which shift went over the shelf cap; that bound on one shift's total is the point." }
+    {
+      "rule": "GF-L04",
+      "variant": "round",
+      "about": "at_most_cap",
+      "why": "The shift lead needs to know which shift went over the shelf cap; that bound on one shift's total is the point."
+    },
+    {
+      "rule": "GF-L17",
+      "variant": "all",
+      "why": "A shift where every mover moved the full 2000 cases, or nothing at all, would show it; that's rare here, and it says nothing about who moved what."
+    },
+    {
+      "rule": "GF-L17",
+      "variant": "member",
+      "why": "Same as above, seen by one of the movers."
+    }
   ],
   "notes": "The same warehouse after ground-fault: totals per shift with at least 3 movers, one circuit for in and out, a fresh pseudonym per shift."
 }

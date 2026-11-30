@@ -2,14 +2,33 @@
   "settings": "disclosure-kit/0",
   "name": "Savings circle",
   "unit": "shillings",
-  "holders": { "max": 12 },
-  "rounds": { "min_per_round": 3 },
-  "operations": ["add"],
-  "amounts": { "max": 50000, "stored_as": "commitment" },
+  "holders": {
+    "max": 12
+  },
+  "rounds": {
+    "min_per_round": 3
+  },
+  "operations": [
+    "add"
+  ],
+  "amounts": {
+    "max": 50000,
+    "stored_as": "commitment"
+  },
   "ids": "per_round",
   "public": [
-    { "fact": "at_least_goal", "when": "once", "goal_set": "before", "asks": 1 },
-    { "fact": "everyone_paid", "when": "round_end", "per_slot": false }
+    {
+      "fact": "at_least_goal",
+      "when": "once",
+      "goal_set": "before",
+      "asks": 1,
+      "value": 100000
+    },
+    {
+      "fact": "everyone_paid",
+      "when": "round_end",
+      "per_slot": false
+    }
   ],
   "sees_amounts": "organiser",
   "notes": "Each member puts in what they can each month. The group learns only whether the year's goal was met and whether everyone paid each month. The organiser sees each amount."

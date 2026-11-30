@@ -5,7 +5,7 @@ description: Check a Midnight (Compact) contract design for privacy leaks before
 
 # ground-fault
 
-**What it is.** A checker for contract *designs* that hide amounts and publish chosen facts about them. It models the hidden changes as unknowns and each public fact as an equation, solves them exactly, and reports every single amount the public facts pin down, plus the known leaks of yes/no facts (goals, caps, ranges, "everyone paid"), circuit names and storage choices. Any quantity, any unit.
+**What it is.** A checker for contract *designs* that hide amounts and publish chosen facts about them. It models the hidden changes as unknowns and each public fact as an equation, solves them exactly, and reports every single amount those equations pin down, plus, by rule, what each amount's range adds (an extreme total gives every amount away) and the known leaks of yes/no facts (goals, caps, ranges, "everyone paid"), circuit names and storage choices. Any quantity, any unit.
 
 Read `README.md` for the guarantees (the GF-nn lines) and what it can't do. `references/settings.md` explains the settings file; `references/rules.md` explains each finding.
 

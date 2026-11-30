@@ -51,7 +51,7 @@ Each fact at most once.
 | `total` | `when` | The sum of all changes so far |
 | `count` | `when` | How many changes |
 | `at_least_goal` | `when`, `goal_set` (`before`/`after`), `asks` (1+), `value` (optional) | Yes/no: total ≥ goal. `goal_set: after` means the goal can be chosen once amounts are in; `asks` is how many times the question is answered; `value` is the goal itself, used to check what one answer says about one actor (GF-L13) |
-| `at_most_cap` | same as above | Yes/no: total ≤ cap |
+| `at_most_cap` | same as above | Yes/no: total ≤ cap. With both a goal and a cap, give both values (GF-D02) |
 | `in_range` | `when`, `bounds_set`, `asks` | Yes/no per holder: their amount is between two bounds |
 | `everyone_paid` | `when`, `per_slot` (true/false) | Yes/no: every holder paid. `per_slot: true` publishes it per holder |
 | `amount` | `holders` (`"all"` or a number) | That many holders' single amounts are made public on purpose |
