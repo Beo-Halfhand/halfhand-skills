@@ -7,6 +7,8 @@ description: Check a Midnight (Compact) contract design for privacy leaks before
 
 **What it is.** A checker for contract *designs* that hide amounts and publish chosen facts about them. It models the hidden changes as unknowns and each public fact as an equation, solves them exactly, and reports every single amount those equations pin down, plus, by rule, what each amount's range adds (an extreme total gives every amount away) and the known leaks of yes/no facts (goals, caps, ranges, "everyone paid"), circuit names and storage choices. Any quantity, any unit.
 
+**In development.** Three known gaps let a leaky design pass: a goal and cap answered after every change together with a total, goal or cap floors and ceilings with revealed amounts behind the same answer, and "everyone paid" when amounts are 0 or 1. They are under Known limits in `README.md`. If the design has any of them, tell the builder that a clean result doesn't cover that part.
+
 Read `README.md` for the guarantees (the GF-nn lines) and what it can't do. `references/settings.md` explains the settings file; `references/rules.md` explains each finding.
 
 ## When to use
@@ -38,4 +40,4 @@ Not for: auditing compiled code (use midnight-shield or a review skill; ground-f
 
 ## What to report
 
-The design's name and unit, the model it checked, each open finding (code, what, fix), each accepted one with its reason, the notes, and the exit code. Add: "This checks the design, not the contract code."
+The design's name and unit, the model it checked, each open finding (code, what, fix), each accepted one with its reason, the notes, and the exit code. Add: "This checks the design, not the contract code." If the design matches a Known limit in `README.md`, name it and say the result doesn't cover it.

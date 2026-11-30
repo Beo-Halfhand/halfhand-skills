@@ -1,5 +1,7 @@
 # ground-fault skill
 
+> **In development.** The rules are frozen at ground-fault 0.1.0 with three known gaps where a leaky design can pass. Read [Known limits](#known-limits) before you trust a clean result.
+
 **Any quantity, any unit.** Money, rice, cases off a truck, chips in a pot, items on a shelf. Before you build a Midnight (Compact) contract that keeps amounts hidden and publishes only some facts about them, ground-fault reads the design and tells you, in plain words, what anyone reading the chain can still work out: from each public fact alone, and from all of them together.
 
 It catches the leaks that compile, pass their tests and look private. A total published after every change gives away every change. A round that closes with one person gives away that person's amount. A total plus every amount but one gives away the last. A goal you can ask about twice gives away the total. Separate `add` and `remove` circuits show which happened and when. For each finding it says what leaks, why, and the setting that fixes it.
@@ -112,6 +114,53 @@ node scripts/ground-fault.mjs my-design.json --shield shield.json
 - **Timing and metadata are noted, not analysed.** When calls land, how many there are, fee payment and network metadata can link actions to people. It says so (GF-N01) and leaves it there.
 - **SPEC cards are read by their words.** It finds Counters, maps, running totals and add/remove circuit names from the tables; a card that describes things differently gets fewer findings. A settings file is the precise input.
 - **It is not an audit.** It covers the leaks listed here.
+
+## Known limits
+
+An outside review of 0.1.0 found three cases where a design that leaks still passes. They are not fixed yet. **Don't rely on ground-fault for these cases yet:** work them out by hand, or leave them out of the design.
+
+**1. A goal and a cap answered after every change, plus a total.** On their own, a goal and a cap that pin the total, both answered after every change, are checked as a total published after every change, and that fails (GF-L01: every change can be worked out). Add a total at the end of each round and that check is skipped, so the design checks *weaker* with one more public fact. GF-23 and GF-28 don't hold here.
+
+```json
+"holders": { "max": 12 }, "rounds": { "min_per_round": 6 }, "amounts": { "max": 100 },
+"public": [
+  { "fact": "total", "when": "round_end" },
+  { "fact": "at_least_goal", "when": "every_change", "goal_set": "before", "asks": 1, "value": 500 },
+  { "fact": "at_most_cap",   "when": "every_change", "goal_set": "before", "asks": 1, "value": 500 }
+]
+```
+
+With the findings it does report accepted, this exits 0. Remove the `total` line and it fails with GF-L01, which is the right answer for both.
+
+**2. Goal and cap floors and ceilings with revealed amounts behind the same answer (GF-L13).** When some actors behind a goal or cap answer have their amounts revealed, GF-L13 counts them in with the hidden ones, always calls the result NARROWS, and can name the wrong number of hidden actors. The revealed amounts are public, so the answer often gives the remaining hidden amount exactly. GF-27, GF-33 and GF-37 don't fully hold when revealed actors share the answer.
+
+```json
+"holders": { "max": 3 }, "rounds": { "min_per_round": 3 }, "amounts": { "max": 1 },
+"public": [
+  { "fact": "amount", "holders": 2 },
+  { "fact": "at_least_goal", "when": "once", "goal_set": "before", "asks": 1, "value": 2 }
+]
+```
+
+A three-person yes/no vote with two votes public. When the two public votes add up to 1, about half the time, "met" or "not met" gives away the third vote. With its two GF-L13 findings accepted as NARROWS, this exits 0.
+
+**3. "Everyone paid" when amounts are 0 or 1.** "Everyone paid" is not treated as a bound on the amounts. With `amounts.max` 1, a "yes" says every amount in the round is 1.
+
+```json
+"holders": { "max": 10 }, "rounds": { "min_per_round": 3 }, "amounts": { "max": 1 },
+"public": [ { "fact": "everyone_paid", "when": "round_end", "per_slot": false } ]
+```
+
+This exits 0 with no finding.
+
+**Smaller gaps** found in the same review:
+
+- `--shield` checks when values are written only for totals and counts. A goal, cap, range or paid field written on every call isn't flagged, and a field listed as `other:` is skipped even when a circuit argument is written to it as it came in.
+- A `.json` file that holds a JSON string, not an object, is read as a SPEC card.
+- With every holder revealed, GF-D03 or GF-L13 can fire although no hidden actor is left (a false alarm, not a miss).
+- The cap floor's check compares with all holders, not the hidden ones; a goal of 0 reports a "not met" ceiling that can't happen.
+- A narrow `in_range` (say 7 to 8) is close to exact, but the range's bounds aren't in the settings, so GF-L05 can't say how narrow it is.
+- The fixed warehouse example also accepts GF-L17, which the Examples section doesn't mention.
 
 ## What it touches
 
