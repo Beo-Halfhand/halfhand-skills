@@ -330,8 +330,9 @@ function ruleFindings(s, sm = s) {
         `${kEff} hidden actor${kEff === 1 ? '' : 's'} can be behind one answer${r0 ? `, beside ${r0} revealed` : ''}, each with at most ${M}; to reach ${V}, each must bring at least ${V} − ${kEff - 1} × ${M}${minus}.`,
         `Make the ${word} no more than (fewest actors − 1) × amounts.max: raise rounds.min_per_round, lower the ${word}, or raise amounts.max.`, { variant: 'floor', about: name }));
       // "not met": total < goal; "under the cap": total < cap + 1. Either way every amount is below V.
-      if (!removes && (V < M || r0 > 0)) out.push(F('GF-L13', V <= 1 ? 'leak' : 'narrows', V <= 1 ? `${name === 'at_least_goal' ? 'A "not met"' : 'An "under the cap"'} answer says every ${r0 ? 'hidden ' : ''}amount behind it is 0.`
-        : `${name === 'at_least_goal' ? 'A "not met"' : 'An "under the cap"'} answer says each ${r0 ? 'hidden ' : ''}actor put in less than ${V} ${u}${minus}${V < M && !r0 ? `, tighter than the ${M} limit` : ''}.`,
+      const tighter = f.value < M;   // "each is below the goal" or "each is at most the cap", tighter than amounts.max
+      if (!removes && (tighter || r0 > 0)) out.push(F('GF-L13', V <= 1 ? 'leak' : 'narrows', V <= 1 ? `${name === 'at_least_goal' ? 'A "not met"' : 'An "under the cap"'} answer says every ${r0 ? 'hidden ' : ''}amount behind it is 0.`
+        : `${name === 'at_least_goal' ? 'A "not met"' : 'An "under the cap"'} answer says each ${r0 ? 'hidden ' : ''}actor put in less than ${V} ${u}${minus}${tighter && !r0 ? `, tighter than the ${M} limit` : ''}.`,
         `Amounts are never negative here, so a total under ${V} means every single amount is under it too${r0 ? `; with ${r0} revealed amount${r0 === 1 ? '' : 's'} behind it, the rest must fit under what is left, which can be less than ${M}` : ''}.`,
         `Make the ${word} at least amounts.max, or lower amounts.max to the ${word}.`, { variant: 'ceiling', about: name }));
     }

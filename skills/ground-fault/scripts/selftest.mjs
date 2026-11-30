@@ -486,6 +486,8 @@ const tmp = (name, text) => { const f = path.join(TMP, `${++nTmp}-${name}`); fs.
   const cap = (v, k, max) => (s) => { s.operations = ['add']; delete s.circuits; delete s.remove_rule; s.rounds.min_per_round = k; s.amounts.max = max; s.public = [{ fact: 'at_most_cap', when: 'once', goal_set: 'before', asks: 1, value: v }]; };
   t('GF-33 cap 200, max 100, rounds of 3 → over the cap floors each at 1', run(cap(200, 3, 100)).findings.some((f) => f.code === 'GF-L13' && f.variant === 'floor' && /at least 1 /.test(f.what)));
   t('GF-33 cap 199, max 100, rounds of 3 → no floor', !run(cap(199, 3, 100)).findings.some((f) => f.variant === 'floor'));
+  t('GF-33 cap 999 under max 1000 → ceiling', run(cap(999, 3, 1000)).findings.some((f) => f.code === 'GF-L13' && f.variant === 'ceiling'));
+  t('GF-33 cap 1000 at max 1000 → no ceiling', !run(cap(1000, 3, 1000)).findings.some((f) => f.variant === 'ceiling'));
   t('GF-33 cap 0 → under the cap means every amount is 0 (LEAK)', run(cap(0, 3, 100)).findings.some((f) => f.code === 'GF-L13' && f.variant === 'ceiling' && f.severity === 'leak'));
   t('GF-33 goal 1 → not met means every amount is 0 (LEAK)', run((s) => { cap(0, 3, 100)(s); s.public = [{ fact: 'at_least_goal', when: 'once', goal_set: 'before', asks: 1, value: 1 }]; }).findings.some((f) => f.variant === 'ceiling' && f.severity === 'leak'));
   t('GF-33 goal 50 under max 100 → ceiling stays NARROWS', run((s) => { cap(0, 3, 100)(s); s.public = [{ fact: 'at_least_goal', when: 'once', goal_set: 'before', asks: 1, value: 50 }]; }).findings.some((f) => f.variant === 'ceiling' && f.severity === 'narrows'));
