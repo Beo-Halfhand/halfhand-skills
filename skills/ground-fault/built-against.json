@@ -20,13 +20,13 @@
   "tests": [
     {
       "run": "node scripts/selftest.mjs",
-      "passed": 263,
-      "total": 263
+      "passed": 284,
+      "total": 284
     },
     {
       "run": "node scripts/mutants.mjs",
-      "passed": 91,
-      "total": 91
+      "passed": 99,
+      "total": 99
     },
     {
       "run": "node held-out/*.test.mjs (8 files)",

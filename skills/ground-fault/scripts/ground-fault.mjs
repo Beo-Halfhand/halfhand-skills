@@ -20,6 +20,8 @@ export const COUNTER_STEP_MAX = 65535;
 const FAILS = new Set(['leak', 'narrows', 'limit', 'design']);
 const ORDER = { design: 0, leak: 1, narrows: 2, limit: 3, note: 4 };
 const LABEL = { design: 'DESIGN', leak: 'LEAK', narrows: 'NARROWS', limit: 'LIMIT', note: 'NOTE' };
+// How much an accept covers: an accept at one rank covers findings at that rank or below.
+export const RANK = { narrows: 1, limit: 1, leak: 2, design: 3 };
 
 export class InputError extends Error {}
 const bad = (msg) => { throw new InputError(msg); };
@@ -38,9 +40,9 @@ const FACT_KEYS = {
   in_range: ['when', 'bounds_set', 'asks'], everyone_paid: ['when', 'per_slot'],
 };
 export const CODES = ['GF-L00', 'GF-L01', 'GF-L02', 'GF-L03', 'GF-L04', 'GF-L05', 'GF-L06', 'GF-L07', 'GF-L08',
-  'GF-L09', 'GF-L10', 'GF-L11', 'GF-L12', 'GF-L13', 'GF-L14', 'GF-L15', 'GF-L16', 'GF-L17', 'GF-D01', 'GF-D02', 'GF-N01', 'GF-N02', 'GF-N03', 'GF-N04', 'GF-N05', 'GF-N06', 'GF-N07', 'GF-S01', 'GF-S02'];
-export const ABOUT = new Set(['GF-L04', 'GF-L13', 'GF-S01', 'GF-S02']);
-export const VARIANTS = { 'GF-L04': ['after', 'asks', 'change', 'round'], 'GF-L05': ['after', 'asks', 'change', 'round'],
+  'GF-L09', 'GF-L10', 'GF-L11', 'GF-L12', 'GF-L13', 'GF-L14', 'GF-L15', 'GF-L16', 'GF-L17', 'GF-D01', 'GF-D02', 'GF-D03', 'GF-N01', 'GF-N02', 'GF-N03', 'GF-N04', 'GF-N05', 'GF-N06', 'GF-N07', 'GF-S01', 'GF-S02'];
+export const ABOUT = new Set(['GF-L04', 'GF-L13', 'GF-S01', 'GF-S02', 'GF-D03']);
+export const VARIANTS = { 'GF-L04': ['after', 'asks', 'change', 'round'], 'GF-L05': ['after', 'asks', 'change', 'round', 'bound'],
   'GF-L09': ['who', 'last'], 'GF-L10': ['named', 'linked', 'payer'], 'GF-L13': ['floor', 'ceiling'], 'GF-L17': ['all', 'member'] };
 
 const isObj = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
@@ -121,8 +123,11 @@ export function validate(s) {
     if (!Array.isArray(s.accept)) bad('accept: must be a list of { "rule": "GF-L06", "why": "..." }');
     s.accept.forEach((a, i) => {
       if (!isObj(a)) bad(`accept[${i}]: must be { "rule": ..., "why": ... }`);
-      keysOnly(a, ['rule', 'variant', 'about', 'why'], `accept[${i}]`);
+      keysOnly(a, ['rule', 'variant', 'about', 'severity', 'why'], `accept[${i}]`);
       oneOf(a.rule, CODES, `accept[${i}].rule`);
+      // Every accept names the severity it covers. A finding whose severity rises above it re-opens, so accepting a
+      // NARROWS never accepts the LEAK the same rule gives when the settings change.
+      oneOf(a.severity, ['narrows', 'limit', 'leak', 'design'], `accept[${i}].severity (the severity you accept, as the report shows it)`);
       // A rule with several kinds of finding is accepted one kind at a time, so accepting a bound never accepts a leak.
       if (VARIANTS[a.rule]) oneOf(a.variant, VARIANTS[a.rule], `accept[${i}].variant (${a.rule} has several kinds; name the one you accept)`);
       else if (a.variant !== undefined) bad(`accept[${i}].variant: ${a.rule} has only one kind; leave "variant" out`);
@@ -317,7 +322,11 @@ function ruleFindings(s, sm = s) {
     else if (f.when === 'round_end') out.push(F('GF-L04', 'narrows', `Anyone can tell in which round the total crossed the ${word}, which bounds that round's total in ${u}.`,
       `The yes/no is public at the end of every round.`, `Publish it once at the close ("when": "once"), or accept it.`, { variant: 'round', about: name }));
     // What one yes/no says about a single actor, when the goal or cap is known: k actors, each at most amounts.max.
-    if (f.value === undefined) out.push(F('GF-N05', 'note', `Give the ${word}'s value ("value") to check what its yes/no says about one actor's amount.`,
+    if (f.value === undefined && s.rounds && kh <= 2 && !PUBLIC_STORAGE.has(s.amounts.stored_as)) out.push(F('GF-D03', 'design',
+      `Give the ${word}'s value: only ${kh} hidden actor${kh === 1 ? '' : 's'} can be behind one answer, so its yes/no can bound ${kh === 1 ? 'that actor\'s amount' : 'their amounts'}.`,
+      `The smallest round allows ${kMin} actor${kMin === 1 ? '' : 's'}${r0 ? `, ${r0} of them revealed` : ''}. Without the value, ground-fault can't say how much the answer gives away.`,
+      `Add "value" to the ${name} fact, or raise rounds.min_per_round.`, { about: name }));
+    else if (f.value === undefined) out.push(F('GF-N05', 'note', `Give the ${word}'s value ("value") to check what its yes/no says about one actor's amount.`,
       `With the value, ground-fault checks whether the answer puts a floor or a ceiling under each actor's amount (GF-L13).`, `Add "value" to the ${name} fact.`));
     else {
       const M = s.amounts.max;
@@ -326,7 +335,7 @@ function ruleFindings(s, sm = s) {
       const kEff = Math.max(kh, Math.ceil(V / M));   // hidden actors, the revealed ones' known sum taken as 0 (worst case)
       const floor = V - (kEff - 1) * M;   // the total is at least V (met, or over the cap) with each other actor at most M
       const minus = r0 ? `, minus what the ${r0} revealed actor${r0 === 1 ? '' : 's'} behind it put in` : '';
-      if (floor > 0 && kEff <= s.holders.max) out.push(F('GF-L13', 'narrows', `${name === 'at_least_goal' ? 'A "met"' : 'An "over the cap"'} answer says each ${r0 ? 'hidden ' : ''}actor put in at least ${floor} ${u}${minus}.`,
+      if (floor > 0 && kEff <= s.holders.max) out.push(F('GF-L13', floor >= M && !r0 ? 'leak' : 'narrows', `${name === 'at_least_goal' ? 'A "met"' : 'An "over the cap"'} answer says each ${r0 ? 'hidden ' : ''}actor put in ${floor >= M && !r0 ? `exactly ${M} ${u}, the most an amount can be` : `at least ${floor} ${u}${minus}`}.`,
         `${kEff} hidden actor${kEff === 1 ? '' : 's'} can be behind one answer${r0 ? `, beside ${r0} revealed` : ''}, each with at most ${M}; to reach ${V}, each must bring at least ${V} − ${kEff - 1} × ${M}${minus}.`,
         `Make the ${word} no more than (fewest actors − 1) × amounts.max: raise rounds.min_per_round, lower the ${word}, or raise amounts.max.`, { variant: 'floor', about: name }));
       // "not met": total < goal; "under the cap": total < cap + 1. Either way every amount is below V.
@@ -338,7 +347,11 @@ function ruleFindings(s, sm = s) {
     }
   }
   const range = fact(s, 'in_range');
+  const M1 = s.amounts.max === 1;
   if (range) {
+    out.push(F('GF-L05', M1 ? 'leak' : 'narrows', M1 ? `Each holder's in-range answer can be their amount itself, in ${u}.` : `Each holder's in-range answer bounds that holder's own amount, in ${u}.`,
+      M1 ? 'Amounts are 0 or 1, so a range that leaves out one of them says which it is.' : 'Inside or outside the bounds is public for every holder who answers, so anyone learns which side of each bound that amount is on.',
+      'Publish a group fact instead (a goal, or "everyone paid"), or accept it.', { variant: 'bound' }));
     if (range.bounds_set === 'after') out.push(F('GF-L05', 'leak', `Anyone can find a holder's amount in ${u}, by asking again with different bounds.`,
       'The bounds can be set after the amount is sealed, so each answer halves where it can be.',
       'Fix the bounds before anyone seals ("bounds_set": "before") and answer once ("asks": 1).', { variant: 'after' }));
@@ -408,7 +421,7 @@ function ruleFindings(s, sm = s) {
       const odds = 2 / range ** k;                                       // the chance of an extreme, if amounts were spread evenly
       out.push(F('GF-L17', odds >= 0.01 ? 'leak' : 'narrows',
         `When a published total is at its lowest or highest, ${who} can work out every ${variant === 'member' ? 'other ' : ''}hidden amount behind it, in ${u}.`,
-        `With ${k} hidden actor${k === 1 ? '' : 's'} behind the smallest total${variant === 'member' ? ' (besides the member)' : ''}, a total of ${removes ? `-${k * M} or ${k * M}` : `0 or ${k * M}`} means ${ends}. ${odds >= 0.01 ? `With amounts from 0 to ${M}, that is likely: about ${odds >= 0.1 ? Math.round(odds * 100) : (odds * 100).toFixed(1)}% of rounds if amounts were spread evenly, and more if people tend to pay all or nothing.` : `Rare with amounts up to ${M} (about ${(odds * 100).toPrecision(2)}% of rounds if spread evenly), but certain when it happens.`}`,
+        `With ${k} hidden actor${k === 1 ? '' : 's'} behind the smallest total${variant === 'member' ? ' (besides the member)' : ''}, a total of ${removes ? `-${k * M} or ${k * M}` : `0 or ${k * M}`} means ${ends}. ${odds >= 0.01 ? `With ${removes ? `net changes from -${M} to ${M}` : `amounts from 0 to ${M}`}, that is likely: about ${odds >= 0.1 ? Math.round(odds * 100) : (odds * 100).toFixed(1)}% of rounds if amounts were spread evenly, and more if people tend to pay all or nothing.` : `Rare with amounts up to ${M} (about ${(odds * 100).toPrecision(2)}% of rounds if spread evenly), but certain when it happens.`}`,
         'Raise rounds.min_per_round so more hidden actors stand behind each total, publish a yes/no (a goal) instead of the total, or accept it.',
         { variant }));
     }
@@ -577,7 +590,10 @@ export function check(input, { shield } = {}) {
     const used = new Set();
     for (const f of findings) {
       const a = s.accept.find((x) => x.rule === f.code && x.variant === f.variant && x.about === f.about);
-      if (a && f.severity !== 'note') { f.accepted = a.why; used.add(a); }
+      if (!a || f.severity === 'note') continue;
+      used.add(a);
+      if (RANK[f.severity] <= RANK[a.severity]) f.accepted = a.why;
+      else f.reopened = `accepted as ${LABEL[a.severity]}, but it is now ${LABEL[f.severity]}: accept it again at that severity, or fix it`;
     }
     for (const a of s.accept) if (!used.has(a)) findings.push(F('GF-N04', 'note', `accept lists ${a.rule}${a.variant ? ` (${a.variant})` : ''}${a.about ? ` about ${a.about}` : ''}, which found nothing.`, 'An acceptance for a rule that no longer fires is stale.', 'Remove it from accept.', { stale: a.rule }));
   }
@@ -590,14 +606,14 @@ export function check(input, { shield } = {}) {
 // Text from a design file is printed, never obeyed; terminal control characters are dropped so a name can't
 // clear the screen or recolour the report.
 const plain = (x) => String(x).replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, '');
-const tidy = (r) => ({ ...r, name: plain(r.name), unit: plain(r.unit), findings: r.findings.map((f) => ({ ...f, what: plain(f.what), why: plain(f.why), fix: plain(f.fix), ...(f.accepted ? { accepted: plain(f.accepted) } : {}) })) });
+const tidy = (r) => ({ ...r, name: plain(r.name), unit: plain(r.unit), findings: r.findings.map((f) => ({ ...f, what: plain(f.what), why: plain(f.why), fix: plain(f.fix), ...(f.accepted ? { accepted: plain(f.accepted) } : {}), ...(f.reopened ? { reopened: plain(f.reopened) } : {}) })) });
 
 export function formatText(r) {
   r = tidy(r);
   const lines = [`ground-fault ${r.version}: ${r.name} (unit: ${r.unit})`];
   if (r.model) lines.push(`Model checked: ${r.model}.`);
   lines.push('');
-  const block = (f) => { lines.push(`${LABEL[f.severity].padEnd(8)}${f.code}${f.variant ? ` (${f.variant})` : ''}  ${f.what}`, `        Why: ${f.why}`, `        Fix: ${f.fix}`); if (f.accepted) lines.push(`        Accepted: ${f.accepted}`); lines.push(''); };
+  const block = (f) => { lines.push(`${LABEL[f.severity].padEnd(8)}${f.code}${f.variant ? ` (${f.variant})` : ''}  ${f.what}`, `        Why: ${f.why}`, `        Fix: ${f.fix}`); if (f.accepted) lines.push(`        Accepted: ${f.accepted}`); if (f.reopened) lines.push(`        Re-opened: ${f.reopened}`); lines.push(''); };
   const open = r.findings.filter((f) => FAILS.has(f.severity) && !f.accepted), acc = r.findings.filter((f) => f.accepted), notes = r.findings.filter((f) => f.severity === 'note');
   open.forEach(block);
   if (acc.length) { lines.push(`Accepted (${acc.length}):`, ''); acc.forEach(block); }

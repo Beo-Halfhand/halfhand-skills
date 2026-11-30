@@ -103,6 +103,14 @@ export const MUTANTS = [
   [G, 'shield sources may be objects', " || !d.sources.every((x) => typeof x === 'string')", ''],
   [G, 'card Lists and Sets of numbers silent', "if (/^(?:List|Set)\\s*<\\s*(?:Uint\\s*<|Field\\b)/.test(type) && withArgs.length) {", 'if (false) {'],
   [G, 'card vectors of numbers not numbers', '|Vector\\s*<[^>]*\\b(?:Uint\\s*<|Field\\b))/;', ')/;'],
+  [G, 'accepts ignore severity', 'if (RANK[f.severity] <= RANK[a.severity]) f.accepted = a.why;', 'f.accepted = a.why;'],
+  [G, 'a leak accept covers a design finding', 'export const RANK = { narrows: 1, limit: 1, leak: 2, design: 3 };', 'export const RANK = { narrows: 1, limit: 1, leak: 3, design: 3 };'],
+  [G, 'accept severity not required', "oneOf(a.severity, ['narrows', 'limit', 'leak', 'design'], `accept[${i}].severity", "void (a.severity, ['narrows', 'limit', 'leak', 'design'], `accept[${i}].severity"],
+  [G, 'missing value at few hidden seats passes', 'if (f.value === undefined && s.rounds && kh <= 2 && !PUBLIC_STORAGE.has(s.amounts.stored_as))', 'if (false)'],
+  [G, 'D03 for any number of hidden seats', 'if (f.value === undefined && s.rounds && kh <= 2 &&', 'if (f.value === undefined && s.rounds &&'],
+  [G, 'a floor at the max is only NARROWS', "out.push(F('GF-L13', floor >= M && !r0 ? 'leak' : 'narrows',", "out.push(F('GF-L13', 'narrows',"],
+  [G, 'in_range bound never reported', "out.push(F('GF-L05', M1 ? 'leak' : 'narrows',", "if (false) out.push(F('GF-L05', M1 ? 'leak' : 'narrows',"],
+  [G, 'in_range bound never a LEAK', "const M1 = s.amounts.max === 1;", "const M1 = false;"],
 ];
 
 function main() {

@@ -32,16 +32,16 @@ node scripts/selftest.mjs                                            # every rul
 Then copy an example, describe your own design in it (`references/settings.md` explains each key) and run it again. When a finding is fine for your use, accept it in the settings with a reason:
 
 ```json
-"accept": [ { "rule": "GF-L06", "why": "Members want to see when money comes in and goes out." } ]
+"accept": [ { "rule": "GF-L06", "severity": "narrows", "why": "Members want to see when money comes in and goes out." } ]
 ```
 
-Rules with several kinds of finding (GF-L04, L05, L09, L10, L13) are accepted kind by kind, with `"variant"`: the kind is printed next to the code, and in `--format json`. GF-L04, L13, S01 and S02 also name what they are about (`"about"`: the fact, like `at_most_cap`, or the ledger field). Accepting one kind, or one fact or field, never accepts another:
+Rules with several kinds of finding (GF-L04, L05, L09, L10, L13, L17) are accepted kind by kind, with `"variant"`: the kind is printed next to the code, and in `--format json`. GF-L04, L13, S01, S02 and D03 also name what they are about (`"about"`: the fact, like `at_most_cap`, or the ledger field). Accepting one kind, or one fact or field, never accepts another:
 
 ```json
-"accept": [ { "rule": "GF-L04", "variant": "round", "about": "at_most_cap", "why": "The shift lead needs to know which shift went over the cap." } ]
+"accept": [ { "rule": "GF-L04", "variant": "round", "about": "at_most_cap", "severity": "narrows", "why": "The shift lead needs to know which shift went over the cap." } ]
 ```
 
-Accepted findings stop failing the run and move to the "Accepted" list. When every finding is fixed or accepted, print the section your SPEC card needs:
+Each acceptance names the severity it covers, as the report shows it (`narrows`, `limit`, `leak` or `design`). If a later change to the design makes that finding worse (a NARROWS that becomes a LEAK), it re-opens and fails the run, and the report says why. Accepted findings stop failing the run and move to the "Accepted" list. When every finding is fixed or accepted, print the section your SPEC card needs:
 
 ```bash
 node scripts/ground-fault.mjs my-design.json --format spec   # an "### Accepted leaks" section, mnkit card format
@@ -97,6 +97,10 @@ node scripts/ground-fault.mjs my-design.json --shield shield.json
 - **GF-32** `5e8389` With `--shield`, a hash of a call's argument or witness counts as written in the clear; only a commitment hides an input.
 - **GF-33** `60f387` "Over the cap" floors are counted from cap + 1, and a "not met" or "under the cap" that leaves only 0 for every amount is a LEAK (GF-L13).
 - **GF-34** `679f6d` A SPEC card's List or Set of numbers written from a number argument is reported (GF-L07), and a Vector of numbers counts as a number argument.
+- **GF-35** `021114` Every acceptance names the severity it covers (`severity`); a finding whose severity rises above it is re-opened and fails the run, and the report says so. An acceptance at LEAK covers NARROWS and LIMIT too, but never a DESIGN finding.
+- **GF-36** `4c0063` A goal or cap without a value, when only 1 or 2 hidden actors can stand behind one answer, fails the run until the value is given (GF-D03).
+- **GF-37** `c93688` A goal's or cap's floor equal to amounts.max (each actor put in exactly the most) is a LEAK (GF-L13).
+- **GF-38** `a745e9` A per-holder in-range answer is reported as bounding that holder's amount (GF-L05, kind `bound`): NARROWS, or LEAK when amounts are only 0 or 1.
 
 ## What it can't do
 

@@ -39,16 +39,19 @@
       "rule": "GF-L04",
       "variant": "round",
       "about": "at_most_cap",
+      "severity": "narrows",
       "why": "The shift lead needs to know which shift went over the shelf cap; that bound on one shift's total is the point."
     },
     {
       "rule": "GF-L17",
       "variant": "all",
+      "severity": "narrows",
       "why": "A shift where every mover moved the full 2000 cases, or nothing at all, would show it; that's rare here, and it says nothing about who moved what."
     },
     {
       "rule": "GF-L17",
       "variant": "member",
+      "severity": "narrows",
       "why": "Same as above, seen by one of the movers."
     }
   ],

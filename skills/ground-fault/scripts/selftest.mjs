@@ -25,7 +25,7 @@ const base = () => ({
 });
 // Most designs below publish a total, which GF-L17 reports (an extreme total gives every amount away). The checks
 // that aren't about GF-L17 accept it, so they test their own rule; runRaw leaves it open for the GF-L17 checks.
-const L17 = [{ rule: 'GF-L17', variant: 'all', why: 'rare at these amounts; checked in its own tests' }, { rule: 'GF-L17', variant: 'member', why: 'rare at these amounts; checked in its own tests' }];
+const L17 = [{ rule: 'GF-L17', severity: 'leak', variant: 'all', why: 'rare at these amounts; checked in its own tests' }, { rule: 'GF-L17', severity: 'leak', variant: 'member', why: 'rare at these amounts; checked in its own tests' }];
 const runRaw = (patch, opts) => { const s = base(); patch && patch(s); return gf.check(s, opts); };
 const run = (patch, opts) => { const s = base(); patch && patch(s); s.accept = [...(s.accept || []), ...L17]; return gf.check(s, opts); };
 const has = (r, code, sev) => r.findings.some((f) => f.code === code && (!sev || f.severity === sev) && !f.accepted);
@@ -123,8 +123,8 @@ const tmp = (name, text) => { const f = path.join(TMP, `${++nTmp}-${name}`); fs.
   }
   const rg = (o) => (s) => setFact(s, { fact: 'in_range', when: 'once', bounds_set: 'before', asks: 1, ...o });
   t('GF-05 range bounds after → L05 leak', has(run(rg({ bounds_set: 'after' })), 'GF-L05', 'leak'));
-  t('GF-05 range asked 3 times → L05 narrows', has(run(rg({ asks: 3 })), 'GF-L05', 'narrows'));
-  t('GF-05 range fixed, one ask → no L05', !has(run(rg({})), 'GF-L05'));
+  t('GF-05 range asked 3 times → L05 asks (narrows)', run(rg({ asks: 3 })).findings.some((f) => f.code === 'GF-L05' && f.variant === 'asks' && f.severity === 'narrows'));
+  t('GF-05 range fixed, one ask → only the per-holder bound', run(rg({})).findings.filter((f) => f.code === 'GF-L05').every((f) => f.variant === 'bound'));
 }
 
 // covers: GF-06@8f86e7
@@ -142,7 +142,7 @@ const tmp = (name, text) => { const f = path.join(TMP, `${++nTmp}-${name}`); fs.
   t('GF-07 group paid every change → L09 narrows', has(run(p({ when: 'every_change' })), 'GF-L09', 'narrows'));
   t('GF-07 group paid at round end, pseudonyms → no L09', !has(run(p({})), 'GF-L09'));
   t('GF-07 named holders → L10 leak', has(run((s) => { s.ids = 'named'; }), 'GF-L10', 'leak'));
-  t('GF-07 named holders with an accept for the linked kind → still open', run((s) => { s.ids = 'named'; s.accept = [{ rule: 'GF-L10', variant: 'linked', why: 'one key per member' }]; }).exit === 1);
+  t('GF-07 named holders with an accept for the linked kind → still open', run((s) => { s.ids = 'named'; s.accept = [{ rule: 'GF-L10', severity: 'narrows', variant: 'linked', why: 'one key per member' }]; }).exit === 1);
   t('GF-07 per-contract pseudonyms → L10 narrows', has(run((s) => { s.ids = 'per_contract'; }), 'GF-L10', 'narrows'));
   t('GF-07 per-contract + holder removes own → says it ties removes to adds',
     run((s) => { s.ids = 'per_contract'; s.remove_rule.who = 'holder_own'; }).findings.some((f) => f.code === 'GF-L10' && /ties each remove/.test(f.why)));
@@ -186,18 +186,18 @@ const tmp = (name, text) => { const f = path.join(TMP, `${++nTmp}-${name}`); fs.
   t('GF-10 round_end without rounds → exit 2', (() => { const x = base(); x.rounds = null; return cli([tmp('r.json', JSON.stringify(x))]).status === 2; })());
   t('GF-10 remove without remove_rule → exit 2', (() => { const x = base(); delete x.remove_rule; return cli([tmp('rr.json', JSON.stringify(x))]).status === 2; })());
   t('GF-10 fact listed twice → exit 2', (() => { const x = base(); x.public.push({ fact: 'total', when: 'once' }); return cli([tmp('d.json', JSON.stringify(x))]).status === 2; })());
-  t('GF-10 accept without a reason → exit 2', (() => { const x = base(); x.accept = [{ rule: 'GF-L06', why: '' }]; return cli([tmp('a.json', JSON.stringify(x))]).status === 2; })());
+  t('GF-10 accept without a reason → exit 2', (() => { const x = base(); x.accept = [{ rule: 'GF-L06', severity: 'narrows', why: '' }]; return cli([tmp('a.json', JSON.stringify(x))]).status === 2; })());
   t('GF-10 accept of an unknown rule → exit 2', (() => { const x = base(); x.accept = [{ rule: 'GF-L99', why: 'because' }]; return cli([tmp('a2.json', JSON.stringify(x))]).status === 2; })());
-  const acc = run((s) => { s.circuits = 'separate'; s.accept = [{ rule: 'GF-L06', why: 'members want to see in and out' }]; });
-  t('GF-10 accepting a rule with several kinds needs the kind → exit 2', (() => { const x = base(); x.ids = 'named'; x.accept = [{ rule: 'GF-L10', why: 'roster is public' }]; return cli([tmp('v1.json', JSON.stringify(x))]).status === 2; })());
-  t('GF-10 accepting a note → exit 2', (() => { const x = base(); x.accept = [{ rule: 'GF-N01', why: 'fine' }]; return cli([tmp('v2.json', JSON.stringify(x))]).status === 2; })());
+  const acc = run((s) => { s.circuits = 'separate'; s.accept = [{ rule: 'GF-L06', severity: 'narrows', why: 'members want to see in and out' }]; });
+  t('GF-10 accepting a rule with several kinds needs the kind → exit 2', (() => { const x = base(); x.ids = 'named'; x.accept = [{ rule: 'GF-L10', severity: 'narrows', why: 'roster is public' }]; return cli([tmp('v1.json', JSON.stringify(x))]).status === 2; })());
+  t('GF-10 accepting a note → exit 2', (() => { const x = base(); x.accept = [{ rule: 'GF-N01', severity: 'narrows', why: 'fine' }]; return cli([tmp('v2.json', JSON.stringify(x))]).status === 2; })());
   t('GF-10 a design file with a byte-order mark is read', cli([tmp('bom.json', '\uFEFF' + JSON.stringify({ ...base(), accept: L17 }))]).status === 0);
   t('GF-10 control characters in the name are not printed', !/\u001b/.test(cli([tmp('esc.json', JSON.stringify({ ...base(), name: 'x\u001b[2Jy' }))]).stdout));
   t('GF-10 accepted finding → exit 0', acc.exit === 0);
   t('GF-10 accepted finding keeps its reason', acc.findings.some((f) => f.code === 'GF-L06' && f.accepted === 'members want to see in and out'));
-  const two = run((s) => { s.circuits = 'separate'; s.ids = 'named'; s.accept = [{ rule: 'GF-L06', why: 'members want it' }]; });
+  const two = run((s) => { s.circuits = 'separate'; s.ids = 'named'; s.accept = [{ rule: 'GF-L06', severity: 'narrows', why: 'members want it' }]; });
   t('GF-10 accepting one rule leaves the other failing', two.exit === 1 && two.failing === 1);
-  const stale = run((s) => { s.accept = [{ rule: 'GF-L06', why: 'members want it' }]; });
+  const stale = run((s) => { s.accept = [{ rule: 'GF-L06', severity: 'narrows', why: 'members want it' }]; });
   t('GF-10 stale accept → note, exit 0', stale.exit === 0 && stale.findings.some((f) => f.code === 'GF-N04'));
   t('GF-10 notes alone never fail', run().exit === 0);
 }
@@ -312,7 +312,7 @@ const tmp = (name, text) => { const f = path.join(TMP, `${++nTmp}-${name}`); fs.
   const g = (v, k, max, extra = {}) => (s) => { s.rounds.min_per_round = k; s.amounts.max = max; s.operations = ['add']; delete s.circuits; delete s.remove_rule; s.public = [{ fact: 'at_least_goal', when: 'once', goal_set: 'before', asks: 1, value: v, ...extra }]; };
   t('GF-19 goal 3000, 3 actors of at most 1000 → floor of 1000 (L13 floor)', run(g(3000, 3, 1000)).findings.some((f) => f.code === 'GF-L13' && f.variant === 'floor' && /1000/.test(f.what)));
   t('GF-19 never a floor above amounts.max', run(g(2500, 1, 1000)).findings.filter((f) => f.variant === 'floor').every((f) => /at least 500 /.test(f.what)));
-  t('GF-19 goal 2000 with 1-actor rounds and max 1000 → floor of 1000 (two must bring 1000 each)', run(g(2000, 1, 1000)).findings.some((f) => f.variant === 'floor' && /at least 1000 /.test(f.what)));
+  t('GF-19 goal 2000 with 1-actor rounds and max 1000 → each brought exactly 1000 (LEAK)', run(g(2000, 1, 1000)).findings.some((f) => f.variant === 'floor' && f.severity === 'leak' && /exactly 1000 /.test(f.what)));
   t('GF-19 goal 2000, 3 actors of at most 1000 → no floor', !run(g(2000, 3, 1000)).findings.some((f) => f.variant === 'floor'));
   t('GF-19 goal 500 under a 1000 limit → ceiling (L13 ceiling)', run(g(500, 3, 1000)).findings.some((f) => f.code === 'GF-L13' && f.variant === 'ceiling'));
   t('GF-19 goal 1000 at the 1000 limit → no ceiling', !run(g(1000, 3, 1000)).findings.some((f) => f.variant === 'ceiling'));
@@ -325,7 +325,7 @@ const tmp = (name, text) => { const f = path.join(TMP, `${++nTmp}-${name}`); fs.
   const rg = (when) => (s) => setFact(s, { fact: 'in_range', when, bounds_set: 'before', asks: 1 });
   t('GF-20 range published every change → L05 change', run(rg('every_change')).findings.some((f) => f.code === 'GF-L05' && f.variant === 'change'));
   t('GF-20 range published every round → L05 round', run(rg('round_end')).findings.some((f) => f.code === 'GF-L05' && f.variant === 'round'));
-  t('GF-20 range published once → no L05', !has(run(rg('once')), 'GF-L05'));
+  t('GF-20 range published once → no timing kind', !run(rg('once')).findings.some((f) => f.code === 'GF-L05' && ['change', 'round'].includes(f.variant)));
 }
 
 // covers: GF-21@be78ad
@@ -361,13 +361,13 @@ const tmp = (name, text) => { const f = path.join(TMP, `${++nTmp}-${name}`); fs.
 // covers: GF-24@6dbe32
 {
   const twoBounds = (accept) => (s) => { s.public = [{ fact: 'at_least_goal', when: 'once', goal_set: 'after', asks: 1, value: 100 }, { fact: 'at_most_cap', when: 'once', goal_set: 'after', asks: 1, value: 100000 }]; s.accept = accept; };
-  t('GF-24 accepting L04 for the goal leaves the cap open', run(twoBounds([{ rule: 'GF-L04', variant: 'after', about: 'at_least_goal', why: 'goal is chosen late on purpose' }])).exit === 1);
-  t('GF-24 accepting both by name → exit 0', run(twoBounds([{ rule: 'GF-L04', variant: 'after', about: 'at_least_goal', why: 'late goal' }, { rule: 'GF-L04', variant: 'after', about: 'at_most_cap', why: 'late cap' }])).exit === 0);
-  t('GF-24 L04 accept without "about" → exit 2', (() => { const x = base(); x.accept = [{ rule: 'GF-L04', variant: 'after', why: 'late goal' }]; return cli([tmp('ab.json', JSON.stringify(x))]).status === 2; })());
-  t('GF-24 "about" on a whole-design rule → exit 2', (() => { const x = base(); x.accept = [{ rule: 'GF-L06', about: 'x', why: 'fine' }]; return cli([tmp('ab2.json', JSON.stringify(x))]).status === 2; })());
+  t('GF-24 accepting L04 for the goal leaves the cap open', run(twoBounds([{ rule: 'GF-L04', severity: 'leak', variant: 'after', about: 'at_least_goal', why: 'goal is chosen late on purpose' }])).exit === 1);
+  t('GF-24 accepting both by name → exit 0', run(twoBounds([{ rule: 'GF-L04', severity: 'leak', variant: 'after', about: 'at_least_goal', why: 'late goal' }, { rule: 'GF-L04', severity: 'leak', variant: 'after', about: 'at_most_cap', why: 'late cap' }])).exit === 0);
+  t('GF-24 L04 accept without "about" → exit 2', (() => { const x = base(); x.accept = [{ rule: 'GF-L04', severity: 'leak', variant: 'after', why: 'late goal' }]; return cli([tmp('ab.json', JSON.stringify(x))]).status === 2; })());
+  t('GF-24 "about" on a whole-design rule → exit 2', (() => { const x = base(); x.accept = [{ rule: 'GF-L06', severity: 'narrows', about: 'x', why: 'fine' }]; return cli([tmp('ab2.json', JSON.stringify(x))]).status === 2; })());
   const map = (d) => ({ tool: 'midnight-shield', disclosures: d });
   const w = (target, sources) => ({ circuit: 'deposit', via: 'ledger write', target, sources, protection: 'raw' });
-  const r = run((s) => { s.ledger_fields = {}; s.accept = [{ rule: 'GF-S01', about: 'ownerTag', why: 'a hash of the organiser key' }]; }, { shield: map([w('ownerTag', ['witness:sk']), w('secretBalance', ['param:amount'])]) });
+  const r = run((s) => { s.ledger_fields = {}; s.accept = [{ rule: 'GF-S01', severity: 'leak', about: 'ownerTag', why: 'a hash of the organiser key' }]; }, { shield: map([w('ownerTag', ['witness:sk']), w('secretBalance', ['param:amount'])]) });
   t('GF-24 accepting S01 for one field leaves another open', r.exit === 1 && r.findings.some((f) => f.code === 'GF-S01' && f.about === 'secretBalance' && !f.accepted));
 }
 
@@ -402,9 +402,9 @@ const tmp = (name, text) => { const f = path.join(TMP, `${++nTmp}-${name}`); fs.
   t('guard: a committed write from an argument → no S02', !has(run((s) => { s.ledger_fields = { t: 'total' }; }, { shield: map([{ circuit: 'deposit', via: 'ledger write', target: 't', sources: ['param:amount'], protection: 'commit' }]) }), 'GF-S02'));
   t('guard: mixed sources with one argument → S02', has(run((s) => { s.ledger_fields = { t: 'total' }; }, { shield: map([{ circuit: 'deposit', via: 'ledger write', target: 't', sources: ['ledger:t', 'param:amount'], protection: 'raw' }]) }), 'GF-S02'));
   t('naming: every-change total with one revealed holder is L01, not L03', (() => { const r = run((s) => { setFact(s, { fact: 'total', when: 'every_change' }); setFact(s, { fact: 'amount', holders: 1 }); }); return has(r, 'GF-L01') && !has(r, 'GF-L03'); })());
-  const stale = gf.check({ ...base(), accept: [{ rule: 'GF-L06', why: 'members want it' }] });
+  const stale = gf.check({ ...base(), accept: [{ rule: 'GF-L06', severity: 'narrows', why: 'members want it' }] });
   t('spec output never lists a stale accept', !/found nothing/.test(gf.formatSpec(stale)));
-  const esc = run((s) => { s.circuits = 'separate'; s.accept = [{ rule: 'GF-L06', why: 'ok \u001b[2J now' }]; });
+  const esc = run((s) => { s.circuits = 'separate'; s.accept = [{ rule: 'GF-L06', severity: 'narrows', why: 'ok \u001b[2J now' }]; });
   t('control characters in an accept reason are not printed', !/\u001b/.test(gf.formatText(esc)) && !/\u001b/.test(gf.formatSpec(esc)));
 }
 
@@ -501,6 +501,49 @@ const tmp = (name, text) => { const f = path.join(TMP, `${++nTmp}-${name}`); fs.
   t('GF-34 a Set of numbers written from a number → L07', has(gf.check(card('| `seen` | `Set<Uint<64>>` | `deposit` | shown |', dep)), 'GF-L07'));
   t('GF-34 a Vector of numbers is a number argument', has(gf.check(card('| `stock` | `Counter` | `deposit` | shown |', '| `deposit` | anyone | `amounts: Vector<4, Uint<64>>` | adds | — |')), 'GF-L07'));
   t('GF-34 a Set of keys → no L07', !has(gf.check(card('| `seen` | `Set<Bytes<32>>` | `deposit` | shown |', dep)), 'GF-L07'));
+}
+
+// covers: GF-35@021114
+{
+  const cap0 = (acceptSev) => (s) => { s.operations = ['add']; delete s.circuits; delete s.remove_rule; s.amounts.max = 100; s.public = [{ fact: 'at_most_cap', when: 'once', goal_set: 'before', asks: 1, value: 50 }]; s.accept = [{ rule: 'GF-L13', variant: 'ceiling', about: 'at_most_cap', severity: acceptSev, why: 'a ceiling of 50 is fine for us' }]; };
+  t('GF-35 a NARROWS accepted as narrows → exit 0', run(cap0('narrows')).exit === 0);
+  const leak = run((s) => { cap0('narrows')(s); s.public[0].value = 0; });
+  t('GF-35 the same accept when the ceiling becomes a LEAK → re-opened, exit 1', leak.exit === 1 && leak.findings.some((f) => f.code === 'GF-L13' && f.severity === 'leak' && f.reopened && !f.accepted));
+  t('GF-35 a re-opened accept is not called stale', !leak.findings.some((f) => f.code === 'GF-N04' && f.stale === 'GF-L13'));
+  t('GF-35 the report says why it re-opened', /Re-opened: accepted as NARROWS, but it is now LEAK/.test(gf.formatText(leak)));
+  t('GF-35 accepted as leak covers the leak', run((s) => { cap0('leak')(s); s.public[0].value = 0; }).exit === 0);
+  t('GF-35 accepted as leak also covers a narrows', run(cap0('leak')).exit === 0);
+  const wh = JSON.parse(fs.readFileSync(path.join(EXAMPLES, 'warehouse-counts-fixed.json'), 'utf8')); wh.amounts.max = 2;
+  t('GF-35 the warehouse accepts (narrows) re-open when amounts.max 2 makes extremes likely', gf.check(wh).exit === 1);
+  t('GF-35 an accept without severity → exit 2', (() => { const x = base(); x.circuits = 'separate'; x.accept = [{ rule: 'GF-L06', why: 'members want it' }]; return cli([tmp('nosev.json', JSON.stringify(x))]).status === 2; })());
+  t('GF-35 a leak accept does not cover a design finding', run((s) => { s.sees_amounts = 'nobody'; s.accept = [...(s.accept || []), { rule: 'GF-D01', severity: 'leak', why: 'we know' }]; }).exit === 1);
+}
+
+// covers: GF-36@4c0063
+{
+  const g = (k, rev) => (s) => { s.holders.max = 10; s.rounds.min_per_round = k; s.operations = ['add']; delete s.circuits; delete s.remove_rule; s.public = [{ fact: 'at_least_goal', when: 'once', goal_set: 'before', asks: 1 }, ...(rev ? [{ fact: 'amount', holders: rev }] : [])]; };
+  t('GF-36 goal without value, rounds of 1 → D03, exit 1', has(run(g(1)), 'GF-D03', 'design') && run(g(1)).exit === 1);
+  t('GF-36 goal without value, rounds of 2 → D03', has(run(g(2)), 'GF-D03'));
+  t('GF-36 goal without value, rounds of 3 → only the note', !has(run(g(3)), 'GF-D03') && run(g(3)).findings.some((f) => f.code === 'GF-N05'));
+  t('GF-36 rounds of 3 with 1 revealed leave 2 hidden → D03', has(run(g(3, 1)), 'GF-D03'));
+  t('GF-36 a cap without value, rounds of 1 → D03', has(run((s) => { g(1)(s); s.public[0] = { fact: 'at_most_cap', when: 'once', goal_set: 'before', asks: 1 }; }), 'GF-D03'));
+  t('GF-36 with the value given → no D03', !has(run((s) => { g(1)(s); s.public[0].value = 500; }), 'GF-D03'));
+}
+
+// covers: GF-37@c93688
+{
+  const g = (v, k, max, name = 'at_least_goal') => (s) => { s.operations = ['add']; delete s.circuits; delete s.remove_rule; s.rounds.min_per_round = k; s.amounts.max = max; s.public = [{ fact: name, when: 'once', goal_set: 'before', asks: 1, value: v }]; };
+  t('GF-37 goal 300, rounds of 3, max 100 → each brought exactly 100 (LEAK)', run(g(300, 3, 100)).findings.some((f) => f.variant === 'floor' && f.severity === 'leak'));
+  t('GF-37 cap 299, rounds of 3, max 100 → LEAK', run(g(299, 3, 100, 'at_most_cap')).findings.some((f) => f.variant === 'floor' && f.severity === 'leak'));
+  t('GF-37 goal 250, rounds of 3, max 100 → floor 50, NARROWS', run(g(250, 3, 100)).findings.some((f) => f.variant === 'floor' && f.severity === 'narrows' && /at least 50 /.test(f.what)));
+}
+
+// covers: GF-38@a745e9
+{
+  const r = (max) => (s) => { s.amounts.max = max; s.public = [{ fact: 'in_range', when: 'once', bounds_set: 'before', asks: 1 }]; };
+  t('GF-38 in_range is reported as a per-holder bound (NARROWS)', run(r(1000)).findings.some((f) => f.code === 'GF-L05' && f.variant === 'bound' && f.severity === 'narrows'));
+  t('GF-38 with amounts of 0 or 1 it is a LEAK', run(r(1)).findings.some((f) => f.code === 'GF-L05' && f.variant === 'bound' && f.severity === 'leak'));
+  t('GF-38 no range → no bound finding', !run().findings.some((f) => f.variant === 'bound'));
 }
 
 // covers: GF-14@f354d3

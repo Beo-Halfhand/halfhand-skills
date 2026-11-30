@@ -19,7 +19,7 @@ One JSON object. This is the draft settings format of the privacy building block
 | `remove_rule.who` | with `remove` | `"holder_own"`, `"organiser"`, `"anyone"` | Who may remove |
 | `remove_rule.whole` | no | `true` / `false` | Can a remove take back exactly one earlier add? Left out: assumed `true` when holders remove their own adds, `false` otherwise. `true` makes GF-L12 apply whoever removes |
 | `ledger_fields` | no | `{ "fieldName": "total" }` | For `--shield`: which ledger field holds which fact. Use `"other: <why>"` for fields that hold something else (an owner hash) |
-| `accept` | no | `[{ "rule": "GF-L06", "why": "…" }]` | Findings the builder has decided are fine, each with a reason. For GF-L04, L05, L09, L10 and L13 add `"variant"` (the kind shown next to the code); for GF-L04, L13, S01 and S02 also `"about"` (the fact, e.g. `"at_most_cap"`, or the ledger field). An entry for a note is refused (exit 2): notes never fail, so there is nothing to accept |
+| `accept` | no | `[{ "rule": "GF-L06", "severity": "narrows", "why": "…" }]` | Findings the builder has decided are fine, each with a reason and the severity it covers (`narrows`, `limit`, `leak`, `design`). A finding that becomes more severe than its acceptance re-opens; a `leak` acceptance covers `narrows` and `limit`, never `design`. For GF-L04, L05, L09, L10, L13 and L17 add `"variant"` (the kind shown next to the code); for GF-L04, L13, S01, S02 and D03 also `"about"` (the fact, e.g. `"at_most_cap"`, or the ledger field). An entry for a note is refused (exit 2): notes never fail, so there is nothing to accept |
 | `notes` | no | text | For people; ignored by the checker |
 
 ## `amounts.stored_as`
@@ -50,9 +50,9 @@ Each fact at most once.
 |---|---|---|
 | `total` | `when` | The sum of all changes so far |
 | `count` | `when` | How many changes |
-| `at_least_goal` | `when`, `goal_set` (`before`/`after`), `asks` (1+), `value` (optional) | Yes/no: total ≥ goal. `goal_set: after` means the goal can be chosen once amounts are in; `asks` is how many times the question is answered; `value` is the goal itself, used to check what one answer says about one actor (GF-L13) |
+| `at_least_goal` | `when`, `goal_set` (`before`/`after`), `asks` (1+), `value` (optional; required in effect when only 1 or 2 hidden actors can be behind an answer, GF-D03) | Yes/no: total ≥ goal. `goal_set: after` means the goal can be chosen once amounts are in; `asks` is how many times the question is answered; `value` is the goal itself, used to check what one answer says about one actor (GF-L13) |
 | `at_most_cap` | same as above | Yes/no: total ≤ cap. With both a goal and a cap, give both values (GF-D02) |
-| `in_range` | `when`, `bounds_set`, `asks` | Yes/no per holder: their amount is between two bounds |
+| `in_range` | `when`, `bounds_set`, `asks` | Yes/no per holder: their amount is between two bounds. Always reported as a bound on each holder (GF-L05 `bound`) |
 | `everyone_paid` | `when`, `per_slot` (true/false) | Yes/no: every holder paid. `per_slot: true` publishes it per holder |
 | `amount` | `holders` (`"all"` or a number) | That many holders' single amounts are made public on purpose |
 
