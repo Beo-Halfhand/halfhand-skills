@@ -89,6 +89,9 @@ node scripts/ground-fault.mjs my-design.json --shield shield.json
 - **GF-24** `6dbe32` For GF-L04, L13, S01 and S02 an acceptance also names the fact or ledger field it is about ("about"), so accepting one never accepts another.
 - **GF-25** `585fa7` A remove the settings say takes back a whole deposit (`remove_rule.whole: true`) is reported like GF-18, whoever removes (GF-L12).
 - **GF-26** `c859fc` A closed output pipe or a malformed `--shield` entry exits 0 or 2, never 1.
+- **GF-27** `13cc00` A goal's or cap's floor and ceiling (GF-L13) are counted on the hidden actors only: revealed amounts behind the same answer are subtracted, so a round of revealed actors and one or two hidden ones is reported.
+- **GF-28** `1517b7` A goal and a cap less than amounts.max apart are reported as pinning the total to within their gap (GF-L16), and that near-total is then checked like any other.
+- **GF-29** `ef68c6` With `--shield`, a total written from a witness is treated like one written from a call's argument (GF-S02).
 
 ## What it can't do
 

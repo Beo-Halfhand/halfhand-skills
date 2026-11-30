@@ -38,7 +38,7 @@ const FACT_KEYS = {
   in_range: ['when', 'bounds_set', 'asks'], everyone_paid: ['when', 'per_slot'],
 };
 export const CODES = ['GF-L00', 'GF-L01', 'GF-L02', 'GF-L03', 'GF-L04', 'GF-L05', 'GF-L06', 'GF-L07', 'GF-L08',
-  'GF-L09', 'GF-L10', 'GF-L11', 'GF-L12', 'GF-L13', 'GF-L14', 'GF-L15', 'GF-D01', 'GF-N01', 'GF-N02', 'GF-N03', 'GF-N04', 'GF-N05', 'GF-N06', 'GF-N07', 'GF-S01', 'GF-S02'];
+  'GF-L09', 'GF-L10', 'GF-L11', 'GF-L12', 'GF-L13', 'GF-L14', 'GF-L15', 'GF-L16', 'GF-D01', 'GF-N01', 'GF-N02', 'GF-N03', 'GF-N04', 'GF-N05', 'GF-N06', 'GF-N07', 'GF-S01', 'GF-S02'];
 export const ABOUT = new Set(['GF-L04', 'GF-L13', 'GF-S01', 'GF-S02']);
 export const VARIANTS = { 'GF-L04': ['after', 'asks', 'change', 'round'], 'GF-L05': ['after', 'asks', 'change', 'round'],
   'GF-L09': ['who', 'last'], 'GF-L10': ['named', 'linked', 'payer'], 'GF-L13': ['floor', 'ceiling'] };
@@ -139,10 +139,19 @@ export function validate(s) {
 
 const fact = (s, name) => s.public.find((f) => f.fact === name);
 const WHEN_ORDER = ['every_change', 'round_end', 'once'];
-/** A goal and a cap with one value: two yes answers mean the total is exactly that value. Model it as a total. */
-function withExactBounds(s) {
+/** How far apart a goal and a cap with values are, when two yes answers pin the total closer than one amount can
+ *  move it (0 = exactly). null when they don't. */
+export function boundsGap(s) {
   const g = fact(s, 'at_least_goal'), c = fact(s, 'at_most_cap');
-  if (!g || !c || g.value === undefined || g.value !== c.value || fact(s, 'total')) return s;
+  if (!g || !c || g.value === undefined || c.value === undefined) return null;
+  const w = c.value - g.value;
+  return w >= 0 && w < s.amounts.max ? w : null;
+}
+/** A goal and a cap that pin the total (exactly, or to within less than one amount): model the pair as a total, so
+ *  every combination with it is checked. Amounts worked out from it are then known to within the gap. */
+function withBoundsTotal(s) {
+  const g = fact(s, 'at_least_goal'), c = fact(s, 'at_most_cap');
+  if (boundsGap(s) === null || fact(s, 'total')) return s;
   const when = WHEN_ORDER[Math.max(WHEN_ORDER.indexOf(g.when), WHEN_ORDER.indexOf(c.when))];
   return { ...s, public: [...s.public, { fact: 'total', when }] };
 }
@@ -286,6 +295,13 @@ function ruleFindings(s) {
   const removes = s.operations.includes('remove');
   const total = fact(s, 'total'), goal = fact(s, 'at_least_goal'), cap = fact(s, 'at_most_cap');
   const kMin = s.rounds ? Math.min(s.rounds.min_per_round, s.holders.max) : 1;   // fewest actors behind one answer
+  // Revealed amounts are known numbers: subtract them and only the hidden seats are left. The worst answer has as
+  // many revealed actors behind it as it can hold (all but one seat of the smallest round; with no rounds, all of
+  // them), so the fewest hidden seats.
+  const amt = fact(s, 'amount');
+  const revealed = !amt ? 0 : amt.holders === 'all' ? s.holders.max : Math.min(amt.holders, s.holders.max);
+  const r0 = s.rounds ? Math.min(revealed, kMin - 1) : revealed;
+  const kh = Math.max(kMin - r0, 1);   // hidden seats behind the worst answer
   for (const name of ['at_least_goal', 'at_most_cap']) {
     const f = fact(s, name);
     if (!f) continue;
@@ -306,13 +322,14 @@ function ruleFindings(s) {
     else {
       const M = s.amounts.max, V = f.value;
       // At least ceil(V / M) actors must be behind a total of V, and at least kMin; the worst case is the fewest.
-      const kEff = Math.max(kMin, Math.ceil(V / M));
+      const kEff = Math.max(kh, Math.ceil(V / M));   // hidden actors, the revealed ones' known sum taken as 0 (worst case)
       const floor = V - (kEff - 1) * M;   // the total is at least V (met, or over the cap) with each other actor at most M
-      if (floor > 0 && kEff <= s.holders.max) out.push(F('GF-L13', 'narrows', `A "${name === 'at_least_goal' ? 'met' : 'over the cap'}" answer says each actor put in at least ${floor} ${u}.`,
-        `${kEff} actor${kEff === 1 ? '' : 's'} can be behind one answer, each with at most ${M}; to reach ${V}, each must bring at least ${V} − ${kEff - 1} × ${M}.`,
+      const minus = r0 ? `, minus what the ${r0} revealed actor${r0 === 1 ? '' : 's'} behind it put in` : '';
+      if (floor > 0 && kEff <= s.holders.max) out.push(F('GF-L13', 'narrows', `${name === 'at_least_goal' ? 'A "met"' : 'An "over the cap"'} answer says each ${r0 ? 'hidden ' : ''}actor put in at least ${floor} ${u}${minus}.`,
+        `${kEff} hidden actor${kEff === 1 ? '' : 's'} can be behind one answer${r0 ? `, beside ${r0} revealed` : ''}, each with at most ${M}; to reach ${V}, each must bring at least ${V} − ${kEff - 1} × ${M}${minus}.`,
         `Make the ${word} no more than (fewest actors − 1) × amounts.max: raise rounds.min_per_round, lower the ${word}, or raise amounts.max.`, { variant: 'floor', about: name }));
-      if (!removes && V < M) out.push(F('GF-L13', 'narrows', `A "${name === 'at_least_goal' ? 'not met' : 'under the cap'}" answer says each actor put in less than ${V + (name === 'at_least_goal' ? 0 : 1)} ${u}, tighter than the ${M} limit.`,
-        `Amounts are never negative here, so a total under ${V} means every single amount is under it too.`,
+      if (!removes && (V < M || r0 > 0)) out.push(F('GF-L13', 'narrows', `${name === 'at_least_goal' ? 'A "not met"' : 'An "under the cap"'} answer says each ${r0 ? 'hidden ' : ''}actor put in less than ${V + (name === 'at_least_goal' ? 0 : 1)} ${u}${minus}${V < M && !r0 ? `, tighter than the ${M} limit` : ''}.`,
+        `Amounts are never negative here, so a total under ${V} means every single amount is under it too${r0 ? `; with ${r0} revealed amount${r0 === 1 ? '' : 's'} behind it, the rest must fit under what is left, which can be less than ${M}` : ''}.`,
         `Make the ${word} at least amounts.max, or lower amounts.max to the ${word}.`, { variant: 'ceiling', about: name }));
     }
   }
@@ -353,6 +370,11 @@ function ruleFindings(s) {
   if (s.amounts.stored_as === 'unshielded') out.push(F('GF-L10', 'leak', 'Anyone can see which wallet paid each amount.',
     'An unshielded payment shows the payer\'s address, whatever pseudonym the contract uses.',
     'Take payments as shielded coins, or accept that payers are public.', { variant: 'payer' }));
+  const gap = boundsGap(s);
+  if (gap !== null && gap > 0) out.push(F('GF-L16', 'leak',
+    `The goal (${goal.value}) and the cap (${cap.value}) are ${gap} apart, less than one amount can be, so two yes answers put the total within ${gap} ${u}.`,
+    `At least the goal and at most the cap leave ${gap + 1} possible totals. ground-fault then checks it as a public total: any amount it can work out is known to within ${gap}.`,
+    `Use a goal or a cap, or set them at least amounts.max (${s.amounts.max}) apart; or accept it.`));
   if (goal && cap && goal.value !== undefined && goal.value === cap.value) out.push(F('GF-L15', 'leak',
     `The goal and the cap are the same number (${goal.value}), so two yes answers publish the total exactly, in ${u}.`,
     'At least the goal and at most the cap means exactly the value. ground-fault then checks it as a public total.',
@@ -408,9 +430,10 @@ export function shieldFindings(s, map) {
     if (FACTS.includes(mapped) && !fact(s, mapped)) out.push(F('GF-S01', 'leak', `The contract makes "${d.target}" public, but its fact "${mapped}" isn't in the settings' public list.`,
       `midnight-shield: circuit ${d.circuit} writes it (${where(d)}).`, `Add "${mapped}" to public, or stop writing the field.`, { about: d.target }));
     const f = fact(s, mapped);
-    const fromArg = (d.sources || []).some((x) => typeof x === 'string' && x.startsWith('param:'));
+    // A value from the call itself: a circuit argument or a witness. Either way it is that call's own private input.
+    const fromArg = (d.sources || []).some((x) => typeof x === 'string' && (x.startsWith('param:') || x.startsWith('witness:')));
     if (f && ['total', 'count'].includes(mapped) && f.when !== 'every_change' && fromArg && d.protection !== 'commit' && d.protection !== 'hash') out.push(F('GF-S02', 'leak',
-      `The contract updates "${d.target}" from a call's own argument, but the settings say the ${mapped} is public only ${f.when === 'once' ? 'once' : 'at round end'}.`,
+      `The contract updates "${d.target}" from a call's own input (an argument or a witness), but the settings say the ${mapped} is public only ${f.when === 'once' ? 'once' : 'at round end'}.`,
       `midnight-shield: circuit ${d.circuit} writes ${(d.sources || []).join(', ')} to it (${where(d)}). If that circuit runs on every change, each change is public.`,
       'Write the field only in the circuit that closes the round, or set "when": "every_change" and read GF-L01.', { about: d.target }));
   }
@@ -503,14 +526,16 @@ export function check(input, { shield } = {}) {
   if (typeof input === 'string') ({ findings, name, unit } = cardFindings(input));
   else {
     s = validate(input);
-    const sm = withExactBounds(s);   // a goal and a cap with the same value publish the total itself
+    const sm = withBoundsTotal(s);   // a goal and a cap close together publish the total, or nearly
     model = buildModel(sm);
+    const gap = boundsGap(s);
+    if (sm !== s && gap > 0) model = { ...model, describe: `${model.describe}; the goal and cap taken as a total, so amounts found from it are known to within ${gap}` };
     let results = solve(sm, model);
     if (sm.rounds) {   // nothing stops the contract closing after its smallest round: solve that too
       const early = buildModel(sm, { closeEarly: true });
       const seen = new Set(results.map((r) => `${r.audience}|${r.desc}`));
       for (const r of solve(sm, early)) if (!seen.has(`${r.audience}|${r.desc}`)) results.push({ ...r, desc: `${r.desc} (if the contract closes after its smallest round)` });
-      model = { ...model, describe: `${model.describe}; and closing after the smallest round` };
+      model = { ...model, describe: `${model.describe}; and closing after the smallest round` };   // keeps the note above
     }
     findings = [...linearFindings(sm, model, results), ...ruleFindings(s)];
     if (shield !== undefined) findings.push(...shieldFindings(s, shield));

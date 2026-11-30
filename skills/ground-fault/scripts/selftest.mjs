@@ -404,6 +404,40 @@ const tmp = (name, text) => { const f = path.join(TMP, `${++nTmp}-${name}`); fs.
   t('control characters in an accept reason are not printed', !/\u001b/.test(gf.formatText(esc)) && !/\u001b/.test(gf.formatSpec(esc)));
 }
 
+// covers: GF-27@13cc00
+{
+  const d = (pub, rev, k = 3) => (s) => { s.holders.max = 10; s.rounds.min_per_round = k; s.operations = ['add']; delete s.circuits; delete s.remove_rule; s.amounts.max = 100; s.public = [...pub, { fact: 'amount', holders: rev }]; };
+  const goal = (v) => ({ fact: 'at_least_goal', when: 'once', goal_set: 'before', asks: 1, value: v });
+  t('GF-27 goal 200, rounds of 3, 1 revealed → floor on the hidden actors', run(d([goal(200)], 1)).findings.some((f) => f.code === 'GF-L13' && f.variant === 'floor' && /hidden/.test(f.what)));
+  t('GF-27 goal 200, rounds of 3, none revealed → no floor', !run((s) => { d([goal(200)], 0)(s); s.public = [goal(200)]; }).findings.some((f) => f.variant === 'floor'));
+  t('GF-27 goal 150 above max, 2 revealed → ceiling on the hidden actor', run(d([goal(150)], 2)).findings.some((f) => f.code === 'GF-L13' && f.variant === 'ceiling'));
+  t('GF-27 goal 150 above max, none revealed → no ceiling', !run((s) => { d([goal(150)], 0)(s); s.public = [goal(150)]; }).findings.some((f) => f.variant === 'ceiling'));
+  t('GF-27 a cap with revealed amounts → ceiling too', run(d([{ fact: 'at_most_cap', when: 'once', goal_set: 'before', asks: 1, value: 150 }], 2)).findings.some((f) => f.code === 'GF-L13' && f.variant === 'ceiling' && f.about === 'at_most_cap'));
+  t('GF-27 no rounds, 3 revealed → ceiling (an answer can sit on them and one hidden actor)', run((s) => { d([goal(150)], 3)(s); s.rounds = null; }).findings.some((f) => f.variant === 'ceiling'));
+}
+
+// covers: GF-28@1517b7
+{
+  const pair = (g, c, extra = () => {}) => (s) => { s.amounts.max = 1000; s.public = [{ fact: 'at_least_goal', when: 'once', goal_set: 'before', asks: 1, value: g }, { fact: 'at_most_cap', when: 'once', goal_set: 'before', asks: 1, value: c }]; extra(s); };
+  t('GF-28 goal 100, cap 101 → L16 leak', has(run(pair(100, 101)), 'GF-L16', 'leak'));
+  t('GF-28 goal 100, cap 101, rounds of 2 → a member works it out (L11)', has(run(pair(100, 101, (s) => { s.rounds.min_per_round = 2; s.remove_rule.whole = false; })), 'GF-L11', 'leak'));
+  t('GF-28 9 of 10 revealed, goal 100 / cap 101 → L03', has(run(pair(100, 101, (s) => { s.public.push({ fact: 'amount', holders: 9 }); })), 'GF-L03'));
+  t('GF-28 the model says amounts are known to within the gap', /within 1\b/.test(run(pair(100, 101)).model));
+  t('GF-28 goal and cap a full amount apart → no L16', !has(run(pair(100, 1100)), 'GF-L16'));
+  t('GF-28 goal 100, cap 1099 → L16 (999 < 1000)', has(run(pair(100, 1099)), 'GF-L16'));
+  t('GF-28 cap below the goal → no L16', !has(run(pair(500, 400)), 'GF-L16'));
+  t('GF-28 equal values → L15, not L16', (() => { const r = run(pair(300, 300)); return has(r, 'GF-L15') && !has(r, 'GF-L16'); })());
+}
+
+// covers: GF-29@ef68c6
+{
+  const map = (d) => ({ tool: 'midnight-shield', disclosures: d });
+  const w = (sources, protection = 'raw') => ({ circuit: 'deposit', via: 'ledger write', target: 'total.increment()', sources, protection });
+  t('GF-29 a round-end total written from a witness → S02', has(run((s) => { s.ledger_fields = { total: 'total' }; }, { shield: map([w(['witness:myAmount'])]) }), 'GF-S02', 'leak'));
+  t('GF-29 written from a committed witness → no S02', !has(run((s) => { s.ledger_fields = { total: 'total' }; }, { shield: map([w(['witness:myAmount'], 'commit')]) }), 'GF-S02'));
+  t('GF-29 written from ledger values only → no S02', !has(run((s) => { s.ledger_fields = { total: 'total' }; }, { shield: map([w(['ledger:pending'])]) }), 'GF-S02'));
+}
+
 // covers: GF-14@f354d3
 {
   const src = ['ground-fault.mjs', 'span.mjs'].map((f) => fs.readFileSync(path.join(dir, f), 'utf8')).join('\n');

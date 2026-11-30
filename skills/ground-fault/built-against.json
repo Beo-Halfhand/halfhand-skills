@@ -20,13 +20,13 @@
   "tests": [
     {
       "run": "node scripts/selftest.mjs",
-      "passed": 213,
-      "total": 213
+      "passed": 230,
+      "total": 230
     },
     {
       "run": "node scripts/mutants.mjs",
-      "passed": 72,
-      "total": 72
+      "passed": 77,
+      "total": 77
     },
     {
       "run": "node held-out/*.test.mjs (7 files)",
@@ -36,7 +36,6 @@
   ],
   "notMeasured": [
     "midnight-shield was not installed or run; --shield is tested with hand-made maps in its documented shape",
-    "no contract was compiled: the Counter and visibility rules come from the official docs, not from a run",
-    "outside review round 3 (2026-11-29) left 1 High and 2 Medium open: goal/cap rules ignore revealed amounts (GF-19), near-equal goal and cap, --shield witness sources (GF-S02)"
+    "no contract was compiled: the Counter and visibility rules come from the official docs, not from a run"
   ]
 }
