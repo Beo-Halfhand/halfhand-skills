@@ -38,4 +38,4 @@ The policy starts in shadow mode: it logs what it would refuse and refuses nothi
 
 **Needs:** Node 20+, and the [fleet-dashboard](../fleet-dashboard/) skill folder next to this one (and [city-driver-starter](../city-driver-starter/) too, for the self-test) (the asks format and the masker are imported from it, not copied). No dependencies, no network.
 
-**Status:** in development. See the table in the [halfhand-skills README](https://github.com/Beo-Halfhand/halfhand-skills#skills).
+**Status:** released (2026-11-30). See the table in the [halfhand-skills README](https://github.com/Beo-Halfhand/halfhand-skills#skills).

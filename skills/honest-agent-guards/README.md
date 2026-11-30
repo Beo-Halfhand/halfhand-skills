@@ -33,4 +33,4 @@ Then copy `scripts/guards.mjs` and `scripts/example-list.md` next to your agent 
 
 **Needs:** Node 20+. Nothing else. The guards never call the network.
 
-**Status:** in development. See the table in the [halfhand-skills README](https://github.com/Beo-Halfhand/halfhand-skills#skills).
+**Status:** released (2026-11-30). See the table in the [halfhand-skills README](https://github.com/Beo-Halfhand/halfhand-skills#skills).

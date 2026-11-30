@@ -48,7 +48,7 @@ A place the agent keeps inventing, and what to say instead (the tell uses `say`)
 
 The only place names the agent may use. Group names before the colon are for you; the names after it are comma-separated. A capitalized, place-shaped phrase in a reply ("the Glow Market", "Central Moonfield") must match a name here, and a run of words from inside a name counts ("Crypto Merchant" passes). Case doesn't matter, and "the" and plurals are ignored. It isn't checked when:
 - they said it first (it's in `them`), or it's the name you passed as `name`;
-- it's in the addressing position: after a comma or "hey"/"thanks", followed by punctuation ("Good luck, Concord Forge."). Players' names often look like places.
+- it's in the addressing position: after a comma, "hey"/"thanks" or "you", followed by punctuation ("Good luck, Concord Forge.", "Good to see you, Glow Market." and also "Good to see you Glow Market."). Players' names often look like places.
 
 **Place-shaped** means a capitalized run ending in a place word (Market, Forge, Plaza, Docks, House, Tower and about 90 more), or starting with the first word of a multi-word name on your map ("Central …", "Bison …").
 

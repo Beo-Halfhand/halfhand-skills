@@ -45,7 +45,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09   # v5.1.0
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444   # v5.0.0
         with: { node-version: 22 }
-      - run: npx playwright install --with-deps chromium-headless-shell
+      - run: npx --yes playwright-core@1.64.1 install --with-deps chromium-headless-shell   # the revision fit-check uses; --with-deps uses sudo, which GitHub's runners have
       - run: npx --yes https://github.com/Beo-Halfhand/fit-check/archive/19e69f791765249e002d45c2b7aa361fb0ec5cfc.tar.gz --quiet --urls-file scripts/fit-urls.txt --out fit-report
       - if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4.6.2

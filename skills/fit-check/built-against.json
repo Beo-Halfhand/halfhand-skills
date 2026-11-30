@@ -34,19 +34,33 @@
     "fit-check itself runs on playwright-core 1.64.1 (its own pin); npx checks no integrity hash for a tarball URL, so the commit id in the URL is what protects it",
     "the nine-width run has not been repeated with the tarball command"
   ],
-  "freshAgentRun": {
-    "date": "2026-11-12",
-    "result": "clean",
-    "where": "macOS arm64, a fresh agent given only this folder and a page with planted bugs",
-    "task": "check the page and report what it finds"
-  },
-  "laterRuns": [
+  "earlierRuns": [
+    {
+      "date": "2026-11-12",
+      "result": "clean",
+      "where": "macOS arm64, a fresh agent given only this folder and a page with planted bugs",
+      "task": "check the page and report what it finds"
+    },
     {
       "date": "2026-11-30",
       "result": "not clean",
       "where": "Debian 12 container (node:22-slim), Node 22.23.4, npm 10.9.9, a fresh agent given only this folder and a page with planted bugs",
       "task": "check the page and report what it finds",
       "found": "Task done with workarounds (7 hits on the planted page, fixed, clean rerun). npx github:owner/repo#<commit> failed on npm 10.9.9 (fixed in this release: the commands use a tarball URL). Step 1 installs browser revision 1255; the tool looks for 1248 and does not find the other on Linux arm64 (--chromium works). The browser needs system libraries on Linux (install-deps, as root), which step 1 leaves out. jq is used and not listed."
+    },
+    {
+      "date": "2026-11-30",
+      "result": "clean",
+      "where": "Debian 12 container (node:22-slim), Node 22.23.4, npm 10.9.9, a fresh agent given only this folder (skills it names as needed copied from a download of the repo, as its docs say)",
+      "task": "check a page with planted bugs and report what it finds",
+      "found": "Clean: install-deps as root, the pinned browser revision 1248 found with no --chromium, the pinned tarball on npm 10.9.9, 7 hits found, fixed with references/fixes.md, clean rerun at all nine widths. Notes applied: Linux step first, revision 1248 named, jq note, clear fit-report before a rerun, README status link."
     }
-  ]
+  ],
+  "freshAgentRun": {
+    "date": "2026-11-30",
+    "result": "clean",
+    "where": "Debian 12 container (node:22-slim), Node 22.23.4, npm 10.9.9, a fresh agent given only this folder (skills it names as needed copied from a download of the repo, as its docs say); the docs exactly as released",
+    "task": "check a page with planted bugs and report what it finds",
+    "found": "Clean: install-deps as root, the pinned revision 1248, 7 hits found, fixed from references/fixes.md, clean at all nine widths, the --urls-file form, the node fallback for jq. Note: the macOS line names revisions 1217 and 1254."
+  }
 }

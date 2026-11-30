@@ -2,7 +2,7 @@
 
 ## GitHub Actions
 
-Put `leak-check.mjs`, `redact.mjs` (its rule list, shared with safe-logs) and `bip39-english.mjs` (strict mode's word list) side by side in your repo, for example in `tools/`. Neither one matches its own rules. Then:
+Put `leak-check.mjs`, `redact.mjs` (its rule list, shared with safe-logs) and `bip39-english.mjs` (strict mode's word list) side by side in your repo, for example in `tools/`. None of them matches its own rules. Then:
 
 ```yaml
 name: leak-check
@@ -54,7 +54,12 @@ Run the three checks on a **fresh clone**, not your working copy: untracked and 
 
 ```sh
 git clone --mirror <repo url> /tmp/check.git && git clone /tmp/check.git /tmp/check
-cd /tmp/check && LEAK_TERMS=~/.leakterms node <path>/leak-check.mjs . --history && gitleaks git . --redact --no-banner
+cd /tmp/check
+LEAK_TERMS=~/.leakterms node <path>/leak-check.mjs . --history; echo "leak-check exit=$?"
+gitleaks git . --redact --no-banner; echo "gitleaks git exit=$?"
+gitleaks dir . --redact --no-banner; echo "gitleaks dir exit=$?"
 ```
+
+Each line runs even when the one before found something, so you see all three answers.
 
 The mirror clone includes every branch and tag, so you also see branches you forgot.

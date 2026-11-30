@@ -15,6 +15,6 @@ Teaches an AI agent to set up a memory vault: a folder of markdown notes the own
 | `references/secrets.md` | Keeping secrets out, and what to do when one gets in |
 | `references/obsidian.md` | Opening the vault in Obsidian |
 
-**Needs:** bash and perl with its core modules (macOS has both; on Debian/Ubuntu minimal images run `apt-get install perl`, since `perl-base` alone lacks `File::Find`). git only for `--git`. No account, no network.
+**Needs:** bash and perl with its core modules (macOS has both; on Debian/Ubuntu minimal images run `apt-get update && apt-get install -y perl` as root (with `sudo` if you aren't root), since `perl-base` alone lacks `File::Find`). git only for `--git`. No account, no network.
 
 **Status:** in development. See the table in the [halfhand-skills README](https://github.com/Beo-Halfhand/halfhand-skills#skills).

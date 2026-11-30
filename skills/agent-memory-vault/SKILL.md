@@ -3,7 +3,7 @@ name: agent-memory-vault
 description: Set up a memory vault for AI assistants, a plain folder of markdown notes that the owner keeps and can move between tools. One router file every session reads first (standing rules, a pointer table, what's in flight), day logs split by machine, a single-writer core file with an append-only inbox other agents sign, a decisions ledger, lessons, a key index that holds names and locations only (never values), and a files layout. Works with any assistant that can read files (paste-in instructions block included), opens in Obsidian (wikilinks and a map-of-content index) and reads fine on GitHub. Includes a one-command setup and a checker that fails on secrets, value-shaped key-index cells, unsigned inbox lines and broken links. Use it when someone wants their assistant to remember across sessions, tools or machines without a vendor's memory feature, wants several agents to share one memory safely, or asks how to keep secrets out of an assistant's notes.
 metadata:
   status: in development
-  status-note: "waits on fixes from a 30 November fresh-agent run, first the perl install line, which fails in a fresh Debian container"
+  status-note: "waits on a complete fresh-agent run; on 30 November the test harness refused its root install of perl, so the checker did not run"
 ---
 
 # agent-memory-vault
@@ -38,7 +38,7 @@ The template is in [`template/`](template/). [references/layout.md](references/l
 
 ## Steps
 
-**Before you start.** You need bash and perl with its core modules. macOS has both. On Debian or Ubuntu minimal images (containers, small servers) only `perl-base` is installed, which is not enough: run `sudo apt-get install perl`. Check with `perl -MFile::Find -e1` (no output means it's fine). git is needed only for `--git`. Below, `<this skill>` means the folder that holds this SKILL.md.
+**Before you start.** You need bash and perl with its core modules. macOS has both. On Debian or Ubuntu minimal images (containers, small servers) only `perl-base` is installed, which is not enough. Install perl as root (put `sudo` in front if you are not root and have it): `apt-get update && apt-get install -y perl` (a fresh container has no package lists until `apt-get update`, and no `sudo`). Check with `perl -MFile::Find -e1` (no output means it's fine). git is needed only for `--git`. Below, `<this skill>` means the folder that holds this SKILL.md.
 
 ### 1. Make the vault (one command)
 
@@ -59,7 +59,7 @@ It refuses a folder that isn't empty, fills the template, makes today's day log,
 Paste the block from [`template/PASTE-INTO-YOUR-ASSISTANT.md`](template/PASTE-INTO-YOUR-ASSISTANT.md) (step 1 prints it filled in) into the assistant's custom instructions, system prompt, project instructions or rules file. It works with any assistant that can read and write files. It tells the assistant to read `ROUTER.md` first, where it may write, how to sign, and to never write a secret.
 
 ### 3. Fill in CORE and the first topic home
-Ask the assistant to interview the owner for `CORE.md` (who, how they like to work, people, projects), then replace `topics/example-project.md` with a real topic and change the two places that point at it (`CORE.md` "Projects" and the `ROUTER.md` "Now" table) to the new name. Step 5 lists any link you missed as "wikilink to a note that does not exist". Keep the router's "Now" table pointing at each home.
+Ask the assistant to interview the owner for `CORE.md` (who, how they like to work, people, projects), then replace `topics/example-project.md` with a real topic and change the two places that point at it (`CORE.md` "Projects" and the `ROUTER.md` "Now" table) to the new name, and add the new topic's line under `HOME.md` "Topic homes". Step 5 catches a missed `CORE.md` link ("wikilink to a note that does not exist"). The `ROUTER.md` row is a path in backticks, which the checker does not read, so check it yourself: `grep -rn example-project <vault>` should then find only the topics README and the sample line in `HOME.md`. Keep the router's "Now" table pointing at each home.
 
 ### 4. Add a second agent (optional)
 See [references/sharing.md](references/sharing.md). In short:
@@ -73,7 +73,7 @@ See [references/sharing.md](references/sharing.md). In short:
 perl <this skill>/scripts/vault-check.pl ~/vault
 ```
 
-Prints `file:line: rule`, never the matching text. Exit 0 clean, 1 problems. It fails on secret-shaped values anywhere (keys, tokens, private keys, keys inside URLs, seed-phrase lines), files that must never be in a vault (`.env`, key and wallet files), a KEY-INDEX cell that looks like a value, an unsigned inbox line, a missing front-door file, a router over 8 KB, a misnamed day log, and a `[[wikilink]]` to no note. It warns on notes over 50 KB and leftover placeholders. Run it before sharing, backing up or syncing the vault somewhere new, and on a schedule if you like.
+Prints `file:line: rule`, never the matching text. Exit 0 clean, 1 problems, 2 it could not run (perl's core modules missing). It fails on secret-shaped values anywhere (keys, tokens, private keys, keys inside URLs, seed-phrase lines), files that must never be in a vault (`.env`, key and wallet files), a KEY-INDEX cell that looks like a value, an unsigned inbox line, a missing front-door file, a router over 8 KB, a misnamed day log, and a `[[wikilink]]` to no note. It warns on notes over 50 KB and leftover placeholders. Run it before sharing, backing up or syncing the vault somewhere new, and on a schedule if you like.
 
 `bash <this skill>/scripts/selftest.sh` makes a vault in a temporary folder and plants each problem once (32 checks; 30 when git isn't installed, and it says which it skipped). Expect `selftest: N ok, 0 failed`.
 

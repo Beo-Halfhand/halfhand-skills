@@ -9,6 +9,7 @@
 //   "command": { "run": ["node", "status.mjs", "--json"], "cwd": "~/agents/scout", "env": ["SCOUT_HOME"] }
 // "env" lists the names of environment variables to pass through (values are never logged). PATH and HOME always pass.
 import { spawn } from 'node:child_process';
+import fs from 'node:fs';
 import os from 'node:os';
 import { expand } from '../lib/config.mjs';
 
@@ -28,7 +29,10 @@ export function sample(agent, ctx) {
     const env = { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: os.homedir() };
     for (const k of o.env ?? []) if (process.env[k] !== undefined) env[k] = process.env[k];
     const [cmd, ...args] = o.run;
-    const p = spawn(cmd, args, { cwd: o.cwd ? expand(o.cwd, agent.base) : agent.base, env, stdio: ['ignore', 'pipe', 'pipe'], shell: false });
+    const cwd = o.cwd ? expand(o.cwd, agent.base) : agent.base;
+    // spawn reports a missing cwd as ENOENT, the same code as a missing program: tell them apart before it runs
+    if (!fs.existsSync(cwd)) return reject(new Error(`cwd not found: ${cwd}`));
+    const p = spawn(cmd, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'], shell: false });
     let out = '', err = '', size = 0;
     const timer = setTimeout(() => p.kill('SIGKILL'), Math.max(2_000, (ctx.timeoutMs ?? 25_000) - 1_000));
     p.stdout.on('data', (d) => { size += d.length; if (size < 1024 * 1024) out += d; });

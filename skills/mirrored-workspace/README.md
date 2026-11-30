@@ -8,7 +8,7 @@ From this folder:
 
 ```sh
 bash scripts/try.sh            # its own tmux server: two tabs, snapshots updating, a fake id masked; nothing installed
-bash scripts/selftest.sh       # selftest: 56 ok, 0 failed, 0 skipped (private tmux server, temporary folders)
+bash scripts/selftest.sh       # selftest: 56 ok, 0 failed, 0 skipped on macOS; 55 ok and 1 skipped on Linux without plutil or xmllint (one more with systemd-analyze)
 bash scripts/install.sh --dry-run   # what a real install would add (mw, tmux hooks, the snapper), without doing it
 ```
 

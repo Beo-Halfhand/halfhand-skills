@@ -21,7 +21,7 @@ Your tailnet name and device names are setup details. Keep them out of anything 
 - **Lost device:** remove it from the admin console first, then delete its public key from `~/.ssh/authorized_keys` on the always-on machine.
 
 ## 3. Key-only SSH on the always-on machine
-1. Turn SSH on. macOS: System Settings → General → Sharing → Remote Login, limited to your user. Linux: `sudo apt install openssh-server`.
+1. Turn SSH on. macOS: System Settings → General → Sharing → Remote Login, limited to your user. Linux, as root (with `sudo` if you aren't root): `apt-get update && apt-get install -y openssh-server`.
 2. On **each** client, make its own key and copy the public half over (one key per device, so you can revoke one alone):
 
    ```sh

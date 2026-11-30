@@ -157,7 +157,7 @@ if (!offline) {
   ] });
   const r = await runAsync(['--now', '--config', f]);
   const md = fs.existsSync(path.join(out, 'latest.md')) ? fs.readFileSync(path.join(out, 'latest.md'), 'utf8') : '';
-  if (/no Chromium/.test(md)) { console.log(`  FAIL ${md.match(/FAILED[^\n]*/)?.[0]}`); bad.push('Chromium'); }
+  if (/FAILED: (?:no Chromium|Chromium for playwright-core is installed but won't start)/.test(md)) { console.log(`  FAIL ${md.match(/FAILED[^\n]*/)?.[0]}`); bad.push('Chromium'); }
   else {
     const row = (name) => md.split('\n').find((l) => l.startsWith(`| [${name}](`)) || '';
     check('exit 1 when there are problems', r.status === 1, r.out.split('\n').slice(-3).join(' '));

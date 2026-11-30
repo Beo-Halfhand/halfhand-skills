@@ -11,7 +11,7 @@ Websocket clients, RPC providers, HTTP clients and database drivers log their co
 
 ## 2. A logger skips the stream
 
-Fast loggers write to file descriptors 1 and 2 directly (pino does by default), not through `process.stdout.write`. A wrapper on `process.stdout` never sees those lines. They also land in `$(…)` captures of your stdout.
+Fast loggers can write to file descriptors 1 and 2 directly, not through `process.stdout.write`: pino does when you give it `pino.destination(1)` (checked on pino 10.4.0, whose default goes through `process.stdout` and is masked). A wrapper on `process.stdout` never sees those lines. They also land in `$(…)` captures of your stdout.
 
 - **Fix:** give the logger `safeDestination()` (it writes through the masked stream), or point it at stderr through `process.stderr.write`.
 - **Net:** run the whole program through `mask-pipe.mjs`. A pipe sees file descriptors, not streams. The self-test shows both: the direct write gets past `mask-stdio`, and the pipe catches it.

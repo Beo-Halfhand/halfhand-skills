@@ -28,7 +28,7 @@ Unknown fields are refused at every level (top, `report`, `state`, `fit`, `links
 | `report.retryHint` | `node watch.mjs --now --config <file>` | the command a failed report tells the reader to run |
 | `state.dir` | `./.page-watch-state` | `since.json` (first-seen times), `watch.log`, fit-check's files. `PAGE_WATCH_STATE` overrides it. Keep it out of any web root |
 | `userAgent` | `page-watch/<version>` | sent on every page, link and service request |
-| `fit.enabled` | `false` | run fit-check on every page after the other checks |
+| `fit.enabled` | `false` | run fit-check on every page after the other checks. fit-check uses its own browser revision, not page-watch's: install it once with `npx --yes playwright-core@1.64.1 install chromium-headless-shell` |
 | `fit.widths` | `[390, 1440]` | widths in px |
 | `fit.command` | `["npx", "--yes", "https://github.com/Beo-Halfhand/fit-check/archive/19e69f791765249e002d45c2b7aa361fb0ec5cfc.tar.gz"]` | the fit-check command as an array, if you have it installed elsewhere, e.g. `["node", "/path/to/fit-check/bin/fit-check.mjs"]` |
 | `links.concurrency` | 6 | link checks at a time, 1 to 32 |

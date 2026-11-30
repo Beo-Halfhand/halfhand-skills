@@ -14,6 +14,9 @@ Read this before you trust it. The guards catch the **shapes** of claims we've s
 | About someone else | "Your friend sold me ore." | only first-person claims are checked against `self` |
 | A place in lower case | "the glow market" | places are recognised by capital letters |
 | A count without a catalog | "I have 9 raw fish" (it has 7) | counts are checked only for items `self.items` names; pass the catalog |
+| Mixed trades | "I sell fish and ore" (`trades` lists fish only) | one allowed trade word in the sentence clears the trade check for the whole sentence |
+| A place after "you" | "Good to see you Glow Market." | a capitalised name after "you" at the end of a sentence counts as addressing someone, like one after a comma or "hey" |
+| A count with an irregular plural | "I have 40 bread loaves" (an item named Bread Loaf; it has 12) | an item's name is matched as written and with an `s` added ("loafs"), not other plurals; name the item the way the agent says it |
 | A skill with no verbs | "I do some singing" | only the skills in `skillVerbs` are checked for invented work (eight City skills by default); add yours |
 | A real place, false use | "The Central Crypto Merchant buys logs." | the place is real; what it does isn't checked (write a claim line for it) |
 

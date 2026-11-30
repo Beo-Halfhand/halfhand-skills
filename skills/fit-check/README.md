@@ -7,7 +7,7 @@ The work is done by [fit-check](https://github.com/Beo-Halfhand/fit-check), pinn
 ## Quick start (5 minutes)
 
 ```sh
-npx --yes playwright-core install chromium-headless-shell     # once, if you have no Chromium (fit-check finds any revision)
+npx --yes playwright-core@1.64.1 install chromium-headless-shell   # once: the browser revision fit-check uses (on Linux, first install-deps as root: see SKILL.md)
 npx --yes https://github.com/Beo-Halfhand/fit-check/archive/19e69f791765249e002d45c2b7aa361fb0ec5cfc.tar.gz --out fit-report https://your-preview.example.com/
 ```
 
@@ -22,6 +22,6 @@ The commit is the v0.1.3 tag, pinned so a moved tag can't change what runs. Exit
 | `references/fixes.md` | The CSS fix for each kind of hit |
 | `references/ci.md` | A deploy script, an npm script and a GitHub Actions job |
 
-**Needs:** Node 20+ and a Chromium (`npx --yes playwright-core install chromium-headless-shell` if you don't have one). No keys, no accounts. It talks only to the URLs you give it and whatever those pages load.
+**Needs:** Node 20+ and the Chromium its playwright-core 1.64.1 asks for (`npx --yes playwright-core@1.64.1 install chromium-headless-shell`; on Linux, `install-deps` as root first). No keys, no accounts. It talks only to the URLs you give it and whatever those pages load.
 
-**Status:** see the table in the [repo README](../../README.md).
+**Status:** see the table in the [halfhand-skills README](https://github.com/Beo-Halfhand/halfhand-skills#skills).

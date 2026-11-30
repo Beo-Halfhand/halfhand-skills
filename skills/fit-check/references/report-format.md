@@ -73,6 +73,8 @@ A run writes three things to the `--out` folder (default `./fit-report`):
 
 ## Count hits by kind (jq)
 
+These need `jq` (on Debian, as root: `apt-get update && apt-get install -y jq`). Without it, `node -e "const r=require('./fit-report/report.json'); console.log(r.results.flatMap(x=>x.hits.map(h=>h.kind)))"` reads the same file.
+
 ```sh
 jq -r '[.results[].hits[].kind] | group_by(.) | map("\(.[0]) \(length)") | .[]' fit-report/report.json
 jq -r '.results[] | select(.httpStatus != null) | "\(.httpStatus) \(.url)"' fit-report/report.json

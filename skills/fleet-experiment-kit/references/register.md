@@ -47,7 +47,7 @@ All fractions: `0.15` means +15%.
 
 | Status | Meaning |
 |---|---|
-| `logging` | Registered, collecting a baseline, not live. The review only checks the evidence arrives |
+| `logging` | Registered, not live. The collector writes nothing for it yet: once you set `liveSince` (and `running`), its next collect writes the baseline windows from `baseline.from` and the live ones together. Until then the review shows LOOKS WRONG `evidence-empty` once the bar is a day old |
 | `running` | Live. The review reads it every day |
 | `DECIDED YYYY-MM-DD: KEEP (<number>, <sample>)` | Also `REVERT`, `INCONCLUSIVE`. Written by `xk.mjs decide` |
 | `DECIDED YYYY-MM-DD: EXTEND (…)` | Still open: the review keeps reading it. `decide` accepts EXTEND on a short sample |

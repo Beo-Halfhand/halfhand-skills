@@ -9,7 +9,8 @@
 | `--config needs a value` / `--only needs a value` (exit 2) | the flag was last, or followed by another flag | give it a value |
 | `--only x matches no page or service` (exit 2) | the filter matched nothing; nothing was written | check the text: it matches anywhere in the URL |
 | `FAILED: no Chromium for playwright-core` in latest.md (or partial.md) | no browser for this playwright-core | `npx playwright-core install chromium-headless-shell` in the scripts folder, or set `PAGE_WATCH_CHROMIUM` to a Chromium or chrome-headless-shell binary |
-| `FAILED: browserType.launch: ...` with `PAGE_WATCH_CHROMIUM` set | the path is wrong or not executable | fix or unset it |
+| `FAILED: Chromium for playwright-core is installed but won't start: …` | the browser is there but can't run; on Linux, usually missing system libraries (the line says which) | as root, in the scripts folder: `npx playwright-core install-deps chromium-headless-shell` |
+| `FAILED: browserType.launch: ...` with `PAGE_WATCH_CHROMIUM` set | the path is wrong or not executable, or the binary can't start (missing system libraries on Linux) | fix or unset it; run the binary with `--version` to see why it won't start |
 | `FAILED: EACCES` / `EPERM` | the report or state folder isn't writable by the user the scheduler runs as | fix permissions; on macOS, cron may need Full Disk Access for some folders, launchd doesn't |
 | **stale:** `the page shows no data time` on a page you know is fresh | fresh.js couldn't read `/data-status.json`, or one of the page's `data-sources` isn't in it | open the page: the line says "freshness unknown". Check the JSON address and the source names |
 | **stale:** `the page's data time ... is N h in the future` | the job writing the heartbeat has a wrong clock, or writes local time without a zone | write ISO times in UTC with a `Z` |

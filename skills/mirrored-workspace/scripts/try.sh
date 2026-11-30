@@ -11,7 +11,7 @@ set -uo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
 keep=0; [ "${1:-}" = "--keep" ] && keep=1
-command -v tmux >/dev/null || { echo "try.sh: needs tmux (macOS: brew install tmux; Debian/Ubuntu: apt install tmux)"; exit 1; }
+command -v tmux >/dev/null || { echo "try.sh: needs tmux (macOS: brew install tmux; Debian/Ubuntu, as root: apt-get update && apt-get install -y tmux)"; exit 1; }
 command -v node >/dev/null || { echo "try.sh: needs node 20+ (the masker is the safe-logs skill)"; exit 1; }
 
 demo="$(mktemp -d)"

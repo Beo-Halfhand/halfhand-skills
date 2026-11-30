@@ -15,6 +15,8 @@ Answering from a terminal, without the page (once per ask; a second answer gets 
 
 ```sh
 curl -s -X POST -H 'X-Deck: 1' -H 'Content-Type: application/json' -d '{"id":"A1","verdict":"ok"}' http://localhost:7700/api/ask
+# no curl:
+node -e "fetch('http://localhost:7700/api/ask',{method:'POST',headers:{'X-Deck':'1','Content-Type':'application/json'},body:JSON.stringify({id:'A1',verdict:'ok'})}).then(r=>r.text()).then(console.log)"
 ```
 
 ## /api/fleet

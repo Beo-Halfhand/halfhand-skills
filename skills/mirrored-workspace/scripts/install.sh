@@ -87,7 +87,7 @@ if [ "$uninstall" = 1 ]; then
 fi
 
 # ------------------------------------------------------------------------------------------------
-[ -n "$tmux_bin" ] || { echo "install.sh: tmux not found. Install it first (macOS: brew install tmux; Debian/Ubuntu: apt install tmux)" >&2; exit 1; }
+[ -n "$tmux_bin" ] || { echo "install.sh: tmux not found. Install it first (macOS: brew install tmux; Debian/Ubuntu, as root: apt-get update && apt-get install -y tmux)" >&2; exit 1; }
 [ -n "$node_bin" ] || { echo "install.sh: node not found; the masker (safe-logs) needs it, and nothing is logged without the masker" >&2; exit 1; }
 sl="$here/../../safe-logs/scripts"
 [ -f "$sl/mask-pipe.mjs" ] || { echo "install.sh: the safe-logs skill is not next to this one (skills/safe-logs); nothing is logged without it" >&2; exit 1; }

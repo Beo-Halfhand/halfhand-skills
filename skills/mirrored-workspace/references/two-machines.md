@@ -38,7 +38,7 @@ Rules that save trouble:
 - Close tabs whose job is done; the logs stay.
 
 ## After a reboot
-tmux sessions don't survive a reboot. The snapper does (launchd and systemd start it again). Recreate your tabs with `mw new <tab>` from the map. If a tab needs to come back on its own, start it from your own launchd agent or systemd service that runs `mw new <tab>` with `MW_DETACHED=1` and `MW_NEW_CMD="<the job's command>"`.
+tmux sessions don't survive a reboot. The snapper does when it runs from launchd or systemd; a `--snapper loop` tab is a tmux session too, so start it again. Recreate your tabs with `mw new <tab>` from the map. If a tab needs to come back on its own, start it from your own launchd agent or systemd service that runs `mw new <tab>` with `MW_DETACHED=1` and `MW_NEW_CMD="<the job's command>"`.
 
 ## Detach, don't exit
 `Ctrl-b d` detaches and leaves the job running. `exit` in the last pane ends the tab.

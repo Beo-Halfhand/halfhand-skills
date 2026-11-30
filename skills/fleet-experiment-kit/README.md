@@ -12,7 +12,7 @@ Zero dependencies, Node 20+. It reads [fleet-dashboard](../fleet-dashboard/) his
 
 ```sh
 node scripts/xk.mjs --demo         # invented crew, five experiments, every verdict, then the gates
-node scripts/selftest.mjs          # selftest: 130 ok, 0 failed
+node scripts/selftest.mjs          # selftest: 130 ok, 0 failed (128 and one skip without fleet-dashboard beside it)
 ```
 
 How to set it up, the rules and the commands: [SKILL.md](SKILL.md).

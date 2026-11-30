@@ -7,7 +7,7 @@ Teaches an AI agent to check anything for secrets **and** setup details before i
 From this folder:
 
 ```sh
-node scripts/selftest.mjs                       # selftest: 138 ok, 0 failed (plants fakes in a temporary repo)
+node scripts/selftest.mjs                       # selftest: 138 ok, 0 failed on macOS in the repo (137 on Linux; one fewer without safe-logs beside it)
 node scripts/leak-check.mjs ~/my-project        # what git would publish; prints file:line: rule, never the secret
 node scripts/leak-check.mjs ~/my-project --history   # also every line ever committed
 node scripts/leak-check.mjs ~/my-project --strict    # release mode: seed phrases in any layout, stricter rules
@@ -35,7 +35,7 @@ Each line is checked by the self-test (`covers:` comments in `scripts/selftest.m
 | `scripts/bip39-english.mjs` | The BIP39 English word list, for strict mode's seed-phrase check |
 | `scripts/redact.mjs` | The key and seed shapes: a byte-identical copy of safe-logs' rule list, so both tools find the same things. The repo's CI fails if the copies differ |
 | `built-against.json` | What it was last measured on (tools/freshness.mjs reads it) |
-| `scripts/selftest.mjs` | Plants fakes in a temporary repo and checks each is found (138 checks; 137 when the folder is copied out alone, since the check that its `redact.mjs` matches safe-logs' needs safe-logs beside it) |
+| `scripts/selftest.mjs` | Plants fakes in a temporary repo and checks each is found (138 checks on macOS in the repo; one needs macOS's case-insensitive disk, so 137 on Linux; one fewer again when the folder is copied out alone, since the check that its `redact.mjs` matches safe-logs' needs safe-logs beside it) |
 | `references/patterns.md` | Each rule: what it catches, false positives, what it misses |
 | `references/leakterms.md` | Your private terms file: what goes in it and how to check it loads |
 | `references/redact.md` | Printing names not values; masking a process's output |
@@ -45,4 +45,4 @@ Each line is checked by the self-test (`covers:` comments in `scripts/selftest.m
 
 The [halfhand-skills](https://github.com/Beo-Halfhand/halfhand-skills) repo's own CI runs the same rules (its checker imports them from `scripts/leak-check.mjs`).
 
-**Status:** in development. See the table in the [halfhand-skills README](https://github.com/Beo-Halfhand/halfhand-skills#skills).
+**Status:** released (2026-11-30). See the table in the [halfhand-skills README](https://github.com/Beo-Halfhand/halfhand-skills#skills).

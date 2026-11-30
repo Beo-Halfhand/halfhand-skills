@@ -16,7 +16,7 @@
 # Prints file:line and the rule name. Never prints the matching text.
 use strict;
 use warnings;
-BEGIN { eval { require File::Find; 1 } or do { print STDERR "vault-check: perl's core modules are missing (File::Find). On Debian/Ubuntu: sudo apt-get install perl\n"; exit 2 } }
+BEGIN { eval { require File::Find; 1 } or do { print STDERR "vault-check: perl's core modules are missing (File::Find). On Debian/Ubuntu, as root: apt-get update && apt-get install -y perl (put sudo in front if you are not root)\n"; exit 2 } }
 use File::Find;
 use File::Spec;
 

@@ -34,7 +34,9 @@ Host names and URL paths, short query values (`?page=2&sort=asc`), git hashes (4
 - A secret printed one character at a time with cursor moves between characters (a password prompt echoing): too short in pieces.
 - Seed phrases with capitals, punctuation or numbers between the words.
 - Anything in an image.
-- Secrets in another encoding (base64 of a key that isn't long and mixed, hex of a short password).
+- Secrets in another encoding: hex of a short password, and base64 (below).
+- A long token right next to `=`, `.` or `+`. After one: `FOO=<token>` under a name that doesn't sound secret stays as it is (`API_KEY=<token>` is masked by its name). Before one: base64 padding (`<token>==`). And standard base64 with a `+` inside. So **most standard base64 keys are not masked** unless something else catches them (their name, your terms, an exact value); base64url (with `-` and `_`) is. Found on 30 November 2026; not fixed yet.
+- With the import (`mask-stdio.mjs`), when the `SAFE_LOGS_EXTRA` file is missing or can't be read: the values named in `SAFE_LOGS_SECRET_VARS` aren't masked either; only the default rules run. The pipe refuses to run instead. Found on 30 November 2026; not fixed yet.
 
 The catch-all makes misses rarer, at the cost of masking some harmless long ids. If it masks too much, turn it off and add your own terms instead.
 
@@ -52,6 +54,8 @@ The catch-all makes misses rarer, at the cost of masking some harmless long ids.
 | `SAFE_LOGS_LOG_MAX_MB=5` | `--max-mb 5` | `openDailyLog(dir, name, { maxMb })` | log roll size |
 | | `--cr-to-nl` | `crToNl: true` | `\r` becomes a new line |
 | | `--count` | `redactor.changed` | `masked-lines=N` on stderr |
+
+The import and `mask-pipe.mjs` read the environment. The Node API (`redact`, `makeRedactor`, `maskPipe`, `createMaskTransform`) does not: pass the options, for example `maskPipe(child.stdout, process.stdout, { secrets: [process.env.MY_API_KEY], extra: loadExtra(text) })`.
 
 ## Your own terms file
 

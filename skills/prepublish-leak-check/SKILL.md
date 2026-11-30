@@ -2,8 +2,8 @@
 name: prepublish-leak-check
 description: Check anything for secrets and setup details before it leaves the machine, whether a git push, a repo going public, a post, a pasted log or a screenshot. It finds API keys, private keys, tokens in URLs, seeds, home paths, private hostnames and IPs, scheduler labels, personal emails and real names in commit metadata, in the files and in git history. Use it for "is this safe to push/post", "scan for secrets", "redact this log", before flipping a repo public, or to add a leak gate to CI. Runs a small Node scanner plus gitleaks.
 metadata:
-  status: in development
-  status-note: "waits on fixes from a 30 November fresh-agent run, first a gitleaks install step and the self-test count on Linux"
+  status: released
+  status-date: "2026-11-30"
 ---
 
 # prepublish-leak-check
@@ -34,10 +34,35 @@ The rules are listed with what they catch and miss in [references/patterns.md](r
 
 ```sh
 node --version        # 20 or newer
-gitleaks version      # 8.x; install from its releases page or your package manager
+gitleaks version      # 8.x
 ```
 
-The scanner is `scripts/leak-check.mjs` in this skill's folder. It has no dependencies outside its folder: it reads its key and seed shapes from `scripts/redact.mjs` beside it (a byte-identical copy of safe-logs' rule list). Run it from where it is, or copy both files together somewhere **outside** the folder you're checking. Below, `<skill>` means this skill's folder. Run the self-test once: `node <skill>/scripts/selftest.mjs` plants fakes in a temporary repo and expects `selftest: 138 ok, 0 failed`.
+No gitleaks? Debian 12 has no package for it. Download the release for your machine and check it against the release's own checksums. This needs only Node (which step 1 already asks for): no curl, no root. On macOS, `brew install gitleaks` instead. Paste the whole block: it runs in a subshell that stops at the first failure, so a download that fails or a checksum that doesn't match installs nothing.
+
+```sh
+(
+set -eu
+V=8.30.1
+case "$(uname -s)-$(uname -m)" in
+  Linux-x86_64) A=linux_x64;;  Linux-aarch64|Linux-arm64) A=linux_arm64;;
+  Darwin-arm64) A=darwin_arm64;;  Darwin-x86_64) A=darwin_x64;;
+  *) echo "no gitleaks $V build is listed here for $(uname -sm): pick one from the releases page" >&2; exit 1;;
+esac
+if command -v sha256sum >/dev/null; then SUM="sha256sum -c -"; else SUM="shasum -a 256 -c -"; fi
+get() { node -e 'const [u,f]=process.argv.slice(1); fetch(u).then(r=>{if(!r.ok)throw new Error(r.status+" "+u);return r.arrayBuffer()}).then(b=>require("fs").writeFileSync(f,Buffer.from(b)))' "$1" "$2"; }
+U="https://github.com/gitleaks/gitleaks/releases/download/v$V"; cd "$(mktemp -d)"
+get "$U/gitleaks_${V}_${A}.tar.gz" "gitleaks_${V}_${A}.tar.gz"
+get "$U/gitleaks_${V}_checksums.txt" checksums.txt
+grep " gitleaks_${V}_${A}.tar.gz$" checksums.txt | $SUM     # expect: …: OK (anything else stops here)
+tar -xzf "gitleaks_${V}_${A}.tar.gz" gitleaks
+mkdir -p ~/.local/bin && mv gitleaks ~/.local/bin/
+~/.local/bin/gitleaks version     # 8.30.1
+)
+```
+
+Then put `~/.local/bin` on your `PATH` for good if it isn't (a Debian login shell has it already), so `gitleaks version` above finds it.
+
+The scanner is `scripts/leak-check.mjs` in this skill's folder. It has no dependencies outside its folder: it reads its key and seed shapes from `scripts/redact.mjs` beside it (a byte-identical copy of safe-logs' rule list). Run it from where it is, or copy both files together somewhere **outside** the folder you're checking. Below, `<skill>` means this skill's folder. Run the self-test once: `node <skill>/scripts/selftest.mjs` plants fakes in a temporary repo. The line to read is `0 failed`. The ok count depends on where it runs: 138 in the repo on macOS, 137 on Linux (one check needs macOS's case-insensitive disk), and one fewer again when the folder is copied out without safe-logs beside it (one check compares its rule list with safe-logs').
 
 ### 2. Write your private terms file (once)
 
@@ -51,7 +76,7 @@ What to put in it, and how to check it loads: [references/leakterms.md](referenc
 
 ### 3. Run all three checks
 
-From the folder you're about to publish:
+From the folder you're about to publish. A repo going from private to public: run them on a fresh mirror clone instead of your working copy ([references/ci.md](references/ci.md#before-a-repo-goes-public)), so you see what a stranger gets.
 
 ```sh
 LEAK_TERMS=~/.leakterms node <skill>/scripts/leak-check.mjs . --history; echo "exit=$?"
@@ -72,7 +97,7 @@ A test file that plants fakes on purpose can end a line with the comment `// lea
 
 A real run always ends with a `leak-check:` summary line. Exit 0 is clean, 1 is findings, 2 is a usage error. No summary line means the script didn't run (a wrong path also exits 1), so check for it.
 
-In a git repo, files git **ignores** are skipped, the same way they'd be skipped by a push. That's right for a push but wrong for a zip or a paste. Not a git repo, or packaging the folder some other way? Run it on a copy without `.git` (`rsync -a --exclude .git <folder>/ /tmp/out/`): then it walks every file, ignored ones included, and `gitleaks dir` does the same.
+In a git repo, files git **ignores** are skipped, the same way they'd be skipped by a push. That's right for a push but wrong for a zip or a paste. Not a git repo, or packaging the folder some other way? Run it on a copy without `.git` (`mkdir -p /tmp/out && cp -R <folder>/. /tmp/out/ && rm -rf /tmp/out/.git`; or `rsync -a --exclude .git <folder>/ /tmp/out/` where you have rsync): then it walks every file, ignored ones included, and `gitleaks dir` does the same.
 
 ### 4. Read every hit
 
@@ -115,8 +140,8 @@ Tell the user:
 - the commit authors found;
 - anything that needs rotating, said plainly at the top.
 
-Tested on Node 26 and gitleaks 8.30.1, macOS arm64.
+Tested on Node 26 and gitleaks 8.30.1, macOS arm64; and on Node 22 and gitleaks 8.30.1, Debian 12 arm64 (a fresh-agent run in a container).
 
 ## Status
 
-**In development.** What it waits on is in the Status column of the [halfhand-skills README](https://github.com/Beo-Halfhand/halfhand-skills#skills).
+**Released.** A fresh agent did this skill's task from this folder alone on 30 November 2026 (Debian 12, Node 22, in a `node:22-slim` container) and found nothing wrong or missing in these steps; its record is in `built-against.json`.

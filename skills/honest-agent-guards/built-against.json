@@ -22,11 +22,34 @@
   "notMeasured": [
     "the example list's map is Midnight City spectator data read 2026-11-16; rebuild it when the City changes"
   ],
+  "earlierRuns": [
+    {
+      "date": "2026-11-30",
+      "result": "not clean",
+      "where": "Debian 12 container (node:22-slim), Node 22.23.4, a fresh agent given only this folder",
+      "task": "put the checks in front of a made-up talking agent's send and confirm bad lines are stopped",
+      "found": "Task done (self-test 134 ok). references/limits.md listed a line as passing (\"I do some cooking\") that is refused (corrected)."
+    },
+    {
+      "date": "2026-11-30",
+      "result": "not clean",
+      "where": "Debian 12 container (node:22-slim), Node 22.23.4, a fresh agent given only this folder",
+      "task": "put the checks in front of a made-up talking agent's send and confirm bad lines are stopped",
+      "found": "Task done (self-test 134 ok). SKILL.md said a left-out state field can't be checked, when a line that claims it is refused (corrected); a count with an irregular plural is not matched, which the docs didn't say (written down in 0.12)."
+    },
+    {
+      "date": "2026-11-30",
+      "result": "clean",
+      "where": "Debian 12 container (node:22-slim), Node 22.23.4, npm 10.9.9, a fresh agent given only this folder (skills it names as needed copied from a download of the repo, as its docs say)",
+      "task": "put the checks in front of a made-up talking agent's send and confirm bad lines are stopped",
+      "found": "Clean: self-test 134 ok, demo, list, check, the loop, modes (code, list, environment, typo), a live list edit, scan. Two misses written down after it: a sentence with one allowed trade lets an invented one through; a place name after you counts as addressing."
+    }
+  ],
   "freshAgentRun": {
     "date": "2026-11-30",
-    "result": "not clean",
-    "where": "Debian 12 container (node:22-slim), Node 22.23.4, a fresh agent given only this folder",
+    "result": "clean",
+    "where": "Debian 12 container (node:22-slim), Node 22.23.4, npm 10.9.9, a fresh agent given only this folder (skills it names as needed copied from a download of the repo, as its docs say); the docs exactly as released",
     "task": "put the checks in front of a made-up talking agent's send and confirm bad lines are stopped",
-    "found": "Two runs, both with the task done (self-test 134 ok). The first found references/limits.md listing a line as passing that is refused. After that was corrected, the second found SKILL.md saying a left-out state field can't be checked, when a line that claims it is refused; and that a count with an irregular plural (40 loaves for an item named Bread Loaf) is not matched, which the docs don't say. Both wrong lines are corrected; the plural case is not written down yet."
+    "found": "Clean, with no notes: self-test 134 ok, demo, list, check with its exit codes and warnings, the loop over 8 drafts, modes in the list, in code, in the environment and with a typo, a live list edit, scan, and the limits page spot-checked."
   }
 }

@@ -27,4 +27,4 @@ _Map of content: every note and folder, one line each. Agents start at [[ROUTER]
 - [files/](files/README.md): attachments by type.
 
 ## Topic homes
-_Add one line per topic home as you create it:_ `- [[topic-name]]: one line`
+_Add one line per topic home as you create it, a plain link:_ `- [Example project](topics/example-project.md): one line`

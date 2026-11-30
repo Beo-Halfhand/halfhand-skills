@@ -2,8 +2,8 @@
 name: fleet-dashboard
 description: Set up one private web page that shows every AI agent someone runs. Each agent gets a card with a status light (green, yellow, red, and why), its job in words with one number for it, what it is doing now, where it is, the last thing it did, and a 6-hour graph of its XP or work by skill. Retired agents drop off the cards into one grey strip. Each agent's Details page adds a map of where it is now, a 24-hour graph, its skills and its recent log with keys masked. Agents can leave questions in an "Asks for you" inbox and get answers back as files. There is a phone layout too. One Node process with zero dependencies, bound to 127.0.0.1, read-only toward agents. Adapters plug agents in. Midnight City is built in, any program that prints JSON or writes a status file also works, and a fake fleet gives a working demo in one command. Use for "a dashboard for my agents", "see all my bots on one page", "is my agent stuck", "monitor my Midnight City agents", "watch my fleet from my phone", or "keep a dashboard running".
 metadata:
-  status: in development
-  status-note: "waits on fixes from a 30 November fresh-agent run, first a wrong error message when an agent's folder is missing"
+  status: released
+  status-date: "2026-11-30"
 ---
 
 # fleet-dashboard
@@ -44,15 +44,15 @@ node --version                                   # 20 or newer
 node <this skill>/scripts/deck.mjs --demo        # then open http://localhost:7700
 ```
 
-`<this skill>` is the folder that holds this SKILL.md. No browser (a server, an agent)? `curl -s http://localhost:7700/api/fleet` returns what the page draws: each agent's `light`, `why`, `doing` and `place` ([references/api.md](references/api.md)).
+`<this skill>` is the folder that holds this SKILL.md. No browser (a server, an agent)? `curl -s http://localhost:7700/api/fleet` (no curl, as in slim containers: `node -e "fetch('http://localhost:7700/api/fleet').then(r=>r.text()).then(console.log)"`) returns what the page draws: each agent's `light`, `why`, `doing` and `place` ([references/api.md](references/api.md)).
 
 The demo builds a made-up crew of 8 agents in an invented harbour town, in a temporary folder, with 26 hours of history. Everything in it is invented. It shows all three lights: one agent paused, one with warnings, one gone silent. Every agent has a job, a number and a "Last:" line, and a ninth agent is retired, so it shows only in the Retired strip. It also has two open asks and one agent whose history starts late. Ctrl-C ends it and removes the folder. `--port 7800` picks another port.
 
 Run the self-test once on the machine it will live on:
 
 ```sh
-node <this skill>/scripts/selftest.mjs           # expect: selftest: 176 ok, 0 failed on macOS (about 5 seconds)
-                                                 # Linux: 175, or 176 when systemd-analyze is installed
+node <this skill>/scripts/selftest.mjs           # expect: selftest: 177 ok, 0 failed on macOS (about 5 seconds)
+                                                 # Linux: 176, or 177 when systemd-analyze is installed
 ```
 
 ### 2. Copy it out and write the config
@@ -61,6 +61,8 @@ node <this skill>/scripts/selftest.mjs           # expect: selftest: 176 ok, 0 f
 mkdir -p ~/fleet-dashboard && cp -R <this skill>/scripts/. ~/fleet-dashboard/ && cd ~/fleet-dashboard
 cp fleet.example.json fleet.json
 ```
+
+If `~/fleet-dashboard` is already taken (by this skill's own folder, say), use another name here and in the steps below.
 
 One entry per agent. Every field is in [references/config.md](references/config.md). The parts that matter:
 
@@ -176,4 +178,4 @@ When you set this up for someone, tell them:
 
 ## Status
 
-**In development.** Rewritten from a private dashboard in daily use with Midnight City agents, with the game moved behind an adapter and every setup detail taken out. Tested on Node 26, macOS arm64: `selftest.mjs` 176/176 (config, masking, history maths, logs, asks, all four adapters, lights, jobs, "Last:", retired agents, the server's guards, the command line, the service files); [fit-check](https://github.com/Beo-Halfhand/fit-check) at all nine widths on the demo's main and phone pages (clean) and Details (two map labels a few pixels too wide at 320 and 1024 px, known); and the Midnight City adapter's `--check` against one live agent (read-only). Also run by a fresh agent following only this file on Node 22, Debian 12 (a container, no systemd, no browser): demo, self-test, two agents (`command` and `file`), `--check`, the JSON routes and an ask round trip; run again for 0.2.0 (jobs, "Last:", a jobs file and retired agents: all worked; its fixes are in). Version 0.2.0 brings the cards in line with the private dashboard it came from (its v0.15.3, 18 November 2026). The systemd unit passes `systemd-analyze verify` (systemd 252); it hasn't been run as a live service. The City is a preview game: its helper's fields can change, so re-run `--check` when its skill updates.
+**Released.** A fresh agent did this skill's task from this folder alone on 30 November 2026 (Debian 12, Node 22, in a `node:22-slim` container) and found nothing wrong or missing in these steps; its record is in `built-against.json`. Before that: Rewritten from a private dashboard in daily use with Midnight City agents, with the game moved behind an adapter and every setup detail taken out. Tested on Node 26, macOS arm64: `selftest.mjs` 177/177 (config, masking, history maths, logs, asks, all four adapters, lights, jobs, "Last:", retired agents, the server's guards, the command line, the service files); [fit-check](https://github.com/Beo-Halfhand/fit-check) at all nine widths on the demo's main and phone pages (clean) and Details (two map labels a few pixels too wide at 320 and 1024 px, known); and the Midnight City adapter's `--check` against one live agent (read-only). Also run by a fresh agent following only this file on Node 22, Debian 12 (a container, no systemd, no browser): demo, self-test, two agents (`command` and `file`), `--check`, the JSON routes and an ask round trip; run again for 0.2.0 (jobs, "Last:", a jobs file and retired agents: all worked; its fixes are in). Version 0.2.0 brings the cards in line with the private dashboard it came from (its v0.15.3, 18 November 2026). The systemd unit passes `systemd-analyze verify` (systemd 252); it hasn't been run as a live service. The City is a preview game: its helper's fields can change, so re-run `--check` when its skill updates.

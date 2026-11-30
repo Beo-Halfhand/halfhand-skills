@@ -2,8 +2,8 @@
 name: fleet-experiment-kit
 description: Run AI agents against each other and judge them on outcomes, not impressions. A register where every change gets a row and a bar written before any data; head-to-head setups (treatment vs control at the same time, paired windows with a coin flip, shadow runs); one shared outcome log where only what the world confirmed (a receipt, the sampler's history, a second read) is scored and what an agent claims is shown but never counted; a daily review that reads raw lines and writes OK, LOOKS WRONG, READY TO DECIDE or STOP per row, and pushes repeats to the top; and a gate runner that makes every bar, guard and checker prove it says no to known-bad cases and to mutants before you trust it. Zero dependencies, Node 20+. Reads fleet-dashboard history for free measurement. Use for "is this change to my agent working", "A/B test my agents", "compare two prompts or schedulers on real results", "experiment register", "shadow mode", "my dashboard says it worked, is that true", or "does this check ever reject anything".
 metadata:
-  status: in development
-  status-note: "waits on fixes from a 30 November fresh-agent run, first the self-test count without fleet-dashboard and a schedule of its own"
+  status: released
+  status-date: "2026-11-30"
 ---
 
 # fleet-experiment-kit
@@ -50,7 +50,10 @@ the agent reported 5 in the last 24 h, the world confirmed 3; only the 3 are sco
 ```sh
 node --version                                  # 20 or newer
 node <this skill>/scripts/xk.mjs --demo          # an invented harbour crew, five experiments, then the gates
-node <this skill>/scripts/selftest.mjs           # expect: selftest: 130 ok, 0 failed (about 5 seconds)
+node <this skill>/scripts/selftest.mjs           # expect: selftest: 130 ok, 0 failed (about 5 seconds) with fleet-dashboard beside this folder;
+                                                 # 128 ok and one `skip` line without it. The line to read is `0 failed`.
+                                                 # Copied this folder by hand? Copy skills/fleet-dashboard from the same
+                                                 # download of the halfhand-skills repo to sit beside it
 ```
 
 The demo builds 7.5 days of fleet-dashboard history and five open experiments in a temporary folder, collects, reviews and runs the gates. Every verdict appears: READY TO DECIDE (bar met), OK (a known issue settled in `decisions.json`), LOOKS WRONG twice (empty evidence, so REPEAT; claims the receipt book doesn't confirm). `--keep <new folder>` keeps it so you can try the other commands on it.
@@ -112,7 +115,14 @@ The format and the confirmed-vs-claimed rule: [references/outcomes.md](reference
 node ~/xk/xk.mjs review --dir ~/experiments [--tz Europe/Lisbon]     # writes verdicts/<date>.md and .json
 ```
 
-Run it on a schedule (fleet-dashboard's [always-on notes](../fleet-dashboard/references/always-on.md) cover launchd and systemd), then **read it**, including the raw lines. What each verdict means and what to do: [references/review.md](references/review.md). If a finding is known and being handled, add it to `decisions.json` with an `until` date so the review stops repeating it.
+Run it on a schedule, then **read it**. With cron (`crontab -e`; give node's full path, from `command -v node`, and your own folders):
+
+```
+5 * * * *   /usr/local/bin/node "$HOME/xk/xk.mjs" collect --dir "$HOME/experiments" >> "$HOME/experiments/cron.log" 2>&1
+15 7 * * *  /usr/local/bin/node "$HOME/xk/xk.mjs" review  --dir "$HOME/experiments" >> "$HOME/experiments/cron.log" 2>&1
+```
+
+launchd or systemd: the same two commands, hourly and daily (fleet-dashboard's [always-on notes](../fleet-dashboard/references/always-on.md) show the unit and plist shapes). No scheduler at all (a container): run the two by hand. Read the review, including the raw lines. What each verdict means and what to do: [references/review.md](references/review.md). If a finding is known and being handled, add it to `decisions.json` with an `until` date so the review stops repeating it.
 
 ### 6. Decide (a person does this)
 
@@ -167,4 +177,4 @@ When you set this up for someone, tell them:
 
 ## Status
 
-**In development.** Rewritten from the experiment practice of a private agent fleet run daily for about a month: a register, a collector, a daily raw-output review and guards, with every name, number and result replaced by an invented crew. Tested on Node 26, macOS arm64: `selftest.mjs` 130/130 (stats, the outcome log, register rules, the reward guard and confirm-before-log, the coin flip, the collector on hand-made history **and on fleet-dashboard's own demo history**, all four bar types, the review on the demo including STOP, REPEAT and masking, the gate runner failing broken gates, every command). A fresh agent ran it from this folder alone on 30 November 2026 (Debian 12, Node 22) and finished the task; what that run found, and what the skill waits on, is in `built-against.json` and the repo README's Status column. Not yet run against a live fleet in this form.
+**Released.** A fresh agent did this skill's task from this folder alone on 30 November 2026 (Debian 12, Node 22, in a `node:22-slim` container) and found nothing wrong or missing in these steps; its record is in `built-against.json`. Before that: Rewritten from the experiment practice of a private agent fleet run daily for about a month: a register, a collector, a daily raw-output review and guards, with every name, number and result replaced by an invented crew. Tested on Node 26, macOS arm64: `selftest.mjs` 130/130 (stats, the outcome log, register rules, the reward guard and confirm-before-log, the coin flip, the collector on hand-made history **and on fleet-dashboard's own demo history**, all four bar types, the review on the demo including STOP, REPEAT and masking, the gate runner failing broken gates, every command). Not yet run against a live fleet in this form.

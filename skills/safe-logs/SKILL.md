@@ -3,7 +3,7 @@ name: safe-logs
 description: Keep API keys, tokens, passwords and other secrets out of what programs print and what gets saved from it. Covers terminal output, log files, CI logs, terminal mirrors and AI transcripts. It masks stdout and stderr inside a Node process (including what libraries print on their own), masks any program's output as a pipe, and writes masked daily log files. One rule list catches keys in URLs, name=value pairs, auth headers, known key formats, JSON web tokens, private key blocks, seed-phrase-like word runs and home folder names, plus exact values you name and your own terms. The pipe and the log files fail closed; the import does not when its extra-terms file is missing or unreadable. No dependencies; ships a self-test. Also covers what to do after a leak (rotate first, count copies without printing them). Use for "my key showed up in the logs", "mask secrets in output", "redact logs", "a library prints my API key", "keep secrets out of CI logs", "pipe through a redactor", "a key leaked, what now".
 metadata:
   status: in development
-  status-note: "waits on fixes from a 30 November fresh-agent run, first a named secret left unmasked by the import when the terms file is missing"
+  status-note: "waits on a fix in the masker: the import drops named secrets when its terms file cannot be read, and a long token right after = stays"
 ---
 
 # safe-logs
@@ -20,7 +20,7 @@ This skill puts one mask in front of every place output goes, using one rule lis
 | **From your own tool** | A logger, a mirror or an agent that writes transcripts | `import { maskPipe, createMaskTransform, openDailyLog } from './mask-pipe.mjs'` |
 | **After a leak** | A key already got out | `node count-copies.mjs --var NAME <folders>` counts copies and never prints them. Then rotate the key |
 
-**What gets masked:** keys in URL query strings (and `user:password@`), `NAME=value` and `"name": "value"` where the name means secret, `Bearer` and `Basic` headers, known key formats (AI providers, code hosts, cloud, chat, payments), network-prefixed project ids, JSON web tokens, 64-hex private keys, private key blocks, 12+ different short words in a row (a recovery phrase), home folder names, and a catch-all for long mixed tokens. On top of that come **exact values** you name and **your own terms** (host names, account ids). Host names and paths of URLs are kept, so an error still says which service failed. Every rule, with examples, is in [references/rules.md](references/rules.md).
+**What gets masked:** keys in URL query strings (and `user:password@`), `NAME=value` and `"name": "value"` where the name means secret, `Bearer` and `Basic` headers, known key formats (AI providers, code hosts, cloud, chat, payments), network-prefixed project ids, JSON web tokens, 64-hex private keys, private key blocks, 12+ different short words in a row (a recovery phrase), home folder names, and a catch-all for long mixed tokens (it has gaps: a token next to `=` or `+`, so most standard base64 keys get through; see [references/rules.md](references/rules.md#what-it-misses)). On top of that come **exact values** you name and **your own terms** (host names, account ids). Host names and paths of URLs are kept, so an error still says which service failed. Every rule, with examples, is in [references/rules.md](references/rules.md).
 
 **Not covered:** secrets you print one character at a time, secrets in images, and a short secret with no shape and no name next to it (`the password is tulip`), unless you name it as an exact value. A mask is a net, not a guarantee: [references/where-leaks-come-from.md](references/where-leaks-come-from.md) shows how to stop each leak at its source.
 
@@ -40,7 +40,7 @@ node --version                          # 20 or newer
 node <this skill>/scripts/selftest.mjs  # expect: selftest: 85 ok, 0 failed (about 5 seconds)
 ```
 
-`<this skill>` is the folder that holds this SKILL.md. Copy the whole `scripts/` folder into your project (the modules import each other), for example to `tools/safe-logs/`, and run `node tools/safe-logs/selftest.mjs` there once. No dependencies. Every path below assumes that `tools/safe-logs/`, and a command is run from your project's root.
+`<this skill>` is the folder that holds this SKILL.md. First run its self-test where it is: `node <this skill>/scripts/selftest.mjs` (expect `selftest: 85 ok, 0 failed`). It reads `references/` next to `scripts/`, so it can't run from a copy of `scripts/` alone. Then copy the whole `scripts/` folder into your project (the modules import each other), for example to `tools/safe-logs/`. No dependencies. Every path below assumes that `tools/safe-logs/`, and a command is run from your project's root.
 
 ### 2. Inside your Node program
 
@@ -105,11 +105,11 @@ Delete old days with your scheduler, for example `find ~/logs -name '*.log' -mti
 The built-in rules don't know your host names, account ids or the exact value of your keys. Tell them:
 
 ```sh
-export SAFE_LOGS_SECRET_VARS=MY_API_KEY,DB_PASSWORD     # their VALUES are masked exactly, wherever they appear
+export SAFE_LOGS_SECRET_VARS=MY_API_KEY,DB_PASSWORD     # their VALUES are masked exactly, wherever the mask runs (but see the import's gap below)
 export SAFE_LOGS_EXTRA="$HOME/.config/safe-logs/terms"  # one regex per line: your machine names, ids …
 ```
 
-The values come from the environment when the mask starts, so set them before your program runs (in the shell, a service file or `node --env-file`). Make the terms file first, or every pipe stops with exit 2:
+The values come from the environment when the mask starts, so set them before your program runs (in the shell, a service file or `node --env-file`). Make the terms file first, or every pipe stops with exit 2, and the import goes on with the default rules only and **drops the named values too** (a gap, not fixed yet: [references/rules.md](references/rules.md#what-it-misses)):
 
 ```sh
 mkdir -p ~/.config/safe-logs && touch ~/.config/safe-logs/terms && chmod 600 ~/.config/safe-logs/terms
@@ -139,11 +139,11 @@ Full checklist: [references/after-a-leak.md](references/after-a-leak.md).
 
 ```js
 import { maskPipe, createMaskTransform, openDailyLog } from './tools/safe-logs/mask-pipe.mjs';
-await maskPipe(child.stdout, process.stdout);                                  // → { masked }
+await maskPipe(child.stdout, process.stdout);                                  // → { masked }; it ends process.stdout when the child's output ends, so make it your last write there
 child.stderr.pipe(createMaskTransform({ crToNl: true })).pipe(openDailyLog(dir, 'worker'));
 ```
 
-Importing runs nothing and doesn't touch stdin. A tool in another language runs `node mask-pipe.mjs` as a filter and treats a non-zero exit as "write nothing". That's how a terminal mirror should use it: [references/for-tools.md](references/for-tools.md).
+These functions read no `SAFE_LOGS_*` variables: pass `{ secrets, extra }` as options, as in the third argument `maskPipe(input, output, { secrets: [process.env.MY_API_KEY] })` ([references/rules.md](references/rules.md#options)). Importing runs nothing and doesn't touch stdin. A tool in another language runs `node mask-pipe.mjs` as a filter and treats a non-zero exit as "write nothing". That's how a terminal mirror should use it: [references/for-tools.md](references/for-tools.md).
 
 ## Safety rules
 

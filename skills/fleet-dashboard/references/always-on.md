@@ -46,6 +46,7 @@ cd ~/fleet-dashboard
 nohup node deck.mjs --config fleet.json >> fleet-data/service.out 2>&1 &   # use your dataDir
 echo $! > fleet-data/deck.pid
 curl -s http://localhost:7700/api/health                                 # "ok": true
+# no curl: node -e "fetch('http://localhost:7700/api/health').then(r=>r.text()).then(console.log)"
 ```
 
 | Task | Command |

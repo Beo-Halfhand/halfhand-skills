@@ -2,8 +2,8 @@
 name: page-watch
 description: Set up a scheduled check of a site's public pages that reports what is stale or broken and since when. For each page in a JSON config it checks data age against the page's declared max (via meta tags a small fresh.js fills from a /data-status.json heartbeat), HTTP status, broken internal and external links, JavaScript page errors and failed requests, the link card (og/twitter tags and the image as X and Discord fetch it), optional fit-check at phone and desktop widths, and JSON "services" that must read a given value. Writes latest.md plus one file per day, never fails silently (a self-check flags a missed run, a crash writes status failed). Use it when someone wants to know before visitors do that a page went stale, a link broke or a feed stopped, or asks for uptime, freshness or link monitoring of their own pages without a hosted service.
 metadata:
-  status: in development
-  status-note: "waits on fixes from a 30 November fresh-agent run, first the Linux libraries the browser needs, which the steps leave out"
+  status: released
+  status-date: "2026-11-30"
 ---
 
 # page-watch
@@ -40,14 +40,16 @@ node --version     # 20 or newer
 
 ### 2. Install
 
-Copy [`scripts/`](scripts/) to its own folder (outside your site's web root), install, and get a browser for it:
+Copy [`scripts/`](scripts/) into a new folder of its own (outside your site's web root, and not this skill's own folder), install, and get a browser for it:
 
 ```sh
-cp -R <this skill>/scripts ./page-watch && cd page-watch
+mkdir -p ~/page-watch-run && cp -R <this skill>/scripts/. ~/page-watch-run/ && cd ~/page-watch-run
 npm ci --ignore-scripts                              # playwright-core 1.65.1, exactly as in package-lock.json
 npx playwright-core install chromium-headless-shell  # once; or set PAGE_WATCH_CHROMIUM to a Chromium you have
 node selftest.mjs                                    # expect: selftest: 61 ok, 0 failed
 ```
+
+**On Linux**, the browser also needs system libraries the first time. In that folder, before the browser line, run as root (put `sudo` in front if you are not root and have it): `npx playwright-core install-deps chromium-headless-shell`. Without them the browser can't start, and the self-test fails one check with a "won't start" line.
 
 `node selftest.mjs --offline` runs the 36 checks that need no browser. If you skipped the install, the full self-test stops with "playwright-core is not installed" and exit 2 instead of passing. The full self-test serves a small site on 127.0.0.1 and runs page-watch against it.
 
@@ -110,4 +112,4 @@ Errors and what to do: [references/errors.md](references/errors.md).
 
 ## Status
 
-**In development.** What it waits on is in the Status column of the [halfhand-skills README](https://github.com/Beo-Halfhand/halfhand-skills#skills).
+**Released.** A fresh agent did this skill's task from this folder alone on 30 November 2026 (Debian 12, Node 22, in a `node:22-slim` container) and found nothing wrong or missing in these steps; its record is in `built-against.json`.

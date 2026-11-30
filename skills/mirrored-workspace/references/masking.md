@@ -23,10 +23,20 @@ your-tailnet
 billing-internal
 ```
 
+Panes that were already logging, and a `--snapper loop` tab, keep the terms they started with. After you change `MW_MASK_EXTRA`, restart them, then scrub what they wrote meanwhile:
+
+```sh
+tmux kill-session -t snap; tmux new -d -s snap "$HOME/.local/bin/mw snap --loop"   # only with --snapper loop
+tmux list-panes -a -F '#{pane_id} #{session_name}' | while read -r id s; do        # every pane, every window
+  tmux pipe-pane -t "$id" "exec $HOME/.local/bin/mw log $s"                       # replaces its pipe
+done
+mw scrub ~/mirrored-workspace       # your MW_HOME if you chose another: its logs/ and snapshots/
+```
+
 A bad regex stops the masker, so nothing is written until you fix it. `mw doctor` shows the failure.
 
 ## What it misses
-The full list is in [safe-logs/references/rules.md](../../safe-logs/references/rules.md#what-it-misses). One case matters most here: a secret printed one character at a time with cursor moves between characters. The snapshot (`capture-pane`) shows the finished screen and is masked whole; the raw log can hold fragments too short to match.
+The full list is in [safe-logs/references/rules.md](../../safe-logs/references/rules.md#what-it-misses). Three cases matter most here. A long token next to `=` or `+` (`FOO=<token>`, most standard base64 keys) is not masked unless its name or your terms catch it. A command you type that is longer than the pane is logged as two lines, so a secret that crosses the wrap is cut in two and each half can be too short to mask (the snapshot joins the lines and masks it); found on 30 November 2026, not fixed yet. And a secret printed one character at a time with cursor moves between characters. The snapshot (`capture-pane`) shows the finished screen and is masked whole; the raw log can hold fragments too short to match.
 
 The catch-all makes the misses rarer, at the cost of masking some harmless long tokens (some IDs, some base64). Turn it off with `MW_MASK_GENERIC=0` if it masks too much; then add your own terms instead.
 

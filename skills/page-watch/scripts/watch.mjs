@@ -181,6 +181,11 @@ export async function main(argv = process.argv.slice(2)) {
     if (process.env.PAGE_WATCH_CHROMIUM) { browserUsed = `PAGE_WATCH_CHROMIUM (${process.env.PAGE_WATCH_CHROMIUM})`; return chromium.launch({ executablePath: process.env.PAGE_WATCH_CHROMIUM }); }
     try { const b = await chromium.launch(); browserUsed = `playwright-core's own (${b.version()})`; return b; } catch (e) {
       const alt = newestHeadlessShell();
+      // the browser is installed but can't run (on Linux, missing system libraries): say so, with the launcher's own reason
+      if (!/Executable doesn't exist/i.test(String(e?.message))) {
+        const why = String(e?.message ?? e).split('\n').map((l) => l.trim()).find((l) => /error while loading|shared librar|cannot open|not found/i.test(l)) ?? String(e?.message ?? e).split('\n')[0];
+        throw new Error(`Chromium for playwright-core is installed but won't start: ${why.slice(0, 200)}. On Linux, as root: npx playwright-core install-deps chromium-headless-shell`);
+      }
       if (!alt) throw new Error('no Chromium for playwright-core: run `npx playwright-core install chromium-headless-shell` in the scripts folder, or set PAGE_WATCH_CHROMIUM');
       const b = await chromium.launch({ executablePath: alt });
       browserUsed = `a fallback, not the version playwright-core expects: ${alt} (${b.version()}). Install the matching one with npx playwright-core install chromium-headless-shell`;
@@ -349,7 +354,7 @@ function newestHeadlessShell() {
   for (const root of [process.env.PLAYWRIGHT_BROWSERS_PATH, path.join(os.homedir(), 'Library/Caches/ms-playwright'), path.join(os.homedir(), '.cache/ms-playwright')].filter(Boolean)) {
     if (!fs.existsSync(root)) continue;
     const dirs = fs.readdirSync(root).filter((d) => /^chromium_headless_shell-\d+$/.test(d)).sort((a, b) => Number(b.split('-').pop()) - Number(a.split('-').pop()));
-    for (const d of dirs) for (const rel of ['chrome-headless-shell-mac-arm64/chrome-headless-shell', 'chrome-headless-shell-mac-x64/chrome-headless-shell', 'chrome-headless-shell-linux64/chrome-headless-shell']) { const p = path.join(root, d, rel); if (fs.existsSync(p)) return p; }
+    for (const d of dirs) for (const rel of ['chrome-headless-shell-mac-arm64/chrome-headless-shell', 'chrome-headless-shell-mac-x64/chrome-headless-shell', 'chrome-headless-shell-linux64/chrome-headless-shell', 'chrome-headless-shell-linux-arm64/chrome-headless-shell']) { const p = path.join(root, d, rel); if (fs.existsSync(p)) return p; }
   }
   return null;
 }

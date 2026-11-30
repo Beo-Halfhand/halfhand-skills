@@ -2,8 +2,8 @@
 name: agent-owner-controls
 description: Give an AI agent's owner four controls through plain files, so any driver in any language can honour them. pause-with-expiry (a PAUSE file with an end time, a RELEASED handshake, automatic resume, a stale-pause warning); ask-the-owner (the agent drafts, the owner answers ok, own words or skip, a default fires on silence, every line passes a gate first); handback-memory (whoever held the agent leaves a "while you were away" note for its prompts); owner-limits (one policy file checked before every action, with caps in the owner's time zone, persisted spend, floors, allow lists, needs-the-owner actions, on/shadow/off, STOP, expiry, freeze, a rogue test). Node, no dependencies, a one-command demo, a self-test that forces each refusal. Shares fleet-dashboard's asks format and city-driver-starter's PAUSE format. Use for "pause my agent", "take over my bot safely", "ask me before it spends", "human in the loop", "my agent forgot what happened while paused", "spend limits", "kill switch" or "agent guardrails".
 metadata:
-  status: in development
-  status-note: "waits on fixes from a 30 November fresh-agent run, first a self-test that crashes without city-driver-starter next to it"
+  status: released
+  status-date: "2026-11-30"
 ---
 
 # agent-owner-controls
@@ -32,7 +32,7 @@ The whole protocol, file by file: [references/protocol.md](references/protocol.m
 
 ## Steps
 
-**Before you start.** `<this skill>` means the folder that holds this SKILL.md. It needs Node 20+ and its sibling skill [fleet-dashboard](../fleet-dashboard/) next to it (`../fleet-dashboard/`): the library imports its asks and masking code. The plugin installs them together. If you copy skills by hand, copy both folders, or every step fails with `ERR_MODULE_NOT_FOUND ... fleet-dashboard/scripts/lib/asks.mjs`. The self-test also uses [city-driver-starter](../city-driver-starter/) when it's there.
+**Before you start.** `<this skill>` means the folder that holds this SKILL.md. It needs Node 20+ and its sibling skill [fleet-dashboard](../fleet-dashboard/) next to it (`../fleet-dashboard/`): the library imports its asks and masking code. The plugin installs them together. If you copy skills by hand, copy both folders, or every step fails with `ERR_MODULE_NOT_FOUND ... fleet-dashboard/scripts/lib/asks.mjs`. The self-test also needs [city-driver-starter](../city-driver-starter/) beside it (it runs its `pause.mjs`); without it the self-test stops with `ERR_MODULE_NOT_FOUND` before its first check. Copied this folder by hand? Copy `skills/fleet-dashboard` and `skills/city-driver-starter` from the same download of [halfhand-skills](https://github.com/Beo-Halfhand/halfhand-skills) so the three folders sit side by side. Then the self-test prints `selftest: 121 ok, 0 failed`.
 
 ### 1. See it work (about 20 seconds, nothing real touched)
 
@@ -59,7 +59,7 @@ cp <this skill>/scripts/policy.example.json ~/agents/scout/policy.json
 node <this skill>/scripts/controls.mjs doctor ~/agents/scout
 ```
 
-The example starts in `"mode": "shadow"`: it logs what it **would** refuse and blocks nothing, so you can read real would-refuse lines before switching to `"on"`. In shadow mode the rogue action gets through, so `doctor` reports FAIL and exits 1: that's expected until you switch to `"on"`. Set `"expires"` to a date a few months ahead: after it, everything is refused until you renew it (`doctor` warns a week before). Every field: [references/limits.md](references/limits.md).
+The example has no `approvals` field, so an owner's `ok` on an ask does not approve an action (it is refused, and a driver like the one in step 4 asks again). If the owner wants to approve actions by answering asks, the **owner** adds `"approvals": "asks"` to `policy.json` (see [references/limits.md](references/limits.md)); never set it yourself. The example starts in `"mode": "shadow"`: it logs what it **would** refuse and blocks nothing, so you can read real would-refuse lines before switching to `"on"`. In shadow mode the rogue action gets through, so `doctor` reports FAIL and exits 1: that's expected until you switch to `"on"`. Ask the owner to set `"expires"` to a date a few months ahead (moving it later loosens the policy, so it is the owner's to change, like every other field): after it, everything is refused until the owner renews it. `doctor` warns a week before, and only warns, without failing, once it has passed. Every field: [references/limits.md](references/limits.md).
 
 ### 4. Wire the driver (the agent's loop)
 
@@ -87,7 +87,7 @@ async function act(name, ctx) {                       // every action that chang
   if (!c.ok) {
     log(`REFUSED ${name} [${c.rule}] ${c.reason}`);
     if (c.rule === 'human') openAsk(ASKS, { id: `A${Date.now()}`, agent: 'scout', kind: 'money', minutes: 30, onTimeout: 'nothing',
-      question: `May I ${name}${ctx?.amount ? ` ${ctx.amount}` : ''}?`, action: { name, ...ctx } });   // an "ok" in time approves exactly this
+      question: `May I ${name}${ctx?.amount ? ` ${ctx.amount}` : ''}${ctx?.to ? ` to ${ctx.to}` : ''}?`, action: { name, ...ctx } });   // an "ok" in time approves exactly this
     return false;
   }
   await doIt(name, ctx); if (ctx?.amount) limits.record(ctx.amount); return true;
@@ -148,4 +148,4 @@ Tell the owner: the agent folder and asks folder, the policy's mode and caps, th
 - Never put a real key, wallet, account or person into an ask, a handback or a policy example.
 
 ## Status
-**In development.** Merged from four drafts that were each tested by a fresh agent on a clean folder (2026-10-26, all pass with fixes, fixes done) and run live with a fleet of game agents; rewritten here as one library on shared files. Tested on Node 26, macOS arm64: `selftest.mjs` 121/121 (pause, asks, gate, handback, limits, log rolling with four writers at once, the command line, fleet-dashboard's asks code and city-driver-starter's driver and `pause.mjs`). Also run by a fresh agent following only this file on Node 22, Debian 12 (a container): demo, self-test, a small agent wired to all four controls, and every owner command.
+**Released.** A fresh agent did this skill's task from this folder alone on 30 November 2026 (Debian 12, Node 22, in a `node:22-slim` container) and found nothing wrong or missing in these steps; its record is in `built-against.json`. Before that: Merged from four drafts that were each tested by a fresh agent on a clean folder (2026-10-26, all pass with fixes, fixes done) and run live with a fleet of game agents; rewritten here as one library on shared files. Tested on Node 26, macOS arm64: `selftest.mjs` 121/121 (pause, asks, gate, handback, limits, log rolling with four writers at once, the command line, fleet-dashboard's asks code and city-driver-starter's driver and `pause.mjs`). Also run by a fresh agent following only this file on Node 22, Debian 12 (a container): demo, self-test, a small agent wired to all four controls, and every owner command.

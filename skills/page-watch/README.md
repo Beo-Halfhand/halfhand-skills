@@ -9,7 +9,7 @@ From this folder:
 ```sh
 cd scripts
 npm ci --ignore-scripts                               # playwright-core 1.65.1, exactly as locked
-npx playwright-core install chromium-headless-shell   # once
+npx playwright-core install chromium-headless-shell   # once (on Linux, first `npx playwright-core install-deps chromium-headless-shell` as root)
 node selftest.mjs                                     # selftest: 61 ok, 0 failed (a small site on 127.0.0.1)
 cp example.page-watch.config.json page-watch.config.json   # then put your pages in it
 node watch.mjs --check-config && node watch.mjs --now --print
@@ -35,6 +35,6 @@ Skip `npm ci` and it says "run npm install" instead of crashing. Scheduling (cro
 | `references/schedule.md` | cron, launchd, systemd, GitHub Actions |
 | `references/errors.md` | Errors and what to do |
 
-**Needs:** Node 20+, and Chromium for playwright-core (one command installs it). No account, no keys.
+**Needs:** Node 20+, and Chromium for playwright-core (one command installs it; on Linux a second, as root, installs the system libraries it needs). No account, no keys.
 
-**Status:** in development. See the table in the [halfhand-skills README](https://github.com/Beo-Halfhand/halfhand-skills#skills).
+**Status:** released (2026-11-30). See the table in the [halfhand-skills README](https://github.com/Beo-Halfhand/halfhand-skills#skills).

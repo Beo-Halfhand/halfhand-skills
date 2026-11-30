@@ -2,9 +2,8 @@
 name: fit-check
 description: Check web pages for text-fit bugs before they ship. It finds words split mid-word, text that overflows or is clipped, sideways scrolling on phones, and uncaught page errors, at nine widths from 320 to 1920 px. Use it before promoting a preview deploy, after CSS or copy changes, when a page "looks broken on mobile", or to add a fit gate to CI. It runs the open-source fit-check tool (Node 20+, headless Chromium) and covers how to read and fix what it finds.
 metadata:
-  status: tested
-  status-date: "2026-11-12"
-  status-note: "a 30 November run on Debian found fixes it waits on, first a browser the tool does not find on Linux"
+  status: released
+  status-date: "2026-11-30"
 ---
 
 # fit-check
@@ -36,10 +35,16 @@ metadata:
 node --version          # must be 20 or newer
 ```
 
-fit-check needs a Chromium. It looks under `~/Library/Caches/ms-playwright` and `~/.cache/ms-playwright` (and `PLAYWRIGHT_BROWSERS_PATH`) first. If none is there:
+fit-check needs a Chromium: the chrome-headless-shell revision its own playwright-core (1.64.1) asks for, which is revision 1248. **On Linux**, first install the system libraries the browser needs, as root (put `sudo` in front if you are not root and have it):
 
 ```sh
-npx playwright install chromium-headless-shell
+npx --yes playwright-core@1.64.1 install-deps chromium-headless-shell
+```
+
+Without them the browser can't start (`error while loading shared libraries`). Then, as yourself, on Linux and macOS alike, install that browser revision, pinned, so a newer Playwright doesn't fetch one fit-check won't use:
+
+```sh
+npx --yes playwright-core@1.64.1 install chromium-headless-shell
 ```
 
 Or point it at a browser you already have with `--chromium <path>` or `FIT_CHECK_CHROMIUM=<path>`. If no browser can start, fit-check exits **2** and prints this same hint.
@@ -100,7 +105,7 @@ Rerun at all nine widths. Promote only on exit 0 with no HTTP error.
 1. **Only check pages you are allowed to load.** Each URL is loaded once per width (nine times by default), along with whatever the page itself fetches.
 2. **Tabs get clicked.** If a `[role="tab"]` on the page does something (sends, buys, deletes, logs out), run with `--no-reveal` or leave that page out. Prefer preview over production.
 3. **Never weaken the check to get a pass.** No blanket `--ignore body *`, no `data-fit-allow="all"` on a layout wrapper, no dropping widths from the gate. If something must be allowed, allow the smallest element and say why in the report.
-4. **`fit-report/` can leak.** It holds screenshots of the pages and every URL you passed. Crop file names are built from the URL, so a `file://` run puts your local folder path in them. Add `fit-report/` to `.gitignore`, and look at it before you share it.
+4. **`fit-report/` can leak.** It holds screenshots of the pages and every URL you passed. Crop file names are built from the URL, so a `file://` run puts your local folder path in them. Add `fit-report/` to `.gitignore`, and look at it before you share it. A rerun does not clear old crops: `rm -rf fit-report` first, so the folder holds only this run.
 5. **Pin the commit** (`19e69f791765…`, which is v0.1.3), not the tag, so a later change can't alter your gate without you noticing. The commands here fetch that commit as a tarball from GitHub, because `npx github:owner/repo#<commit>` fails on npm 10.9.9, the npm of Node 22.23.3 to 22.23.5 (`GitFetcher requires an Arborist constructor`). It works on npm 11.20.
 
 ## Report back
@@ -112,8 +117,8 @@ Tell the user:
 - anything you marked intended, and why;
 - any URL with an HTTP error status.
 
-Tested on fit-check v0.1.3 with Node 26, playwright-core 1.64.1 and chrome-headless-shell (Playwright browser revisions 1217 and 1254), on macOS arm64.
+Tested on fit-check v0.1.3 with Node 26, playwright-core 1.64.1 and chrome-headless-shell (Playwright browser revisions 1217 and 1254), on macOS arm64; and on Debian 12 arm64 with Node 22 and npm 10.9.9, revision 1248 (30 November 2026).
 
 ## Status
 
-**Tested.** A fresh agent did the task from this folder on 2026-11-12, on macOS. A run on Debian on 2026-11-30 found fixes it waits on; the Status column of the [halfhand-skills README](https://github.com/Beo-Halfhand/halfhand-skills#skills) names the first.
+**Released.** A fresh agent did this skill's task from this folder alone on 30 November 2026 (Debian 12, Node 22, in a `node:22-slim` container) and found nothing wrong or missing in these steps; its record is in `built-against.json`. Before that, one on macOS on 12 November 2026.

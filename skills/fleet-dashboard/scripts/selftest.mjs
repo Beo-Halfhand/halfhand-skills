@@ -193,10 +193,12 @@ console.log(JSON.stringify({ skills: { hacking: { xp: 1200, level: 3 }, mining: 
   check('command: no JSON is a failed read', c4.err === 'the status command did not print JSON');
   const c5 = await sampleOne(cmd([process.execPath, '-e', 'setTimeout(()=>{}, 60000)']), { now: NOW, timeoutMs: 3000 });
   check('command: a hung command times out', /timed out|no answer/.test(c5.err ?? ''), c5.err);
+  const noCwd = await sampleOne({ ...cmd([process.execPath, '-e', 'console.log("{}")']), opts: { run: [process.execPath, '-e', 'console.log("{}")'], cwd: '/no-such-folder-fd' } }, { now: NOW });
+  check('command: a cwd that is not there says so, not "command not found"', /^cwd not found: \/no-such-folder-fd/.test(noCwd.err ?? ''), noCwd.err);
   const c7 = await sampleOne(cmd([process.execPath, path.join(HERE, 'no-such-status-script.mjs')]), { now: NOW });
   check('command: a failing status script shows its error line, not Node\'s version footer', /exit 1: .*Cannot find module/.test(c7.err ?? '') && !/Node\.js v\d/.test(c7.err ?? ''), c7.err);
   const c6 = await sampleOne(cmd(['definitely-not-a-command-fd']), { now: NOW });
-  check('command: a missing program says so', /not found/.test(c6.err ?? ''), c6.err);
+  check('command: a missing program says so, naming the program', /^command not found: definitely-not-a-command-fd/.test(c6.err ?? ''), c6.err);
 
   const fd = tmp('fd-file-'), sf = path.join(fd, 'status.json');
   fs.writeFileSync(sf, JSON.stringify({ xp: { notes: 7 } }));
