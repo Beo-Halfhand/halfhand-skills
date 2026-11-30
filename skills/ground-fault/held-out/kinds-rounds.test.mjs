@@ -7,7 +7,7 @@
 // covers: GF-19@1739be
 // covers: GF-20@67fcdb
 // covers: GF-21@be78ad
-import { check, base, run, file, ok, finish, brief } from './_lib.mjs';
+import { check, base, run, file, ok, finish, brief, L17 } from './_lib.mjs';
 
 const kinds = (r, code) => r.find(code).map(f => f.variant);
 const noRounds = over => { const d = base(over); delete d.rounds; return d; };
@@ -21,7 +21,7 @@ const noRounds = over => { const d = base(over); delete d.rounds; return d; };
 {
   // amounts public on purpose, and the public-amount leak accepted: the payer finding stays
   const r = check(base({ amounts: { max: 400, stored_as: 'unshielded' }, public: [{ fact: 'total', when: 'round_end' }, { fact: 'amount', holders: 'all' }],
-    accept: [{ rule: 'GF-L07', why: 'Every buy-in is meant to be public.' }] }));
+    accept: [...L17, { rule: 'GF-L07', why: 'Every buy-in is meant to be public.' }] }));
   ok(kinds(r, 'GF-L10').includes('payer') && r.code === 1, 'GF-15 amounts public on purpose (GF-L07 accepted) -> GF-L10 payer still open, exit 1', brief(r));
 }
 for (const stored_as of ['shielded_coin', 'commitment', 'counter']) {
@@ -35,35 +35,35 @@ for (const stored_as of ['shielded_coin', 'commitment', 'counter']) {
   const d = base({ public: [{ fact: 'at_least_goal', when: 'round_end', goal_set: 'after', asks: 1, value: 900 }], amounts: { max: 500, stored_as: 'commitment' } });
   const r0 = check(d);
   ok(kinds(r0, 'GF-L04').includes('after') && kinds(r0, 'GF-L04').includes('round'), '(setup) GF-16 design opens GF-L04 kinds after and round', r0.findings);
-  const r = check({ ...d, accept: [{ rule: 'GF-L04', variant: 'round', about: 'at_least_goal', why: 'Which round crossed is fine.' }], /* GF-24: names the fact */ });
+  const r = check({ ...d, accept: [...L17, { rule: 'GF-L04', variant: 'round', about: 'at_least_goal', why: 'Which round crossed is fine.' }], /* GF-24: names the fact */ });
   ok(r.code === 1 && r.find('GF-L04').some(f => f.variant === 'after' && !f.accepted), 'GF-16 accepting GF-L04 round leaves GF-L04 after (the leak) open, exit 1', r.findings);
   ok(r.find('GF-L04').some(f => f.variant === 'round' && f.accepted), 'GF-16 GF-L04 round is marked accepted', r.find('GF-L04'));
 }
 {
   const d = base({ ids: 'named' });
-  const r = check({ ...d, accept: [{ rule: 'GF-L10', variant: 'linked', why: 'Linking is fine.' }] });
+  const r = check({ ...d, accept: [...L17, { rule: 'GF-L10', variant: 'linked', why: 'Linking is fine.' }] });
   ok(r.code !== 0 && !r.find('GF-L10').some(f => f.variant === 'named' && f.accepted), 'GF-16 accepting GF-L10 linked does not accept GF-L10 named', brief(r));
 }
 {
-  const r = run(file({ ...base({ ids: 'per_contract' }), accept: [{ rule: 'GF-L10', why: 'Linking is fine.' }] }), []);
+  const r = run(file({ ...base({ ids: 'per_contract' }), accept: [...L17, { rule: 'GF-L10', why: 'Linking is fine.' }] }), []);
   ok(r.code === 2 && /variant/.test(r.stderr), 'GF-16 GF-L10 accepted without "variant" -> exit 2 naming variant', { code: r.code, stderr: r.stderr });
 }
 {
-  const r = run(file({ ...base({ ids: 'per_contract' }), accept: [{ rule: 'GF-L10', variant: 'sideways', why: 'x' }] }), []);
+  const r = run(file({ ...base({ ids: 'per_contract' }), accept: [...L17, { rule: 'GF-L10', variant: 'sideways', why: 'x' }] }), []);
   ok(r.code === 2 && /sideways|variant/.test(r.stderr), 'GF-16 GF-L10 with an unknown kind -> exit 2 naming it', { code: r.code, stderr: r.stderr });
 }
 {
-  const r = check({ ...base({ ids: 'per_contract' }), accept: [{ rule: 'GF-L10', variant: 'linked', why: 'Linking one pseudonym is fine here.' }] });
+  const r = check({ ...base({ ids: 'per_contract' }), accept: [...L17, { rule: 'GF-L10', variant: 'linked', why: 'Linking one pseudonym is fine here.' }] });
   ok(r.code === 0, 'GF-16 GF-L10 linked accepted by kind -> exit 0', brief(r));
 }
 {
   const r = check({ ...base({ operations: ['add', 'remove'], circuits: 'separate', remove_rule: { who: 'organiser' } }),
-    accept: [{ rule: 'GF-L06', why: 'Direction may be public.' }] });
+    accept: [...L17, { rule: 'GF-L06', why: 'Direction may be public.' }] });
   ok(r.code === 0, 'GF-16 a one-kind rule (GF-L06) is still accepted without "variant"', brief(r));
 }
 {
   // a note can't be accepted; settings.md now says such an entry is refused (exit 2)
-  const r = check({ ...base(), accept: [{ rule: 'GF-N01', why: 'We know about timing.' }] });
+  const r = check({ ...base(), accept: [...L17, { rule: 'GF-N01', why: 'We know about timing.' }] });
   ok(r.code === 2, 'GF-16 accepting a note (GF-N01) is refused, exit 2', { code: r.code, stderr: r.stderr });
 }
 
@@ -118,12 +118,13 @@ for (const fact of [{ fact: 'at_least_goal', when: 'once', goal_set: 'before', a
 // ---- GF-19: a goal's or cap's value (GF-L13), k = 3 actors, amounts.max 1000
 const gv = (fact, value) => base({ holders: { max: 8 }, amounts: { max: 1000, stored_as: 'commitment' },
   public: [value === undefined ? { fact, when: 'once', goal_set: 'before', asks: 1 } : { fact, when: 'once', goal_set: 'before', asks: 1, value }] });
-for (const fact of ['at_least_goal', 'at_most_cap']) {
-  const over = check(gv(fact, 2001)), at = check(gv(fact, 2000)), max = check(gv(fact, 1000)), under = check(gv(fact, 999)), none = check(gv(fact));
-  ok(kinds(over, 'GF-L13').includes('floor'), `GF-19 ${fact} value 2001 > (3-1)x1000 -> GF-L13 floor`, over.findings);
-  ok(!kinds(at, 'GF-L13').includes('floor'), `GF-19 ${fact} value 2000 = (3-1)x1000 -> no floor`, at.findings);
-  ok(!at.has('GF-L13') && !max.has('GF-L13'), `GF-19 ${fact} values 2000 and 1000 -> no GF-L13 at all`, { at: at.codes, max: max.codes });
-  ok(kinds(under, 'GF-L13').includes('ceiling'), `GF-19 ${fact} value 999 < amounts.max -> GF-L13 ceiling`, under.findings);
+// GF-33 (60f387): "over the cap" counts from cap + 1, so the cap's boundary sits one lower than the goal's.
+for (const [fact, o, a] of [['at_least_goal', 2001, 2000], ['at_most_cap', 2000, 1999]]) {
+  const over = check(gv(fact, o)), at = check(gv(fact, a)), max = check(gv(fact, 1000)), under = check(gv(fact, 999)), none = check(gv(fact));
+  ok(kinds(over, 'GF-L13').includes('floor'), `GF-19 ${fact} value ${o} -> first answer above (3-1)x1000 -> GF-L13 floor`, over.findings);
+  ok(!kinds(at, 'GF-L13').includes('floor'), `GF-19 ${fact} value ${a} -> answer at (3-1)x1000 -> no floor`, at.findings);
+  ok(!at.has('GF-L13') && !max.has('GF-L13'), `GF-19 ${fact} values ${a} and 1000 -> no GF-L13 at all`, { at: at.codes, max: max.codes });
+  ok(kinds(under, 'GF-L13').includes('ceiling'), `GF-19 ${fact} value 999 < amounts.max 1000 -> GF-L13 ceiling`, under.findings);
   ok(none.has('GF-N05') && !none.has('GF-L13'), `GF-19 ${fact} without value -> note GF-N05, no GF-L13`, none.codes);
 }
 // No rounds: nothing sets a fewest number of actors, so the worst case is the fewest that can reach
@@ -162,11 +163,12 @@ const floorOf = (min, fact, value) => {
   const f = r.find('GF-L13').filter(x => x.variant === 'floor');
   return { r, n: f.length ? Number((f[0].what.match(/at least (\d+)/) ?? [])[1]) : null };
 };
-const expectFloor = (min, value) => { const k = Math.max(min ?? 1, Math.ceil(value / 1000)); const v = value - (k - 1) * 1000; return v > 0 ? v : null; };
+// GF-33: a cap's "over" answer means total >= cap + 1
+const expectFloor = (min, value, fact) => { const t = fact === 'at_most_cap' ? value + 1 : value; const k = Math.max(min ?? 1, Math.ceil(t / 1000)); const v = t - (k - 1) * 1000; return v > 0 ? Math.min(v, 1000) : null; };
 for (const fact of ['at_least_goal', 'at_most_cap']) {
   for (const [min, value] of [[1, 2500], [2, 2500], [4, 3500], [5, 3500], [null, 2500], [1, 1000], [3, 2999]]) {
     const { r, n } = floorOf(min, fact, value);
-    const want = expectFloor(min, value);
+    const want = expectFloor(min, value, fact);
     ok(n === want, `GF-19 k rule: ${fact} value ${value}, max 1000, ${min === null ? 'no rounds' : 'rounds of ' + min} -> floor ${want ?? 'none'}`, { got: n, f: r.find('GF-L13') });
     ok(n === null || n <= 1000, `GF-19 ${fact} value ${value}, ${min === null ? 'no rounds' : 'rounds of ' + min}: floor never above amounts.max`, { got: n });
   }
@@ -193,7 +195,7 @@ for (const min of [1, 3]) {
   ok(!r.has('GF-L14'), `GF-21 rounds of ${min} with a total and cap once -> no GF-L14 (rounds set the fewest actors)`, brief(r));
 }
 {
-  const r = check({ ...pool([{ fact: 'total', when: 'once' }]), accept: [{ rule: 'GF-L14', why: 'The contract refuses to close with fewer than 3 holders.' }] });
+  const r = check({ ...pool([{ fact: 'total', when: 'once' }]), accept: [...L17, { rule: 'GF-L14', why: 'The contract refuses to close with fewer than 3 holders.' }] });
   ok(r.code === 0, 'GF-21 GF-L14 accepted with a reason -> exit 0', brief(r));
 }
 

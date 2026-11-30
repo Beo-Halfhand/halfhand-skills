@@ -6,7 +6,7 @@
 // covers: GF-25@585fa7
 // covers: GF-26@c859fc
 import { spawnSync } from 'node:child_process';
-import { check, base, run, file, ok, finish, brief, GF } from './_lib.mjs';
+import { check, base, run, file, ok, finish, brief, GF, L17 } from './_lib.mjs';
 
 // ---- GF-22: with rounds, the contract may close after its smallest round; a total published once
 const once = (min, shown) => base({ holders: { max: 12 }, rounds: { min_per_round: min },
@@ -65,18 +65,21 @@ const gc = (min, goal, cap) => base({ holders: { max: 10 }, rounds: { min_per_ro
 // ---- GF-24: acceptance names what it is about
 {
   // GF-L04 asks for both the goal and the cap; accepting the cap's leaves the goal's open
-  const d = base({ public: [{ fact: 'at_least_goal', when: 'once', goal_set: 'before', asks: 2 }, { fact: 'at_most_cap', when: 'once', goal_set: 'before', asks: 2 }] });
+  // GF-31 (b434f4): a goal and a cap together need both values, so this design gives them, chosen so
+  // GF-L13 (rounds of 4, max 500: goal >= 500, cap + 1 <= 3 x 500) and GF-L16 (gap >= 500) stay quiet.
+  const d = base({ holders: { max: 10 }, rounds: { min_per_round: 4 }, public: [{ fact: 'at_least_goal', when: 'once', goal_set: 'before', asks: 2, value: 500 },
+    { fact: 'at_most_cap', when: 'once', goal_set: 'before', asks: 2, value: 1499 }] });
   const r0 = check(d);
   const abouts = r0.find('GF-L04').map(f => f.about);
   ok(abouts.includes('at_least_goal') && abouts.includes('at_most_cap'), '(setup) GF-24 GF-L04 asks fires for both facts, each with its "about"', r0.find('GF-L04'));
-  const r = check({ ...d, accept: [{ rule: 'GF-L04', variant: 'asks', about: 'at_most_cap', why: 'Asking the cap twice is fine.' }] });
+  const r = check({ ...d, accept: [...L17, { rule: 'GF-L04', variant: 'asks', about: 'at_most_cap', why: 'Asking the cap twice is fine.' }] });
   ok(r.code === 1 && r.find('GF-L04').some(f => f.about === 'at_least_goal' && !f.accepted), 'GF-24 accepting GF-L04 about the cap leaves the goal one open', r.find('GF-L04'));
   ok(r.find('GF-L04').some(f => f.about === 'at_most_cap' && f.accepted), 'GF-24 GF-L04 about the cap is marked accepted', r.find('GF-L04'));
-  const both = check({ ...d, accept: [
+  const both = check({ ...d, accept: [...L17, 
     { rule: 'GF-L04', variant: 'asks', about: 'at_most_cap', why: 'Asking the cap twice is fine.' },
     { rule: 'GF-L04', variant: 'asks', about: 'at_least_goal', why: 'Asking the goal twice is fine.' }] });
   ok(both.code === 0, 'GF-24 accepting both by "about" -> exit 0', brief(both));
-  const none = run(file({ ...d, accept: [{ rule: 'GF-L04', variant: 'asks', why: 'x' }] }), []);
+  const none = run(file({ ...d, accept: [...L17, { rule: 'GF-L04', variant: 'asks', why: 'x' }] }), []);
   ok(none.code !== 0 && none.code !== null, 'GF-24 GF-L04 accepted without "about" -> not exit 0', { code: none.code, stderr: none.stderr });
 }
 {
@@ -84,7 +87,7 @@ const gc = (min, goal, cap) => base({ holders: { max: 10 }, rounds: { min_per_ro
   const design = base({ ledger_fields: { riceTotal: 'total' } });
   const e = (target, line) => ({ file: 'r.compact', circuit: 'deposit', loc: { line, column: 1 }, via: 'ledger write', target, sources: ['param:sacks'], protection: 'raw', snippet: '', findings: [] });
   const sh = file({ tool: 'midnight-shield', disclosures: [e('lastSack', 3), e('lastFarmer', 9)] }, 'shield.json');
-  const r = check({ ...design, accept: [{ rule: 'GF-S01', about: 'lastSack', why: 'Demo field.' }] }, ['--shield', sh]);
+  const r = check({ ...design, accept: [...L17, { rule: 'GF-S01', about: 'lastSack', why: 'Demo field.' }] }, ['--shield', sh]);
   ok(r.code === 1 && r.find('GF-S01').some(f => !f.accepted && JSON.stringify(f).includes('lastFarmer')), 'GF-24 GF-S01 accepted about lastSack leaves lastFarmer open', r.find('GF-S01'));
 }
 
@@ -117,9 +120,9 @@ const bad = [
   ['target is a number', { circuit: 'deposit', via: 'ledger write', target: 7, sources: ['param:x'], protection: 'raw' }],
   ['sources is a string', { circuit: 'deposit', via: 'ledger write', target: 'lastSack', sources: 'param:x', protection: 'raw' }],
   ['no target, no sources', { circuit: 'deposit', via: 'ledger write', protection: 'raw' }],
-  // first draft used protection "raw" here: the checker then (rightly) reported the unlisted write
-  // as GF-S01 and exited 1. A hashed write keeps the check about the malformed loc/file only.
-  ['loc is a string', { circuit: 'deposit', via: 'ledger write', target: 'lastSack', sources: ['witness:sk'], protection: 'hash', loc: 'line 3', file: 5 }],
+  // first draft used protection "raw", then "hash": both are a clear write (GF-32), rightly GF-S01 and
+  // exit 1. A committed write keeps the check about the malformed loc/file only.
+  ['loc is a string', { circuit: 'deposit', via: 'ledger write', target: 'lastSack', sources: ['witness:sk'], protection: 'commit', loc: 'line 3', file: 5 }],
 ];
 for (const [label, entry] of bad) {
   const r = run(clean, ['--shield', file({ tool: 'midnight-shield', disclosures: [entry] }, 'shield.json')]);

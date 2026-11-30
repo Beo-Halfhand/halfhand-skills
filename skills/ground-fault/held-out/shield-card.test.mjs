@@ -2,12 +2,14 @@
 // covers: GF-12@2f3265
 // covers: GF-13@823a7d
 // covers: GF-24@6dbe32
+// covers: GF-29@ef68c6
+// covers: GF-32@5e8389
 //
 // The --shield input follows midnight-shield's `--print disclosures --format json` output:
 // { "tool": "midnight-shield", "disclosures": [ { file, circuit, loc, via, target, sources, protection, snippet, findings } ] }
 // where sources are "param:<name>" (a circuit argument) or "witness:<name>", protection is
 // raw | hash | commit | public | constant, and a ledger method call has target "<field>.<method>()".
-import { check, base, run, file, ok, finish, brief } from './_lib.mjs';
+import { check, base, run, file, ok, finish, brief, L17 } from './_lib.mjs';
 
 const entry = (circuit, target, sources, protection = 'raw', line = 7) => ({
   file: 'rice.compact', circuit, loc: { line, column: 3 }, via: 'ledger write', target, sources, protection, snippet: '', findings: [],
@@ -27,9 +29,27 @@ const design = base({ ledger_fields: { riceTotal: 'total', ownerHash: 'other: ha
   const r = withShield(design, entry('deposit', 'lastSack', ['witness:sacks']));
   ok(r.has('GF-S01'), 'GF-12 raw write of a witness value to an unlisted field -> GF-S01', brief(r));
 }
-for (const protection of ['hash', 'commit']) {
-  const r = withShield(design, entry('deposit', 'lastSack', ['witness:sacks'], protection));
-  ok(!r.has('GF-S01'), `GF-12 ${protection} write to an unlisted field (not in the clear) -> no GF-S01`, brief(r));
+{
+  // GF-32 (5e8389): only a commitment hides an input; a hash of an argument or witness counts as clear
+  const r = withShield(design, entry('deposit', 'lastSack', ['witness:sacks'], 'commit'));
+  ok(!r.has('GF-S01'), 'GF-12 commit write to an unlisted field -> no GF-S01', brief(r));
+}
+for (const src of ['witness:sacks', 'param:sacks']) {
+  const r = withShield(design, entry('deposit', 'lastSack', [src], 'hash'));
+  ok(r.has('GF-S01'), `GF-32 hash of ${src} written to an unlisted field -> GF-S01`, brief(r));
+}
+{
+  const r = withShield(design, entry('deposit', 'riceTotal', ['param:sacks'], 'hash'));
+  ok(r.has('GF-S02'), 'GF-32 round-end total written as a hash of a call argument -> GF-S02', brief(r));
+}
+{
+  const r = withShield(design, entry('deposit', 'riceTotal', ['witness:sacks'], 'commit'));
+  ok(!r.has('GF-S02') && !r.has('GF-S01'), 'GF-32 round-end total written as a commitment of a witness -> neither S01 nor S02', brief(r));
+}
+{
+  // GF-29 (ef68c6): a total written from a witness is treated like one from an argument
+  const r = withShield(design, entry('deposit', 'riceTotal', ['witness:amt'], 'raw'));
+  ok(r.has('GF-S02'), 'GF-29 round-end total written from a witness -> GF-S02', brief(r));
 }
 {
   const r = withShield(design, entry('setup', 'ownerHash', ['witness:sk'], 'hash'), entry('closeRound', 'riceTotal', [], 'public'));
@@ -42,7 +62,7 @@ for (const protection of ['hash', 'commit']) {
   ok(r.has('GF-S01'), 'GF-12 raw write to a field mapped to a fact that is not public -> GF-S01', brief(r));
 }
 {
-  const r = withShield({ ...design, accept: [{ rule: 'GF-S01', about: 'lastSack', why: 'lastSack is a demo field we will drop.' }], /* GF-24: names the field */ }, entry('deposit', 'lastSack', ['param:sacks']));
+  const r = withShield({ ...design, accept: [...L17, { rule: 'GF-S01', about: 'lastSack', why: 'lastSack is a demo field we will drop.' }], /* GF-24: names the field */ }, entry('deposit', 'lastSack', ['param:sacks']));
   ok(r.code === 0, 'GF-12 GF-S01 accepted with a reason -> exit 0', brief(r));
 }
 

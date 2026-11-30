@@ -58,8 +58,16 @@ export function check(design, extra = []) {
 
 /** A clean baseline design: 6 holders, rounds of at least 3, adds only, commitments,
  *  fresh pseudonym per round, total public at round end, organiser sees amounts. */
+// GF-30 (906642): a total at round end or once over 2+ hidden actors gives GF-L17 (kinds all, member).
+// The baseline accepts both with a reason so it stays clean; an entry that finds nothing is only a
+// note (GF-N04). Tests about GF-L17 itself build designs without these.
+export const L17 = [
+  { rule: 'GF-L17', variant: 'all', why: 'A total at its very lowest or highest is rare enough for this co-op.' },
+  { rule: 'GF-L17', variant: 'member', why: 'A total at its very lowest or highest is rare enough for this co-op.' },
+];
 export function base(over = {}) {
   return {
+    accept: [...L17],
     settings: 'disclosure-kit/0',
     name: 'held-out base',
     unit: 'sacks of rice',
