@@ -8,7 +8,7 @@ The work is done by [fit-check](https://github.com/Beo-Halfhand/fit-check), pinn
 
 ```sh
 npx --yes playwright-core install chromium-headless-shell     # once, if you have no Chromium (fit-check finds any revision)
-npx --yes github:Beo-Halfhand/fit-check#19e69f791765249e002d45c2b7aa361fb0ec5cfc --out fit-report https://your-preview.example.com/
+npx --yes https://github.com/Beo-Halfhand/fit-check/archive/19e69f791765249e002d45c2b7aa361fb0ec5cfc.tar.gz --out fit-report https://your-preview.example.com/
 ```
 
 The commit is the v0.1.3 tag, pinned so a moved tag can't change what runs. Exit 0 is no hits. Read `fit-report/report.md`; each kind of hit has its fix in `references/fixes.md`.

@@ -261,7 +261,7 @@ export async function main(argv = process.argv.slice(2)) {
     const list = path.join(C.stateDir, 'fit-urls.txt'), out = path.join(C.stateDir, 'fit');
     fs.writeFileSync(list, urls.join('\n') + '\n'); fs.rmSync(out, { recursive: true, force: true });
     const args = ['--quiet', '--widths', C.fit.widths.join(','), '--urls-file', list, '--out', out];
-    const [cmd, ...pre] = C.fit.command || ['npx', '--yes', 'github:Beo-Halfhand/fit-check#19e69f791765249e002d45c2b7aa361fb0ec5cfc'];
+    const [cmd, ...pre] = C.fit.command || ['npx', '--yes', 'https://github.com/Beo-Halfhand/fit-check/archive/19e69f791765249e002d45c2b7aa361fb0ec5cfc.tar.gz'];
     const res = spawnSync(cmd, [...pre, ...args], { encoding: 'utf8', timeout: 20 * 60000 });
     try { return JSON.parse(fs.readFileSync(path.join(out, 'report.json'), 'utf8')).results; }
     catch { return { error: (res.error?.message || res.stderr || res.stdout || 'fit-check did not run').trim().split('\n').pop().slice(0, 200) }; }

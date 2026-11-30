@@ -10,7 +10,7 @@ Run it against the **preview** before you promote, and stop when it exits non-ze
 BASE=${1:-https://my-site-preview.example.com}
 LIST=$(mktemp)
 grep -v '^\s*#' scripts/fit-urls.txt | grep -v '^\s*$' | sed "s#^/#${BASE%/}/#" > "$LIST"
-npx --yes github:Beo-Halfhand/fit-check#19e69f791765249e002d45c2b7aa361fb0ec5cfc --quiet --urls-file "$LIST" --out fit-report
+npx --yes https://github.com/Beo-Halfhand/fit-check/archive/19e69f791765249e002d45c2b7aa361fb0ec5cfc.tar.gz --quiet --urls-file "$LIST" --out fit-report
 rc=$?
 rm -f "$LIST"
 [ $rc -eq 0 ] || echo "fit-check: not clean (exit $rc). See fit-report/report.md"
@@ -46,7 +46,7 @@ jobs:
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444   # v5.0.0
         with: { node-version: 22 }
       - run: npx playwright install --with-deps chromium-headless-shell
-      - run: npx --yes github:Beo-Halfhand/fit-check#19e69f791765249e002d45c2b7aa361fb0ec5cfc --quiet --urls-file scripts/fit-urls.txt --out fit-report
+      - run: npx --yes https://github.com/Beo-Halfhand/fit-check/archive/19e69f791765249e002d45c2b7aa361fb0ec5cfc.tar.gz --quiet --urls-file scripts/fit-urls.txt --out fit-report
       - if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4.6.2
         with: { name: fit-report, path: fit-report }

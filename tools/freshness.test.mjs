@@ -82,6 +82,12 @@ try {
   const cpp = recordProblems(good('a', { npm: { ws: '8.99.0' } }), { name: 'a', dir: cp, today: TODAY });
   t('a commit pin in code (github:owner/repo#sha, any case) must be under "commits"; an action pinned by commit with no tag comment is refused; a pre-release pin is read whole', cpp.length === 3 && cpp.some((p) => /scripts\/run\.mjs pins o\/tool at commit abababa.*add it under "commits"/.test(p)) && cpp.some((p) => /ci\.yml pins o\/act by commit with no/.test(p)) && cpp.some((p) => /pins ws 8\.99\.0-rc\.1/.test(p)), JSON.stringify(cpp));
   t('... and with the commit in the record it passes', recordProblems(good('a', { npm: { ws: '8.99.0-rc.1' }, commits: { 'o/tool': SHA } }), { name: 'a', dir: cp, today: TODAY }).filter((p) => !/o\/act|ws|"npm"/.test(p)).length === 0);
+  const ap = path.join(tmp, 'apins'); fs.mkdirSync(path.join(ap, 'scripts'), { recursive: true });
+  fs.writeFileSync(path.join(ap, 'SKILL.md'), `npx --yes https://github.com/o/tool/archive/${SHA.toUpperCase()}.tar.gz --out report\n`);
+  fs.writeFileSync(path.join(ap, 'scripts', 'run.mjs'), `const cmd = ['npx', '--yes', 'https://github.com/o/other/archive/${'cd'.repeat(20)}.tar.gz'];\n`);
+  const app = recordProblems(good('a'), { name: 'a', dir: ap, today: TODAY });
+  t('a commit pinned as a GitHub archive URL (docs and code, any case) must be under "commits" too', app.length === 2 && app.some((p) => /SKILL\.md pins o\/tool at commit abababa.*add it under "commits"/.test(p)) && app.some((p) => /scripts\/run\.mjs pins o\/other at commit cdcdcdc/.test(p)), JSON.stringify(app));
+  t('... and with both commits in the record it passes; another commit for the same repo does not', recordProblems(good('a', { commits: { 'o/tool': SHA, 'o/other': 'cd'.repeat(20) } }), { name: 'a', dir: ap, today: TODAY }).length === 0 && recordProblems(good('a', { commits: { 'o/tool': 'ef'.repeat(20), 'o/other': 'cd'.repeat(20) } }), { name: 'a', dir: ap, today: TODAY }).length === 1);
   t('a record whose runtime is not an object is a problem, not a crash', recordProblems(good('a', { runtime: 'x' }), { name: 'a', today: TODAY }).some((p) => /runtime\.node/.test(p)));
   t('package.json pins that match the record pass; node_modules is not read', by.pinned.problems.length === 0, JSON.stringify(by.pinned.problems));
   t('a package.json bump without the record is caught', by.nopin.problems.some((p) => /pins pkg-a 1\.2\.0, the record says 1\.1\.0/.test(p)), JSON.stringify(by.nopin.problems));

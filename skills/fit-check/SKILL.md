@@ -53,14 +53,14 @@ Or point it at a browser you already have with `--chromium <path>` or `FIT_CHECK
 Always pin the commit. The commit below is the v0.1.3 tag; a tag can be moved later, a commit can't. Don't run an unpinned, `#main` or tag-only version.
 
 ```sh
-npx --yes github:Beo-Halfhand/fit-check#19e69f791765249e002d45c2b7aa361fb0ec5cfc --out fit-report https://preview.example.com/ https://preview.example.com/pricing
-npx --yes github:Beo-Halfhand/fit-check#19e69f791765249e002d45c2b7aa361fb0ec5cfc --out fit-report --urls-file fit-urls.txt
+npx --yes https://github.com/Beo-Halfhand/fit-check/archive/19e69f791765249e002d45c2b7aa361fb0ec5cfc.tar.gz --out fit-report https://preview.example.com/ https://preview.example.com/pricing
+npx --yes https://github.com/Beo-Halfhand/fit-check/archive/19e69f791765249e002d45c2b7aa361fb0ec5cfc.tar.gz --out fit-report --urls-file fit-urls.txt
 ```
 
 Capture the exit code straight after the run, without a pipe (a pipe gives you the exit code of the last command in it, and `PIPESTATUS` doesn't exist in zsh):
 
 ```sh
-npx --yes github:Beo-Halfhand/fit-check#19e69f791765249e002d45c2b7aa361fb0ec5cfc --quiet --out fit-report --urls-file fit-urls.txt; echo "exit=$?"
+npx --yes https://github.com/Beo-Halfhand/fit-check/archive/19e69f791765249e002d45c2b7aa361fb0ec5cfc.tar.gz --quiet --out fit-report --urls-file fit-urls.txt; echo "exit=$?"
 ```
 
 Useful options: `--widths 320,390,1440` for a quick pass while fixing (go back to all nine before you sign off), `--quiet` for one summary line, `--no-reveal` to skip opening folds and tabs, `--ignore <selector>` (repeatable), `--concurrency <n>` (default 3).
@@ -97,7 +97,7 @@ Rerun at all nine widths. Promote only on exit 0 with no HTTP error.
 2. **Tabs get clicked.** If a `[role="tab"]` on the page does something (sends, buys, deletes, logs out), run with `--no-reveal` or leave that page out. Prefer preview over production.
 3. **Never weaken the check to get a pass.** No blanket `--ignore body *`, no `data-fit-allow="all"` on a layout wrapper, no dropping widths from the gate. If something must be allowed, allow the smallest element and say why in the report.
 4. **`fit-report/` can leak.** It holds screenshots of the pages and every URL you passed. Crop file names are built from the URL, so a `file://` run puts your local folder path in them. Add `fit-report/` to `.gitignore`, and look at it before you share it.
-5. **Pin the commit** (`#19e69f791765…`, which is v0.1.3), not the tag, so a later change can't alter your gate without you noticing.
+5. **Pin the commit** (`19e69f791765…`, which is v0.1.3), not the tag, so a later change can't alter your gate without you noticing. The commands here fetch that commit as a tarball from GitHub, because `npx github:owner/repo#<commit>` fails on npm 10, the npm that Node 22 ships (`GitFetcher requires an Arborist constructor`). It works on npm 11.
 
 ## Report back
 

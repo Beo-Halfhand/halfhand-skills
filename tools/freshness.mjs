@@ -79,7 +79,7 @@ export function recordProblems(rec, { name, dir, today = new Date() } = {}) {
     }
     for (const [n, v] of Object.entries(pins)) { const have = rec.npm?.[n]; if (have !== v) p.push(`${path.relative(dir, f)} pins ${n} ${v}, the record says ${have ?? 'nothing'}`); }
   }
-  if (dir) for (const [f, kind, n, v] of textPins(dir)) {   // pins written in docs and code: "name@=1.2.3", "owner/repo@<sha> # v1.2.3", "github:owner/repo#<sha>"
+  if (dir) for (const [f, kind, n, v] of textPins(dir)) {   // pins written in docs and code: "name@=1.2.3", "owner/repo@<sha> # v1.2.3", "github:owner/repo#<sha>", a GitHub archive URL of a commit
     if (kind === 'untagged') { p.push(`${f} pins ${n} by commit with no "# vX.Y.Z" comment; say which tag it is`); continue; }
     const have = kind === 'github' ? rec.github?.[n] : kind === 'commit' ? rec.commits?.[n] : rec.npm?.[n] ?? rec.mcp?.[n];
     if (have !== v) p.push(`${f} pins ${n} ${kind === 'commit' ? `at commit ${v.slice(0, 7)}` : v}, the record says ${have ? (kind === 'commit' ? have.slice(0, 7) : have) : 'nothing'}${kind === 'commit' ? ' (add it under "commits")' : ''}`);
@@ -88,7 +88,8 @@ export function recordProblems(rec, { name, dir, today = new Date() } = {}) {
 }
 // Pins written as text in a skill's markdown and scripts: npm's exact form (name@=1.2.3, a pre-release too), an action
 // or repo pinned by commit with its tag in a comment (owner/repo@<40 hex> # v1.2.3), and an npx-from-git commit
-// (github:owner/repo#<40 hex>). Returns [[file, 'npm' | 'github' | 'commit' | 'untagged', name, version or sha]].
+// (github:owner/repo#<40 hex>, or the same commit as a tarball, https://github.com/owner/repo/archive/<40 hex>.tar.gz).
+// Returns [[file, 'npm' | 'github' | 'commit' | 'untagged', name, version or sha]].
 // Not read: a bare name@1.2.3 (lockfiles and prose use that form for other things).
 export function textPins(dir) {
   const out = [];
@@ -101,6 +102,7 @@ export function textPins(dir) {
       for (const m of line.matchAll(/((?:@[\w.-]+\/)?[\w.-]+)@=(\d+\.\d+\.\d+(?:-[\w.]+)?)/g)) out.push([f, 'npm', m[1], m[2]]);
       for (const m of line.matchAll(/\b([\w.-]+\/[\w.-]+)@[0-9a-fA-F]{40}\b(\s*#\s*(v?\d+\.\d+\.\d+)\b)?/g)) out.push(m[3] ? [f, 'github', m[1], m[3]] : [f, 'untagged', m[1], '']);
       for (const m of line.matchAll(/github:([\w.-]+\/[\w.-]+)#([0-9a-fA-F]{40})\b/g)) out.push([f, 'commit', m[1], m[2].toLowerCase()]);
+      for (const m of line.matchAll(/https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/archive\/([0-9a-fA-F]{40})\.(?:tar\.gz|tgz|zip)\b/g)) out.push([f, 'commit', m[1], m[2].toLowerCase()]);
     }
   } };
   walk(dir);
