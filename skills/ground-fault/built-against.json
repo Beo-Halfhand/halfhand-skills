@@ -10,12 +10,16 @@
   "npm": {},
   "mcp": {},
   "github": {
-    "midnightntwrk/midnight-examples": "4c4614c (SPEC card format and two real cards, read 2026-11-29)",
-    "efforthye/midnight-shield": "v0.6.1 (disclosure map JSON shape, read from source 2026-11-29; not run)"
+    "efforthye/midnight-shield": "v0.6.1"
+  },
+  "commits": {
+    "midnightntwrk/midnight-examples": "4c4614c25d63decd97537873dd75afd4ea83237b"
   },
   "city": null,
   "other": {
-    "compact": "the rules cite Compact language 0.28 / compiler 0.36.1 docs: Counter increment and decrement take Uint<16>; ledger operation arguments are public; circuit names are public through the indexer"
+    "compact": "the rules cite Compact language 0.28 / compiler 0.36.1 docs: Counter increment and decrement take Uint<16>; ledger operation arguments are public; circuit names are public through the indexer",
+    "midnight-examples": "the SPEC card format and two real cards were read at the commit above on 2026-11-29",
+    "midnight-shield": "the disclosure map's JSON shape was read from the source at v0.6.1 on 2026-11-29; the tool was not run"
   },
   "tests": [
     {
