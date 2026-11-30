@@ -29,9 +29,9 @@
       "total": 99
     },
     {
-      "run": "node held-out/*.test.mjs (8 files)",
-      "passed": 354,
-      "total": 354
+      "run": "node held-out/*.test.mjs (9 files)",
+      "passed": 384,
+      "total": 384
     }
   ],
   "notMeasured": [
