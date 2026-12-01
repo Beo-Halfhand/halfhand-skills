@@ -1,9 +1,11 @@
 name: check
-# Branch pushes and pull requests only. A tag points at a commit that was already checked when its branch was pushed
-# (tools/land.sh lands only a commit whose check passed), so a tag push doesn't run the check again.
+# Pushes to branches other than main, and pull requests. main moves only by tools/land.sh, which fast-forwards it to a
+# commit whose check already passed on its branch, and a tag points at such a commit; so neither a push to main nor a tag
+# push runs the check again. (Run 46548059116 re-ran it on main at 64a2ef1, already green on its branch, and a flaky sweep
+# run there turned that commit red for land.sh, which refuses a commit with any failed check run.)
 on:
   push:
-    branches: ['**']
+    branches: ['**', '!main']
   pull_request:
 permissions:
   contents: read
@@ -95,7 +97,7 @@ jobs:
           npm run test:sim
           npm run test:held-out
           npm run sweep:example
-      - name: sealed-count-proof kit, the sweep's timeout test, the held-out tests and two mutant sweeps (simulator and circuit checker, no chain, no keys)
+      - name: sealed-count-proof kit, the sweep's own tests, the held-out tests and two mutant sweeps (simulator and circuit checker, no chain, no keys)
         working-directory: skills/sealed-count-proof/scripts/kit
         run: |
           npm ci --ignore-scripts --no-audit --no-fund

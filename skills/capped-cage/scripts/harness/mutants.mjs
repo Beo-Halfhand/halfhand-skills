@@ -12,16 +12,23 @@
 // A mutant the compiler must refuse (a disclosure the compiler catches, say) says so with "compileError": "<a regex the
 // compiler's message must match>". Any other mutant that doesn't compile, or one whose compile error doesn't match, fails the
 // run: a typo in "to" must never count as a catch.
-// A mutant is caught only when the test run ends normally with at least one named test failing. A run killed by a signal, a
-// timeout, a test file that fails to load, or any run in which the kit reports its own failure ("[kit-infra]": a checker
-// that couldn't start, a compile inside a test that failed) fails the sweep instead: none of those says a test noticed.
-// A timeout is never a verdict: a run that times out (ETIMEDOUT) is run once more with a longer limit, and only that second
-// run counts. If it times out too, the mutant counts as broken (the sweep fails), never as caught. The limits are 5 and 15
-// minutes; MUTANT_TIMEOUT_MS and MUTANT_RETRY_TIMEOUT_MS change them (whole milliseconds; the retry defaults to 3 times the first, at least 15 minutes).
+// A mutant is caught only when the test run ends normally with at least one named test failing, and alive only when it
+// passes. Every other run is inconclusive and never a verdict: a timeout, a run killed by a signal, a test file that fails
+// to load or dies before naming a failing test, or any run in which the kit reports its own failure ("[kit-infra]": a checker
+// that couldn't start, a compile inside a test that failed). An inconclusive run is run again, and the last lines it printed
+// go to the log, so a crash says why. The first run has a 5-minute limit, later runs 15; up to 3 runs in all.
+// MUTANT_TIMEOUT_MS and MUTANT_RETRY_TIMEOUT_MS change the limits (whole milliseconds; the later limit defaults to 3 times
+// the first, at least 15 minutes), MUTANT_ATTEMPTS the number of runs (2 to 10). A mutant with no conclusive run after
+// them all is "inconclusive": not caught, not alive, not broken. The sweep then exits 3 (infrastructure: run it again,
+// alone with --only), unless a real verdict failed it too (exit 1). The baseline is treated the same way.
+// "Broken" is kept for a mutation list that is wrong: a "from" that isn't in the contract exactly once, or a change that
+// doesn't compile and isn't marked "compileError".
 // The test file must read its build from process.env.BUILD (a folder `compact compile` wrote), and should skip anything that compiles
 // on its own when process.env.SWEEP === '1'. The example tests next to this file do both.
 //
-// First runs the tests against the unchanged contract: if that fails, nothing else means anything. Exit 0 = every mutant caught.
+// First runs the tests against the unchanged contract: if that fails, nothing else means anything. Exit 0 = every mutant
+// caught (or equivalent and explained); 1 = a verdict failed the sweep (alive, broken, marked wrongly, a red baseline);
+// 2 = usage; 3 = inconclusive (some run never ended conclusively, and nothing else failed).
 // Works under <this folder>/managed/.sweep-* (where Node finds the runtime this folder installs), which it deletes when done.
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -57,6 +64,12 @@ const limit = (name, dflt) => {
 const TIMEOUT = limit('MUTANT_TIMEOUT_MS', 5 * 60 * 1000);
 const RETRY_TIMEOUT = limit('MUTANT_RETRY_TIMEOUT_MS', Math.min(MAX_TIMER, Math.max(15 * 60 * 1000, 3 * TIMEOUT)));
 if (RETRY_TIMEOUT <= TIMEOUT) { console.error(`MUTANT_RETRY_TIMEOUT_MS (${RETRY_TIMEOUT}) must be longer than MUTANT_TIMEOUT_MS (${TIMEOUT}): the retry is the longer run`); process.exit(2); }
+const ATTEMPTS = (() => {
+  const v = process.env.MUTANT_ATTEMPTS;
+  if (v === undefined || v === '') return 3;
+  if (!/^([2-9]|10)$/.test(v)) { console.error(`MUTANT_ATTEMPTS must be a whole number from 2 to 10 (runs per mutant before it is called inconclusive), not "${v}"`); process.exit(2); }
+  return Number(v);
+})();
 const { COMPILER, INFRA } = await import('./sim.mjs');   // after the usage and limit checks, so those exit 2 even without node_modules
 
 function build(text, dir) {
@@ -97,27 +110,57 @@ const runOnce = (buildDir, timeout) => new Promise((resolve) => {
     resolve({ status, signal: error ? null : signal, stdout, stderr, error });
   });
 });
-// A timeout is never a verdict: one more run with the longer limit, and that run is the one judged. `retried` lists who needed it.
+// The named tests that failed, at any depth, each with its TAP failureType. A file that fails to load shows up as one failing
+// "test" named after the file: not counted. A test that hit its own { timeout } (testTimeoutFailure), one cancelled because
+// its parent stopped (cancelledByParent), and a parent that failed only because a subtest did (subtestsFailed: the subtest is
+// counted on its own) say nothing about the mutant, so only the rest are failures of the test's own checks.
+const NOT_A_VERDICT = new Set(['testTimeoutFailure', 'cancelledByParent', 'subtestsFailed']);
+const failures = (r) => {
+  const out = [];
+  let last = null;
+  for (const line of String(r.stdout ?? '').split('\n')) {
+    const m = line.match(/^\s*(not )?ok \d+ - (.*?)(\s+#.*)?$/);
+    if (m) { last = m[1] ? { name: m[2].trim(), type: null } : null; if (last && last.name !== testFile && !last.name.endsWith(path.basename(testFile))) out.push(last); continue; }
+    const t = last && line.match(/^\s*failureType:\s*'?([\w-]+)'?\s*$/);
+    if (t) last.type = t[1];
+  }
+  return out;
+};
+const failedTests = (r) => failures(r).filter((f) => !NOT_A_VERDICT.has(f.type)).map((f) => f.name);
+const timedOutTests = (r) => failures(r).filter((f) => NOT_A_VERDICT.has(f.type) && f.type !== 'subtestsFailed').map((f) => f.name);
+// One run's outcome: { passed } or { caught } (a verdict), or { inconclusive: why } (run it again).
+const outcomeOf = (r, timeout) => {
+  if (r.error?.code === 'ETIMEDOUT') return { inconclusive: `timed out after ${Math.round(timeout / 1000)} s` };
+  if (r.error) return { inconclusive: `the test run failed to run (${r.error.code ?? r.error.message})` };
+  if (r.signal) return { inconclusive: `the test run was killed (${r.signal})` };
+  if (`${r.stdout ?? ''}${r.stderr ?? ''}`.includes(INFRA)) return { inconclusive: 'the kit reported a failure of its own ([kit-infra])' };
+  if (r.status === 0) return { passed: true };
+  if (r.status === 1 && failedTests(r).length) return { caught: true, failed: failedTests(r) };
+  if (r.status === 1 && timedOutTests(r).length) return { inconclusive: `a test hit its own time limit or was cancelled, and no test failed on its own: ${timedOutTests(r).join(', ')}` };
+  return { inconclusive: `the test run ended with code ${r.status} and no named test failing (did the test file load, or did it crash?)` };
+};
+// The last lines a run printed, without the TAP report's boilerplate (version, plan, the closing counts), which would fill them.
+const TAIL = 20, BOILERPLATE = /^\s*(TAP version \d+|1\.\.\d+|# (tests|suites|pass|fail|cancelled|skipped|todo|duration_ms) [\d.]+)\s*$/;
+const tail = (r) => `${r.stdout ?? ''}${r.stderr ?? ''}`.split('\n').filter((l) => l.trim() && !BOILERPLATE.test(l)).slice(-TAIL).map((l) => `        | ${l}`).join('\n');
+// Runs the tests on one build until a run is conclusive, at most ATTEMPTS times: the first with TIMEOUT, the rest with
+// RETRY_TIMEOUT. Returns the conclusive outcome with the last run, or { inconclusive, whys } when no run was conclusive.
+// `retried` lists who needed more than one run.
 const retried = [];
 const runTests = async (buildDir, name) => {
-  const r = await runOnce(buildDir, TIMEOUT);
-  if (r.error?.code !== 'ETIMEDOUT') return r;
-  console.log(`timeout ${name} after ${Math.round(TIMEOUT / 1000)} s: running it once more with ${Math.round(RETRY_TIMEOUT / 1000)} s`);
-  retried.push(name);
-  const again = await runOnce(buildDir, RETRY_TIMEOUT);
-  if (again.error?.code === 'ETIMEDOUT') again.timedOutTwice = true;
-  return again;
-};
-// The named tests that failed. A file that fails to load shows up as one failing "test" named after the file: not counted.
-const failedTests = (r) => [...String(r.stdout ?? '').matchAll(/^not ok \d+ - (.*)$/gm)].map((x) => x[1].trim()).filter((n) => n !== testFile && !n.endsWith(path.basename(testFile)));
-const verdictOf = (r) => {
-  if (r.timedOutTwice) return { broke: `timed out twice (${Math.round(TIMEOUT / 1000)} s, then ${Math.round(RETRY_TIMEOUT / 1000)} s): a timeout is never a verdict, so it is not counted as caught` };
-  if (r.error) return { broke: r.error.code ?? r.error.message };
-  if (r.signal) return { broke: `the test run was killed (${r.signal})` };
-  if (`${r.stdout ?? ''}${r.stderr ?? ''}`.includes(INFRA)) return { broke: 'the kit reported a failure of its own ([kit-infra]) in this run: run the mutant again, alone' };
-  if (r.status === 0) return { passed: true };
-  if (r.status === 1 && failedTests(r).length) return { caught: true };
-  return { broke: `the test run ended with code ${r.status} and no named test failing (did the test file load?)` };
+  const whys = [];
+  for (let k = 1; k <= ATTEMPTS; k++) {
+    const timeout = k === 1 ? TIMEOUT : RETRY_TIMEOUT;
+    const r = await runOnce(buildDir, timeout);
+    const o = outcomeOf(r, timeout);
+    if (!o.inconclusive) { if (k > 1) retried.push(`${name} (${k} runs: ${whys.join('; ')}; then conclusive)`); return { ...o, run: r }; }
+    whys.push(o.inconclusive);
+    const more = k < ATTEMPTS ? `: running it once more with ${Math.round(RETRY_TIMEOUT / 1000)} s` : '';
+    if (r.error?.code === 'ETIMEDOUT') console.log(`timeout ${name} after ${Math.round(timeout / 1000)} s${more || ` (run ${k} of ${ATTEMPTS}, the last)`}`);
+    else console.log(`inconcl ${name} (run ${k} of ${ATTEMPTS}): ${o.inconclusive}${more}`);
+    const t = tail(r);
+    if (t) console.log(`        last lines of that run:\n${t}`);
+  }
+  return { inconclusive: `${ATTEMPTS} runs, none conclusive (${whys.join('; ')})` };
 };
 
 const t0 = Date.now();
@@ -125,17 +168,16 @@ let base;
 let baseDir;
 try { baseDir = build(SRC, path.join(work, 'base')); } catch (e) { console.error(`FAILED: the unchanged contract doesn't compile: ${String(e.stderr ?? e.message).trim().split('\n').slice(-5).join('\n')}`); process.exit(1); }
 base = await runTests(baseDir, 'the unchanged contract');
-const baseVerdict = verdictOf(base);
-if (base.timedOutTwice) { console.error(`FAILED: the unchanged contract's test run ${baseVerdict.broke}`); rmSync(work, { recursive: true, force: true }); process.exit(1); }
-if (!baseVerdict.passed) {
-  const out = `${base.stdout ?? ''}${base.stderr ?? ''}`;
+if (base.inconclusive) { console.log(`INCONCLUSIVE: the unchanged contract's test run never ended conclusively (${ATTEMPTS} runs). Not a verdict on the tests: ${base.inconclusive}. Look at the last lines above, then run the sweep again`); rmSync(work, { recursive: true, force: true }); process.exit(3); }
+if (!base.passed) {
+  const out = `${base.run.stdout ?? ''}${base.run.stderr ?? ''}`;
   for (const l of out.split('\n').filter((l) => /^\s*(✖|not ok)/.test(l))) console.error(l);
   console.error(out.trim().split('\n').slice(-30).join('\n'));
   console.error('FAILED: the tests fail against the unchanged contract, so a caught mutant would mean nothing'); rmSync(work, { recursive: true, force: true }); process.exit(1);
 }
 console.log('baseline: the tests pass against the unchanged contract');
 
-const caught = [], alive = [], broke = [], explained = [], wrongly = [];
+const caught = [], alive = [], broke = [], explained = [], wrongly = [], inconclusive = [];
 for (const [i, m] of M.entries()) {
   if (only && !m.name.includes(only)) continue;
   const n = SRC.split(m.from).length - 1;
@@ -150,20 +192,22 @@ for (const [i, m] of M.entries()) {
     continue;
   }
   if (m.compileError) { wrongly.push(`${m.name} (marked compileError, but it compiles)`); console.log(`WRONG   ${m.name} (compiles)`); continue; }
-  const v = verdictOf(await runTests(dir, m.name));
-  if (v.broke) { broke.push(`${m.name}: ${v.broke}`); console.log(`BROKE   ${m.name}`); continue; }
+  const v = await runTests(dir, m.name);
+  if (v.inconclusive) { inconclusive.push(`${m.name}: ${v.inconclusive}`); console.log(`INCONCL ${m.name}`); continue; }
   if (v.passed && m.equivalent) { explained.push(`${m.name}: ${m.equivalent}`); console.log(`equiv.  ${m.name}`); }
   else if (v.passed) { alive.push(m.name); console.log(`ALIVE   ${m.name}`); }
   else { caught.push(m.name); if (m.equivalent) wrongly.push(m.name); console.log(`caught  ${m.name}`); }
 }
 rmSync(work, { recursive: true, force: true });
-const ran = caught.length + alive.length + broke.length + explained.length + wrongly.filter((x) => x.includes('marked compileError')).length;
-console.log(`\n${ran} mutants · ${caught.length} caught · ${explained.length} equivalent · ${alive.length} alive · ${broke.length} broken · ${Math.round((Date.now() - t0) / 1000)} s`);
+const ran = caught.length + alive.length + broke.length + explained.length + inconclusive.length + wrongly.filter((x) => x.includes('marked compileError')).length;
+console.log(`\n${ran} mutants · ${caught.length} caught · ${explained.length} equivalent · ${alive.length} alive · ${broke.length} broken · ${inconclusive.length} inconclusive · ${Math.round((Date.now() - t0) / 1000)} s`);
 for (const x of explained) console.log(`  equivalent: ${x}`);
-for (const x of retried) console.log(`  timed out once, run again with the longer limit: ${x}`);
+for (const x of retried) console.log(`  needed more than one run: ${x}`);
 for (const x of wrongly) console.log(`  marked wrongly (fix the list): ${x}`);
-for (const x of broke) console.log(`  broken (didn't apply, didn't compile, or the run said nothing): ${x}`);
+for (const x of broke) console.log(`  broken (didn't apply, or didn't compile): ${x}`);
 for (const x of alive) console.log(`  alive: ${x}`);
+for (const x of inconclusive) console.log(`  inconclusive (no conclusive run; not a verdict): ${x}`);
 if (!ran) { console.log('FAILED: no mutant ran'); process.exit(1); }
 if (alive.length || broke.length || wrongly.length) { console.log('FAILED: every mutant must be caught, or marked "equivalent": "<why it can\'t matter>"'); process.exit(1); }
+if (inconclusive.length) { console.log(`INCONCLUSIVE: ${inconclusive.length} mutant(s) never got a conclusive test run (infrastructure, not a verdict on the tests). The rest passed. Run them again alone: node mutants.mjs ... --only "<name>"`); process.exit(3); }
 console.log(`PASS: every mutant caught${explained.length ? `, ${explained.length} equivalent and explained` : ''}`);

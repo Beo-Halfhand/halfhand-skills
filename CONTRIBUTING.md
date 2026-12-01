@@ -42,7 +42,7 @@ Reviewed-by-spec: <who>
 
 and only after that reviewer approved it having seen the README or spec and the test change, **not** the code diff. A test should get weaker because the promise changed, never because the code stopped meeting it.
 
-CI runs the copy of the guard **from the base commit** (a pull request's base; for a push to main, the commit before it; for a push to any other branch, its merge-base with main, so a change can't be split over two pushes). A branch can still change its own CI to skip that step, so `tools/land.sh` runs **main's** copy of the guard again over everything it is about to land, and refuses if it says no. What the guard can't see: the review line is free text (nothing proves who the reviewer was). That is for whoever lands.
+CI runs the copy of the guard **from the base commit** (a pull request's base; for a push to a branch, its merge-base with main, so a change can't be split over two pushes). A push to main doesn't run CI at all: main moves only by `tools/land.sh`, to a commit already checked on its branch. A branch can still change its own CI to skip that step, so `tools/land.sh` runs **main's** copy of the guard again over everything it is about to land, and refuses if it says no. What the guard can't see: the review line is free text (nothing proves who the reviewer was). That is for whoever lands.
 
 ## Requirement ids
 
