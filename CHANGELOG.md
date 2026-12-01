@@ -2,6 +2,21 @@
 
 What changed in each release of the `halfhand` plugin and its skills. Versions follow the plugin version in `.claude-plugin/plugin.json`. Releases are tagged from `v0.7.0` on.
 
+## 0.13.1 (2026-12-01)
+
+A text fix for **dust-wallet**. It told people to create a Midnight Preprod project on Blockfrost, and since today a new user can't: Blockfrost [announced it is shutting down](https://blog.blockfrost.io/blockfrost-is-shutting-down) and stopped taking new accounts on 1 December 2026. No code changed.
+
+### Fixed
+
+- **dust-wallet: Preview comes first.** Midnight hosts Preview's node and indexer itself, free and with no key. Step 1 now starts there, and step 3's `.env` example holds the Preview URLs and `MIDNIGHT_NETWORK=preview` (it said `preprod`, with blanks for the URLs). On 1 December 2026 all three answered without a key.
+- **dust-wallet: Preprod says what is still possible.** `SKILL.md` and `references/endpoints.md` now say that Midnight's own Preprod hosts were retired on 9 October 2026, and that Blockfrost stopped taking new accounts on 1 December 2026. An existing Blockfrost account with a Midnight Preprod project keeps working until Blockfrost closes that network. The announcement closes "Preprod" on 30 December 2026 and its last network on 31 January 2027 without naming Midnight, so the text says not to count on it past 30 December. Without one, run your own node and indexer, or use another provider that serves Midnight Preprod (on 1 December Midnight's docs named only Blockfrost). `endpoints.md` also notes that Midnight's own docs still said, on 1 December, to create a Blockfrost project.
+- **dust-wallet: set `MIDNIGHT_NETWORK` every time.** When it is missing the script still uses `preprod`, as before, and step 1 now says so. Without the line, `init` still runs and writes a Preprod address (its log says "preprod funding address"); only `balance` and `dust` then stop at the host check ("the node host names preview but MIDNIGHT_NETWORK is preprod").
+
+### Not released, and why
+
+- **dust-wallet**: still waits on a run on Preprod, with a person for the faucet. That run now needs your own node and indexer, or a Blockfrost Midnight Preprod project on an account opened before 1 December 2026, used before Blockfrost closes that network.
+- **nightgate-anchor**: unchanged, waits on a fresh-agent run with an ODATANO access key.
+
 ## 0.13.0 (2026-11-30)
 
 The Midnight skills on Compact 0.36.1 and today's tools. **capped-cage** and **sealed-count-proof** are **released**, which makes eleven. dust-wallet and nightgate-anchor stay in development: their fresh-agent runs found doc gaps, now fixed, and their remaining steps need a person at the faucet and an access key. And the mutant sweep no longer turns a run that says nothing into a verdict.
