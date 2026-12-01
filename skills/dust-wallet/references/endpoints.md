@@ -13,9 +13,9 @@ There is no default and no public fallback in the script. That is deliberate: a 
 
 ## Where to get them
 
-As published in Midnight's "Networks and environments" docs in November 2026. Check there first: public endpoints have moved and been retired before (Midnight's own Preprod and Mainnet hosts were retired on 9 October 2026).
+Midnight's "Networks and environments" docs list them. Check there too, because public endpoints have moved and been retired before. On 1 December 2026, though, those docs still said to create a Blockfrost project for Preprod, and a new user can no longer do that (see below).
 
-**Preview: Midnight-hosted, no key.**
+**Preview: Midnight-hosted, no key. Start here.** On 1 December 2026 all three answered without a key: the node over its websocket, the indexer over https and over its websocket.
 
 ```sh
 MIDNIGHT_NETWORK=preview
@@ -24,16 +24,19 @@ MIDNIGHT_INDEXER=https://indexer.preview.midnight.network/api/v4/graphql
 MIDNIGHT_INDEXER_WS=wss://indexer.preview.midnight.network/api/v4/graphql/ws
 ```
 
-**Preprod: served by Blockfrost, with a project token.** Create a *Midnight Preprod* project on blockfrost.io and append your token to each URL:
+**Preprod: no keyless public endpoints.** Midnight retired its own Preprod hosts on 9 October 2026. Blockfrost has served Preprod since, with a project token on every URL. On 1 December 2026 Blockfrost [announced it is shutting down](https://blog.blockfrost.io/blockfrost-is-shutting-down) and stopped taking new accounts. The announcement closes "Preprod" on 30 December 2026 and its last network on 31 January 2027, but it never names Midnight, so it doesn't say whether those dates cover Midnight Preprod.
 
-```sh
-MIDNIGHT_NETWORK=preprod
-MIDNIGHT_NODE_WS=wss://rpc.midnight-preprod.blockfrost.io?project_id=<your token>
-MIDNIGHT_INDEXER=https://midnight-preprod.blockfrost.io/api/v0?project_id=<your token>
-MIDNIGHT_INDEXER_WS=wss://midnight-preprod.blockfrost.io/api/v0/ws?project_id=<your token>
-```
+- **If you already have a Blockfrost account with a *Midnight Preprod* project,** its token keeps working until Blockfrost closes that network. Don't count on it past 30 December 2026. (The announcement doesn't say whether an existing account can still add a project.) Append its token to each URL:
 
-A Preprod token doesn't work on Mainnet and the other way round. Free plans have a daily request cap: see "Keys in URLs" below.
+  ```sh
+  MIDNIGHT_NETWORK=preprod
+  MIDNIGHT_NODE_WS=wss://rpc.midnight-preprod.blockfrost.io?project_id=<your token>
+  MIDNIGHT_INDEXER=https://midnight-preprod.blockfrost.io/api/v0?project_id=<your token>
+  MIDNIGHT_INDEXER_WS=wss://midnight-preprod.blockfrost.io/api/v0/ws?project_id=<your token>
+  ```
+
+  A Preprod token doesn't work on Mainnet and the other way round. Free plans have a daily request cap: see "Keys in URLs" below.
+- **If you don't,** run your own node and indexer (next), or use another provider that serves Midnight Preprod (on 1 December 2026 Midnight's docs named only Blockfrost). Until then, use Preview.
 
 **Your own.** A node plus an indexer you run. Local URLs (`ws://127.0.0.1:…`) are fine.
 

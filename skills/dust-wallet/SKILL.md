@@ -37,7 +37,12 @@ metadata:
 node --version     # 22 or newer
 ```
 
-You need three endpoints for the network: a **node** (websocket), an **indexer** (GraphQL over https) and the **indexer websocket**. **Preview** has free public ones. **Preprod** goes through Blockfrost and needs a free project token. The URLs, and how to keep a key out of logs and repos, are in [references/endpoints.md](references/endpoints.md). The script has no default endpoints on purpose (`MIDNIGHT_NETWORK` alone defaults to `preprod`). Starting out? Use Preview.
+You need three endpoints for the network: a **node** (websocket), an **indexer** (GraphQL over https) and the **indexer websocket**.
+
+- **Preview (start here).** Midnight hosts these itself, free and with no key. Step 3 has them.
+- **Preprod.** There are no keyless public endpoints. Midnight retired its own on 9 October 2026, and Blockfrost, which has served Preprod since, stopped taking new accounts on 1 December 2026 because it is shutting down. If you already have a Blockfrost account with a *Midnight Preprod* project, its token keeps working until Blockfrost closes that network. Its announcement closes "Preprod" on 30 December 2026 without saying whether that includes Midnight, so don't count on it past then. Without one, run your own node and indexer, or use another provider that serves Midnight Preprod (on 1 December 2026 Midnight's docs named only Blockfrost).
+
+The details, and how to keep a key out of logs and repos, are in [references/endpoints.md](references/endpoints.md). The script has no default endpoints on purpose. A missing `MIDNIGHT_NETWORK` means `preprod`, so always set it: `init` doesn't check the endpoints, and without the line it writes a Preprod address.
 
 Optional: a Ledger 9 **proof server**. Without one the wallet proves in-process (WASM), which is slower but needs nothing else.
 
@@ -57,14 +62,16 @@ Pins (tested together): `@midnightntwrk/wallet-sdk` 2.0.1, `@midnightntwrk/ledge
 
 ```sh
 cat > .env <<'EOF'
-MIDNIGHT_NETWORK=preprod
-MIDNIGHT_NODE_WS=<node wss url>
-MIDNIGHT_INDEXER=<indexer https graphql url>
-MIDNIGHT_INDEXER_WS=<indexer wss graphql url>
+MIDNIGHT_NETWORK=preview
+MIDNIGHT_NODE_WS=wss://rpc.preview.midnight.network
+MIDNIGHT_INDEXER=https://indexer.preview.midnight.network/api/v4/graphql
+MIDNIGHT_INDEXER_WS=wss://indexer.preview.midnight.network/api/v4/graphql/ws
 EOF
 chmod 600 .env
 printf '.env\n.dust-wallet/\nnode_modules/\n' >> .gitignore   # this folder's .gitignore; git applies it inside the folder
 ```
+
+Those are Preview's public endpoints, with no key. For Preprod, set `MIDNIGHT_NETWORK=preprod` and your own three Preprod URLs ([references/endpoints.md](references/endpoints.md#where-to-get-them)). A provider's URLs carry its key, which is why the file is mode 600 and ignored.
 
 Run every command as `node --env-file=.env dust-wallet.mjs …`, `init` included (the network decides the address). The script prints only each endpoint's **host**: in everything it writes, library errors included, URL paths and query strings are cut, and addresses and ids are masked. If the indexer can't be reached it stops at once; if a sync makes no progress for 5 minutes (`SYNC_STALL_MIN`) it stops instead of hanging.
 
@@ -72,7 +79,7 @@ Run every command as `node --env-file=.env dust-wallet.mjs …`, `init` included
 
 ```sh
 node --env-file=.env dust-wallet.mjs init fees   # "fees" is the wallet's name; use one wallet per job
-cat .dust-wallet/fees/address          # mn_addr_preprod1… or mn_addr_preview1… (fine to share: it's where tNIGHT goes)
+cat .dust-wallet/fees/address          # mn_addr_preview1… (mn_addr_preprod1… on Preprod); fine to share: it's where tNIGHT goes
 ```
 
 Paste that address into the network's faucet page and press "Request tokens" (URLs in [references/endpoints.md](references/endpoints.md#faucets)). It's a web page with no documented API: on 30 November 2026 both faucets showed a human check ("Verify you are human") before the button works, so plan on a person: give the user the address and ask them, then wait. Don't hunt for an undocumented faucet API, and never try to get around the check.
