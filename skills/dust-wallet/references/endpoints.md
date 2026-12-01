@@ -44,10 +44,10 @@ MIDNIGHT_INDEXER_WS=wss://indexer.preview.midnight.network/api/v4/graphql/ws
 
 | Network | Faucet page |
 |---|---|
-| preview | https://midnight-tmnight-preview.nethermind.dev/ |
+| preview | https://faucet.preview.midnight.network/ (Midnight's own) or https://midnight-tmnight-preview.nethermind.dev/ |
 | preprod | https://midnight-tmnight-preprod.nethermind.dev/ |
 
-They're web pages with no documented API: paste the address, press "Request tokens". On 30 November 2026 both pages showed a Cloudflare "Verify you are human" check before "Request tokens" (it stays disabled until a person passes it), so an agent can't fund a wallet on its own, browser tool or not: give the user the address and ask them. (On 13 November the Preview page had no such check.)
+Midnight's "Networks and environments" docs list both Preview pages (checked 1 December 2026). They're web pages with no documented API: paste the address, press "Request tokens". On 30 November 2026 both Nethermind pages showed a Cloudflare "Verify you are human" check before "Request tokens" (it stays disabled until a person passes it), so an agent can't fund a wallet on its own, browser tool or not: give the user the address and ask them. (On 13 November the Nethermind Preview page had no such check.) `faucet.preview.midnight.network` answered on 1 December 2026; we haven't yet used it to fund a wallet, so we don't know whether it has the same check.
 
 ## Keys in URLs
 

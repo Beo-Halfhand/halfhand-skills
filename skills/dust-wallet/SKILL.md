@@ -82,7 +82,7 @@ node --env-file=.env dust-wallet.mjs init fees   # "fees" is the wallet's name; 
 cat .dust-wallet/fees/address          # mn_addr_preview1… (mn_addr_preprod1… on Preprod); fine to share: it's where tNIGHT goes
 ```
 
-Paste that address into the network's faucet page and press "Request tokens" (URLs in [references/endpoints.md](references/endpoints.md#faucets)). It's a web page with no documented API: on 30 November 2026 both faucets showed a human check ("Verify you are human") before the button works, so plan on a person: give the user the address and ask them, then wait. Don't hunt for an undocumented faucet API, and never try to get around the check.
+Paste that address into the network's faucet page and press "Request tokens" (URLs in [references/endpoints.md](references/endpoints.md#faucets)). It's a web page with no documented API: on 30 November 2026 both Nethermind faucet pages showed a human check ("Verify you are human") before the button works, so plan on a person: give the user the address and ask them, then wait. Don't hunt for an undocumented faucet API, and never try to get around the check.
 
 ### 5. First sync
 
@@ -90,7 +90,7 @@ Paste that address into the network's faucet page and press "Request tokens" (UR
 node --env-file=.env dust-wallet.mjs balance fees
 ```
 
-The first sync starts from genesis. On **Preprod** it is **slow**: measured in November 2026 at 1 h 40 min to 3 h, most of it the DUST events. On **Preview** (a younger chain, reset on 6 November 2026) it took 65 seconds on 13 November and 6 min 26 s on 30 November: it grows with the chain. Progress prints every 30 s. Let it finish; later syncs restore from `state.json` and take seconds to minutes. The script waits for "synced" twice on a fresh wallet, because the first "synced" can fire before the DUST side has caught up. A wallet that reads as unregistered after a too-early "synced" could register a second time.
+The first sync starts from genesis. On **Preprod** it is **slow**: measured in November 2026 at 1 h 40 min to 3 h, most of it the DUST events. On **Preview** (a new chain since its relaunch on 7 November 2026) it took 65 seconds on 13 November and 6 min 26 s on 30 November: it grows with the chain. Progress prints every 30 s. Let it finish; later syncs restore from `state.json` and take seconds to minutes. The script waits for "synced" twice on a fresh wallet, because the first "synced" can fire before the DUST side has caught up. A wallet that reads as unregistered after a too-early "synced" could register a second time.
 
 Run it in the background or a terminal multiplexer if your agent's commands time out. Don't start a second process on the same wallet: the lock refuses it.
 
