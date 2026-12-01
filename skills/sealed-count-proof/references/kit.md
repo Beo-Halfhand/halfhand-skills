@@ -1,6 +1,6 @@
 # The kit: testing your own contract
 
-[`scripts/kit/`](../scripts/kit/) is self-contained. Copy the folder into your project (or work inside it), then:
+[`scripts/kit/`](../scripts/kit/) is self-contained. Copy the folder into your project (or work inside it), then (one script, `test:held-out`, runs the skill's own held-out tests and works only inside the skill folder):
 
 ```sh
 cd kit

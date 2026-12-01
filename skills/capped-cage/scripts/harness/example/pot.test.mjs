@@ -1,4 +1,4 @@
-// Race tests for example/pot.compact with harness.mjs. Run from scripts/harness:  node --test example/
+// Race tests for example/pot.compact with harness.mjs. Run from scripts/harness:  npm run compile:example && npm test
 // Every circuit is async with this runtime: build, call and refused are awaited throughout.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

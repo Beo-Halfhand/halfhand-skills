@@ -70,7 +70,7 @@ To use it: copy `scripts/harness/` into your project, change the contract, and k
 
 ## Runs on the current stack
 
-Measured on 29 November 2026: Compact compiler 0.36.1 (language 0.28), compact-runtime 0.21.0, Compact tool 0.5.3 (the matrix lists 0.5.1), on Node 26.12.1 (macOS arm64) and Node 22 (Linux, in a container: 22.23.5, arm64 and x86_64, a clean install from the quick start below). The compiler and runtime are the versions Midnight's compatibility matrix lists for Mainnet, Preview and Preprod. 54 tests pass (and 3 of the simulator itself, `npm run test:sim`), and both sweeps catch every mutant except one marked equivalent with the reason. CI runs the tests. hall-cage's own tests at the pinned commit are an older build (compiler 0.31.1) and run with that compiler.
+Measured on 30 November 2026 (first on 29 November): Compact compiler 0.36.1 (language 0.28), compact-runtime 0.21.0, Compact tool 0.5.3 (the matrix lists 0.5.1), on Node 26.12.1 (macOS arm64) and Node 22.23.5 (Debian 12 arm64, in a node:22-slim container, by fresh agents following the quick start below; on 29 November also x86_64). The compiler and runtime are the versions Midnight's compatibility matrix lists for Mainnet, Preview and Preprod. 54 tests pass (and 3 of the simulator itself, `npm run test:sim`), and both sweeps catch every mutant except one marked equivalent with the reason. CI runs the tests. hall-cage's own tests at the pinned commit are an older build (compiler 0.31.1) and run with that compiler.
 
 ## Files
 
@@ -88,4 +88,4 @@ Measured on 29 November 2026: Compact compiler 0.36.1 (language 0.28), compact-r
 | `scripts/run-cage-tests.mjs` | Clones hall-cage at the pin and runs its tests (no chain, no keys) |
 | `scripts/harness/` | The harness: `sim.mjs` (the simulated chain) and `mutants.mjs` (the sweep), both the same files as in sealed-count-proof, `harness.mjs`, and `example/` with four contracts and their tests (pot, allowance, match, and a copy of sealed-count-proof's goal), plus `example/sim/`: two fixtures and the simulator's own tests |
 
-**Status:** in development. See the table in the [halfhand-skills README](https://github.com/Beo-Halfhand/halfhand-skills#skills).
+**Status:** released (2026-11-30). See the table in the [halfhand-skills README](https://github.com/Beo-Halfhand/halfhand-skills#skills).

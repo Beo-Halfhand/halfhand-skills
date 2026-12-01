@@ -1,0 +1,76 @@
+{
+  "_what": "What this skill was last measured on. tools/freshness.mjs compares it with what is current; update it after every measured run.",
+  "skill": "sealed-count-proof",
+  "version": "0.1.0",
+  "measured": "2026-11-30",
+  "platform": "macOS arm64 (the sweeps, tests and hall-cage run below); Debian 12 arm64 in a node:22-slim container (the fresh-agent runs)",
+  "runtime": {
+    "node": "26.12.1"
+  },
+  "npm": {
+    "@midnight-ntwrk/compact-runtime": "0.21.0",
+    "@midnightntwrk/zkir-v3": "3.2.1"
+  },
+  "mcp": {},
+  "github": {},
+  "commits": {
+    "Beo-Halfhand/hall-cage": "e5ce2d1f2a657cb00fce8e9a8828a5e5f3a4d614"
+  },
+  "city": null,
+  "other": {
+    "compact compiler": "0.36.1 (the kit); 0.31.1 (hall-cage's dice proof at the pinned commit)",
+    "compact tool": "0.5.3"
+  },
+  "tests": [
+    {
+      "run": "npm test, the kit's examples (tally 33, goal 44) on Compact 0.36.1",
+      "passed": 77,
+      "total": 77
+    },
+    {
+      "run": "npm run test:sweep, the sweep's own rules (a fake compiler)",
+      "passed": 28,
+      "total": 28
+    },
+    {
+      "run": "npm run test:held-out",
+      "passed": 44,
+      "total": 44
+    },
+    {
+      "run": "npm run sweep:tally",
+      "passed": 29,
+      "total": 29
+    },
+    {
+      "run": "npm run sweep:goal: mutants caught or marked equivalent with a reason",
+      "passed": 127,
+      "total": 127
+    },
+    {
+      "run": "run-dice-tests.mjs: hall-cage e5ce2d1's dice proof tests on Compact 0.31.1, install with --ignore-scripts",
+      "passed": 72,
+      "total": 72
+    }
+  ],
+  "notMeasured": [
+    "any chain since the live Preview round recorded in goal.md (28 November)",
+    "proofs beyond the zkir-v3 circuit checker the kit runs"
+  ],
+  "freshAgentRun": {
+    "date": "2026-11-30",
+    "result": "not clean",
+    "where": "Debian 12 container (node:22-slim, arm64), Node 22.23.5, npm 10.9.9, a fresh agent given only this folder (the text of a88ed86)",
+    "task": "follow the quick start, run the kit's tests and the tally sweep (goal sweep if time allows), then make a variant of tally with one test at each of the three levels and its mutations, sweep it, and report; optional step 9",
+    "found": "Task done: 77/77, tally sweep 29/29, goal sweep 127 (123 caught, 4 equivalent, 0 inconclusive, 3270 s on a loaded host), its own variant (at least the target) with three new tests and 34 of 34 mutants caught, step 9 72/72 and its 99 mutants. Not clean: tally.test.mjs's first line said to run node --test example/, which fails on Node 22 (npm test works). Note: test:held-out works only inside the skill folder. Both fixed in the next commit."
+  },
+  "earlierRuns": [
+    {
+      "date": "2026-11-30",
+      "result": "not clean",
+      "where": "Debian 12 container (node:22-slim, arm64), Node 22.23.5, npm 10.9.9, a fresh agent given only this folder",
+      "task": "follow the quick start, run the kit's tests and the tally sweep (goal sweep if time allows), then make a variant of tally with one test at each of the three levels and its mutations, sweep it, and report; optional step 9",
+      "found": "Task done: 77/77, tally sweep 29/29, its own variant (at least a threshold) with three new tests and 35 of 35 mutants caught, step 9 72/72; the goal sweep was cut off at 32 of 127 (none alive or broken). Not clean: the quick start needed curl and xz; step 9 named pnpm 10 without how to get it; no switch-back default after --no-set-default; kit.md said the goal sweep takes 32 min where the README says 40. Fixed in a88ed86."
+    }
+  ]
+}

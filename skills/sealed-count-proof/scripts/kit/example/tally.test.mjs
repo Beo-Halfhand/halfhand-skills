@@ -1,4 +1,4 @@
-// Tests for example/tally.compact with kit.mjs. Run from scripts/kit:  npm run compile:example && node --test example/
+// Tests for example/tally.compact with kit.mjs. Run from scripts/kit:  npm run compile:example && npm test
 // Every circuit is async with this runtime: build, call and refused are awaited throughout.
 // Three levels of "refused", as in hall-cage's dice-proof tests:
 //   1. refused()        the contract's own code says no. What an honest client sees before it spends anything.

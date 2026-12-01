@@ -2,8 +2,8 @@
 name: capped-cage
 description: Design or review a Midnight (Compact) contract that holds other people's funds while an operator key acts on them, using the public hall-cage "cage" as the worked example. Covers the invariants (one deposit binds the payout address, settles only reshuffle balances and must balance, a capped and expiring permit, rescue only to the bound address, ways out no operator transaction can block) and the attack tests that prove them (a "build now, land later" race harness with the ledger's own budget, a mutant sweep, and the check that the tests fail on the old contract). Ships two examples for Compact 0.36.1, an agent allowance (cap per permit or per day, a rescue delay) and a pot that pays out only on a sealed-count verdict read by a cross-contract call. Use it when a judge, house, operator, agent or relayer key sits next to user balances, when money should follow another contract's result, or to test a Compact contract against front-running or griefing. Offline, with no chain, no wallet and no keys.
 metadata:
-  status: in development
-  status-note: "waits on a review of the 29 November port to the current compiler"
+  status: released
+  status-date: "2026-11-30"
 ---
 
 # capped-cage
@@ -113,4 +113,4 @@ It clones the public repo, checks out the pinned commit and refuses anything els
 
 ## Status
 
-**In development.** What it waits on is in the Status column of the [halfhand-skills README](https://github.com/Beo-Halfhand/halfhand-skills#skills).
+**Released.** A fresh agent did this skill's task from this folder alone on 30 November 2026 (Debian 12, Node 22, in a `node:22-slim` container): the quick start, the examples' tests and sweeps, a review of the `allowance` example with an attack test of its own, and hall-cage's own tests; it found nothing wrong or missing. Three runs before it each found something, now fixed; all four are in `built-against.json`. The examples run on Compact 0.36.1 with compact-runtime 0.21.0, in the simulator only: never deployed, not audited.
