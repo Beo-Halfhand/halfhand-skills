@@ -214,7 +214,7 @@ test('KNOWN: lowering a cap by granting again races the operator; revoke first, 
 
 // ---------- revoke, and the races ----------
 
-// covers: CC-06@97a015
+// covers: CC-06@0eb77b
 test('revoke takes a checked time too: not ahead of the block, not staler than clockSlack', async () => {
   const { w } = await world();
   const o = await owner(w, { cap: 100n });
@@ -222,7 +222,7 @@ test('revoke takes a checked time too: not ahead of the block, not staler than c
   assert.ok(await refused(() => w.build(o, 'revoke', w.now - SLACK), /stale/));
 });
 
-// covers: CC-06@97a015, CC-01@1121dc
+// covers: CC-06@0eb77b, CC-01@1121dc
 test('I5: a spend the operator lands first cannot make a revoke built before it stale, nor push it past its budget', async () => {
   const { w, op } = await world();
   const o = await owner(w, { cap: 100n });
@@ -233,7 +233,7 @@ test('I5: a spend the operator lands first cannot make a revoke built before it 
   assert.equal(w.state().permitUntil.lookup(idOf(w, o)), 0n);
 });
 
-// covers: CC-06@97a015
+// covers: CC-06@0eb77b
 test('KNOWN: a stranger\'s first deposit landing before a revoke can push it past its budget (a map it reads grew); it is not stale, and rebuilt it lands', async () => {
   const { w, op } = await world();
   const o = await owner(w, { cap: 100n });
@@ -249,7 +249,24 @@ test('KNOWN: a stranger\'s first deposit landing before a revoke can push it pas
   assert.equal(w.state().payTo.lookup(idOf(w, s)).bytes.toString(), s.addr.bytes.toString(), 'and so is its payout address');
 });
 
-// covers: CC-06@97a015
+// covers: CC-06@0eb77b
+test('KNOWN: a key that never deposited can land a revoke of its own first (fees only) and push the owner\'s revoke past its budget; not a stale read, and rebuilt it lands', async () => {
+  for (const way of ['rebuilt', 'wide']) {
+    const { w, op } = await world();
+    const o = await owner(w, { cap: 100n });
+    const rv = await w.build(o, 'revoke', w.now);
+    const s = person();
+    await w.call(s, 'revoke', w.now);                           // no deposit, no grant: revoke checks nothing but the time
+    assert.equal(w.land(rv), false, 'past the budget it declared');
+    assert.equal(bal(w, s), 0n, 'it cost the stranger nothing but the fee');
+    if (way === 'rebuilt') assert.equal(w.land(await w.build(o, 'revoke', w.now)), true, 'rebuilt on the state now, at its own budget, it lands');
+    else assert.equal(w.land(rv, { wide: true }), true, 'not a stale read: with room to spare the same revoke lands');
+    assert.equal(w.state().permitUntil.lookup(idOf(w, o)), 0n, way);
+    assert.ok(await refused(() => w.build(op, 'spend', idOf(w, o), 1n, person().addr, w.now), /permit has ended/), way);
+  }
+});
+
+// covers: CC-06@0eb77b
 test('KNOWN: the refusal after a stranger\'s first deposit is the budget, not a stale read: the same revoke with room to spare lands', async () => {
   const { w } = await world();
   const o = await owner(w, { cap: 100n });
@@ -260,7 +277,7 @@ test('KNOWN: the refusal after a stranger\'s first deposit is the budget, not a 
   assert.equal(w.state().permitUntil.lookup(idOf(w, o)), 0n);
 });
 
-// covers: CC-01@1121dc, CC-06@97a015
+// covers: CC-01@1121dc, CC-06@0eb77b
 test('KNOWN: a spend landed first makes a withdraw built before it stale; the cap bounds it, and a revoke ends it', async () => {
   const { w, op } = await world();
   const o = await owner(w, { cap: 100n });

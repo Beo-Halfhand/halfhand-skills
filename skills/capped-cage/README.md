@@ -6,7 +6,7 @@ For Midnight contracts that hold other people's money while another key can act 
 
 - **Whether an attack works on your contract, offline.** Build a transaction now, let the attacker's land first, then replay yours the way the chain would. The replay uses the budget the ledger fixes when a transaction is built, so a transaction that would run out of budget on chain is refused here too.
 - **Two example contracts, each tested rule by rule** and with a mutant sweep (one rule taken out at a time; a test must fail for every one):
-  - `allowance`: an agent may spend from your balance up to a cap, per permit or per day. You can stop it at any time: nothing it lands first makes your stop stale, and if someone else's first deposit or grant lands first and pushes your stop past its budget, you rebuild it and send it again. Money leaves only to your own address, except through capped spends. If you lose your key, your money still gets home.
+  - `allowance`: an agent may spend from your balance up to a cap, per permit or per day. You can stop it at any time: nothing it lands first makes your stop stale, and if someone else's first deposit, grant or revoke lands first and pushes your stop past its budget, you rebuild it and send it again. Money leaves only to your own address, except through capped spends. If you lose your key, your money still gets home.
   - `match`: a sponsor's money goes to a group only if a sealed-count-proof goal deployment says the group's sealed savings reached the goal. Otherwise it goes back, and it always gets out by a deadline. The verdict is read by a cross-contract call, inside the same transaction that moves the money.
 
 ## What it guarantees
@@ -18,7 +18,7 @@ Each line has an id and a short hash of its text. Tests name the ids they cover 
 - **CC-03** `0889d4` A transaction with cross-contract calls lands in every contract it touches or in none, and a contract can only be called if it was built with keys.
 - **CC-04** `951e19` allowance: the first deposit fixes the payout address, and withdraw and rescue pay only to it.
 - **CC-05** `1fe4a5` allowance: the operator spends only under a live permit its owner granted, and a permit loses at most its cap (cap window 0) or cap × ⌈(until − the grant's time) / window⌉.
-- **CC-06** `97a015` allowance: the owner can revoke at any time, and no spend the operator lands first makes the revoke fail; another owner's first deposit or grant landed first can push a revoke past the budget it declared (as often as someone pays to land one, the operator included), a revoke rebuilt on the state then lands unless something else lands first, and the cap bounds what the operator can spend meanwhile.
+- **CC-06** `0eb77b` allowance: the owner can revoke at any time, and no spend the operator lands first makes the revoke fail; another key's first deposit, grant or revoke landed first can push a revoke past the budget it declared (as often as someone pays to land one, the operator included; a revoke needs no deposit, so it costs only fees), a revoke rebuilt on the state then lands unless something else lands first, and the cap bounds what the operator can spend meanwhile.
 - **CC-07** `296d97` allowance: once no permit is live and the balance has sat untouched for rescueDelay + clockSlack in declared time (at least rescueDelay in block time, however the times were declared), anyone can send the whole balance to its payout address; before that, nobody else can.
 - **CC-08** `f8db12` allowance: a lost-key owner's balance can be sent home at most maxGrant + rescueDelay + clockSlack after the owner last acted, whatever the operator does.
 - **CC-09** `58778f` allowance: entries written into a deployment's first state can't move anyone's money, and a deployment with switches out of range takes no money in.
@@ -50,7 +50,7 @@ git clone https://github.com/Beo-Halfhand/halfhand-skills
 cd halfhand-skills/skills/capped-cage/scripts/harness
 npm ci --ignore-scripts          # compact-runtime 0.21.0, from the lockfile
 npm run compile:example          # six contracts; goal and the simulator's bank with keys, which fetches proving parameters the first time
-npm test                         # 52 tests: pot 6, allowance 28, match 18
+npm test                         # 53 tests: pot 6, allowance 29, match 18
 ```
 
 Optional: `npm run sweep:example` runs both mutant sweeps (78 mutants, about 5 minutes).
@@ -70,7 +70,7 @@ To use it: copy `scripts/harness/` into your project, change the contract, and k
 
 ## Runs on the current stack
 
-Measured on 29 November 2026: Compact compiler 0.36.1 (language 0.28), compact-runtime 0.21.0, Compact tool 0.5.3 (the matrix lists 0.5.1), on Node 26.12.1 (macOS arm64) and Node 22 (Linux, in a container: 22.23.5, arm64 and x86_64, a clean install from the quick start below). The compiler and runtime are the versions Midnight's compatibility matrix lists for Mainnet, Preview and Preprod. 52 tests pass (and 3 of the simulator itself, `npm run test:sim`), and both sweeps catch every mutant except one marked equivalent with the reason. CI runs the tests. hall-cage's own tests at the pinned commit are an older build (compiler 0.31.1) and run with that compiler.
+Measured on 29 November 2026: Compact compiler 0.36.1 (language 0.28), compact-runtime 0.21.0, Compact tool 0.5.3 (the matrix lists 0.5.1), on Node 26.12.1 (macOS arm64) and Node 22 (Linux, in a container: 22.23.5, arm64 and x86_64, a clean install from the quick start below). The compiler and runtime are the versions Midnight's compatibility matrix lists for Mainnet, Preview and Preprod. 53 tests pass (and 3 of the simulator itself, `npm run test:sim`), and both sweeps catch every mutant except one marked equivalent with the reason. CI runs the tests. hall-cage's own tests at the pinned commit are an older build (compiler 0.31.1) and run with that compiler.
 
 ## Files
 

@@ -57,7 +57,7 @@ A Midnight transaction declares, for each contract call, the most it may cost, a
 
 What it means for a race test:
 
-- **A map's cost depends on its size.** In `pot.test.mjs`, a withdraw built before another player's deposit lands when the map already holds four balances and is refused when it holds one. Which sizes do this is a property of the map, not of the contract.
+- **A map's cost depends on its size.** In `pot.test.mjs`, a withdraw built before another player's deposit lands when the map already holds four balances and is refused when it holds one. Which sizes do this depends on the map's size and on the keys in it (its internal shape), not on the contract: with random keys, a race near such a size can land in one run and be refused in the next. A race test near one should fix its keys; the shipped tests race at small sizes, which gave the same result in every run tried (20 of 20 for a revoke at one entry).
 - **Tell the two kinds of refusal apart.** `land(tx, { wide: true })` replays with no budget limit, so only the reads decide. A stale read fails both ways; a budget overrun fails only the plain `land`. The examples assert which one they mean.
 - **The fix for an overrun is a rebuild**, on the state now. Write that into the test too: it is what a real client does, and it shows the refusal was about the budget.
 - The old harness (and hall-cage's at the pin) declared any large numbers, so every race there that "still lands" was shown with no budget at all.
@@ -82,14 +82,14 @@ The worlds share one block clock. A built transaction's `trace` holds every call
 cp -R <this skill>/scripts/harness my-cage-tests && cd my-cage-tests
 npm ci --ignore-scripts          # compact-runtime 0.21.0, from the lockfile, for Compact 0.36.1 output
 npm run compile:example          # compact compile +0.36.1: pot, allowance, match and sim/twice with --skip-zk; goal and sim/bank with keys (about 6 s)
-npm test                         # 52 tests (pot 6, allowance 28, match 18), about 4 s
+npm test                         # 53 tests (pot 6, allowance 29, match 18), about 4 s
 npm run test:sim                 # 3 tests of the simulator itself: two calls to one callee in one transaction
 npm run sweep:example            # the mutant sweeps for allowance (50) and match (28): about 5 min
 ```
 
 Needs Node 22+ and the Compact compiler 0.36.1 installed (`compact update 0.36.1 --no-set-default` leaves your default compiler alone; the scripts ask for `+0.36.1` by name).
 
-Checked 29 November 2026 with Compact 0.36.1 and compact-runtime 0.21.0, on Node 26 (macOS arm64) and Node 22 (Linux, in a container: 22.23.5, arm64 and x86_64, a clean install from the README's quick start): 52 of 52 pass (and the simulator's own 3), and both sweeps catch every mutant except one marked equivalent with the reason. The examples are [`pot`](../scripts/harness/example/pot.compact) (the smallest: I1 and the races), [`allowance`](../scripts/harness/example/allowance.compact) (an operator spending under a cap, with the two switches: [allowance.md](allowance.md)) and [`match`](../scripts/harness/example/match.compact) (a pot that pays out on a sealed-count verdict: [match.md](match.md)).
+Checked 29 November 2026 with Compact 0.36.1 and compact-runtime 0.21.0, on Node 26 (macOS arm64) and Node 22 (Linux, in a container: 22.23.5, arm64 and x86_64, a clean install from the README's quick start): 53 of 53 pass (and the simulator's own 3), and both sweeps catch every mutant except one marked equivalent with the reason. The examples are [`pot`](../scripts/harness/example/pot.compact) (the smallest: I1 and the races), [`allowance`](../scripts/harness/example/allowance.compact) (an operator spending under a cap, with the two switches: [allowance.md](allowance.md)) and [`match`](../scripts/harness/example/match.compact) (a pot that pays out on a sealed-count verdict: [match.md](match.md)).
 
 The first compile with keys fetches the proving parameters it needs from Midnight's server into `~/.cache/midnight/zk-params` (the compiler's key generator checks each file against a hash it carries).
 

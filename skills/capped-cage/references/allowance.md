@@ -46,7 +46,7 @@ What a delay costs: a lost-key owner waits longer. With a permit live when the k
 | Race | Result | Test |
 |---|---|---|
 | The operator lands a spend before the owner's revoke | the revoke still lands, within its declared budget | `I5: a spend the operator lands first…` |
-| Another owner's first deposit or grant lands before the owner's revoke | the revoke can run past its declared budget (a map it reads grew; whether it does depends on the map's size), as often as someone lands one first, the operator with a fresh key included; rebuilt on the state then, it lands unless something else lands first. The operator can spend under the cap until it does | the held-out tests (`CC-06`); `I5: a stranger's first deposit…` |
+| Another key's first deposit, grant or revoke lands before the owner's revoke (a revoke by a key that never deposited costs only fees: `revoke` doesn't check `payTo`) | the revoke can run past its declared budget (a map it reads grew; whether it does depends on the map's size), as often as someone lands one first, the operator with a fresh key included; rebuilt on the state then, it lands unless something else lands first. The operator can spend under the cap until it does | the held-out tests (`CC-06`); `I5: a stranger's first deposit…` |
 | The operator lands a spend before the owner's withdraw | the withdraw is stale (it read the old balance); the cap bounds how often, and a revoke ends it | `KNOWN: a spend landed first makes a withdraw built before it stale…` |
 | The owner uses the balance before a stranger's rescue lands | the rescue is stale | `rescue, delay 3 days: the owner using the balance restarts the wait…` |
 
@@ -60,7 +60,7 @@ As in sealed-count-proof's goal example, the chain doesn't run the constructor, 
 
 ## Tests and sweep
 
-28 tests in [`allowance.test.mjs`](../scripts/harness/example/allowance.test.mjs), with every payment checked by recipient and amount and the contract's holdings checked against its ledger; 50 mutants in [`allowance-mutations.json`](../scripts/harness/example/allowance-mutations.json): 49 caught by a test and 1 marked equivalent with the reason (`npm run sweep:allowance`).
+29 tests in [`allowance.test.mjs`](../scripts/harness/example/allowance.test.mjs), with every payment checked by recipient and amount and the contract's holdings checked against its ledger; 50 mutants in [`allowance-mutations.json`](../scripts/harness/example/allowance-mutations.json): 49 caught by a test and 1 marked equivalent with the reason (`npm run sweep:allowance`).
 
 ## Changing it
 

@@ -142,8 +142,8 @@ test('CC-05@1fe4a5 a daily window with pauses: skipping windows and spending at 
   }
 });
 
-// covers: CC-06@97a015
-test('CC-06@97a015 a revoke built before the operator\'s spends still lands under its own budget: first spends that grow every map, for 0 to 4 other owners', async () => {
+// covers: CC-06@0eb77b
+test('CC-06@0eb77b a revoke built before the operator\'s spends still lands under its own budget: first spends that grow every map, for 0 to 4 other owners', async () => {
   for (let others = 0; others <= 4; others++) {
     const op = player();
     const { w, idOf } = await allowanceWorld({ op });
@@ -161,8 +161,8 @@ test('CC-06@97a015 a revoke built before the operator\'s spends still lands unde
   }
 });
 
-// covers: CC-06@97a015
-test('CC-06@97a015 the owner can revoke at any time: with a live permit, an expired one, none ever granted, and right after the operator\'s spend in the same second', async () => {
+// covers: CC-06@0eb77b
+test('CC-06@0eb77b the owner can revoke at any time: with a live permit, an expired one, none ever granted, and right after the operator\'s spend in the same second', async () => {
   const op = player();
   const { w, idOf } = await allowanceWorld({ op });
   const o = player(), to = addr();
@@ -189,8 +189,8 @@ const revokeSetup = async (pre) => {
   return { w, idOf, op, v };
 };
 
-// covers: CC-06@97a015
-test('CC-06@97a015 another owner\'s grant landing first can push a revoke past its budget, and only that (never a stale read), and the rebuilt revoke lands, at permit-map sizes 1 to 12', async () => {
+// covers: CC-06@0eb77b
+test('CC-06@0eb77b another owner\'s grant landing first can push a revoke past its budget, and only that (never a stale read), and the rebuilt revoke lands, at permit-map sizes 1 to 12', async () => {
   for (let pre = 0; pre <= 11; pre++) {
     const { w, idOf, op, v } = await revokeSetup(pre); const to = addr();
     const rev = await w.build(v, 'revoke', w.now);
@@ -204,8 +204,8 @@ test('CC-06@97a015 another owner\'s grant landing first can push a revoke past i
   }
 });
 
-// covers: CC-06@97a015 (the cap bounds what the operator can spend meanwhile; a rebuild with nothing landed first lands)
-test('CC-06@97a015 an attacker landing a fresh owner\'s grant before every rebuilt revoke, with the operator spending all it can between tries: the operator gets no more than the cap, and a rebuild with nothing ahead of it lands', async () => {
+// covers: CC-06@0eb77b (the cap bounds what the operator can spend meanwhile; a rebuild with nothing landed first lands)
+test('CC-06@0eb77b an attacker landing a fresh owner\'s grant before every rebuilt revoke, with the operator spending all it can between tries: the operator gets no more than the cap, and a rebuild with nothing ahead of it lands', async () => {
   const cap = 100n;
   let refusals = 0;
   for (let seed = 0; seed < 6; seed++) for (let pre = 5; pre <= 9; pre++) {
