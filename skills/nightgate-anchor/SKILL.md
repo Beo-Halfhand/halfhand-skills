@@ -51,6 +51,7 @@ Both build and prove **locally** with your seed; only the finished transaction g
 
 - Node.js ≥ 22.12, for both paths: nightgate-tx needs it, and the MCP runs on nightgate-tx. (nightgate-mcp 0.24.1 and earlier say `>=20` in `engines`; 0.24.2 corrects it to `>=22.12`.)
 - An ODATANO access key (`oda_…`) from **api.odatano.dev**: Cardano wallet sign-in, a redeem code, or a paid pack. Needed for writes and `get_usage`. **Not** needed to verify (§6) or for `get_board_status`.
+- `curl` and `jq` for two of the shell lines below (or do the same with Node's `fetch` and `JSON.parse`). A slim container has neither.
 - A **seed**: 64 random bytes as **128 hex characters**. This is the agent's identity in the vault (its attester id is derived from it). Not "128-bit": 128 hex chars.
 
 Make the seed without ever printing it:
@@ -60,6 +61,8 @@ node -e "const fs=require('fs');if(fs.existsSync('.env')&&/^NIGHTGATE_SEED_HEX=/
 ```
 
 It refuses if `.env` already holds a seed (a second line would silently change the agent's identity) and sets the file to mode 600 even if it existed before. Back it up offline. Lose it and the agent can never sign as itself in that vault again. Keep `.env` out of git.
+
+Nothing reads `.env` by itself. The seed reaches the server only through the environment the server starts in: for `scripts/call.mjs`, load it into your shell first with `set -a; . ./.env; set +a` (checked 2026-11-30: `get_attester_identity` then answered with this seed's attester id, and no `~/.nightgate-mcp/seed` was made). If you skip that, the server quietly makes its own seed (Path A, "Seed" below), and the one in `.env` is not the agent's identity.
 
 ## 2. Path A: MCP setup
 
@@ -104,10 +107,10 @@ set -o pipefail   # keep call.mjs's exit code through tee
 H=<64 hex>        # the record's sha256
 V=<vault, 64 hex>  # yours, or the sandbox vault from NIGHTGATE-MCP docs/tools.md
 node scripts/call.mjs mcp.json nightgate anchor_document "{\"payloadHash\":\"$H\",\"contractAddress\":\"$V\",\"idempotencyKey\":\"$(date -u +%F)-${H:0:16}\"}" 15 | tee anchor.json
-node scripts/call.mjs mcp.json nightgate verify_attestation "$(jq -c .check.args anchor.json)" 5
+jq -e .check.args anchor.json >/dev/null && node scripts/call.mjs mcp.json nightgate verify_attestation "$(jq -c .check.args anchor.json)" 5   # anchor.json holds an error, not an answer, if the anchor failed
 ```
 
-`call.mjs` passes the server only `PATH`, `HOME`, the npm/Node basics and variables named `ODATANO_*` or `NIGHTGATE_*` from your shell, then the `env` block from `mcp.json` on top. So the key can live in your shell instead of the file, and no other secret in your shell reaches the server. Run `npm i` in the folder that holds `call.mjs` (imports resolve from the script's folder). A rerun after `pending` or a timeout must reuse the same `idempotencyKey`.
+`call.mjs` passes the server only `PATH`, `HOME`, the npm/Node basics and variables named `ODATANO_*` or `NIGHTGATE_*` from your shell, then the `env` block from `mcp.json` on top. So the key can live in your shell instead of the file, and no other secret in your shell reaches the server. Run `npm i` in the folder that holds `call.mjs` or any folder above it (imports resolve from the script's folder upward); the lines above run it at the skill's root. A rerun after `pending` or a timeout must reuse the same `idempotencyKey`.
 
 **Cost (measured 2026-11-25 on 0.24.0 and 2026-11-26 on 0.24.1, each the first run of a new seed):** one `anchor_document` = **14 to 15 metered calls** at 1 unit each: `sponsorUnbound` 1, `getJobStatus` reads, and the rest during the first-run setup. Verify, `get_board_status` and `get_usage` were free. **The gateway now has a daily free allowance** (`get_usage` → `freeToday.midnight`, an object: `limit` 200 calls a day and `left`) that is used before the key's units: the 0.24.0 anchor took 200 → 185 free, the 0.24.1 one 200 → 186, and neither moved `unitsLeft`. So measure with both `freeToday` and `unitsLeft`, not `unitsLeft` alone. `get_usage`'s `ledger` lists only the last 10 calls. Expect fewer calls on a warm second run (October, 0.18.1: about 3). Gateway 0.47 adds a read rate limit (600 a minute per caller).
 
@@ -147,6 +150,8 @@ Start on the sandbox vault to prove the round trip. An agent's **own** vault is 
 
 ## 6. Verify
 
+To see `verified: true` you need a record that exists: this skill names none. Use the `check` block of your own anchor, or ask a record's owner for its `attesterId` and `payloadHash` (and the vault). Without one, a made-up record reading `false` is all you can check.
+
 **Public route, no key, free** (gateway 0.47+):
 
 ```bash
@@ -174,7 +179,7 @@ Where the attester id comes from: the anchor's answer (`attesterId`), or `get_at
 11. **Logs leak.** Indexer URLs can carry a provider key (`project_id=`). Mask keys in every log line before it reaches a terminal, a screenshot or a repo.
 12. **The MCP Inspector CLI times out every write at 60 s.** It ignores progress, so the 5 s pings never reset its timer. Reads work in it; writes need a real client (`scripts/call.mjs`). "Request timed out after 1m00s" there is not a server failure.
 13. **`expected instance of …` = two copies of a Midnight wasm package** in the install (`instanceof` fails across copies). Hit in nightgate-mcp 0.18.0, fixed in 0.18.1. Check with `npm ls` that each runtime package (today `@midnightntwrk/ledger-v9` and `@midnightntwrk/ledger-v8`, no hyphen in the scope; NIGHTGATE-MCP's docs/configuration.md names ledger-v9 from 0.24.1) appears once; fix with `npm dedupe`. Same rule for your own projects, and since nightgate-tx 0.26 that includes the scope: a midnight-js package of your own from the hyphenated scope next to its `@midnightntwrk/midnight-js-*` is two copies.
-14. **No key = clear message.** Without `ODATANO_ACCESS_KEY` the MCP still starts, lists its tools and runs the keyless reads, then tells you where to get a key.
+14. **No key: a clear message for reads, not for writes.** Without `ODATANO_ACCESS_KEY` the MCP still starts, lists its tools and runs the keyless reads, then tells you where to get a key. **Set the key before any write, though:** a keyless `anchor_document` does not stop early. On 2026-11-30 (0.24.1, gateway 0.47.9) it spent 745 s on first-run setup (151 MB of proving assets) and then ended with a plain `NIGHTGATE request failed with HTTP 401`, without the no-key message `get_usage` gives; `call.mjs`'s timeout never fired, because progress pings reset it. The server's start line names `https://api.preprod.odatano.dev` for a preprod key, and `get_usage`'s message names `https://api.odatano.dev`; which one issues preprod keys was not tested.
 15. **`contentRootOk`/`schemaOk` false on a plain sha256 anchor is normal:** there is no root or schema to check. Only `verified`/`attested` matter there.
 16. **Keys start strict.** A contract is auto-sponsorable only for the key that deployed it. Deploy on one key, switch to another, and the sponsor refuses (observed October 2026 on the hosted gateway; the wording is not in the published client source): `refusing to sponsor: contract <id> is not in the allow-list`. Ask the gateway maintainer to add the contract for the new key before switching.
 17. **Idempotency keys must change when the payload changes.** A key built only from the date is fine for one run a day, but a same-day retry with new data is rejected: `Idempotency key '…' was already used with a different request payload`. Build it from the date plus the payload hash (e.g. its first 16 hex chars). The MCP adds a suffix naming the call (`<key>:<12 hex>`) and rebuilds a chain-refused job as `<key>:retry-<n>`.

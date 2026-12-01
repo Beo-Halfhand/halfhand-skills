@@ -8,7 +8,7 @@
 //   node dust-wallet.mjs dust    <name> --send   register the wallet's NIGHT for DUST (one transaction), wait for spendable DUST
 //   node dust-wallet.mjs self-test               offline checks: refusals, masking, lock, seed file mode
 //
-// Env (no defaults, no public fallback; put them in a .env and run `node --env-file=.env dust-wallet.mjs …`):
+// Env (no default endpoints, no public fallback; put them in a .env and run `node --env-file=.env dust-wallet.mjs …`):
 //   MIDNIGHT_NETWORK      preprod (default) or preview. mainnet is refused.
 //   MIDNIGHT_NODE_WS      node websocket, wss://…
 //   MIDNIGHT_INDEXER      indexer GraphQL over https://…
@@ -164,7 +164,7 @@ export async function openWallet(f, c) {
   });
   await wallet.start(seeds);
   describe(c).forEach((l) => log(l));
-  log(saved ? `restored from ${path.basename(f.state)} (saved ${saved.savedAt}), catching up…` : 'no saved state: full sync from genesis. Expect an hour or more; progress every 30 s.');
+  log(saved ? `restored from ${path.basename(f.state)} (saved ${saved.savedAt}), catching up…` : `no saved state: full sync from genesis. ${c.network === 'preprod' ? 'Expect an hour or more' : 'Expect several minutes'}; progress every 30 s.`);
   const save = async () => {
     const tmp = `${f.state}.tmp`;
     fs.writeFileSync(tmp, JSON.stringify({ savedAt: new Date().toISOString(), shielded: await wallet.shielded.serializeState(), unshielded: await wallet.unshielded.serializeState(), dust: await wallet.dust.serializeState() }), { mode: 0o600 });

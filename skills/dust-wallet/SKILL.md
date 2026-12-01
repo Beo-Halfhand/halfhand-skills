@@ -37,7 +37,7 @@ metadata:
 node --version     # 22 or newer
 ```
 
-You need three endpoints for the network: a **node** (websocket), an **indexer** (GraphQL over https) and the **indexer websocket**. **Preview** has free public ones. **Preprod** goes through Blockfrost and needs a free project token. The URLs, and how to keep a key out of logs and repos, are in [references/endpoints.md](references/endpoints.md). The script has no default on purpose. Starting out? Use Preview.
+You need three endpoints for the network: a **node** (websocket), an **indexer** (GraphQL over https) and the **indexer websocket**. **Preview** has free public ones. **Preprod** goes through Blockfrost and needs a free project token. The URLs, and how to keep a key out of logs and repos, are in [references/endpoints.md](references/endpoints.md). The script has no default endpoints on purpose (`MIDNIGHT_NETWORK` alone defaults to `preprod`). Starting out? Use Preview.
 
 Optional: a Ledger 9 **proof server**. Without one the wallet proves in-process (WASM), which is slower but needs nothing else.
 
@@ -75,7 +75,7 @@ node --env-file=.env dust-wallet.mjs init fees   # "fees" is the wallet's name; 
 cat .dust-wallet/fees/address          # mn_addr_preprod1… or mn_addr_preview1… (fine to share: it's where tNIGHT goes)
 ```
 
-Paste that address into the network's faucet page and press "Request tokens" (URLs in [references/endpoints.md](references/endpoints.md#faucets)). It's a web page with no documented API: if you have a browser tool you can fill it in; otherwise give the user the address and ask them, then wait. Don't hunt for an undocumented faucet API, and if the page shows a human check, hand it to the user.
+Paste that address into the network's faucet page and press "Request tokens" (URLs in [references/endpoints.md](references/endpoints.md#faucets)). It's a web page with no documented API: on 30 November 2026 both faucets showed a human check ("Verify you are human") before the button works, so plan on a person: give the user the address and ask them, then wait. Don't hunt for an undocumented faucet API, and never try to get around the check.
 
 ### 5. First sync
 

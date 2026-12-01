@@ -44,7 +44,7 @@ A Preprod token doesn't work on Mainnet and the other way round. Free plans have
 | preview | https://midnight-tmnight-preview.nethermind.dev/ |
 | preprod | https://midnight-tmnight-preprod.nethermind.dev/ |
 
-They're web pages with no documented API: paste the address, press "Request tokens". An agent with a browser tool can do it; otherwise ask the user. The Preview faucet had no human check when we tested it.
+They're web pages with no documented API: paste the address, press "Request tokens". On 30 November 2026 both pages showed a Cloudflare "Verify you are human" check before "Request tokens" (it stays disabled until a person passes it), so an agent can't fund a wallet on its own, browser tool or not: give the user the address and ask them. (On 13 November the Preview page had no such check.)
 
 ## Keys in URLs
 
