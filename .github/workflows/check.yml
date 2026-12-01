@@ -42,11 +42,12 @@ jobs:
           else
             echo "the base commit has no commit guard yet: not run (it applies from the commit after the one that adds it)"
           fi
-      - name: commit guard, requirement ids and land gate self-tests (temporary repos, no network)
+      - name: commit guard, requirement ids, land gate and Compact download retry self-tests (temporary repos, stub curl, no network)
         run: |
           node tools/commit-guard.test.mjs
           node tools/requirements.test.mjs
           bash tools/land.test.sh
+          bash tools/ci-compact.test.sh
       - name: city-driver-starter self-test (fake City, no network)
         run: node skills/city-driver-starter/scripts/selftest.mjs
       - name: honest-agent-guards self-test (no model, no network)

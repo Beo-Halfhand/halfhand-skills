@@ -10,7 +10,35 @@
 # To move to a new version: change the numbers and the four sums together. A sum is the file's sha256 in base64, the form npm
 # lockfiles use:  openssl dgst -sha256 -binary <file> | openssl base64 -A
 # GitHub shows the same digests in hex (gh release view <tag> -R midnightntwrk/compact --json assets).
+#
+# A download that fails (CI run 46661896389: GitHub answered HTTP 618) is tried again: 3 tries, 5 s then 15 s apart
+# (CI_COMPACT_TRIES, CI_COMPACT_WAIT to change them; tools/ci-compact.test.sh sets them). A partial file is removed
+# between tries. A file that downloads but has the wrong sha256 is never retried: that stops at once.
 set -euo pipefail
+
+TRIES="${CI_COMPACT_TRIES:-3}"; WAIT="${CI_COMPACT_WAIT:-5}"
+case "$TRIES" in [1-5]) ;; *) echo "ci-compact.sh: CI_COMPACT_TRIES must be 1 to 5" >&2; exit 1 ;; esac
+case "$WAIT" in ''|*[!0-9]*) echo "ci-compact.sh: CI_COMPACT_WAIT must be whole seconds" >&2; exit 1 ;; esac
+[ "$WAIT" -le 60 ] || { echo "ci-compact.sh: CI_COMPACT_WAIT must be 60 or less" >&2; exit 1; }
+# same <file> <sum>: stop unless the file's sha256 is the one written above
+same() {
+  local got; got="$(openssl dgst -sha256 -binary "$1" | openssl base64 -A)"
+  [ "$got" = "$2" ] || { echo "ci-compact.sh: $(basename "$1") is not the file this script was written for (sha256 differs)" >&2; exit 1; }
+}
+# get <url> <file> <sum>: download with up to $TRIES tries, waiting $WAIT, then 3x$WAIT, ... seconds between them; then same
+get() {
+  local i=1 wait="$WAIT"
+  while :; do
+    rm -f "$2"
+    if curl -sSfL --connect-timeout 20 --max-time 600 -o "$2" "$1"; then break; fi
+    if [ "$i" -ge "$TRIES" ]; then echo "ci-compact.sh: $(basename "$2"): download failed $i times, giving up" >&2; rm -f "$2"; exit 1; fi
+    echo "ci-compact.sh: $(basename "$2"): download try $i of $TRIES failed; trying again in ${wait}s" >&2
+    sleep "$wait"; i=$((i + 1)); wait=$((wait * 3))
+  done
+  same "$2" "$3"
+}
+# tools/ci-compact.test.sh sources this file for the two functions above and stops here.
+[ "${CI_COMPACT_FUNCTIONS_ONLY:-}" = 1 ] && return 0
 
 TOOL=0.5.3
 COMPILER=0.36.1
@@ -27,21 +55,14 @@ case "$(uname -s)-$(uname -m)" in
 esac
 
 DIR="${1:?usage: bash tools/ci-compact.sh <folder>}"
-# same <file> <sum>: stop unless the file's sha256 is the one written above
-same() {
-  local got; got="$(openssl dgst -sha256 -binary "$1" | openssl base64 -A)"
-  [ "$got" = "$2" ] || { echo "ci-compact.sh: $(basename "$1") is not the file this script was written for (sha256 differs)" >&2; exit 1; }
-}
 BASE=https://github.com/midnightntwrk/compact/releases/download
 mkdir -p "$DIR/dl" "$DIR/bin" "$DIR/toolchain/versions/$COMPILER/$TARGET"
 
-curl -sSfL -o "$DIR/dl/compact.tar.xz" "$BASE/compact-v$TOOL/compact-$TARGET.tar.xz"
-same "$DIR/dl/compact.tar.xz" "$TOOL_SUM"
+get "$BASE/compact-v$TOOL/compact-$TARGET.tar.xz" "$DIR/dl/compact.tar.xz" "$TOOL_SUM"
 tar -xJf "$DIR/dl/compact.tar.xz" -C "$DIR/dl"
 install -m 755 "$(find "$DIR/dl" -type f -name compact | head -1)" "$DIR/bin/compact"
 
-curl -sSfL -o "$DIR/dl/compactc.zip" "$BASE/compactc-v$COMPILER/compactc_v${COMPILER}_$TARGET.zip"
-same "$DIR/dl/compactc.zip" "$COMPILER_SUM"
+get "$BASE/compactc-v$COMPILER/compactc_v${COMPILER}_$TARGET.zip" "$DIR/dl/compactc.zip" "$COMPILER_SUM"
 unzip -q -o "$DIR/dl/compactc.zip" -d "$DIR/toolchain/versions/$COMPILER/$TARGET"
 rm -rf "$DIR/dl"
 
