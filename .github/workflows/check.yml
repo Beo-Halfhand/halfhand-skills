@@ -30,8 +30,9 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          # a pull request: its commits; a push to main: the pushed commits; a push to any other branch: everything it
-          # has that main doesn't (so a change can't be split over two pushes)
+          # a pull request: its commits; a push to a branch: everything it has that main doesn't (so a change can't be
+          # split over two pushes). Pushes to main don't run this workflow (see `on:`); the main case below is kept for
+          # a manual re-run on main.
           if [ "$GITHUB_REF" != "refs/heads/main" ] && [ -z "$PR_BASE" ]; then BASE=""; fi
           if [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then BASE="$(git merge-base origin/main HEAD)"; fi
           if git cat-file -e "$BASE:tools/commit-guard.mjs" 2>/dev/null; then

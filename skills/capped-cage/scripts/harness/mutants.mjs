@@ -137,7 +137,7 @@ const outcomeOf = (r, timeout) => {
   if (r.status === 0) return { passed: true };
   if (r.status === 1 && failedTests(r).length) return { caught: true, failed: failedTests(r) };
   if (r.status === 1 && timedOutTests(r).length) return { inconclusive: `a test hit its own time limit or was cancelled, and no test failed on its own: ${timedOutTests(r).join(', ')}` };
-  return { inconclusive: `the test run ended with code ${r.status} and no named test failing (did the test file load, or did it crash?)` };
+  return { inconclusive: `the test run ended with code ${r.status} and no named test failing: the test file didn't load or crashed, or (a test bug, not the machine) a hook such as test.after failed, a promise went unawaited, or something threw after a test ended` };
 };
 // The last lines a run printed, without the TAP report's boilerplate (version, plan, the closing counts), which would fill them.
 const TAIL = 20, BOILERPLATE = /^\s*(TAP version \d+|1\.\.\d+|# (tests|suites|pass|fail|cancelled|skipped|todo|duration_ms) [\d.]+)\s*$/;
@@ -209,5 +209,5 @@ for (const x of alive) console.log(`  alive: ${x}`);
 for (const x of inconclusive) console.log(`  inconclusive (no conclusive run; not a verdict): ${x}`);
 if (!ran) { console.log('FAILED: no mutant ran'); process.exit(1); }
 if (alive.length || broke.length || wrongly.length) { console.log('FAILED: every mutant must be caught, or marked "equivalent": "<why it can\'t matter>"'); process.exit(1); }
-if (inconclusive.length) { console.log(`INCONCLUSIVE: ${inconclusive.length} mutant(s) never got a conclusive test run (infrastructure, not a verdict on the tests). The rest passed. Run them again alone: node mutants.mjs ... --only "<name>"`); process.exit(3); }
+if (inconclusive.length) { console.log(`INCONCLUSIVE: ${inconclusive.length} mutant(s) never got a conclusive test run: not a verdict on the tests. The machine (a timeout, a kill, the kit's own failure) or a test file that fails outside any named test (the reasons above say which). The rest passed. Run them again alone: node mutants.mjs ... --only "<name>"`); process.exit(3); }
 console.log(`PASS: every mutant caught${explained.length ? `, ${explained.length} equivalent and explained` : ''}`);

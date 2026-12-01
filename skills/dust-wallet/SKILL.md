@@ -3,7 +3,7 @@ name: dust-wallet
 description: Set up a self-funded Midnight wallet that pays its own transaction fees in DUST, on the Ledger 9 stack (wallet SDK 2, ledger-v9). Covers making the seed, the funding address, the faucet, the slow first sync from genesis, registering NIGHT for DUST once, waiting for spendable DUST, and what a call costs. Use it when a Midnight script, agent or service must submit its own transactions on preprod or preview, when a transaction fails for lack of DUST, or when "register for DUST" or "fee wallet" comes up. Refuses mainnet.
 metadata:
   status: in development
-  status-note: "waits on a run on Preprod"
+  status-note: "waits on a run on Preprod, with a person for the faucet"
 ---
 
 # dust-wallet

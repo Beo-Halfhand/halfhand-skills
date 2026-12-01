@@ -4,7 +4,7 @@ license: Apache-2.0
 description: Anchor and verify records on Midnight with NIGHTGATE, ODATANO's sponsored attestation gateway, so an AI agent gets tamper-proof, timestamped receipts with no wallet and no NIGHT or DUST of its own. Use when an agent needs to prove what it did, said or predicted; for anchor_document, attest, anchorContentRoot, salted document trees, daily ledgers, verify_attestation / verifyAttestation, sponsored (fee-paid) Midnight transactions, or NIGHTGATE, nightgate-mcp and nightgate-tx setup, upgrades and errors ("Invalid resource path", 404 on verify, "expected string, received undefined at payloadHash", "compiledArtifactRef is renamed to contractName", SPONSOR_DUST_UNAVAILABLE, CHAIN_EXECUTION_FAILED, expected instance of).
 metadata:
   status: in development
-  status-note: "waits on a fresh-agent run"
+  status-note: "waits on a fresh-agent run with an access key"
 ---
 
 # nightgate-anchor: receipts for agents on Midnight
@@ -15,7 +15,7 @@ Write a fingerprint (sha256) of any record into a vault contract on Midnight, th
 
 ## Status, 2026-11-26 and 2026-11-30 (read this first)
 
-**Status:** in development. It waits on a fresh-agent run (the [halfhand-skills README](https://github.com/Beo-Halfhand/halfhand-skills#skills) has every skill's status). The table below says what worked on the day each line was checked.
+**Status:** in development. It waits on a fresh-agent run with an access key (the [halfhand-skills README](https://github.com/Beo-Halfhand/halfhand-skills#skills) has every skill's status). The table below says what worked on the day each line was checked.
 
 NIGHTGATE is on 0.x versions and changes fast. The hosted gateway moved to **0.47.x on 2026-11-24/25** and renamed actions with no old names kept. **nightgate-mcp 0.24.0** (on npm 2026-11-25) was the first MCP release for it; anything older gets 404s. **0.24.1** (2026-11-26) refuses arguments it does not take, returns `anchorTxId` from a content-root anchor, and runs on nightgate-tx 0.26 (midnight-js moved to `@midnightntwrk` 5.0.3). 0.24.2 (same day) changes only its package.json (`engines` and one dev dependency), README and CHANGELOG: the code is the same as 0.24.1.
 
@@ -62,7 +62,7 @@ node -e "const fs=require('fs');if(fs.existsSync('.env')&&/^NIGHTGATE_SEED_HEX=/
 
 It refuses if `.env` already holds a seed (a second line would silently change the agent's identity) and sets the file to mode 600 even if it existed before. Back it up offline. Lose it and the agent can never sign as itself in that vault again. Keep `.env` out of git.
 
-Nothing reads `.env` by itself. The seed reaches the server only through the environment the server starts in: for `scripts/call.mjs`, load it into your shell first with `set -a; . ./.env; set +a` (checked 2026-11-30: `get_attester_identity` then answered with this seed's attester id, and no `~/.nightgate-mcp/seed` was made). If you skip that, the server quietly makes its own seed (Path A, "Seed" below), and the one in `.env` is not the agent's identity.
+Nothing reads `.env` by itself. The seed reaches the server only through the environment the server starts in: for `scripts/call.mjs`, give it the file with Node's `--env-file=.env` (as the lines below do), so the seed reaches only that process and the server it starts, not every later command in your shell. (Checked 2026-11-30 with the seed loaded into the shell: `get_attester_identity` answered with this seed's attester id, and no `~/.nightgate-mcp/seed` was made. Don't `export` it, or `set -a; . ./.env`, in a shell you then run `npm` in.) If you skip that, the server quietly makes its own seed (Path A, "Seed" below), and the one in `.env` is not the agent's identity.
 
 ## 2. Path A: MCP setup
 
@@ -100,14 +100,14 @@ Field-level anchors: `prepare_document_proof` → `anchor_document` with its `pa
 **Calling writes from a script or a test:** use [`scripts/call.mjs`](scripts/call.mjs) (MCP SDK, long `timeout` + `resetTimeoutOnProgress`). The MCP Inspector CLI **cannot** run a write (gotcha 12).
 
 ```bash
-npm i @modelcontextprotocol/sdk
-node scripts/call.mjs mcp.json nightgate get_board_status '{}' 2
-node scripts/call.mjs mcp.json nightgate get_usage '{}' 2
+npm i --ignore-scripts @modelcontextprotocol/sdk
+node --env-file=.env scripts/call.mjs mcp.json nightgate get_board_status '{}' 2
+node --env-file=.env scripts/call.mjs mcp.json nightgate get_usage '{}' 2
 set -o pipefail   # keep call.mjs's exit code through tee
 H=<64 hex>        # the record's sha256
 V=<vault, 64 hex>  # yours, or the sandbox vault from NIGHTGATE-MCP docs/tools.md
-node scripts/call.mjs mcp.json nightgate anchor_document "{\"payloadHash\":\"$H\",\"contractAddress\":\"$V\",\"idempotencyKey\":\"$(date -u +%F)-${H:0:16}\"}" 15 | tee anchor.json
-jq -e .check.args anchor.json >/dev/null && node scripts/call.mjs mcp.json nightgate verify_attestation "$(jq -c .check.args anchor.json)" 5   # anchor.json holds an error, not an answer, if the anchor failed
+node --env-file=.env scripts/call.mjs mcp.json nightgate anchor_document "{\"payloadHash\":\"$H\",\"contractAddress\":\"$V\",\"idempotencyKey\":\"$(date -u +%F)-${H:0:16}\"}" 15 | tee anchor.json
+jq -e .check.args anchor.json >/dev/null && node --env-file=.env scripts/call.mjs mcp.json nightgate verify_attestation "$(jq -c .check.args anchor.json)" 5   # anchor.json holds an error, not an answer, if the anchor failed
 ```
 
 `call.mjs` passes the server only `PATH`, `HOME`, the npm/Node basics and variables named `ODATANO_*` or `NIGHTGATE_*` from your shell, then the `env` block from `mcp.json` on top. So the key can live in your shell instead of the file, and no other secret in your shell reaches the server. Run `npm i` in the folder that holds `call.mjs` or any folder above it (imports resolve from the script's folder upward); the lines above run it at the skill's root. A rerun after `pending` or a timeout must reuse the same `idempotencyKey`.

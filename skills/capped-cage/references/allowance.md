@@ -60,7 +60,7 @@ As in sealed-count-proof's goal example, the chain doesn't run the constructor, 
 
 ## Tests and sweep
 
-28 tests in [`allowance.test.mjs`](../scripts/harness/example/allowance.test.mjs), with every payment checked by recipient and amount and the contract's holdings checked against its ledger; 48 mutants in [`allowance-mutations.json`](../scripts/harness/example/allowance-mutations.json): 47 caught by a test and 1 marked equivalent with the reason (`npm run sweep:allowance`).
+28 tests in [`allowance.test.mjs`](../scripts/harness/example/allowance.test.mjs), with every payment checked by recipient and amount and the contract's holdings checked against its ledger; 50 mutants in [`allowance-mutations.json`](../scripts/harness/example/allowance-mutations.json): 49 caught by a test and 1 marked equivalent with the reason (`npm run sweep:allowance`).
 
 ## Changing it
 
