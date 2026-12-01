@@ -49,6 +49,8 @@ expect_mask "NAME=value from an env file" "$NM=$GEN" "$NM=<masked>"
 expect_mask "64-hex private key" "key 0x$HEX loaded" "key <masked> loaded"
 pw="hunter22x9"; expect_mask "password in a URL" "https://deploy:${pw}@git.example.com/repo" "https://deploy:<masked>@git.example.com/repo"
 expect_mask "unknown key-shaped token (catch-all)" "using $GEN for this run" "using <masked> for this run"
+B64="$(rep 'Ab3+Cd4/' 5)Ef5=";                            # standard base64 with + / and padding (0.12.1)
+values+=("$B64"); expect_mask "a standard base64 key right after = (not a secret-sounding name)" "FOO=$B64" "FOO=<masked>"
 got="$(printf 'using %s\n' "$GEN" | MW_MASK_GENERIC=0 "$mw" mask)"; [ "$got" = "using $GEN" ] && pass "MW_MASK_GENERIC=0 turns the catch-all off" || flop "MW_MASK_GENERIC=0"
 got="$(printf -- '-----BEGIN OPENSSH %s KEY-----\nAAAAB3Nza\nmore\n-----END OPENSSH %s KEY-----\nafter\n' PRIVATE PRIVATE | mask)"
 [ "$(printf '%s' "$got" | grep -c '<masked> (private key)')" = 4 ] && printf '%s' "$got" | tail -1 | grep -qx after && pass "private key block masked line by line, text after it kept" || flop "private key block"
@@ -116,6 +118,23 @@ if command -v tmux >/dev/null; then
   [ -z "$(find "$tmp/lonely-home2" -type f 2>/dev/null)" ] && pass "masker missing: no snapshot written" || flop "masker missing: snapshot written"
   printf '(bad\n' >"$tmp/bad2"; MW_HOME="$tmp/badre-home" MW_MASK_EXTRA="$tmp/bad2" "$mw" snap 2>/dev/null
   [ -z "$(find "$tmp/badre-home/snapshots" -name '*.txt' 2>/dev/null)" ] && pass "masker fails to start: no snapshot written" || flop "bad masker still wrote snapshots"
+  # A typed line longer than the pane: the shell echoes "<last column> \r<rest>", so the key crosses the wrap (0.12.1)
+  WK="Wq3$(rep 'Ab9Cd' 5)Xy7"                          # 31 characters; "$ echo wrapped-line-test " puts it at column 25 of 40, so it splits 15/16
+  values+=("$WK")
+  for sh in bash zsh; do
+    command -v "$sh" >/dev/null || { skp "wrapped typed line in $sh ($sh not installed)"; continue; }
+    if [ "$sh" = zsh ]; then shcmd="env -i HOME=$tmp TERM=xterm-256color PS1='$ ' zsh -f"; else shcmd="env -i HOME=$tmp TERM=xterm-256color PS1='$ ' bash --norc --noprofile"; fi
+    t new-session -d -s "narrow$sh" -x 40 -y 10 "$shcmd"; sleep 1.5
+    w="$(t display -p -t "=narrow$sh:" '#{pane_width}')"
+    t send-keys -t "=narrow$sh:" -l "echo wrapped-line-test $WK done"; sleep 0.7
+    split=1; t capture-pane -p -t "=narrow$sh:" | grep -qF -- "$WK" && split=""   # on screen, no row holds the whole key
+    t send-keys -t "=narrow$sh:" Enter; sleep 1.5
+    t kill-session -t "=narrow$sh"; sleep 0.5
+    wl="$MW_HOME/logs/narrow$sh-$(date +%Y%m%d).log"
+    hit=""; for ((i = 0; i + 8 <= ${#WK}; i++)); do grep -qF -- "${WK:i:8}" "$wl" 2>/dev/null && { hit=1; break; }; done
+    # the key must really cross the edge (40 columns, split over two rows), else the test proves nothing
+    [ "$w" = 40 ] && [ -n "$split" ] && [ -f "$wl" ] && [ -z "$hit" ] && grep -q 'echo wrapped-line-test <masked>' "$wl" && pass "wrapped typed line ($sh, 40-column pane): no part of the key in the log" || flop "wrapped typed line ($sh): $( [ -f "$wl" ] && echo 'part of the key reached the log' || echo 'no log')"
+  done
   sleep 1
   for f in "$MW_HOME"/logs/*.log "$MW_HOME"/snapshots/* "$tmp"/launchd-home/snapshots/*; do leaks "$f" && { flop "a fake value reached $f"; break; }; done && pass "no fake value anywhere on disk"
   t kill-server
@@ -166,6 +185,10 @@ run_install --snapper none >/dev/null 2>&1
 echo "keep me" >"$H/mirrored-workspace/logs/x.log"
 run_install --uninstall >/dev/null 2>&1     # no --snapper: it reads the one recorded in the config
 ! grep -q 'mirrored-workspace' "$H/.tmux.conf" && [ ! -e "$H/bin/mw" ] && [ -f "$H/mirrored-workspace/logs/x.log" ] && pass "uninstall: block and binaries gone, logs kept" || flop "uninstall"
+H3="$tmp/home3"; mkdir -p "$H3"; run3() { HOME="$H3" XDG_CONFIG_HOME="$H3/.config" MW_BIN_DIR="$H3/bin" MW_HOME= bash "$here/install.sh" "$@"; }
+run3 --snapper none --home "$tmp/custom-home" >/dev/null 2>&1
+out="$(run3 --uninstall 2>&1)"   # no --home: it must use the MW_HOME the install recorded (0.12.1)
+printf '%s\n' "$out" | grep -qF "and $tmp/custom-home (your logs" && ! printf '%s\n' "$out" | grep -qF "$H3/mirrored-workspace" && pass "uninstall without --home names the MW_HOME the install recorded" || flop "uninstall named the wrong folder: $(printf '%s' "$out" | grep Kept)"
 grep -rqF "$H" "$here/../templates" && flop "a test path leaked into templates" || true
 
 echo "selftest: $ok ok, $bad failed, $skip skipped"

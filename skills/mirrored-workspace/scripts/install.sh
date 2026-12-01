@@ -41,6 +41,8 @@ os="$(uname -s)"
 cfg_file="${XDG_CONFIG_HOME:-$HOME/.config}/mirrored-workspace/config"
 # --uninstall without --snapper: undo whatever the install recorded in the config
 if [ -z "$snapper" ] && [ "$uninstall" = 1 ] && [ -f "$cfg_file" ]; then snapper="$(sed -n 's/^: "\${MW_SNAPPER:=\([a-z]*\)}".*/\1/p' "$cfg_file" | head -1)"; fi
+# …and without --home: the MW_HOME it recorded, so the "Kept:" line names the real logs folder
+if [ -z "$home" ] && [ "$uninstall" = 1 ] && [ -f "$cfg_file" ]; then home="$(sed -n 's/^: "\${MW_HOME:=\(.*\)}"$/\1/p' "$cfg_file" | head -1)"; fi
 [ -n "$snapper" ] || { [ "$os" = Darwin ] && snapper=launchd || snapper=systemd; }
 case "$snapper" in launchd|systemd|loop|none) ;; *) echo "install.sh: --snapper is launchd, systemd, loop or none" >&2; exit 2 ;; esac
 printf '%s' "$every" | grep -Eq '^[0-9]+$' && [ "$every" -ge 10 ] || { echo "install.sh: --every is a whole number of seconds, 10 or more" >&2; exit 2; }

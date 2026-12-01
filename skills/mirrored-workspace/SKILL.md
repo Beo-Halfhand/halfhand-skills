@@ -2,8 +2,8 @@
 name: mirrored-workspace
 description: Set up a terminal workspace an AI can see. One tmux session per job ("tab") on an always-on machine, each logged to a private folder, plus a masked snapshot of every pane refreshed every 60 seconds by launchd (macOS) or a systemd timer (Linux), with an INDEX the AI reads first. Any other machine (laptop, phone) attaches over a private mesh network with mosh and `tmux new -A -s` plus the tab's name, so it is a window into the same live tabs. Everything passes through a masker before it reaches disk (API keys, tokens, keys in URLs, project ids, private keys, your own terms), and if the masker can't run, nothing is written. Logs rotate by day and size and are pruned. Includes a one-command demo, an installer with a dry run, a doctor check and a scrubber for old logs. Use it when someone wants an assistant to read what their terminals are doing, wants to reach long-running jobs from another machine or a phone, or has had a secret show up in a terminal log.
 metadata:
-  status: in development
-  status-note: "waits on fixes in the masker it uses: a long token right after = and a secret split by a line wrap reach the logs"
+  status: released
+  status-date: "2026-11-30"
 ---
 
 # mirrored-workspace
@@ -120,7 +120,7 @@ Host always-on
 | | Passwords: SSH is key-only, so there is no password to guess |
 
 ## Safety built in
-- **Mask before disk.** The masker (the [safe-logs](../safe-logs/SKILL.md) skill, one rule list shared with your other tools) strips terminal escape codes first (a key split by colour codes is still a key), then masks: keys inside URLs (`?project_id=`, `?token=`, `?key=` ...), `name: value` and `"name": "value"` pairs for secret-sounding names, `NAME=value` env lines where the name sounds secret, bearer and basic auth headers, known key prefixes (cloud, code host, chat, payment, AI providers), network-prefixed project ids, JSON web tokens, 64-hex keys, private key blocks, seed phrases, home folder names, `user:password@` in URLs, **your own terms** (`MW_MASK_EXTRA`: hostnames, ids, one regex per line), and a catch-all for long tokens mixing upper case, lower case and digits, which misses a token next to `=` or `+` (most standard base64 keys). [references/masking.md](references/masking.md) points to the full list and what it misses.
+- **Mask before disk.** The masker (the [safe-logs](../safe-logs/SKILL.md) skill, one rule list shared with your other tools) strips terminal escape codes first (a key split by colour codes is still a key), then masks: keys inside URLs (`?project_id=`, `?token=`, `?key=` ...), `name: value` and `"name": "value"` pairs for secret-sounding names, `NAME=value` env lines where the name sounds secret, bearer and basic auth headers, known key prefixes (cloud, code host, chat, payment, AI providers), network-prefixed project ids, JSON web tokens, 64-hex keys, private key blocks, seed phrases, home folder names, `user:password@` in URLs, **your own terms** (`MW_MASK_EXTRA`: hostnames, ids, one regex per line), and a catch-all for long tokens mixing upper case, lower case and digits, standard base64 keys included. A command you type that is longer than the pane is joined back together before it is masked (bash and zsh). [references/masking.md](references/masking.md) points to the full list and what it misses.
 - **Fail closed.** Logs and snapshots are written only by the masker. Masker missing, a bad regex in your terms file, or node not installed: no log line and no snapshot is written (the self-test checks all three).
 - **Private by default.** `MW_HOME` is mode 700; logs and snapshots are 600.
 - **Rotation.** One log per tab per day (`<tab>-YYYYMMDD.log`); past `MW_LOG_MAX_MB` (20) a day rolls to `.2.log`, `.3.log`; every snapshot run deletes logs and stale snapshots older than `MW_LOG_KEEP_DAYS` (14).
@@ -136,13 +136,15 @@ Host always-on
 
 ```sh
 bash <this skill>/scripts/install.sh --uninstall     # removes mw, the hooks line, the snapper it recorded (launchd, systemd or the snap tab)
-rm -rf ~/mirrored-workspace ~/.config/mirrored-workspace   # only if you also want the logs, snapshots and config gone
+# only if you also want the logs, snapshots and config gone: the folder the uninstaller named after "Kept:"
+# (your MW_HOME; ~/mirrored-workspace unless you chose --home), then the config
+rm -rf "<the folder after Kept:>" ~/.config/mirrored-workspace
 ```
 
 A tmux server that's already running keeps its logging hooks until it restarts; the uninstaller prints the three `tmux set-hook -gu` lines that drop them now.
 
 ## Check it
-`bash <this skill>/scripts/selftest.sh` runs 56 checks on macOS. On Linux without plutil or xmllint the plist lint skips: `55 ok, 0 failed, 1 skipped`, one more ok with systemd-analyze installed. The line to read is `0 failed`. It covers the masker, 7 on the logger (rotation, pruning, modes, scrub), fail-closed cases, hooks and snapshots on a private tmux server (including a scheduler's bare environment), `mw new` with no terminal, the doctor's synced-folder warning and snapper line, and the installer in a fake home folder (dry run, idempotent, uninstall, plist and systemd units, stopping cleanly with no systemd). It never touches your own tmux server, `~/.tmux.conf` or scheduler.
+`bash <this skill>/scripts/selftest.sh` runs 60 checks on macOS. On Linux without plutil or xmllint the plist lint skips: `59 ok, 0 failed, 1 skipped` (and one more skip for each of bash and zsh that isn't installed), one more ok with systemd-analyze installed. The line to read is `0 failed`. It covers the masker, 7 on the logger (rotation, pruning, modes, scrub), fail-closed cases, hooks and snapshots on a private tmux server (including a scheduler's bare environment), `mw new` with no terminal, the doctor's synced-folder warning and snapper line, and the installer in a fake home folder (dry run, idempotent, uninstall, plist and systemd units, stopping cleanly with no systemd). It never touches your own tmux server, `~/.tmux.conf` or scheduler.
 
 ## Report back
 Tell the person: where `MW_HOME` is, which snapper was installed (`mw doctor` output), the tabs and whether each is logging (`mw ls`), and the SSH alias line for their other machines. Never paste a log or snapshot line that contains `<masked>` context they didn't ask for.
@@ -155,4 +157,4 @@ Tell the person: where `MW_HOME` is, which snapper was installed (`mw doctor` ou
 
 ## Status
 
-**In development.** What it waits on is in the Status column of the [halfhand-skills README](https://github.com/Beo-Halfhand/halfhand-skills#skills).
+**Released.** A fresh agent did this skill's task from this folder alone on 30 November 2026 (Debian 12, Node 22, in a `node:22-slim` container) and found nothing wrong or missing in these steps; its record is in `built-against.json`.

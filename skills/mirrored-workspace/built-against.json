@@ -2,7 +2,7 @@
   "_what": "What this skill was last measured on. tools/freshness.mjs compares it with what is current; update it after every measured run.",
   "skill": "mirrored-workspace",
   "version": null,
-  "measured": "2026-11-29",
+  "measured": "2026-11-30",
   "platform": "macOS arm64 (Darwin 27.2)",
   "runtime": {
     "node": "26.12.1"
@@ -17,8 +17,8 @@
   "tests": [
     {
       "run": "bash scripts/selftest.sh",
-      "passed": 56,
-      "total": 56
+      "passed": 60,
+      "total": 60
     }
   ],
   "notMeasured": [
@@ -26,12 +26,26 @@
   ],
   "freshAgentRun": {
     "date": "2026-11-30",
-    "result": "not clean",
-    "where": "Debian 12 container (node:22-slim), Node 22.23.4, npm 10.9.9, a fresh agent given only this folder (skills it names as needed copied from a download of the repo, as its docs say)",
+    "result": "clean",
+    "where": "Debian 12 container (node:22-slim), Node 22.23.4, npm 10.9.9, a fresh agent given only this folder (skills it names as needed copied from a download of the repo, as its docs say); the docs exactly as released",
     "task": "set up the workspace with the loop snapper and confirm made-up secrets are masked",
-    "found": "Task done (doctor 0 problems, self-test 55 ok and 1 skipped). Still wrong: a long token right after = and a secret split by a line wrap reach the logs (masker code, not fixed; now listed under What it misses). Fixed in the docs: try.sh fails rather than stops without safe-logs; how to reload new terms into running panes."
+    "found": "Clean: try.sh, install with --home and --snapper loop, three logging tabs, mw doctor 0 problems, self-test 58 ok and 2 skipped (plist lint, zsh), made-up keys sent in many forms including next to = and + and a key cut by the 80-column edge: 0 found on disk. Notes: try.sh without safe-logs runs the demo before failing; the dry run says 'started' and repeats a config line it already writes; no warning when the default MW_HOME is the skill's own folder."
   },
   "earlierRuns": [
+    {
+      "date": "2026-11-30",
+      "result": "not clean",
+      "where": "Debian 12 container (node:22-slim), Node 22.23.4, bash 5.2, tmux 3.3a, a fresh agent given only this folder; 0.12.1 round 1",
+      "task": "set up the workspace with the loop snapper and confirm made-up secrets are masked",
+      "found": "Task done. Wrong: a line pasted whole into bash 5.2 wraps as '<last column>\\r<same character><rest>', which wasn't joined, so 20 of 26 characters of a key reached the log, and the self-test failed (56 ok, 1 failed). Wrong: --uninstall named the default folder instead of the recorded MW_HOME, and Undo's rm line hard-coded it. Both fixed before round 2."
+    },
+    {
+      "date": "2026-11-30",
+      "result": "not clean",
+      "where": "Debian 12 container (node:22-slim), Node 22.23.4, npm 10.9.9, a fresh agent given only this folder (skills it names as needed copied from a download of the repo, as its docs say)",
+      "task": "set up the workspace with the loop snapper and confirm made-up secrets are masked",
+      "found": "Task done (doctor 0 problems, self-test 55 ok and 1 skipped). Still wrong: a long token right after = and a secret split by a line wrap reach the logs (masker code, not fixed; now listed under What it misses). Fixed in the docs: try.sh fails rather than stops without safe-logs; how to reload new terms into running panes."
+    },
     {
       "date": "2026-11-30",
       "result": "not clean",

@@ -2,8 +2,8 @@
 name: safe-logs
 description: Keep API keys, tokens, passwords and other secrets out of what programs print and what gets saved from it. Covers terminal output, log files, CI logs, terminal mirrors and AI transcripts. It masks stdout and stderr inside a Node process (including what libraries print on their own), masks any program's output as a pipe, and writes masked daily log files. One rule list catches keys in URLs, name=value pairs, auth headers, known key formats, JSON web tokens, private key blocks, seed-phrase-like word runs and home folder names, plus exact values you name and your own terms. The pipe and the log files fail closed; the import does not when its extra-terms file is missing or unreadable. No dependencies; ships a self-test. Also covers what to do after a leak (rotate first, count copies without printing them). Use for "my key showed up in the logs", "mask secrets in output", "redact logs", "a library prints my API key", "keep secrets out of CI logs", "pipe through a redactor", "a key leaked, what now".
 metadata:
-  status: in development
-  status-note: "waits on a fix in the masker: the import drops named secrets when its terms file cannot be read, and a long token right after = stays"
+  status: released
+  status-date: "2026-11-30"
 ---
 
 # safe-logs
@@ -20,7 +20,7 @@ This skill puts one mask in front of every place output goes, using one rule lis
 | **From your own tool** | A logger, a mirror or an agent that writes transcripts | `import { maskPipe, createMaskTransform, openDailyLog } from './mask-pipe.mjs'` |
 | **After a leak** | A key already got out | `node count-copies.mjs --var NAME <folders>` counts copies and never prints them. Then rotate the key |
 
-**What gets masked:** keys in URL query strings (and `user:password@`), `NAME=value` and `"name": "value"` where the name means secret, `Bearer` and `Basic` headers, known key formats (AI providers, code hosts, cloud, chat, payments), network-prefixed project ids, JSON web tokens, 64-hex private keys, private key blocks, 12+ different short words in a row (a recovery phrase), home folder names, and a catch-all for long mixed tokens (it has gaps: a token next to `=` or `+`, so most standard base64 keys get through; see [references/rules.md](references/rules.md#what-it-misses)). On top of that come **exact values** you name and **your own terms** (host names, account ids). Host names and paths of URLs are kept, so an error still says which service failed. Every rule, with examples, is in [references/rules.md](references/rules.md).
+**What gets masked:** keys in URL query strings (and `user:password@`), `NAME=value` and `"name": "value"` where the name means secret, `Bearer` and `Basic` headers, known key formats (AI providers, code hosts, cloud, chat, payments), network-prefixed project ids, JSON web tokens, 64-hex private keys, private key blocks, 12+ different short words in a row (a recovery phrase), home folder names, and a catch-all for long mixed tokens, standard base64 keys included (`+`, `/`, `=` padding, right after `=`). A line the shell wrapped at the terminal's edge is put back together before it is matched. What it still misses: [references/rules.md](references/rules.md#what-it-misses). On top of that come **exact values** you name and **your own terms** (host names, account ids). Host names and paths of URLs are kept, so an error still says which service failed. Every rule, with examples, is in [references/rules.md](references/rules.md).
 
 **Not covered:** secrets you print one character at a time, secrets in images, and a short secret with no shape and no name next to it (`the password is tulip`), unless you name it as an exact value. A mask is a net, not a guarantee: [references/where-leaks-come-from.md](references/where-leaks-come-from.md) shows how to stop each leak at its source.
 
@@ -37,10 +37,10 @@ This skill puts one mask in front of every place output goes, using one rule lis
 
 ```sh
 node --version                          # 20 or newer
-node <this skill>/scripts/selftest.mjs  # expect: selftest: 85 ok, 0 failed (about 5 seconds)
+node <this skill>/scripts/selftest.mjs  # expect: selftest: 120 ok, 0 failed (about 10 seconds)
 ```
 
-`<this skill>` is the folder that holds this SKILL.md. First run its self-test where it is: `node <this skill>/scripts/selftest.mjs` (expect `selftest: 85 ok, 0 failed`). It reads `references/` next to `scripts/`, so it can't run from a copy of `scripts/` alone. Then copy the whole `scripts/` folder into your project (the modules import each other), for example to `tools/safe-logs/`. No dependencies. Every path below assumes that `tools/safe-logs/`, and a command is run from your project's root.
+`<this skill>` is the folder that holds this SKILL.md. First run its self-test where it is: `node <this skill>/scripts/selftest.mjs` (expect `selftest: 120 ok, 0 failed`). It reads `references/` next to `scripts/`, so it can't run from a copy of `scripts/` alone. Then copy the whole `scripts/` folder into your project (the modules import each other), for example to `tools/safe-logs/`. No dependencies. Every path below assumes that `tools/safe-logs/`, and a command is run from your project's root.
 
 ### 2. Inside your Node program
 
@@ -105,11 +105,11 @@ Delete old days with your scheduler, for example `find ~/logs -name '*.log' -mti
 The built-in rules don't know your host names, account ids or the exact value of your keys. Tell them:
 
 ```sh
-export SAFE_LOGS_SECRET_VARS=MY_API_KEY,DB_PASSWORD     # their VALUES are masked exactly, wherever the mask runs (but see the import's gap below)
+export SAFE_LOGS_SECRET_VARS=MY_API_KEY,DB_PASSWORD     # their VALUES are masked exactly, wherever the mask runs
 export SAFE_LOGS_EXTRA="$HOME/.config/safe-logs/terms"  # one regex per line: your machine names, ids …
 ```
 
-The values come from the environment when the mask starts, so set them before your program runs (in the shell, a service file or `node --env-file`). Make the terms file first, or every pipe stops with exit 2, and the import goes on with the default rules only and **drops the named values too** (a gap, not fixed yet: [references/rules.md](references/rules.md#what-it-misses)):
+The values come from the environment when the mask starts, so set them before your program runs (in the shell, a service file or `node --env-file`). Make the terms file first, or every pipe stops with exit 2. The import goes on without your terms (the default rules and the named values still apply) and says so in one line on stderr:
 
 ```sh
 mkdir -p ~/.config/safe-logs && touch ~/.config/safe-logs/terms && chmod 600 ~/.config/safe-logs/terms
@@ -117,7 +117,7 @@ mkdir -p ~/.config/safe-logs && touch ~/.config/safe-logs/terms && chmod 600 ~/.
 
 Use an absolute path: a `~` inside quotes (as in `.env` and service files) is not expanded. The file's format: [references/rules.md](references/rules.md#your-own-terms-file).
 
-Keep the terms file **outside any repo**. It lists the very things you don't want public. A broken regex in it stops `mask-pipe.mjs` before it writes anything (exit 2). `mask-stdio.mjs` keeps the default rules and says so on stderr instead, because it can't stop your program. Every option and its flag form: [references/rules.md](references/rules.md#options).
+Keep the terms file **outside any repo**. It lists the very things you don't want public. A broken regex in it stops `mask-pipe.mjs` before it writes anything (exit 2). `mask-stdio.mjs` keeps the default rules and the values named in `SAFE_LOGS_SECRET_VARS`, and says so on stderr instead, because it can't stop your program. Every option and its flag form: [references/rules.md](references/rules.md#options).
 
 ### 6. If a key already leaked
 
@@ -175,4 +175,4 @@ When you set this up for someone, tell them:
 
 ## Status
 
-**In development.** Merged from the output masks of several of our builds and the masking rules of the mirrored-workspace and fleet-dashboard skills, so there is one list instead of four. Tested on Node 26, macOS arm64, and Node 22, Debian 12 (a container, by a fresh agent following only this file): `selftest.mjs` 85/85 (every rule both ways, colours, `\r`, keys split across reads, private key blocks across reads, a line over 64 KB, 5 MB throughput, early-closing readers, the log files and their modes, fail-closed exits, import with no side effects, a library's `console.error` inside a process, the fd-1 limit and its fix, the shell rerun pattern with its exit code and a failing or missing mask, the in-place clean recipe, a symlinked path, count-copies). mirrored-workspace uses it as its masker (its self-test: 56/56).
+**Released.** A fresh agent did this skill's task from this folder alone on 30 November 2026 (Debian 12, Node 22, in a `node:22-slim` container) and found nothing wrong or missing in these steps; its record is in `built-against.json`. Merged from the output masks of several of our builds and the masking rules of the mirrored-workspace and fleet-dashboard skills, so there is one list instead of four. Tested on Node 26, macOS arm64, and Node 22, Debian 12 (a container, by a fresh agent following only this file): `selftest.mjs` 120/120 (every rule both ways, 500 random standard and 500 base64url keys printed five ways, a line wrapped by bash (typed, and pasted as bash 5.2 sends it) and by zsh, 1,000 random seed phrases, the import with a missing or broken terms file, a path ending in `name=value`, a named recovery phrase, a path part built to make a regular expression slow, a 20,000-frame progress bar, colours, `\r`, keys split across reads, private key blocks across reads, a line over 64 KB, 5 MB throughput, early-closing readers, the log files and their modes, fail-closed exits, import with no side effects, a library's `console.error` inside a process, the fd-1 limit and its fix, the shell rerun pattern with its exit code and a failing or missing mask, the in-place clean recipe, a symlinked path, count-copies). mirrored-workspace uses it as its masker (its self-test: 60/60, including a key sent across the edge of a real 40-column tmux pane in bash and zsh).

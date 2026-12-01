@@ -26,21 +26,24 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Transform, Writable, pipeline } from 'node:stream';
 import { fileURLToPath } from 'node:url';
-import { makeRedactor, stripAnsi } from './redact.mjs';
+import { makeRedactor, stripAnsi, WRAP_IN } from './redact.mjs';
 import { optionsFromEnv } from './options.mjs';
 
-const HOLD_MAX = 64 * 1024;   // a line longer than this is passed on in pieces, cut at a space where possible
+const HOLD_MAX = 64 * 1024;
+const WRAP_HOLD_MAX = 8 * 1024;   // a shell-wrapped line is held at most this long (a typed line is far shorter)   // a line longer than this is passed on in pieces, cut at a space where possible
 
 // A Transform from text to masked text. Whole lines go out as soon as they end (\n or \r); a partial line is held
 // back, so a key split across two reads is joined before it is matched. opts: makeRedactor's options plus
-//   crToNl (false), skipBlank (false), stripAnsi (false: same as ansi 'strip')
+//   crToNl (false), skipBlank (false), stripAnsi (false: same as ansi 'strip'),
+//   joinWraps (on with crToNl): a line a shell wrapped at the terminal's edge ("<character> \r", see redact.mjs)
+//   is held until its \n, so the pieces are masked together
 export function createMaskTransform(opts = {}) {
   const r = makeRedactor({ ...opts, ansi: opts.stripAnsi ? 'strip' : opts.ansi });
-  let held = '';
+  const joinWraps = opts.joinWraps ?? !!opts.crToNl;
+  let held = '', wrapLine = false, gaveUp = false;   // the open line (after the last \n) has a wrap signature; or it was too long to hold
   const emit = (text, t) => {
-    let s = text;
-    if (opts.crToNl) s = s.replace(/\r\n?/g, '\n');
-    let out = r.text(s);
+    let out = r.text(text);                                  // masked first, while a wrapped line's \r still shows the wrap
+    if (opts.crToNl) out = out.replace(/\r\n?/g, '\n');
     if (opts.stripAnsi) out = stripAnsi(out);
     if (opts.skipBlank) out = out.split('\n').filter((l) => l.trim() !== '').map((l) => l + '\n').join('');   // whole lines only
     if (out) t.push(out);
@@ -49,9 +52,17 @@ export function createMaskTransform(opts = {}) {
     decodeStrings: false,
     transform(chunk, _enc, cb) {
       try {
+        const prev = held.length;
         held += typeof chunk === 'string' ? chunk : chunk.toString('utf8');
         let cut = Math.max(held.lastIndexOf('\n'), held.lastIndexOf('\r')) + 1;
         if (cut === held.length && held.endsWith('\r')) cut--;   // a lone \r might be the first half of \r\n: wait one read
+        if (joinWraps) {   // a wrapped line: wait for its end. Only the new text is searched; past WRAP_HOLD_MAX it is let go
+          const nl = held.lastIndexOf('\n') + 1;
+          if (nl > prev) { wrapLine = false; gaveUp = false; }
+          if (!wrapLine && !gaveUp && WRAP_IN.test(held.slice(Math.max(nl, prev - 16)))) wrapLine = true;
+          if (wrapLine && held.length - nl > WRAP_HOLD_MAX) { wrapLine = false; gaveUp = true; }
+          if (wrapLine && cut > nl) cut = nl;
+        }
         if (!cut && held.length > HOLD_MAX) { const sp = held.lastIndexOf(' ', held.length - 1024); cut = sp > 0 ? sp + 1 : held.length - 1024; }
         if (cut > 0) { emit(held.slice(0, cut), this); held = held.slice(cut); }
         cb();

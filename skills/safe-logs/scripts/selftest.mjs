@@ -181,7 +181,7 @@ check(`pipe: 5 MB in ${((Date.now() - t0) / 1000).toFixed(1)} s, byte for byte w
   r = node(`import ${JSON.stringify(STDIO)}; console.log('pw tulip4242 and ?token=' + process.env.FAKE_PID);`, { FAKE_PID: PID, SAFE_LOGS_SECRET_VARS: 'FAKE_TULIP', FAKE_TULIP: 'tulip4242' });
   check('stdio: SAFE_LOGS_SECRET_VARS', r.stdout === 'pw <masked> and ?token=<masked>\n', r.stdout);
   r = node(`import ${JSON.stringify(STDIO)}; console.log('?token=' + process.env.FAKE_PID);`, { FAKE_PID: PID, SAFE_LOGS_EXTRA: path.join(d0, 'bad') });
-  check('stdio: broken options → default rules still on, one note on stderr', r.stdout === '?token=<masked>\n' && /using the default rules only/.test(r.stderr));
+  check('stdio: broken options → default rules still on, one note on stderr', r.stdout === '?token=<masked>\n' && /your own terms are not loaded/.test(r.stderr));
   r = node(`import ${JSON.stringify(STDIO)}; import ${JSON.stringify(path.join(HERE, 'mask-stdio.mjs?again'))}; console.log('?token=x1y2z3');`);
   check('stdio: importing twice wraps once', r.stdout === '?token=<masked>\n', r.stdout);
 }
@@ -229,6 +229,86 @@ exit 7
   check('count-copies: no copies → exit 0', spawnSync(process.execPath, [COUNT, '--var', 'FAKE_PID', path.join(d, 'logs', 'clean.log')], { encoding: 'utf8', env: { ...process.env, FAKE_PID: PID } }).status === 0);
   check('count-copies: an unset or short value → exit 2', spawnSync(process.execPath, [COUNT, '--var', 'NOPE_NOT_SET', d], { encoding: 'utf8' }).status === 2 && spawnSync(process.execPath, [COUNT, '--var', 'FAKE_S', d], { encoding: 'utf8', env: { ...process.env, FAKE_S: 'short' } }).status === 2);
   check('count-copies: countIn on a Buffer', JSON.stringify(countIn(Buffer.from(`${PID}${PID}`), PID)) === '{"whole":2,"head":2}');
+}
+
+// ── 0.12.1: the gaps found on 30 November 2026. Each check below failed on 0.12.0 unless it says "guard". ──
+{
+  // A seeded generator, so every run tests the same keys (test data, not crypto).
+  let st = 0x9e3779b9;
+  const rnd = () => { st ^= st << 13; st >>>= 0; st ^= st >>> 17; st ^= st << 5; st >>>= 0; return st; };
+  const bytes = (n) => Buffer.from(Array.from({ length: n }, () => rnd() & 255));
+  // a leak = any 8 characters of the key, in order, still in the output
+  const leaked = (out, k) => { for (let i = 0; i + 8 <= k.length; i++) if (out.includes(k.slice(i, i + 8))) return true; return false; };
+  const forms = (k) => [`FOO=${k}`, `key ${k} end`, `"${k}"`, `x=${k}&y=1`, `${k}`];
+
+  // 1. a token next to = or + (base64 padding, + and / inside standard base64)
+  const std = Array.from({ length: 500 }, () => bytes(32).toString('base64'));
+  const url = Array.from({ length: 500 }, () => bytes(32).toString('base64url'));
+  const missStd = std.filter((k) => forms(k).some((f) => leaked(redact(f), k))).length;
+  const missUrl = url.filter((k) => forms(k).some((f) => leaked(redact(f), k))).length;
+  check(`base64 keys: 500 random 32-byte keys, standard form, five ways of printing each (${missStd} left in clear)`, missStd === 0);
+  check(`base64 keys: 500 random 32-byte keys, base64url form (${missUrl} left in clear)`, missUrl === 0);
+  const kn = [16, 24, 64].map((n) => bytes(n).toString('base64'));
+  check('base64 keys: 16, 24 and 64 bytes, after =', kn.every((k) => !leaked(redact(`SOME_ID=${k}`), k)));
+  check('a long token right after = under a name that does not sound secret', redact(`FOO=${GEN}`) === 'FOO=<masked>' && redact(`--opt=${GEN}`) === '--opt=<masked>');
+  check('a long token right after .', redact(`x.${GEN} y`) === 'x.<masked> y');
+  check('guard: NAME=value where only the long name is mixed is kept', redact('MySuperLongConfigName2026Value=1') === 'MySuperLongConfigName2026Value=1');
+  const keptPaths = ['~/Documents/WorkNotes/Archive2026/reports/2026-11-30-1250-build.md', 'https://github.com/Some-Org/some-repo/blob/main/skills/safe-logs/SKILL.md',
+    'src/components/Header2Navigation/index.tsx', 'see src/App/Components2/Navigation/Header', 'a+b=c and x == y and C++20', 'echo $((A+B))', 'node_modules/.pnpm/@scure+bip39@2.4.0/node_modules'];
+  check('guard: paths, URLs, small sums and C++ are kept', keptPaths.every((l) => redact(l) === l), keptPaths.find((l) => redact(l) !== l));
+
+  // 2. a typed line longer than the pane, as tmux pipe-pane sends it (bash: "<last column> \r<rest>"; zsh: "<last column> \r\e[K<c>\r<c><rest>")
+  const KEY = 'Wq3' + bytes(18).toString('base64url').slice(0, 24) + 'Tz9';   // 30 characters: whole, the catch-all masks it; either half alone is too short
+  // bash 5.2 with the whole line at once (a paste): "<last column>\r<the same character><rest>", no space
+  const typed = (cmd, cut, shell) => { const a = cmd.slice(0, cut), b = cmd.slice(cut);
+    return shell === 'bash' ? `$ ${a} \r${b}\r\n` : shell === 'bash 5.2, pasted' ? `$ ${a}\r${a.slice(-1)}${b}\r\n\x1b[?2004l\r` : `$ ${a} \r\x1b[K${b[0]}\r${b}\x1b[?2004l\r\r\n`; };
+  const throughLog = async (raw, perChar) => { const t = createMaskTransform({ crToNl: true, stripAnsi: true, skipBlank: true }); let o = ''; t.on('data', (c) => { o += c; });
+    const done = new Promise((res2) => t.on('end', res2)); if (Array.isArray(raw)) for (const c of raw) t.write(c); else if (perChar) for (const ch of raw) t.write(ch); else t.write(raw); t.end(); await done; return o; };
+  const PHRASE = `${WORDS} ${WORDS.split(' ').reverse().join(' ')}`;   // 24 words
+  const runOf5 = /\b[a-z]{3,8}(?: [a-z]{3,8}){4,}/;
+  for (const shell of ['bash', 'zsh', 'bash 5.2, pasted']) {
+    for (const [label, cmd, secret, cut] of [
+      ['a 30-character token cut 15/15', `echo ${KEY}`, KEY, 5 + 15],
+      ['a known-shape key cut 9 characters in', `curl -H 'x-api: ${AI}'`, AI, 16 + 9],
+      ['a 24-word phrase cut inside word 14', `echo ${PHRASE}`, PHRASE, 5 + PHRASE.split(' ').slice(0, 14).join(' ').length - 2],
+    ]) {
+      for (const perChar of [false, true]) {
+        const out = await throughLog(typed(cmd, cut, shell), perChar);
+        check(`wrapped typed line, ${shell}: ${label}${perChar ? ', echoed one key at a time' : ''}`, (secret.includes(' ') ? !runOf5.test(out) : !leaked(out, secret)) && out.includes('<masked>') && out.startsWith('$ '), out);
+      }
+    }
+  }
+  check('wrapped typed line: the command is still in the log, masked', (await throughLog(typed(`echo ${KEY}`, 20, 'bash'), true)).startsWith('$ echo <masked>'));
+  check('guard: a progress line redrawn with \\r (no wrap) still becomes one line per redraw', (await throughLog('build 10%\rbuild 50%\rbuild 100%\n', true)) === 'build 10%\nbuild 50%\nbuild 100%\n');
+
+  // 3. the import: named secrets are still masked when the terms file is missing or broken
+  for (const [why, extra] of [['missing', path.join(d0, 'nope')], ['broken', path.join(d0, 'bad')]]) {
+    r = node(`import ${JSON.stringify(STDIO)}; console.log('pw tulip4242 and ?token=' + process.env.FAKE_PID);`, { FAKE_PID: PID, SAFE_LOGS_SECRET_VARS: 'FAKE_TULIP', FAKE_TULIP: 'tulip4242', SAFE_LOGS_EXTRA: extra });
+    check(`stdio: terms file ${why} → SAFE_LOGS_SECRET_VARS values still masked, one note, no value in it`, r.stdout === 'pw <masked> and ?token=<masked>\n' && /your own terms are not loaded/.test(r.stderr) && r.stderr.trim().split('\n').length === 1 && !r.stderr.includes('tulip'), r.stdout);
+  }
+
+  // 5. from the outside review: a path whose last part is NAME=value, a slow path part, a named phrase, a progress bar
+  const TOK = 'Wq3AbCdEfGh7JkLmNpQrStUvWx9Yz';
+  const pathEq = [`ls /srv/keys/${TOK}/v=2`, `GET /v1/${TOK}/items=5`, `./${TOK}/a=b`, `x ${TOK}/x/y=1`];
+  check('a token inside a path that ends in NAME=value is masked (0.12.0 masked it)', pathEq.every((l) => !leaked(redact(l), TOK)), pathEq.map((l) => redact(l)).join(' | '));
+  { const code = `import { redact } from ${JSON.stringify(path.join(HERE, 'redact.mjs'))}; for (const n of [30, 200, 5000]) redact('built docs/' + 'a'.repeat(n) + 'Z and ' + '9'.repeat(n) + 'Z/x ok'); console.log('done');`;
+    const t0 = Date.now(); const x = spawnSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8', timeout: 5000 }); const ms = Date.now() - t0;
+    check(`a path part built to make a regex backtrack: done in ${ms} ms (limit 5000; it hung before)`, x.status === 0 && x.stdout === 'done\n' && ms < 5000); }
+  const named = `MNEMONIC="${WORDS}"`;
+  check('a named 12-word phrase: no run of its words is left (name-value took only the first word before)', !runOf5.test(redact(named)) && !runOf5.test(redact(`seed: ${WORDS}`)), redact(named));
+  const HT = ['', 'home', 'someone', TOK].join('/');
+  check('a home folder then a token keeps its slash: ~/<masked>', redact(HT) === '~/<masked>', redact(HT));
+  { let raw = ''; for (let i = 0; i < 20000; i++) raw += `Downloading ${i % 100}% \r`; raw += 'done\n';
+    const t0 = Date.now(); const out = await throughLog(raw.match(/[\s\S]{1,64}/g), false); const ms = Date.now() - t0;
+    check(`guard: a progress bar padded with a space before \r (20,000 frames) passes in ${ms} ms (under 3000), every frame kept`, ms < 3000 && out.split('\n').length >= 20000, ms); }
+
+  // 4. seed phrases (guard): 500 random 12-word and 500 random 24-word phrases from a 2048-word list made here
+  const abc = 'abcdefghijklmnopqrstuvwxyz';
+  const vocab = [...new Set(Array.from({ length: 2600 }, () => Array.from({ length: 3 + (rnd() % 6) }, () => abc[rnd() % 26]).join('')))].slice(0, 2048);
+  const phrase = (n) => Array.from({ length: n }, () => vocab[rnd() % vocab.length]).join(' ');
+  const seeds = [...Array.from({ length: 500 }, () => phrase(12)), ...Array.from({ length: 500 }, () => phrase(24))];
+  const seedMiss = seeds.filter((p) => runOf5.test(redact(`restore with: ${p} then sync`).replace(' then sync', ''))).length;
+  check(`guard: seed phrases, 500 of 12 words and 500 of 24 words (${seedMiss} left in clear)`, seedMiss === 0);
 }
 
 for (const d of TEMPS) fs.rmSync(d, { recursive: true, force: true });

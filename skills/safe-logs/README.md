@@ -43,4 +43,4 @@ Then pick one of the three ways in above. The rule list is `scripts/redact.mjs`;
 
 **Needs:** Node 20+.
 
-**Status:** in development. See the table in the [halfhand-skills README](https://github.com/Beo-Halfhand/halfhand-skills#skills).
+**Status:** released (2026-11-30). See the table in the [halfhand-skills README](https://github.com/Beo-Halfhand/halfhand-skills#skills).

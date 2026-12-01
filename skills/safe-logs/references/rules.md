@@ -16,7 +16,7 @@ One list, in [`scripts/redact.mjs`](../scripts/redact.mjs), applied in this orde
 | `extra` | each regex in your `SAFE_LOGS_EXTRA` file, case-insensitive | `<masked>` |
 | `seed-words` | 12 to 24 lower-case words of 3 to 8 letters in a row, at least 10 of them different | `<masked> (words)` |
 | `home-path` | a home folder path: `/Users/<name>`, `/home/<name>`, `C:\Users\<name>` | `~` |
-| `catch-all` | any 24+ character run of letters, digits, `_` and `-` with an upper-case letter, a lower-case letter and a digit | `<masked>` |
+| `catch-all` | a run of letters, digits and `_ - + /` (with `=` padding at its end), wherever it starts, `FOO=…` and `x.…` included: 24+ characters with upper case, lower case and a digit; with `+` or padding (standard base64), upper and lower case are enough (20+ before the padding); 30+ random-looking characters need no digit. A run with `/` that reads like a path is judged part by part, and a run right before `=value` is a name and stays | `<masked>` |
 
 **Name words** for `name-value`: anything containing `SECRET`, `TOKEN`, `PASSWORD`, `PASSWD`, `API_KEY`, `ACCESS_KEY`, `PRIVATE_KEY`, `SEED`, `MNEMONIC` (any case), plus `project_id`, `authorization`, `client_secret`, `cookie`, `set-cookie` and their spellings. The value must be 6+ characters, so `Password: ` (a prompt) and `tokens: 5` stay.
 
@@ -25,6 +25,8 @@ One list, in [`scripts/redact.mjs`](../scripts/redact.mjs), applied in this orde
 ## What it keeps
 
 Host names and URL paths, short query values (`?page=2&sort=asc`), git hashes (40 hex), UUIDs, numbers, times, file paths outside home folders, ordinary prose (which has 1- and 2-letter words, so it's never a word run), email addresses, and text that is already masked: masking twice changes nothing.
+
+**Wrapped typed lines:** a shell (bash, zsh) that echoes a typed line longer than the terminal sends `<last column> \r<rest>` (bash 5.2 given a pasted line sends `<last column>\r<that character again><rest>`), so a key that crosses the edge arrives in two pieces. The rules run on the pieces joined the way the screen shows them, and what they find is masked in every piece. In log mode (and with `--cr-to-nl`) the pipe holds such a line until its end, up to 8 KB (no typed line is longer; past that it is let go, so a progress bar that looks like a wrap can't stall the log). Only that shell pattern is joined: a full-screen program redraws with cursor moves, and those pieces stay separate.
 
 **Terminal colours:** a line with nothing to mask comes back byte for byte. A line with something to mask is matched with its escape codes removed (a key split by a colour code is still one key) and comes back masked, without colours. `--strip-ansi` (or `SAFE_LOGS_ANSI=strip`) removes them everywhere; log files always do.
 
@@ -35,8 +37,13 @@ Host names and URL paths, short query values (`?page=2&sort=asc`), git hashes (4
 - Seed phrases with capitals, punctuation or numbers between the words.
 - Anything in an image.
 - Secrets in another encoding: hex of a short password, and base64 (below).
-- A long token right next to `=`, `.` or `+`. After one: `FOO=<token>` under a name that doesn't sound secret stays as it is (`API_KEY=<token>` is masked by its name). Before one: base64 padding (`<token>==`). And standard base64 with a `+` inside. So **most standard base64 keys are not masked** unless something else catches them (their name, your terms, an exact value); base64url (with `-` and `_`) is. Found on 30 November 2026; not fixed yet.
-- With the import (`mask-stdio.mjs`), when the `SAFE_LOGS_EXTRA` file is missing or can't be read: the values named in `SAFE_LOGS_SECRET_VARS` aren't masked either; only the default rules run. The pipe refuses to run instead. Found on 30 November 2026; not fixed yet.
+- A standard base64 key of 24 bytes (32 characters, so no `=` padding) that has a `/`, no `+`, and parts that happen to read like words: about 7 in 10,000 such keys. And a key with no capital letter or no small letter at all: about 1 in 50,000 16-byte keys. Measured on 100,000 random keys per kind on 30 November 2026 (0.12.1), alone, after `=` and in quotes: 32-byte standard and base64url keys 0 left in clear; 16-byte standard 3; 24-byte standard 73.
+- 40 hex digits: the shape of a git hash, kept on purpose. A 20-byte secret printed in hex needs its name next to it, your terms or an exact value.
+- A line wrapped by a full-screen program (an editor, an AI coding tool's own screen): only a shell's echo of a typed line is joined back together. And a key typed by hand with a pause of more than a read between keys can still arrive in pieces too short to match.
+
+Fixed in 0.12.1 (30 November 2026): a long token right after `=`, `.` or `+`, base64 padding and `+` inside standard base64 (before: 438 of 500 random standard base64 keys stayed in clear); a key or seed phrase cut by a wrapped typed line; the import dropping the values named in `SAFE_LOGS_SECRET_VARS` when the terms file was missing or broken; a named recovery phrase (`MNEMONIC="…"`, `seed: …`), where the name took the first word and the other 11 stayed in clear (this one was in 0.12.0 too).
+
+**What the 0.12.1 catch-all costs:** in a full-screen program's raw output, where the screen's spaces come out as cursor moves, words glued together right after a full stop can be masked too: 136 more masks in about 100 MB of real terminal logs. A snapshot of the screen (`tmux capture-pane`) keeps its spaces and isn't affected.
 
 The catch-all makes misses rarer, at the cost of masking some harmless long ids. If it masks too much, turn it off and add your own terms instead.
 
@@ -52,7 +59,8 @@ The catch-all makes misses rarer, at the cost of masking some harmless long ids.
 | `SAFE_LOGS_ANSI=strip` | `--strip-ansi` | `ansi: 'strip'` | remove escape codes everywhere |
 | `SAFE_LOGS_MARK=***` | | `mark: '***'` | the placeholder |
 | `SAFE_LOGS_LOG_MAX_MB=5` | `--max-mb 5` | `openDailyLog(dir, name, { maxMb })` | log roll size |
-| | `--cr-to-nl` | `crToNl: true` | `\r` becomes a new line |
+| | `--cr-to-nl` | `crToNl: true` | `\r` becomes a new line (after masking, so a wrapped typed line is joined first) |
+| | (on with `--cr-to-nl` and `--log`) | `joinWraps` | hold a shell-wrapped line until its end |
 | | `--count` | `redactor.changed` | `masked-lines=N` on stderr |
 
 The import and `mask-pipe.mjs` read the environment. The Node API (`redact`, `makeRedactor`, `maskPipe`, `createMaskTransform`) does not: pass the options, for example `maskPipe(child.stdout, process.stdout, { secrets: [process.env.MY_API_KEY], extra: loadExtra(text) })`.
