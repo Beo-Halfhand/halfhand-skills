@@ -355,6 +355,22 @@ test('rescue, delay 3 days: a grant restarts the wait, counted from the grant to
 });
 
 // covers: CC-07@296d97
+test('rescue, delay 3 days: a top-up deposit restarts the wait, counted from the top-up to the second, and a rescue built before it does not land', async () => {
+  const { w } = await world();
+  const o = await owner(w);
+  w.wait(3n * DAY + SLACK);                                     // rescuable from the first deposit
+  const rs = await w.build(NOBODY, 'rescue', idOf(w, o), w.now);
+  const tTop = w.now;
+  await w.call(o, 'deposit', o.addr, 500n, tTop);               // the owner tops up first
+  assert.equal(w.land(rs, { wide: true }), false, 'the rescue read the old time and balance');
+  assert.ok(await refused(() => w.build(NOBODY, 'rescue', idOf(w, o), w.now), /used too recently/), 'the top-up restarted the wait');
+  w.at(tTop + 3n * DAY + SLACK - 1n);
+  assert.ok(await refused(() => w.build(NOBODY, 'rescue', idOf(w, o), w.now), /used too recently/), 'a second short, counted from the top-up');
+  w.at(tTop + 3n * DAY + SLACK);
+  paidExactly(await w.call(NOBODY, 'rescue', idOf(w, o), w.now), o.addr, 1500n, 'and not a second later: the whole balance, to the bound address');
+});
+
+// covers: CC-07@296d97
 test('rescue, delay 3 days: a revoke restarts the wait, counted from the revoke to the second', async () => {
   const { w } = await world();
   const o = await owner(w);

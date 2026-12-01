@@ -48,5 +48,7 @@
   {"name": "rescue without the delay", "from": "assert(n >= touched.lookup(id) + rescueDelay + clockSlack,", "to": "assert(n >= touched.lookup(id) + clockSlack,"},
   {"name": "review A3 round 2: grant leaves the window at 0", "from": "  windowFrom.insert(id, n);\n  touched.insert(id, n);", "to": "  windowFrom.insert(id, 0);\n  touched.insert(id, n);"},
   {"name": "a grant does not restart the rescue wait", "from": "  windowFrom.insert(id, n);\n  touched.insert(id, n);\n}", "to": "  windowFrom.insert(id, n);\n}"},
-  {"name": "a revoke does not restart the rescue wait", "from": "  permitUntil.insert(id, 0);\n  touched.insert(id, n);\n}", "to": "  permitUntil.insert(id, 0);\n}"}
+  {"name": "a revoke does not restart the rescue wait", "from": "  permitUntil.insert(id, 0);\n  touched.insert(id, n);\n}", "to": "  permitUntil.insert(id, 0);\n}"},
+  {"name": "a top-up deposit does not restart the rescue wait (only the first deposit writes it)", "from": "  balance.insert(id, (bal(id) + a) as Uint<64>);\n  touched.insert(id, n);", "to": "  balance.insert(id, (bal(id) + a) as Uint<64>);\n  if (!touched.member(id)) touched.insert(id, n);"},
+  {"name": "a top-up deposit keeps the old touch time", "from": "  balance.insert(id, (bal(id) + a) as Uint<64>);\n  touched.insert(id, n);", "to": "  balance.insert(id, (bal(id) + a) as Uint<64>);\n  touched.insert(id, touched.member(id) ? touched.lookup(id) : n);"}
 ]

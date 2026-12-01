@@ -23,8 +23,8 @@
   "tests": [
     {
       "run": "npm test, the examples (pot, allowance, match) on Compact 0.36.1",
-      "passed": 53,
-      "total": 53
+      "passed": 54,
+      "total": 54
     },
     {
       "run": "npm run test:sim",
@@ -37,9 +37,9 @@
       "total": 38
     },
     {
-      "run": "npm run sweep:example: mutants caught or marked equivalent with a reason (allowance 50, match 28)",
-      "passed": 78,
-      "total": 78
+      "run": "npm run sweep:example: mutants caught or marked equivalent with a reason (allowance 52, match 28)",
+      "passed": 80,
+      "total": 80
     },
     {
       "run": "run-cage-tests.mjs: hall-cage e5ce2d1's own tests on Compact 0.31.1, install with --ignore-scripts",
@@ -55,9 +55,9 @@
   "freshAgentRun": {
     "date": "2026-11-30",
     "result": "not clean",
-    "where": "Debian 12 container (node:22-slim, arm64), Node 22.23.5, npm 10.9.9, a fresh agent given only this folder (the text of a88ed86)",
+    "where": "Debian 12 container (node:22-slim, arm64), Node 22.23.5, npm 10.9.9, a fresh agent given only this folder (the text of 649cf76)",
     "task": "follow the quick start, run the examples' tests and both sweeps, then do the skill's steps on the allowance example as one's own contract: money paths, invariants, one new attack test with the race harness, shown to have teeth; optional step 6",
-    "found": "Every documented step worked: 52/52, sweeps 50 (49 caught, 1 equivalent) and 28/28, step 6 381/381; its own fixed-key race test (an operator-funded key's first grant before a revoke, 0 to 14 other owners) with 5 of 5 own mutants caught, one of which the shipped suite missed. Not clean: CC-06 left out that a key that never deposited can land its own revoke first, for fees only, and push an owner's revoke past its budget (revoke doesn't check payTo). Note: which map sizes do this depends on the keys, not only the size. Both now written down, with a KNOWN test; the contract is unchanged."
+    "found": "Every documented step worked: 53/53, held-out 38/38, sweeps 50 (49 caught, 1 equivalent) and 28/28, step 6 381/381 and 110/110; its own top-up race test with 4 of 4 mutants caught. Not clean: CC-07 says a top-up deposit restarts the rescue wait, and no shipped test showed it (three top-up mutants survived the shipped suite). Now a test with both boundaries and two of those mutants in the list; both were ALIVE before it."
   },
   "earlierRuns": [
     {
@@ -66,6 +66,13 @@
       "where": "Debian 12 container (node:22-slim, arm64), Node 22.23.5, npm 10.9.9, a fresh agent given only this folder",
       "task": "follow the quick start, run the examples' tests and both sweeps, then do the skill's steps on the allowance example as one's own contract: money paths, invariants, one new attack test with the race harness, shown to have teeth; optional step 6",
       "found": "Task done: 52/52, held-out 38/38, sweeps 50 (49 caught, 1 equivalent) and 28/28, its own revoke-race attack test with 3 of 3 own mutants caught, step 6 381/381 and 110/110. Not clean: three stale counts (SKILL.md 47 tests, race-harness.md 47 of 47, allowance.md 48 mutants); the quick start needed curl and xz; pnpm 10 setup (corepack enable as root, corepack use pnpm@10) not given where step 6 asks for it; no switch-back default after --no-set-default. Note: allowance.md said nothing on the maintenance authority. Fixed in a88ed86."
+    },
+    {
+      "date": "2026-11-30",
+      "result": "not clean",
+      "where": "Debian 12 container (node:22-slim, arm64), Node 22.23.5, npm 10.9.9, a fresh agent given only this folder (the text of a88ed86)",
+      "task": "follow the quick start, run the examples' tests and both sweeps, then do the skill's steps on the allowance example as one's own contract: money paths, invariants, one new attack test with the race harness, shown to have teeth; optional step 6",
+      "found": "Every documented step worked: 52/52, sweeps 50 (49 caught, 1 equivalent) and 28/28, step 6 381/381; its own fixed-key race test (an operator-funded key's first grant before a revoke, 0 to 14 other owners) with 5 of 5 own mutants caught, one of which the shipped suite missed. Not clean: CC-06 left out that a key that never deposited can land its own revoke first, for fees only, and push an owner's revoke past its budget (revoke doesn't check payTo). Note: which map sizes do this depends on the keys, not only the size. Both now written down, with a KNOWN test; the contract is unchanged."
     }
   ]
 }
