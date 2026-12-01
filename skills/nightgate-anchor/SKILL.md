@@ -226,5 +226,6 @@ Where the attester id comes from: the anchor's answer (`attesterId`), or `get_at
 - Keys: api.odatano.dev
 - [`references/daily-ledger.md`](references/daily-ledger.md): the scheduled pattern step by step
 - [`scripts/call.mjs`](scripts/call.mjs): call any MCP tool from a script with a long, progress-aware timeout
+- Midnight underneath (DUST, Preprod endpoints, ledger and node error codes): ask the Midnight docs through the Kapa MCP server (`claude mcp add --scope user --transport http midnight https://midnight.mcp.kapa.ai`, then sign in with `/mcp`); in Claude Code, Midnight Expert's plugins (`claude plugin marketplace add https://midnightntwrk.expert`) look up error codes (`/midnight-status-codes:lookup`). Neither covers NIGHTGATE itself: for the gateway and its tools, ODATANO's repos above. The old `midnight-mcp` server is retired; don't install it.
 
 **Network calls this skill asks an agent to make:** api.preprod.odatano.dev (reads, verify, and, with a key, sponsored writes), the npm registry (`npx`, `npm i`), and, on the library path, any indexer or node you configure. No telemetry.
