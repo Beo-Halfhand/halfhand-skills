@@ -33,11 +33,12 @@ Each line has an id and a short hash of its text. Tests name the ids they cover 
 - **No chain, no proofs.** The simulator checks a contract's logic and what it would write, not that a proof verifies or a network accepts it. The examples have never been deployed. The worked example, hall-cage, runs on Preprod with test NIGHT.
 - **Not an audit.** Nothing here is audited. Don't hold real money with these contracts.
 - **A contract can't see the code at an address it calls.** `match` trusts that the goal deployment is the real one, and that its first state is one a round could produce: a goal deployment planted as "done, met" makes `match` pay the beneficiary. Whoever funds it has to check that first (see `references/match.md`).
+- **Who can change a deployed contract is decided at deploy time, not in the contract** (I6's upgrade half). A Midnight contract has a maintenance authority that can remove and insert its circuits' verifier keys and replace itself; Midnight.js's `deployContract` installs a one-key authority unless you pass one, and with no authority at all a contract can never be changed. The examples are never deployed here, so this skill tests none of it: decide it before a deployment holds funds (`references/allowance.md`).
 - **The live chain's cost settings may differ** from the runtime's defaults the simulator uses.
 
 ## Quick start (about 5 minutes)
 
-You need Node 22 or newer and git.
+You need Node 22 or newer, git, and, for Midnight's installer, `curl` and `xz` (a slim Linux image has neither: `apt-get update && apt-get install -y curl xz-utils git`, as root).
 
 ```sh
 # The Compact tool, if you don't have it yet (Midnight's installer):

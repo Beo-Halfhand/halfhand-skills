@@ -79,7 +79,7 @@ Write the limits down as passing tests named `KNOWN, ...`, so a later change tha
 
 ### 6. (Optional) Run hall-cage's tests yourself
 
-Offline: GitHub and npm only, no chain and no keys. Needs git, Node 22+, pnpm 10 and the Compact compiler **0.31.1 as your default** while it runs (`compact update 0.31.1`; the pinned build is older than the examples, so switch back after). Run it from your own work folder (not inside the skill), with the path to the script:
+Offline: GitHub and npm only, no chain and no keys. Needs git, Node 22+, pnpm 10 and the Compact compiler **0.31.1 as your default** while it runs (`compact update 0.31.1`; the pinned build is older than the examples). Switch back after to the default you had, or, if you had none, to 0.36.1; the examples call `+0.36.1` by name, so they don't depend on it. pnpm 10 setup and its pitfalls are in [references/tests.md](references/tests.md). Run it from your own work folder (not inside the skill), with the path to the script:
 
 ```sh
 cd <your work folder>

@@ -37,7 +37,7 @@ Each line has an id and a short hash of its text. Tests name the ids they cover 
 
 ## Quick start (about 5 minutes)
 
-You need Node 22 or newer and git.
+You need Node 22 or newer, git, and, for Midnight's installer, `curl` and `xz` (a slim Linux image has neither: `apt-get update && apt-get install -y curl xz-utils git`, as root).
 
 ```sh
 # The Compact tool, if you don't have it yet (Midnight's installer):

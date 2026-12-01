@@ -68,3 +68,7 @@ As in sealed-count-proof's goal example, the chain doesn't run the constructor, 
 - **Payees fixed at deployment**: a `Set<Bytes<32>>` of allowed payee addresses, checked in `spend`.
 - **A floor**: the operator may never take the balance below a figure the owner sets (hall-cage's `floor`).
 - **Shielded money**: not covered. Everything here, balances and payments included, is public ledger state.
+
+## Who can change it after deployment (I6)
+
+Nothing in `allowance.compact` rotates the operator key (`operator` is `sealed`), so the contract itself has no upgrade path. The chain gives one anyway: every deployed contract has a maintenance authority, a committee of keys with a threshold, that can remove a circuit's verifier key (the network then refuses that circuit), insert one, and replace the authority. Midnight.js's `deployContract` installs a one-key authority with a freshly sampled key, kept in your private state provider, unless you pass `signingKey`; a contract deployed with no authority is never changeable (Midnight docs, "Contract updatability and the maintenance authority", checked 2026-11-30). For funds like these, whoever holds that key can stop `withdraw` and `rescue`, or put in different rules. Decide before deploying: an authority that several independent people hold, or none at all, and say which. The simulator has no maintenance authority, so no test here covers it.

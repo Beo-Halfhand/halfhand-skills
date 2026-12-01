@@ -8,7 +8,7 @@
 |---|---|---|
 | git | any | `git --version` |
 | Node | 22 or newer (checked with 26) | `node --version` |
-| pnpm | **10** (checked with 10.32.1); the script refuses another major | `pnpm --version`; if missing, `corepack enable`; to pick 10, `corepack use pnpm@10` |
+| pnpm | **10** (checked with 10.32.1 and 10.34.9); the script refuses another major | `pnpm --version`. If missing, `corepack enable` (as root where Node lives in a system folder such as `/usr/local`), then `corepack use pnpm@10` in your work folder: corepack's own default is a newer major, and `corepack use` writes a `package.json`, `pnpm-lock.yaml` and `node_modules` into the folder you run it in |
 | Compact compiler | **0.31.1** as the default | `compact compile --version`; to set it, `compact update 0.31.1` |
 
 The pinned builds need 0.31.1 because hall-cage's deployed verifier keys came from it, and its `contracts/package.json` pins compact-runtime 0.16.0 to match. A newer compiler may compile, but then you're no longer testing what's deployed, so the script refuses.
@@ -44,7 +44,7 @@ pnpm may print "Ignored build scripts: ..." for native modules. That's fine: the
 
 | Message | Do |
 |---|---|
-| `FAILED: the default Compact compiler is X; the pinned builds need 0.31.1` | `compact update 0.31.1`, or switch back after with `compact update <your version>` |
+| `FAILED: the default Compact compiler is X; the pinned builds need 0.31.1` | `compact update 0.31.1`; switch back after with `compact update <the version you had>`. If you had none (the quick start sets none), `compact update 0.36.1` is a safe default: the examples call `+0.36.1` by name either way |
 | `FAILED: pnpm not found` | `corepack enable` (ships with Node) |
 | `FAILED: <folder> is not empty and not a clone` | use a new folder |
 | `FAILED: the clone has local changes` | use a new folder; don't edit the pinned clone |

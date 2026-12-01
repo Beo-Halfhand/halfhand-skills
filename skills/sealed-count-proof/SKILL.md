@@ -112,7 +112,7 @@ A proof of a count proves that count, and nothing about the page that made the s
 
 ### 9. (Optional) Run the dice proof's own tests
 
-No chain and no keys; the network is used only for the GitHub clone and npm. Needs git, Node 22+, pnpm 10 and the Compact compiler **0.31.1 as your default** while it runs (`compact update 0.31.1`): the pinned build is older than the kit. From your own work folder:
+No chain and no keys; the network is used only for the GitHub clone and npm. Needs git, Node 22+, pnpm 10 and the Compact compiler **0.31.1 as your default** while it runs (`compact update 0.31.1`): the pinned build is older than the kit. Switch back after to the default you had, or, if you had none (the quick start sets none), to 0.36.1; the kit calls `+0.36.1` by name, so it doesn't depend on it. pnpm 10: `corepack enable` (as root where Node lives in a system folder), then `corepack use pnpm@10` in your work folder, which writes a `package.json`, `pnpm-lock.yaml` and `node_modules` there; corepack's own default is a newer major, which the script refuses. From your own work folder:
 
 ```sh
 node <this skill>/scripts/run-dice-tests.mjs hall-cage-e5ce2d1              # clone, compile, 72 tests: about 30 s
