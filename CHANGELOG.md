@@ -24,6 +24,7 @@ The Midnight skills on Compact 0.36.1 and today's tools. **capped-cage** and **s
 - **sealed-count-proof**: SCP-10 no longer claims a planted "done, met" gives no verdict; the same setup fixes as capped-cage; `tally.test.mjs`'s run line; the goal sweep's time in `kit.md`.
 - **dust-wallet** (fresh agent on Preview, no Preprod token): both faucets now show a Cloudflare human check, so funding needs a person; the docs said the Preview page had none. The first-sync message says "an hour" only on Preprod.
 - **nightgate-anchor** (fresh agent, no access key): `curl` and `jq` are named; the seed in `.env` reaches the server through `node --env-file=.env`, not by exporting it to your shell; a keyless `anchor_document` runs about 12 minutes and ends with a plain HTTP 401 (gotcha 14); the verify line no longer runs on an error saved as `anchor.json`; no public record is named for a positive verify.
+- **Every skill needs a run record now.** `tools/check.mjs` no longer excuses the two Compact kits from having a `built-against.json` (they have one), and the freshness self-test expects none to be missing.
 - **Kapa MCP and Midnight Expert** are named for Midnight facts in dust-wallet and nightgate-anchor (the kits already named them). The old `midnight-mcp` server is retired.
 
 ### Measured

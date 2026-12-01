@@ -191,7 +191,7 @@ try {
   t('git tags of a repo that does not exist: an error, no prompt, within the timeout', await gitTags('halfhand-test-none/does-not-exist-29', 15_000).then(() => false, (e) => /could not list|no answer/.test(e.message)));
   const repo = cli(['--offline']);
   const noRec = [...repo.out.matchAll(/^NO RECORD (\S+)/gm)].map((m) => m[1]).join();
-  t('this repo: every skill outside the two Compact kits has a valid record', !/^STALE|record:/m.test(repo.out) && noRec === 'capped-cage,sealed-count-proof', `${noRec}\n${repo.out}`);
+  t('this repo: every skill has a valid record (the two Compact kits too, since 0.13.0)', !/^STALE|record:/m.test(repo.out) && noRec === '', `${noRec}\n${repo.out}`);
 } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 console.log(`freshness test: ${ok} ok, ${failed} failed`);
 process.exit(failed ? 1 : 0);

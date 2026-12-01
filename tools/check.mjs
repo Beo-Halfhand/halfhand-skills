@@ -270,13 +270,12 @@ for (const f of files) if (FORBIDDEN.test(f)) bad(f, 'file type that must not be
   if (!a || !b || !a.equals(b)) bad(copy, `must be a byte-identical copy of ${src} (cp ${src} ${copy})`);
 }
 
-// 10. built-against records (offline: the shape, and the package.json pins). The two Compact kits get theirs with their
-// port to the current compiler (on their own branch); when that lands, this list goes.
-const NO_RECORD_YET = ['capped-cage', 'sealed-count-proof'];
+// 10. built-against records (offline: the shape, and the package.json pins). Every skill has one (the two Compact kits
+// since 0.13.0).
 {
   const { readRecords, RECORD } = await import(new URL('./freshness.mjs', import.meta.url));
   for (const r of readRecords(ROOT)) {
-    if (r.missing) { if (!NO_RECORD_YET.includes(r.name)) bad(`skills/${r.name}`, `no ${RECORD} (what it was last measured on; see tools/freshness.mjs)`); continue; }
+    if (r.missing) { bad(`skills/${r.name}`, `no ${RECORD} (what it was last measured on; see tools/freshness.mjs)`); continue; }
     for (const p of r.problems) bad(`skills/${r.name}/${RECORD}`, p);
   }
 }
