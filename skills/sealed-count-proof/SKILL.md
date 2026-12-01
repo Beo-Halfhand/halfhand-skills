@@ -2,8 +2,8 @@
 name: sealed-count-proof
 description: Design, build or review a Midnight (Compact) contract where several parties each seal private values on chain and later prove, without showing them, a count (how many match a public question) or whether a sum of sealed amounts reached a goal, with one yes or no public and a named auditor making the proof. Uses the public hall-cage dice proof as the worked example and ships two small example contracts with a test kit for Compact 0.36.1. Covers the seal (domain tag, random nonce, slot, round, contract address), fair randomness nobody can grind, the proof circuit, adding counts with Counters, silence and time windows, what each proof gives away, and testing at three levels (the contract's own refusals, a cheat's client through the circuit checker, a changed circuit against the real one), plus a privacy scan, a plain-JavaScript mirror and a mutant sweep. Use it for sealed hands, dice, ballots, bids, inventories or savings goals where a count or total must be trusted unseen. No chain, no keys.
 metadata:
-  status: in development
-  status-note: "waits on a review of the 29 November port to the current compiler"
+  status: released
+  status-date: "2026-11-30"
 ---
 
 # sealed-count-proof
@@ -155,4 +155,4 @@ It ends with `PASS: ...` and exit 0, or `FAILED: ...` with the reason. A skipped
 
 ## Status
 
-**In development.** What it waits on is in the Status column of the [halfhand-skills README](https://github.com/Beo-Halfhand/halfhand-skills#skills).
+**Released.** A fresh agent did this skill's task from this folder alone on 30 November 2026 (Debian 12, Node 22, in a `node:22-slim` container): the quick start, the kit's tests and both sweeps, a variant of `tally` of its own with a test at each level and its mutations swept, and the dice proof's own tests and sweep; it found nothing wrong or missing. Two runs before it each found something, now fixed; all three are in `built-against.json`. The kit runs on Compact 0.36.1, compact-runtime 0.21.0 and zkir-v3 3.2.1, in the simulator and the circuit checker; the goal example also ran one round on Preview (28 November). Not audited.

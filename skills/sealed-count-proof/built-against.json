@@ -59,10 +59,10 @@
   ],
   "freshAgentRun": {
     "date": "2026-11-30",
-    "result": "not clean",
-    "where": "Debian 12 container (node:22-slim, arm64), Node 22.23.5, npm 10.9.9, a fresh agent given only this folder (the text of a88ed86)",
+    "result": "clean",
+    "where": "Debian 12 container (node:22-slim, arm64), Node 22.23.5, npm 10.9.9, a fresh agent given only this folder (the text of 3bdd8aa)",
     "task": "follow the quick start, run the kit's tests and the tally sweep (goal sweep if time allows), then make a variant of tally with one test at each of the three levels and its mutations, sweep it, and report; optional step 9",
-    "found": "Task done: 77/77, tally sweep 29/29, goal sweep 127 (123 caught, 4 equivalent, 0 inconclusive, 3270 s on a loaded host), its own variant (at least the target) with three new tests and 34 of 34 mutants caught, step 9 72/72 and its 99 mutants. Not clean: tally.test.mjs's first line said to run node --test example/, which fails on Node 22 (npm test works). Note: test:held-out works only inside the skill folder. Both fixed in the next commit."
+    "found": "Clean: quick start (curl, xz-utils, git as root; tool 0.5.3; 0.36.1 without a default), 77/77, test:sweep 28/28, tally sweep 29/29, goal sweep 127 (123 caught, 4 equivalent, 0 inconclusive, 2925 s), its own variant (at least the target) with a test at each level and 34 of 34 mutants caught (the kit flagged its own stale mutations as broken first), step 9 72/72 and 99/99 mutants, switched back to 0.36.1. Notes, for a later release: sweep times differ between kit.md, the README and tests.md; kit.md step 1 says to compile to <kit>/managed/<name> where a copied tally test reads example/managed/<name>; the sweep prints which mutants are caught, not by which test; corepack's download prompt was not tried without COREPACK_ENABLE_DOWNLOAD_PROMPT=0."
   },
   "earlierRuns": [
     {
@@ -71,6 +71,13 @@
       "where": "Debian 12 container (node:22-slim, arm64), Node 22.23.5, npm 10.9.9, a fresh agent given only this folder",
       "task": "follow the quick start, run the kit's tests and the tally sweep (goal sweep if time allows), then make a variant of tally with one test at each of the three levels and its mutations, sweep it, and report; optional step 9",
       "found": "Task done: 77/77, tally sweep 29/29, its own variant (at least a threshold) with three new tests and 35 of 35 mutants caught, step 9 72/72; the goal sweep was cut off at 32 of 127 (none alive or broken). Not clean: the quick start needed curl and xz; step 9 named pnpm 10 without how to get it; no switch-back default after --no-set-default; kit.md said the goal sweep takes 32 min where the README says 40. Fixed in a88ed86."
+    },
+    {
+      "date": "2026-11-30",
+      "result": "not clean",
+      "where": "Debian 12 container (node:22-slim, arm64), Node 22.23.5, npm 10.9.9, a fresh agent given only this folder (the text of a88ed86)",
+      "task": "follow the quick start, run the kit's tests and the tally sweep (goal sweep if time allows), then make a variant of tally with one test at each of the three levels and its mutations, sweep it, and report; optional step 9",
+      "found": "Task done: 77/77, tally sweep 29/29, goal sweep 127 (123 caught, 4 equivalent, 0 inconclusive, 3270 s on a loaded host), its own variant (at least the target) with three new tests and 34 of 34 mutants caught, step 9 72/72 and its 99 mutants. Not clean: tally.test.mjs's first line said to run node --test example/, which fails on Node 22 (npm test works). Note: test:held-out works only inside the skill folder. Both fixed in the next commit."
     }
   ]
 }

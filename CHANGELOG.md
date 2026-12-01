@@ -2,6 +2,43 @@
 
 What changed in each release of the `halfhand` plugin and its skills. Versions follow the plugin version in `.claude-plugin/plugin.json`. Releases are tagged from `v0.7.0` on.
 
+## 0.13.0 (2026-11-30)
+
+The Midnight skills on Compact 0.36.1 and today's tools. **capped-cage** and **sealed-count-proof** are **released**, which makes eleven. dust-wallet and nightgate-anchor stay in development: their fresh-agent runs found doc gaps, now fixed, and their remaining steps need a person at the faucet and an access key. And the mutant sweep no longer turns a run that says nothing into a verdict.
+
+### Released
+
+- **capped-cage**: four fresh-agent runs on 30 November (Debian 12, Node 22, `node:22-slim`), each given only the folder, did the task: the quick start, the examples' tests and sweeps, a review of the `allowance` example with an attack test of its own, and hall-cage's own tests. The first three each found something (below); the fourth was clean. After it, one comment line changed: `pot.test.mjs`'s first line said to run `node --test example/`, which fails on Node 22; it now says `npm test`. That run did not use the line.
+- **sealed-count-proof**: three fresh-agent runs on 30 November in the same setup did the task: the quick start, the kit's tests and both sweeps, a variant of `tally` with a test at each of the three levels and its own mutations swept, and the dice proof's own tests and sweep. The first two each found something (below); the third was clean.
+
+### Fixed
+
+- **The sweep (`mutants.mjs`, both kits): a run that says nothing is never a verdict.** CI run 46548059116 failed because a mutant timed out and its rerun ended with code 1 and no named failing test, which the sweep called "broken". Now a run that times out, is killed, ends with no named test failing, whose only failures are a test's own `{ timeout }` or a cancellation, or in which the kit reports its own failure is inconclusive. It is run again (5 minutes the first time, then 15; up to 3 runs, `MUTANT_ATTEMPTS`), and the first conclusive run is the verdict. A mutant with no conclusive run ends the sweep with exit 3 (inconclusive), not 1, unless something else failed it too. The last lines of each inconclusive run go to the log. Before this, a test that hit its own time limit counted as a catch. `npm run test:sweep`: 28 tests, was 7; 22 of them fail on 0.12.1's sweep.
+- **CI no longer runs on pushes to main.** `main` moves only by `tools/land.sh`, to a commit whose check already passed on its branch. The extra run on `main` re-ran the sweeps, and a red one makes `land.sh` refuse that commit. Pull requests and every other branch still run it. Branch protection on `main` (requiring the `check` job) is still to be set once, by the repository owner.
+- **capped-cage**, from the outside review and the fresh-agent runs:
+  - SCP-10 / the planted verdict: a goal deployment whose first state was planted as "done, met" reads met to `outcome()`, so `match` would pay the beneficiary. The README says so.
+  - Nothing tested that a grant, a revoke or a top-up deposit restarts the rescue wait (mutants of each survived). Tests with both boundaries, and four more mutants (allowance 52).
+  - CC-06 now says any key's first deposit, grant or revoke landed first can push an owner's revoke past its budget; a revoke by a key that never deposited costs only fees (`revoke` doesn't check `payTo`). A KNOWN test shows it, and a rebuilt revoke lands.
+  - CC-11 names `backstop()` after `backstopAt`, with a test. The lost-key test uses the worst case.
+  - The quick start needs `curl` and `xz`; pnpm 10 for hall-cage's tests (`corepack enable` may need root; `corepack use pnpm@10`); what to switch back to after 0.31.1; the maintenance authority (I6's upgrade half), which is decided at deploy time and which the simulator doesn't have. Both hall-cage runners install with `--ignore-scripts`.
+- **sealed-count-proof**: SCP-10 no longer claims a planted "done, met" gives no verdict; the same setup fixes as capped-cage; `tally.test.mjs`'s run line; the goal sweep's time in `kit.md`.
+- **dust-wallet** (fresh agent on Preview, no Preprod token): both faucets now show a Cloudflare human check, so funding needs a person; the docs said the Preview page had none. The first-sync message says "an hour" only on Preprod.
+- **nightgate-anchor** (fresh agent, no access key): `curl` and `jq` are named; the seed in `.env` reaches the server through `node --env-file=.env`, not by exporting it to your shell; a keyless `anchor_document` runs about 12 minutes and ends with a plain HTTP 401 (gotcha 14); the verify line no longer runs on an error saved as `anchor.json`; no public record is named for a positive verify.
+- **Kapa MCP and Midnight Expert** are named for Midnight facts in dust-wallet and nightgate-anchor (the kits already named them). The old `midnight-mcp` server is retired.
+
+### Measured
+
+- Compact 0.36.1, compact-runtime 0.21.0 and wallet SDK 2.0.1 are still what Midnight's compatibility matrix lists for Mainnet, Preview and Preprod; no pin changed. capped-cage: 54 tests, 80 mutants (52 + 28), hall-cage 381/381. sealed-count-proof: 77 tests, 156 mutants (29 + 127, 4 equivalent), the dice proof 72/72. Sweeps on macOS took 3 to 42 minutes each on a busy machine.
+
+### Outside review
+
+One outside review (finecomb) of the two kits as they stand after the 29 November port, the unreviewed `tools/check.mjs` fix from 0.10.0 and the docs-tooling commit: 0 High, 4 Medium, 4 Low, all fixed. Its second pass, over the fixes: 0 High, 1 Medium (the nightgate seed exported to the shell), 3 Low, all fixed. Every test change carries a spec-only reviewer's approval (`Reviewed-by-spec:`).
+
+### Not released, and why
+
+- **dust-wallet**: waits on a run on Preprod (a Blockfrost token) with a person for the faucet.
+- **nightgate-anchor**: waits on a fresh-agent run with an ODATANO access key.
+
 ## 0.12.1 (2026-11-30)
 
 The masker fix. **safe-logs** and **mirrored-workspace** are **released**: the gaps that held them back in 0.12.0 are fixed, each with a test that failed first, and a fresh agent in a `node:22-slim` container ran each one's final text and found nothing wrong or missing.
