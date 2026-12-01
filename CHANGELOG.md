@@ -2,6 +2,30 @@
 
 What changed in each release of the `halfhand` plugin and its skills. Versions follow the plugin version in `.claude-plugin/plugin.json`. Releases are tagged from `v0.7.0` on.
 
+## 0.12.1 (2026-11-30)
+
+The masker fix. **safe-logs** and **mirrored-workspace** are **released**: the gaps that held them back in 0.12.0 are fixed, each with a test that failed first, and a fresh agent in a `node:22-slim` container ran each one's final text and found nothing wrong or missing.
+
+### Fixed
+
+- **A key next to `=`, `.` or `+`, base64 padding, and `+` or `/` inside standard base64.** The catch-all now starts a run right after any of these and reads standard base64 whole. Measured on 100,000 random keys of each kind, printed alone, after `=` and in quotes: 32-byte standard base64 went from 97,000 to 99,700 left in clear to 0; 32-byte base64url after `=` from 100,000 to 0; 16-byte standard from 100,000 to 3; 24-byte standard from 55,000 to 95,000 down to 73. A run that reads like a path is judged part by part, and a long name right before `=value` stays.
+- **A line the shell wrapped at the terminal's edge.** bash and zsh echo a long typed line as `<last column> \r<rest>`, and bash 5.2 echoes a pasted one as `<last column>\r<that character again><rest>`, so a key crossing the edge arrived in two pieces too short to match. The pieces are now joined before the rules run, and what they find is masked in each piece. The pipe holds such a line until it ends, up to 8 KB. Full-screen programs redraw with cursor moves, and their pieces stay apart. Tested in a real 40-column tmux pane: bash 3.2 and zsh on macOS, bash 5.2 on Debian.
+- **The import kept named secrets.** With `SAFE_LOGS_EXTRA` missing or broken, `mask-stdio.mjs` used to drop the values named in `SAFE_LOGS_SECRET_VARS` as well. Now only your own terms are dropped, and one stderr line says so.
+- **A named recovery phrase** (`MNEMONIC="…"`, `seed: …`). The name rule took the first word, which left 11 words, under the 12-word rule, so they stayed in clear. This was also in 0.12.0.
+- **mirrored-workspace's uninstaller** named the default folder instead of the `MW_HOME` the install recorded. Undo's `rm` line also hard-coded the default, which could point at the skill's own folder.
+
+### From the outside review (before release)
+
+Not clean at first: 2 High, 1 Medium, 3 Low. Both Highs were in this change's own code, and both are fixed with tests. One was a regular expression that a crafted path part could make take minutes, now a single linear pass. The other: a token inside a path ending in `name=value` was left in clear, which 0.12.0 had masked. The reviewer's 40,000-case old-versus-new comparison now finds 0 cases that mask less. The Medium was bash 5.2's paste form, above. The Lows: the pipe re-searched held text on every read, which made a 200,000-frame progress bar 47 times slower; that run now takes 0.8 s. The 64 KB cut could split a wrapped line; a wrapped line is now let go at 8 KB. The seed-phrase tests are tighter.
+
+### Still missed (written down in safe-logs' rules.md)
+
+A 24-byte standard base64 key with a `/`, no `+`, and parts that read like words (about 7 in 10,000). A key with no capital letter or no small letter (about 1 in 50,000 16-byte keys). 40 hex digits, the shape of a git hash, kept on purpose. A line wrapped by a full-screen program. A key typed by hand with long pauses between keys.
+
+### Cost
+
+In a full-screen program's raw output, words glued together right after a full stop can be masked too: about 140 more masks in 100 MB of real terminal logs. Screen snapshots aren't affected.
+
 ## 0.12.0 (2026-11-30)
 
 Seven skills are **released**: agent-owner-controls, fit-check, fleet-dashboard, fleet-experiment-kit, honest-agent-guards, page-watch and prepublish-leak-check. Each one's install steps were fixed after the 0.11.0 fresh-agent runs. A fresh agent then did each one's task from its folder alone, in a Debian 12 container with Node 22 and npm 10.9; the doc notes those runs raised, and an outside review's findings, were applied; and a last fresh agent ran each one on this release's text exactly, and met nothing wrong or missing. Its notes are in the skill's `built-against.json`, for a later release. Three stay in development: safe-logs and mirrored-workspace wait on fixes in the masker, and agent-memory-vault's run could not finish (below).
