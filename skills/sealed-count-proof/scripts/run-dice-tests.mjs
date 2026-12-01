@@ -69,7 +69,7 @@ const run = (label, cmd, a) => {
   if (r.status !== 0) fail(`${label} (exit ${r.status})`);
   console.log(`${label}: ${Math.round((Date.now() - t) / 1000)} s`);
 };
-run('install (frozen lockfile)', 'pnpm', ['install', '--frozen-lockfile']);
+run('install (frozen lockfile, no install scripts)', 'pnpm', ['install', '--frozen-lockfile', '--ignore-scripts']);
 run('compile dice-proof (8 circuits)', 'npm', ['run', 'compile:dice']);
 
 // 4. the tests

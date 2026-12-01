@@ -48,7 +48,7 @@ Not modelled: how the chain matches a call to its callee (by communication commi
 
 ## Tests and sweep
 
-17 tests in [`match.test.mjs`](../scripts/harness/example/match.test.mjs), each running a real goal round to the result it needs, with every payment checked by recipient and amount; 28 mutants in [`match-mutations.json`](../scripts/harness/example/match-mutations.json), each caught (`npm run sweep:match`).
+18 tests in [`match.test.mjs`](../scripts/harness/example/match.test.mjs), each running a real goal round to the result it needs, with every payment checked by recipient and amount; 28 mutants in [`match-mutations.json`](../scripts/harness/example/match-mutations.json), each caught (`npm run sweep:match`).
 
 ## Changing it
 

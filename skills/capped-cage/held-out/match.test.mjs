@@ -63,8 +63,8 @@ test('CC-10@5bcb7a another deployment saying met does not release this match: bo
   assert.equal(m.holdings(), 300n);
 });
 
-// covers: CC-10@5bcb7a, CC-11@26390c
-test('CC-10@5bcb7a CC-11@26390c not met and unproven: release is refused at every stage, and the refund pays the whole pot to the sponsor', async () => {
+// covers: CC-10@5bcb7a, CC-11@09594a
+test('CC-10@5bcb7a CC-11@09594a not met and unproven: release is refused at every stage, and the refund pays the whole pot to the sponsor', async () => {
   for (const verdict of ['notMet', 'unproven']) {
     const x = await matchOnGoal();
     await x.m.call({}, 'fund', 400n);
@@ -77,8 +77,8 @@ test('CC-10@5bcb7a CC-11@26390c not met and unproven: release is refused at ever
   }
 });
 
-// covers: CC-11@26390c
-test('CC-11@26390c a met verdict always wins over a refund: refused before lapseAt, after it, and after backstopAt', async () => {
+// covers: CC-11@09594a
+test('CC-11@09594a a met verdict always wins over a refund: refused before lapseAt, after it, and after backstopAt', async () => {
   const x = await matchOnGoal();
   await x.m.call({}, 'fund', 500n);
   await x.run('met');
@@ -90,8 +90,8 @@ test('CC-11@26390c a met verdict always wins over a refund: refused before lapse
   assert.equal(x.m.holdings(), 500n);
 });
 
-// covers: CC-11@26390c
-test('CC-11@26390c a round that started before lapseAt is not cut short: no refund past lapseAt until it ends, and its unproven end refunds', async () => {
+// covers: CC-11@09594a
+test('CC-11@09594a a round that started before lapseAt is not cut short: no refund past lapseAt until it ends, and its unproven end refunds', async () => {
   const x = await matchOnGoal();
   await x.m.call({}, 'fund', 500n);
   x.goal.at(x.lapseAt - DAY / 2n);
@@ -111,8 +111,8 @@ test('CC-11@26390c a round that started before lapseAt is not cut short: no refu
   assert.deepEqual(paid(await x.m.call({}, 'refund')), [[hex(x.sponsor.bytes), 500n]]);
 });
 
-// covers: CC-11@26390c
-test('CC-11@26390c a round that never started: no refund one second before lapseAt, a refund to the sponsor once lapseAt has passed', async () => {
+// covers: CC-11@09594a
+test('CC-11@09594a a round that never started: no refund one second before lapseAt, a refund to the sponsor once lapseAt has passed', async () => {
   const x = await matchOnGoal();
   await x.m.call({}, 'fund', 250n);
   x.m.at(x.lapseAt - 1n);
@@ -123,8 +123,8 @@ test('CC-11@26390c a round that never started: no refund one second before lapse
   assert.equal(x.m.holdings(), 0n);
 });
 
-// covers: CC-11@26390c
-test('CC-11@26390c a round started after lapseAt, before any refund, has started when the refund lands: refund refused until it ends; then not met refunds and met releases', async () => {
+// covers: CC-11@09594a
+test('CC-11@09594a a round started after lapseAt, before any refund, has started when the refund lands: refund refused until it ends; then not met refunds and met releases', async () => {
   for (const verdict of ['notMet', 'met']) {
     const x = await matchOnGoal();
     await x.m.call({}, 'fund', 300n);
@@ -143,8 +143,8 @@ test('CC-11@26390c a round started after lapseAt, before any refund, has started
   }
 });
 
-// covers: CC-03@0889d4, CC-11@26390c
-test('CC-03@0889d4 CC-11@26390c race: a refund built after lapseAt on an unstarted round, with the organiser\'s start landing first, lands in neither contract; the round then decides', async () => {
+// covers: CC-03@0889d4, CC-11@09594a
+test('CC-03@0889d4 CC-11@09594a race: a refund built after lapseAt on an unstarted round, with the organiser\'s start landing first, lands in neither contract; the round then decides', async () => {
   const x = await matchOnGoal();
   await x.m.call({}, 'fund', 800n);
   x.m.at(x.lapseAt + 1n);

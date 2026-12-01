@@ -67,7 +67,7 @@ const run = (label, cmd, a) => {
   if (r.status !== 0) fail(`${label} (exit ${r.status})`);
   console.log(`${label}: ${Math.round((Date.now() - t) / 1000)} s`);
 };
-run('install (frozen lockfile)', 'pnpm', ['install', '--frozen-lockfile']);
+run('install (frozen lockfile, no install scripts)', 'pnpm', ['install', '--frozen-lockfile', '--ignore-scripts']);
 run('compile (cage v4b, dice-proof, cage #3)', 'npm', ['run', 'compile:all']);
 
 step(only ? 'attack and permit tests' : 'every test');

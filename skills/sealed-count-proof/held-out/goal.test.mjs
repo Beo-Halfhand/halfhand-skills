@@ -273,8 +273,8 @@ test('SCP-09@81c5fe goal: no nonce in the public part of a seal or either proof,
 
 // ---------- SCP-10 ----------
 
-// covers: SCP-10@5380c6
-test('SCP-10@5380c6 goal: each deployment bound is refused at the constructor, and both edges of each are accepted', async () => {
+// covers: SCP-10@d9a815
+test('SCP-10@d9a815 goal: each deployment bound is refused at the constructor, and both edges of each are accepted', async () => {
   const id = () => P.keyId(bytes32());
   const zero = P.keyId(new Uint8Array(32));
   const ms = [id(), id(), id(), id()];
@@ -294,8 +294,8 @@ test('SCP-10@5380c6 goal: each deployment bound is refused at the constructor, a
   }
 });
 
-// covers: SCP-10@5380c6
-test('SCP-10@5380c6 goal: a deployment made around the constructor (goal under the cap) cannot start, seal, prove or give a verdict', { timeout: 180_000 }, async () => {
+// covers: SCP-10@d9a815
+test('SCP-10@d9a815 goal: a deployment made around the constructor (goal under the cap) cannot start, seal, prove or give a verdict', { timeout: 180_000 }, async () => {
   // waiting: start is refused, at the circuit
   const a = await planted('', { from: SETUP, to: '', goal: 500n });
   assert.equal(a.w.state().goal, 500n);
@@ -321,8 +321,8 @@ test('SCP-10@5380c6 goal: a deployment made around the constructor (goal under t
   assert.notEqual(b.w.state().result, Result.notMet);
 });
 
-// covers: SCP-10@5380c6  (the README's words "gives no result", read literally)
-test('SCP-10@5380c6 goal: a deployment out of bounds that says "sealing" writes no result to the ledger, even after the proving window', { timeout: 120_000 }, async () => {
+// covers: SCP-10@d9a815  (the README's words "gives no result", read literally)
+test('SCP-10@d9a815 goal: a deployment out of bounds that says "sealing" writes no result to the ledger, even after the proving window', { timeout: 120_000 }, async () => {
   const b = await planted('', { from: SETUP, to: `  phase = Phase.sealing; sealBy = ${SEAL_BY}; proveBy = ${PROVE_BY};`, goal: 500n });
   b.w.at(PROVE_BY);
   const tx = await b.w.buildWith(real(), NOBODY, 'finish').catch(() => null);
@@ -330,8 +330,8 @@ test('SCP-10@5380c6 goal: a deployment out of bounds that says "sealing" writes 
   assert.equal(b.w.state().result, Result.none, 'finish wrote a result into an out-of-bounds deployment');
 });
 
-// covers: SCP-10@5380c6, SCP-11@173e8b
-test('SCP-10@5380c6 SCP-11@173e8b goal: first states no round could produce give no verdict and cannot start: a result while waiting, "done" with no result, a result under way, seals already in', { timeout: 240_000 }, async () => {
+// covers: SCP-10@d9a815, SCP-11@173e8b
+test('SCP-10@d9a815 SCP-11@173e8b goal: first states no round could produce give no verdict and cannot start: a result while waiting, "done" with no result, a result under way, seals already in', { timeout: 240_000 }, async () => {
   const cases = [
     ['a result while waiting', '  result = Result.met;'],
     ['"done" with no result', '  phase = Phase.done;'],

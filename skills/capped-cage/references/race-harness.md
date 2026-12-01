@@ -82,9 +82,9 @@ The worlds share one block clock. A built transaction's `trace` holds every call
 cp -R <this skill>/scripts/harness my-cage-tests && cd my-cage-tests
 npm ci --ignore-scripts          # compact-runtime 0.21.0, from the lockfile, for Compact 0.36.1 output
 npm run compile:example          # compact compile +0.36.1: pot, allowance, match and sim/twice with --skip-zk; goal and sim/bank with keys (about 6 s)
-npm test                         # 47 tests (pot 6, allowance 24, match 17), about 3 s
+npm test                         # 52 tests (pot 6, allowance 28, match 18), about 4 s
 npm run test:sim                 # 3 tests of the simulator itself: two calls to one callee in one transaction
-npm run sweep:example            # the mutant sweeps for allowance (48) and match (28): about 4 min (139 s and 117 s, measured 29 November on a busy machine)
+npm run sweep:example            # the mutant sweeps for allowance (50) and match (28): about 5 min
 ```
 
 Needs Node 22+ and the Compact compiler 0.36.1 installed (`compact update 0.36.1 --no-set-default` leaves your default compiler alone; the scripts ask for `+0.36.1` by name).

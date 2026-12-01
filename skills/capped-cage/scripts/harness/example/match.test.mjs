@@ -71,7 +71,7 @@ test('met: anyone releases, the whole pot goes to the beneficiary, and the match
   for (const c of ['release', 'refund', 'fund']) assert.ok(await refused(() => r.m.build(NOBODY, c, ...(c === 'fund' ? [1n] : [])), /closed/), `${c} after the payout`);
 });
 
-// covers: CC-10@5bcb7a, CC-11@26390c
+// covers: CC-10@5bcb7a, CC-11@09594a
 test('not met, or unproven: anyone refunds to the sponsor; release is refused', async () => {
   for (const [name, end] of [['not met', notMet], ['unproven', unproven]]) {
     const r = await setup(name === 'not met' ? { amounts: [300, 300, 300, 300] } : {});
@@ -84,7 +84,7 @@ test('not met, or unproven: anyone refunds to the sponsor; release is refused', 
   }
 });
 
-// covers: CC-11@26390c
+// covers: CC-11@09594a
 test('met: refund is refused, before lapseAt and after it', async () => {
   const r = await setup();
   await met(r);
@@ -94,7 +94,25 @@ test('met: refund is refused, before lapseAt and after it', async () => {
   await r.m.call(NOBODY, 'release');
 });
 
-// covers: CC-11@26390c
+// covers: CC-11@09594a
+test('met but never released: once backstopAt has passed, backstop() pays the sponsor whatever the verdict; a release first leaves it nothing', async () => {
+  const r = await setup();
+  await met(r);                                                 // the beneficiary's side never calls release
+  r.m.at(r.backstopAt - 1n);
+  assert.ok(await refused(() => r.m.build(NOBODY, 'backstop'), /backstopAt has not passed/));
+  assert.ok(await refused(() => r.m.build(NOBODY, 'refund'), /no verdict against the goal/), 'refund still loses to met');
+  r.m.at(r.backstopAt);
+  paidExactly(await r.m.call(NOBODY, 'backstop'), r.sponsor, 5000n, 'the whole pot back to the sponsor, although the goal said met');
+  assert.equal(r.m.state().state, State.refunded);
+  assert.ok(await refused(() => r.m.build(NOBODY, 'release'), /closed/), 'and the met verdict can no longer be paid');
+  const r2 = await setup();
+  await met(r2);
+  await r2.m.call(NOBODY, 'release');
+  r2.m.at(r2.backstopAt);
+  assert.ok(await refused(() => r2.m.build(NOBODY, 'backstop'), /closed/), 'released first: backstop has nothing to pay');
+});
+
+// covers: CC-11@09594a
 test('a round that has started is never cut short by lapseAt: it ends with a result, and the match follows it', async () => {
   const r = await setup({ lapseIn: 60n });                       // lapseAt a minute out
   await r.sealAll();                                             // started, sealed, nothing proven yet
@@ -105,8 +123,8 @@ test('a round that has started is never cut short by lapseAt: it ends with a res
   paidExactly(await r.m.call(NOBODY, 'release'), r.beneficiary, 5000n, 'and the proof, when it comes, pays out');
 });
 
-// covers: CC-11@26390c
-// covers: CC-11@26390c, CC-12@88a35b
+// covers: CC-11@09594a
+// covers: CC-11@09594a, CC-12@88a35b
 test('a round started just before lapseAt, with a goal deployment\'s longest windows, is decided before backstopAt can cut it short', async () => {
   const r = await setup({ sealing: WEEK, proving: WEEK });
   r.m.at(r.lapseAt - 10n);
@@ -128,7 +146,7 @@ test('a round that started and never proved ends unproven, which anyone can post
   paidExactly(await r.m.call(NOBODY, 'refund'), r.sponsor, 5000n);
 });
 
-// covers: CC-11@26390c
+// covers: CC-11@09594a
 test('a goal round that never starts: refund after lapseAt, so the sponsor\'s money is not held by an organiser who never shows', async () => {
   const r = await setup();
   assert.ok(await refused(() => r.m.build(NOBODY, 'refund'), /lapseAt has not passed/), 'not before lapseAt');
@@ -150,7 +168,7 @@ test('a verdict about another goal is no verdict: a larger or a smaller goal, me
   }
 });
 
-// covers: CC-11@26390c, CC-03@0889d4, CC-01@1121dc
+// covers: CC-11@09594a, CC-03@0889d4, CC-01@1121dc
 test('race: a refund built at lapseAt on an unstarted round does not land after the organiser\'s start; the round then decides', async () => {
   const r = await setup();
   r.m.at(r.lapseAt);

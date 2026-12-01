@@ -166,6 +166,6 @@ test('CC-14@7afd5c the stack: compiler 0.36.1 output, compact-runtime 0.21.0, No
   const run = spawnSync('npm', ['test'], { cwd: HARNESS_DIR, encoding: 'utf8', timeout: 300000, env: Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('NODE_TEST'))) });
   const out = run.stdout + run.stderr;
   assert.equal(run.status, 0, out.slice(-2000));
-  assert.match(out, /(#|ℹ) pass 47\b/, 'the 47 tests the README names');
+  assert.match(out, /(#|ℹ) pass 52\b/, 'the 52 tests the README names');
   assert.match(out, /(#|ℹ) fail 0\b/);
 });

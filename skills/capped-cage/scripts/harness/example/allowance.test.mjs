@@ -214,7 +214,7 @@ test('KNOWN: lowering a cap by granting again races the operator; revoke first, 
 
 // ---------- revoke, and the races ----------
 
-// covers: CC-06@136962
+// covers: CC-06@97a015
 test('revoke takes a checked time too: not ahead of the block, not staler than clockSlack', async () => {
   const { w } = await world();
   const o = await owner(w, { cap: 100n });
@@ -222,7 +222,7 @@ test('revoke takes a checked time too: not ahead of the block, not staler than c
   assert.ok(await refused(() => w.build(o, 'revoke', w.now - SLACK), /stale/));
 });
 
-// covers: CC-06@136962, CC-01@1121dc
+// covers: CC-06@97a015, CC-01@1121dc
 test('I5: a spend the operator lands first cannot make a revoke built before it stale, nor push it past its budget', async () => {
   const { w, op } = await world();
   const o = await owner(w, { cap: 100n });
@@ -233,7 +233,34 @@ test('I5: a spend the operator lands first cannot make a revoke built before it 
   assert.equal(w.state().permitUntil.lookup(idOf(w, o)), 0n);
 });
 
-// covers: CC-01@1121dc, CC-06@136962
+// covers: CC-06@97a015
+test('KNOWN: a stranger\'s first deposit landing before a revoke can push it past its budget (a map it reads grew); it is not stale, and rebuilt it lands', async () => {
+  const { w, op } = await world();
+  const o = await owner(w, { cap: 100n });
+  const rv = await w.build(o, 'revoke', w.now);
+  const s = person();
+  await w.call(s, 'deposit', s.addr, 5n, w.now);                // no grant: a first deposit alone, landed first
+  assert.equal(w.land(rv), false, 'past the budget it declared');
+  const again = await w.build(o, 'revoke', w.now);              // rebuilt on the state now, at its own budget
+  assert.equal(w.land(again), true, 'the rebuilt revoke lands');
+  assert.equal(w.state().permitUntil.lookup(idOf(w, o)), 0n);
+  assert.ok(await refused(() => w.build(op, 'spend', idOf(w, o), 1n, person().addr, w.now), /permit has ended/));
+  assert.equal(bal(w, s), 5n, 'the stranger\'s balance is untouched');
+  assert.equal(w.state().payTo.lookup(idOf(w, s)).bytes.toString(), s.addr.bytes.toString(), 'and so is its payout address');
+});
+
+// covers: CC-06@97a015
+test('KNOWN: the refusal after a stranger\'s first deposit is the budget, not a stale read: the same revoke with room to spare lands', async () => {
+  const { w } = await world();
+  const o = await owner(w, { cap: 100n });
+  const rv = await w.build(o, 'revoke', w.now);
+  const s = person();
+  await w.call(s, 'deposit', s.addr, 5n, w.now);
+  assert.equal(w.land(rv, { wide: true }), true, 'a stale read is refused however much budget it has (see the withdraw case below); this one lands');
+  assert.equal(w.state().permitUntil.lookup(idOf(w, o)), 0n);
+});
+
+// covers: CC-01@1121dc, CC-06@97a015
 test('KNOWN: a spend landed first makes a withdraw built before it stale; the cap bounds it, and a revoke ends it', async () => {
   const { w, op } = await world();
   const o = await owner(w, { cap: 100n });
@@ -295,6 +322,38 @@ test('rescue, delay 3 days: the owner using the balance restarts the wait, and a
 });
 
 // covers: CC-07@296d97
+test('rescue, delay 3 days: a grant restarts the wait, counted from the grant to the second', async () => {
+  const { w } = await world();
+  const o = await owner(w);
+  w.wait(3n * DAY);                                             // SLACK (a minute) short of rescuable
+  const tGrant = w.now;
+  await w.call(o, 'grant', 100n, tGrant + HOUR, tGrant);       // the owner grants a one-hour permit
+  w.at(tGrant + HOUR + 1n);                                     // the permit has ended; the deposit was three days ago
+  assert.ok(await refused(() => w.build(NOBODY, 'rescue', idOf(w, o), w.now), /used too recently/), 'the grant restarted the wait');
+  w.at(tGrant + 3n * DAY + SLACK - 1n);
+  assert.ok(await refused(() => w.build(NOBODY, 'rescue', idOf(w, o), w.now), /used too recently/), 'a second short, counted from the grant');
+  w.at(tGrant + 3n * DAY + SLACK);
+  await w.call(NOBODY, 'rescue', idOf(w, o), w.now);           // and not a second later than that
+  assert.equal(bal(w, o), 0n);
+});
+
+// covers: CC-07@296d97
+test('rescue, delay 3 days: a revoke restarts the wait, counted from the revoke to the second', async () => {
+  const { w } = await world();
+  const o = await owner(w);
+  w.wait(3n * DAY);                                             // SLACK short of rescuable from the deposit
+  const tRevoke = w.now;
+  await w.call(o, 'revoke', tRevoke);                           // no permit was ever granted; the revoke still touches the balance
+  w.at(tRevoke + SLACK);                                        // rescuable from the deposit, not from the revoke
+  assert.ok(await refused(() => w.build(NOBODY, 'rescue', idOf(w, o), w.now), /used too recently/), 'the revoke restarted the wait');
+  w.at(tRevoke + 3n * DAY + SLACK - 1n);
+  assert.ok(await refused(() => w.build(NOBODY, 'rescue', idOf(w, o), w.now), /used too recently/), 'a second short, counted from the revoke');
+  w.at(tRevoke + 3n * DAY + SLACK);
+  await w.call(NOBODY, 'rescue', idOf(w, o), w.now);           // and not a second later than that
+  assert.equal(bal(w, o), 0n);
+});
+
+// covers: CC-07@296d97
 test('rescue: lagging declared times can\'t shorten the wait; in block time it is at least rescueDelay', async () => {
   const { w } = await world();
   const o = person();
@@ -308,15 +367,22 @@ test('rescue: lagging declared times can\'t shorten the wait; in block time it i
 });
 
 // covers: CC-08@f8db12
-test('a lost key: the money gets home at most maxGrant + rescueDelay after the owner last acted, whatever the operator does', async () => {
+test('a lost key: the money gets home at most maxGrant + rescueDelay + clockSlack after the owner last acted, whatever the operator does', async () => {
   const { w, op } = await world();
   const o = await owner(w, { cap: 100n });                      // then the key is lost
   const tLast = w.now;
-  for (let d = 0n; d < 7n; d++) { w.at(tLast + d * DAY); await spend(w, op, o, 100n); }  // the operator spends all it may
+  assert.equal(w.state().maxGrant, WEEK);
+  assert.equal(w.state().permitUntil.lookup(idOf(w, o)), tLast + w.state().maxGrant, 'the longest permit this deployment allows');
+  for (let d = 0n; d < 6n; d++) { w.at(tLast + d * DAY); await spend(w, op, o, 100n); }  // the operator spends all it may
+  w.at(tLast + WEEK - 1n);                                      // and its last spend is the latest it can be: a second before the permit ends
+  await spend(w, op, o, 100n);
+  const tSpend = w.now;
   w.at(tLast + WEEK);
   assert.ok(await refused(() => w.build(op, 'spend', idOf(w, o), 1n, person().addr, w.now), /permit has ended/));
-  assert.ok(await refused(() => w.build(NOBODY, 'rescue', idOf(w, o), w.now), /used too recently/), 'the last spend was a day ago');
-  w.at(tLast + 6n * DAY + 3n * DAY + SLACK);
+  assert.ok(await refused(() => w.build(NOBODY, 'rescue', idOf(w, o), w.now), /used too recently/), 'the last spend was a second ago');
+  w.at(tSpend + 3n * DAY + SLACK - 1n);
+  assert.ok(await refused(() => w.build(NOBODY, 'rescue', idOf(w, o), w.now), /used too recently/), 'a second short of the last touch + rescueDelay + clockSlack');
+  w.at(tSpend + 3n * DAY + SLACK);
   const r = await w.call(NOBODY, 'rescue', idOf(w, o), w.now);
   assert.equal(bal(w, o), 0n);
   paidExactly(r, o.addr, 300n, 'what the operator did not spend: 1000 − 7 × 100, to the bound address');

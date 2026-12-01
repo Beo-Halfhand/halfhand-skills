@@ -23,7 +23,7 @@ Each line has an id and a short hash of its text. Tests name the ids they cover 
 - **SCP-07** `86c5a7` goal: met is proven only if some sealed amounts, each within the cap, reach the goal; not met only if all sealed amounts fall short; the auditor can make neither false.
 - **SCP-08** `038539` goal: silence, or too few sealers, ends the round unproven, never met or not met, and only after the proving window.
 - **SCP-09** `81c5fe` goal: one bit goes public: rounds with different amounts look the same to the chain apart from the seals, and which slots a met proof used stays private.
-- **SCP-10** `5380c6` goal: a deployment out of bounds, or a first state no round could produce, gives no result and no verdict.
+- **SCP-10** `d9a815` goal: a deployment out of bounds, or a first state that says done with no result or holds a result before done, gives no result and no verdict, and a first state that already holds seals or a count cannot start; a first state planted as done and met still reads as met, so a contract that pays on the verdict must check the deployment itself.
 - **SCP-11** `173e8b` goal: outcome() gives anyone, contracts included, the result, the goal and whether the round has started, and changes nothing.
 - **SCP-12** `ae5309` The quick start below runs on Compact 0.36.1 with compact-runtime 0.21.0 and zkir-v3 3.2.1 and Node 22 or newer, and npm test passes.
 
@@ -68,7 +68,7 @@ To use it: copy `scripts/kit/` into your project, change the contract, and keep 
 
 ## Runs on the current stack
 
-Measured on 29 November 2026: Compact compiler 0.36.1 (language 0.28), compact-runtime 0.21.0, `@midnightntwrk/zkir-v3` 3.2.1, Compact tool 0.5.3, on Node 26.12.1 (macOS arm64) and Node 22 (Linux, in a container: 22.23.5, arm64 and x86_64, a clean install from the quick start below). These are the versions Midnight's compatibility matrix lists for Mainnet, Preview and Preprod. 77 tests pass and both sweeps catch every mutant (156 in all, four marked equivalent with the reason). CI runs the tests and both sweeps. hall-cage's dice tests at the pinned commit are an older build (compiler 0.31.1) and run with that compiler.
+Measured on 29 November 2026: Compact compiler 0.36.1 (language 0.28), compact-runtime 0.21.0, `@midnightntwrk/zkir-v3` 3.2.1, Compact tool 0.5.3 (the matrix lists 0.5.1), on Node 26.12.1 (macOS arm64) and Node 22 (Linux, in a container: 22.23.5, arm64 and x86_64, a clean install from the quick start below). The compiler and runtime are the versions Midnight's compatibility matrix lists for Mainnet, Preview and Preprod (it doesn't list zkir-v3). 77 tests pass and both sweeps catch every mutant (156 in all, four marked equivalent with the reason). CI runs the tests and both sweeps. hall-cage's dice tests at the pinned commit are an older build (compiler 0.31.1) and run with that compiler.
 
 ## Files
 

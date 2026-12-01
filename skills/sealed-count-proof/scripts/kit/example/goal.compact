@@ -234,8 +234,9 @@ export circuit finish(): [] {
 
 // For another contract to read: capped-cage's match example pays out on it. A circuit another contract calls may not call a
 // witness, and this one reads only public ledger fields, so it tells the caller nothing the chain doesn't already show. It
-// still checks the deployment's bounds and that the phase and the result agree, so a starting state planted with a result
-// and no round behind it, or with bounds no deployment could have, gives no verdict at all.
+// still checks the deployment's bounds and that the phase and the result agree, so a starting state with bounds no
+// deployment could have, "done" with no result, or a result before "done" gives no verdict. A starting state planted as
+// "done, met" passes: no circuit can tell it from a real one, so a contract that pays on it must check the deployment.
 // `started` is true for a round that is done, or under way with deadlines a real start could have set (the same checks
 // roundChecked makes). Such a round always ends with a result anyone can post, unproven at worst. A planted round whose
 // deadlines could hold it open for ever reads as not started, so a contract that waits on "not started" isn't held by it.

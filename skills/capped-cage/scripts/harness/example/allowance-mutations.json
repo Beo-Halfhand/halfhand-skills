@@ -46,5 +46,7 @@
   {"name": "rescue waits rescueDelay in declared time only", "from": "n >= touched.lookup(id) + rescueDelay + clockSlack,", "to": "n >= touched.lookup(id) + rescueDelay,"},
   {"name": "rescue a second early", "from": "assert(n >= touched.lookup(id) + rescueDelay + clockSlack,", "to": "assert(n + 1 >= touched.lookup(id) + rescueDelay + clockSlack,"},
   {"name": "rescue without the delay", "from": "assert(n >= touched.lookup(id) + rescueDelay + clockSlack,", "to": "assert(n >= touched.lookup(id) + clockSlack,"},
-  {"name": "review A3 round 2: grant leaves the window at 0", "from": "  windowFrom.insert(id, n);\n  touched.insert(id, n);", "to": "  windowFrom.insert(id, 0);\n  touched.insert(id, n);"}
+  {"name": "review A3 round 2: grant leaves the window at 0", "from": "  windowFrom.insert(id, n);\n  touched.insert(id, n);", "to": "  windowFrom.insert(id, 0);\n  touched.insert(id, n);"},
+  {"name": "a grant does not restart the rescue wait", "from": "  windowFrom.insert(id, n);\n  touched.insert(id, n);\n}", "to": "  windowFrom.insert(id, n);\n}"},
+  {"name": "a revoke does not restart the rescue wait", "from": "  permitUntil.insert(id, 0);\n  touched.insert(id, n);\n}", "to": "  permitUntil.insert(id, 0);\n}"}
 ]

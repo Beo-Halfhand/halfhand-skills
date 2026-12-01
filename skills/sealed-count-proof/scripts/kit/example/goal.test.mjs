@@ -305,7 +305,7 @@ test('a seal and an opening are tied to their slot and to their deployment', asy
   assert.notEqual(hex(P.commitOf(ms[0].opening, 1n, w.self)), hex(sealOf(w, ms[0])), 'and at another slot');
 });
 
-// covers: SCP-10@5380c6
+// covers: SCP-10@d9a815
 test('the deployment: windows, cap, goal and roles outside the bounds are refused', async () => {
   const deploy = ({ goal = GOAL, cap = CAP, sealing = SEALING, proving = PROVING, slack = SLACK, org = P.keyId(bytes32()), aud = P.keyId(bytes32()) } = {}) =>
     makeWorld({ build: mod, witnesses, args: [org, aud, [1, 2, 3, 4].map(() => P.keyId(bytes32())), goal, cap, sealing, proving, slack] });
@@ -334,7 +334,7 @@ test('the deployment: windows, cap, goal and roles outside the bounds are refuse
 
 // The chain does not run the constructor: a deployment carries its starting state, with no proof of how it was made. So a
 // deployer who edits their client deploys what they like. `start` checks the deployment again, in a proof, before anyone seals.
-// covers: SCP-10@5380c6
+// covers: SCP-10@d9a815
 test('a deployment made around the constructor\'s checks cannot start: the real start refuses it, and so does the circuit', async () => {
   const real = () => new mod.Contract(witnesses);
   const org = { sk: bytes32() };
@@ -362,7 +362,7 @@ test('a deployment made around the constructor\'s checks cannot start: the real 
   await ck.passes('start', await fine.buildWith(real(), org, 'start', fine.now));
 });
 
-// covers: SCP-10@5380c6
+// covers: SCP-10@d9a815
 test('a deployment that starts with seals, a count or a result already in it cannot start', { timeout: 120_000 }, async () => {
   // A changed constructor stands for a starting state written by hand. It is compiled from the real source, so this runs in the sweep too.
   const org = { sk: bytes32() };
@@ -381,7 +381,7 @@ test('a deployment that starts with seals, a count or a result already in it can
   }
 });
 
-// covers: SCP-10@5380c6
+// covers: SCP-10@d9a815
 test('a starting state that says the round is already under way skips start, so sealing and proving check the deployment themselves', { timeout: 120_000 }, async () => {
   const real = () => new mod.Contract(witnesses);
   const T0 = 1_900_000_000n, SEAL_BY = T0 + SLACK + SEALING, PROVE_BY = SEAL_BY + PROVING;
@@ -468,7 +468,7 @@ test('a starting state that says the round is already under way skips start, so 
   assert.equal((await waiting.w.buildWith(real(), NOBODY, 'outcome')).result.started, false, 'a round still waiting reads as not started, whatever its deadlines say (review 6)');
 });
 
-// covers: SCP-11@173e8b
+// covers: SCP-11@173e8b, SCP-10@d9a815
 test('what no circuit can stop: a starting state that already says "done, met". Only the missing proof transaction shows it', { timeout: 120_000 }, async () => {
   const first = '  holders.insert(0, disclose(members[0]));';
   const planted = (await compileChanged(SOURCE, first, '  phase = Phase.done; result = Result.met;\n' + first)).module;
@@ -506,7 +506,7 @@ test('outcome: "none" until the round is done, then the result, always with the 
   assert.equal(a.w.state().result, Result.met, 'reading changes nothing');
 });
 
-// covers: SCP-10@5380c6, SCP-11@173e8b
+// covers: SCP-10@d9a815, SCP-11@173e8b
 test('outcome gives no verdict from a starting state that could not be real: a result with no round, "done" with no result, bounds out of range', { timeout: 120_000 }, async () => {
   const real = new mod.Contract(witnesses);
   const first = '  holders.insert(0, disclose(members[0]));';
