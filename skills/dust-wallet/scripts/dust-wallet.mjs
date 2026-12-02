@@ -9,7 +9,8 @@
 //   node dust-wallet.mjs self-test               offline checks: refusals, masking, lock, seed file mode
 //
 // Env (no default endpoints, no public fallback; put them in a .env and run `node --env-file=.env dust-wallet.mjs …`):
-//   MIDNIGHT_NETWORK      preprod (default) or preview. mainnet is refused.
+//   MIDNIGHT_NETWORK      preview or preprod, required for every command (no default). mainnet is refused.
+//                         init and address check any endpoints that are set against it, as balance and dust do.
 //   MIDNIGHT_NODE_WS      node websocket, wss://…
 //   MIDNIGHT_INDEXER      indexer GraphQL over https://…
 //   MIDNIGHT_INDEXER_WS   indexer GraphQL over wss://…
@@ -24,6 +25,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { inspect } from 'node:util';
 import { fileURLToPath } from 'node:url';
+import { spawnSync } from 'node:child_process';
 
 // ---------- 1. mask everything this process writes (installed before any SDK module loads) ----------
 const MASKS = [
@@ -50,23 +52,44 @@ const fmtNight = (star) => (Number(star) / 1e6).toFixed(6).replace(/\.?0+$/, '')
 const FEE_OVERHEAD = 300_000_000_000_000n; // 0.3 DUST of headroom on every fee estimate, as the hall-cage scripts use
 
 // ---------- 2. config and refusals ----------
-const NETWORKS = ['preprod', 'preview'];
-export function config(env = process.env) {
-  const network = (env.MIDNIGHT_NETWORK || 'preprod').toLowerCase();
-  if (network === 'mainnet' || !NETWORKS.includes(network)) throw new Error(`refusing: MIDNIGHT_NETWORK must be preprod or preview (got ${network}). This tool never touches mainnet.`);
-  const c = { network, node: env.MIDNIGHT_NODE_WS, indexer: env.MIDNIGHT_INDEXER, indexerWS: env.MIDNIGHT_INDEXER_WS, proofServer: env.MIDNIGHT_PROOF_SERVER || null };
-  const missing = ['MIDNIGHT_NODE_WS', 'MIDNIGHT_INDEXER', 'MIDNIGHT_INDEXER_WS'].filter((k) => !env[k]);
-  if (missing.length) throw new Error(`not set: ${missing.join(', ')} (no public fallback; see references/endpoints.md)`);
+const NETWORKS = ['preview', 'preprod'];
+const ENDPOINT_VARS = { node: 'MIDNIGHT_NODE_WS', indexer: 'MIDNIGHT_INDEXER', indexerWS: 'MIDNIGHT_INDEXER_WS', proofServer: 'MIDNIGHT_PROOF_SERVER' };
+// MIDNIGHT_NETWORK is required: no default. The funding address differs per network, so a guess writes the wrong one.
+function networkOf(env) {
+  const network = String(env.MIDNIGHT_NETWORK ?? '').trim().toLowerCase();
+  if (!network) {
+    const named = new Set();
+    for (const v of Object.values(ENDPOINT_VARS)) { try { const m = new URL(env[v]).hostname.toLowerCase().match(/preprod|preview/); if (m) named.add(m[0]); } catch { /* unset or not a URL */ } }
+    const hint = named.size === 1 ? ` Your endpoint hosts name ${[...named][0]}, so you probably want MIDNIGHT_NETWORK=${[...named][0]}.` : '';
+    throw new Error(`MIDNIGHT_NETWORK is not set: set it to preview or preprod in your .env. There is no default, because the funding address differs per network.${hint}`);
+  }
+  if (!NETWORKS.includes(network)) throw new Error(`refusing: MIDNIGHT_NETWORK must be preview or preprod (got ${network}). This tool never touches mainnet.`);
+  return network;
+}
+// The same checks for every command: scheme, no mainnet, and a host that names a network must name this one.
+function checkEndpoints(c) {
   const scheme = { node: /^wss?:$/, indexer: /^https?:$/, indexerWS: /^wss?:$/, proofServer: /^https?:$/ };
-  for (const k of ['node', 'indexer', 'indexerWS', 'proofServer']) {
+  for (const k of Object.keys(ENDPOINT_VARS)) {
     if (!c[k]) continue;
     let u; try { u = new URL(c[k]); } catch { throw new Error(`${k}: not a URL`); }
     if (!scheme[k].test(u.protocol)) throw new Error(`${k}: wrong scheme ${u.protocol}`);
     if (/mainnet/i.test(c[k])) throw new Error(`refusing: the ${k} endpoint names mainnet`);
     const named = u.hostname.toLowerCase().match(/preprod|preview|testnet|devnet/);
-    if (named && named[0] !== network) throw new Error(`refusing: the ${k} host names ${named[0]} but MIDNIGHT_NETWORK is ${network}`);
+    if (named && named[0] !== c.network) throw new Error(`refusing: the ${k} host names ${named[0]} but MIDNIGHT_NETWORK is ${c.network}`);
   }
   return c;
+}
+const endpointsOf = (env, network) => ({ network, node: env.MIDNIGHT_NODE_WS, indexer: env.MIDNIGHT_INDEXER, indexerWS: env.MIDNIGHT_INDEXER_WS, proofServer: env.MIDNIGHT_PROOF_SERVER || null });
+// balance and dust: all three endpoints required.
+export function config(env = process.env) {
+  const c = endpointsOf(env, networkOf(env));
+  const missing = ['MIDNIGHT_NODE_WS', 'MIDNIGHT_INDEXER', 'MIDNIGHT_INDEXER_WS'].filter((k) => !env[k]);
+  if (missing.length) throw new Error(`not set: ${missing.join(', ')} (no public fallback; see references/endpoints.md)`);
+  return checkEndpoints(c);
+}
+// init and address: no network is used, so endpoints may be unset; any that are set get the same checks as config().
+export function addressConfig(env = process.env) {
+  return checkEndpoints(endpointsOf(env, networkOf(env)));
 }
 export const describe = (c) => ['node', 'indexer', 'indexerWS', 'proofServer'].map((k) => `${k.padEnd(11)} ${c[k] ? new URL(c[k]).host : k === 'proofServer' ? '(in-process WASM prover)' : '-'}`);
 const httpOf = (wsUrl) => { const u = new URL(wsUrl); u.protocol = u.protocol === 'wss:' ? 'https:' : 'http:'; return u.toString().replace(/\/$/, ''); };
@@ -290,14 +313,43 @@ export async function cmdDust(f, c, send) {
 function selfTest() {
   let ok = 0, failed = 0;
   const t = (name, fn) => { try { fn(); ok++; console.log(`  ok   ${name}`); } catch (e) { failed++; console.log(`  FAIL ${name}: ${e.message}`); } };
-  const refuses = (env) => { try { config(env); return false; } catch { return true; } };
-  const GOOD = { MIDNIGHT_NODE_WS: 'wss://node.preprod.example.org/', MIDNIGHT_INDEXER: 'https://indexer.preprod.example.org/api/v4/graphql', MIDNIGHT_INDEXER_WS: 'wss://indexer.preprod.example.org/api/v4/graphql/ws' };
+  const refusal = (env, fn = config) => { try { fn(env); return null; } catch (e) { return e.message; } };
+  const refuses = (env, fn = config) => refusal(env, fn) !== null;
+  const GOOD = { MIDNIGHT_NETWORK: 'preprod', MIDNIGHT_NODE_WS: 'wss://node.preprod.example.org/', MIDNIGHT_INDEXER: 'https://indexer.preprod.example.org/api/v4/graphql', MIDNIGHT_INDEXER_WS: 'wss://indexer.preprod.example.org/api/v4/graphql/ws' };
+  const { MIDNIGHT_NETWORK: _n, ...NO_NETWORK } = GOOD;
+  // SKILL.md step 3's .env, Midnight's public Preview endpoints
+  const PREVIEW = { MIDNIGHT_NODE_WS: 'wss://rpc.preview.midnight.network', MIDNIGHT_INDEXER: 'https://indexer.preview.midnight.network/api/v4/graphql', MIDNIGHT_INDEXER_WS: 'wss://indexer.preview.midnight.network/api/v4/graphql/ws' };
+  const namesBoth = (m) => m && /preview/.test(m) && /preprod/.test(m) && /MIDNIGHT_NETWORK/.test(m);
   t('preprod endpoints accepted', () => { if (refuses(GOOD)) throw new Error('refused'); });
   t('MIDNIGHT_NETWORK=mainnet refused', () => { if (!refuses({ ...GOOD, MIDNIGHT_NETWORK: 'mainnet' })) throw new Error('accepted'); });
   t('mainnet node host refused', () => { if (!refuses({ ...GOOD, MIDNIGHT_NODE_WS: 'wss://rpc.mainnet.example.org/' })) throw new Error('accepted'); });
   t('preview host on preprod refused', () => { if (!refuses({ ...GOOD, MIDNIGHT_INDEXER: 'https://indexer.preview.example.org/' })) throw new Error('accepted'); });
-  t('missing endpoint refused', () => { if (!refuses({ MIDNIGHT_NODE_WS: GOOD.MIDNIGHT_NODE_WS })) throw new Error('accepted'); });
+  t('missing endpoint refused', () => { const m = refusal({ MIDNIGHT_NETWORK: 'preprod', MIDNIGHT_NODE_WS: GOOD.MIDNIGHT_NODE_WS }); if (!/not set: MIDNIGHT_INDEXER, MIDNIGHT_INDEXER_WS/.test(m ?? '')) throw new Error(m ?? 'accepted'); });
   t('http node refused (must be ws/wss)', () => { if (!refuses({ ...GOOD, MIDNIGHT_NODE_WS: 'https://node.preprod.example.org/' })) throw new Error('accepted'); });
+  t('no MIDNIGHT_NETWORK: refused, naming both networks (no default)', () => { const m = refusal(NO_NETWORK); if (!namesBoth(m)) throw new Error(m ?? 'accepted'); });
+  t('blank MIDNIGHT_NETWORK: refused as not set', () => { const m = refusal({ ...GOOD, MIDNIGHT_NETWORK: ' ' }); if (!namesBoth(m) || !/is not set/.test(m)) throw new Error(m ?? 'accepted'); });
+  t('MIDNIGHT_NETWORK " PREVIEW " read as preview', () => { const n = addressConfig({ MIDNIGHT_NETWORK: ' PREVIEW ' }).network; if (n !== 'preview') throw new Error(n); });
+  t('proof server host on another network refused', () => { const m = refusal({ ...GOOD, MIDNIGHT_PROOF_SERVER: 'http://prover.preview.example.org:6300' }); if (!/proofServer host names preview/.test(m ?? '')) throw new Error(m ?? 'accepted'); });
+  t('testnet host refused', () => { if (!refuses({ ...GOOD, MIDNIGHT_NODE_WS: 'wss://rpc.testnet-02.example.org/' })) throw new Error('accepted'); });
+  t('no network line, hosts naming two networks: no guess in the message', () => { const m = refusal({ ...PREVIEW, MIDNIGHT_INDEXER: GOOD.MIDNIGHT_INDEXER }); if (!namesBoth(m) || /probably want/.test(m)) throw new Error(m ?? 'accepted'); });
+  t('preview endpoints + MIDNIGHT_NETWORK=preview accepted', () => { const m = refusal({ ...PREVIEW, MIDNIGHT_NETWORK: 'preview' }); if (m) throw new Error(m); });
+  t('init/address: preview hosts, no network line: refused, naming both and hinting preview', () => { const m = refusal(PREVIEW, addressConfig); if (!namesBoth(m) || !/MIDNIGHT_NETWORK=preview/.test(m)) throw new Error(m ?? 'accepted'); });
+  t('init/address: preview hosts + preview: preview', () => { const n = addressConfig({ ...PREVIEW, MIDNIGHT_NETWORK: 'preview' }).network; if (n !== 'preview') throw new Error(n); });
+  t('init/address: preview hosts + preprod: refused', () => { const m = refusal({ ...PREVIEW, MIDNIGHT_NETWORK: 'preprod' }, addressConfig); if (!/host names preview but MIDNIGHT_NETWORK is preprod/.test(m ?? '')) throw new Error(m ?? 'accepted'); });
+  t('init/address: preprod placeholder hosts + preprod: preprod', () => { const n = addressConfig(GOOD).network; if (n !== 'preprod') throw new Error(n); });
+  t('init/address: no endpoints at all + preview: preview (address-only, no network used)', () => { const n = addressConfig({ MIDNIGHT_NETWORK: 'preview' }).network; if (n !== 'preview') throw new Error(n); });
+  t('init/address: no endpoints and no network line: refused', () => { if (!namesBoth(refusal({}, addressConfig))) throw new Error('accepted'); });
+  // The CLI line itself: init in a child process, in a temp folder, with nothing from this shell's env. It refuses before loading the SDK.
+  const cliInit = (env) => {
+    const dir = fs.mkdtempSync(path.join(fs.realpathSync(process.env.TMPDIR || '/tmp'), 'dust-wallet-cli-'));
+    try {
+      const r = spawnSync(process.execPath, [fileURLToPath(import.meta.url), 'init', 'cli'], { env: { PATH: process.env.PATH, DUST_WALLET_DIR: dir, ...env }, encoding: 'utf8', timeout: 30_000 });
+      return { status: r.status, out: `${r.stdout}${r.stderr}`, seed: fs.existsSync(path.join(dir, 'cli', 'seed')) };
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  };
+  t('CLI init: preview hosts, no network line: exit 1, no seed', () => { const r = cliInit(PREVIEW); if (r.status !== 1 || r.seed || !/MIDNIGHT_NETWORK is not set/.test(r.out)) throw new Error(`exit ${r.status}, seed ${r.seed}: ${r.out.slice(0, 200)}`); });
+  t('CLI init: preview hosts + preprod: exit 1, no seed', () => { const r = cliInit({ ...PREVIEW, MIDNIGHT_NETWORK: 'preprod' }); if (r.status !== 1 || r.seed || !/host names preview but MIDNIGHT_NETWORK is preprod/.test(r.out)) throw new Error(`exit ${r.status}, seed ${r.seed}: ${r.out.slice(0, 200)}`); });
+  t('init/address: mainnet network or host refused', () => { if (!refuses({ MIDNIGHT_NETWORK: 'mainnet' }, addressConfig) || !refuses({ ...GOOD, MIDNIGHT_NODE_WS: 'wss://rpc.mainnet.example.org/' }, addressConfig)) throw new Error('accepted'); });
   const fakeId = 'night' + 'preprod' + 'A'.repeat(32);
   t('mask: query-string key', () => { const m = mask(`wss://x.example/?project_id=${'z'.repeat(20)}&a=1`); if (/z{20}/.test(m)) throw new Error(m); });
   t('mask: bare project id', () => { if (mask(`id ${fakeId}`).includes('A'.repeat(32))) throw new Error('kept'); });
@@ -324,7 +376,7 @@ if (isMain) {
 try {
   if (cmd === 'self-test') process.exitCode = selfTest();
   else if (cmd === 'init' || cmd === 'address') {
-    const f = filesOf(name), network = config({ ...process.env, MIDNIGHT_NODE_WS: 'wss://x', MIDNIGHT_INDEXER: 'https://x', MIDNIGHT_INDEXER_WS: 'wss://x' }).network;
+    const f = filesOf(name), { network } = addressConfig(); // before any file is written
     if (cmd === 'init') log(makeSeed(f) ? `new seed written (mode 600) in ${path.relative(process.cwd(), f.dir) || '.'}` : 'seed already exists: kept, not overwritten');
     await writeAddress(f, network);
     log(`${network} funding address (unshielded, for tNIGHT) written to ${path.relative(process.cwd(), f.address)}. Paste it into the ${network} faucet.`);

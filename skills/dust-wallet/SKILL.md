@@ -42,7 +42,7 @@ You need three endpoints for the network: a **node** (websocket), an **indexer**
 - **Preview (start here).** Midnight hosts these itself, free and with no key. Step 3 has them.
 - **Preprod.** There are no keyless public endpoints. Midnight retired its own on 9 October 2026, and Blockfrost, which has served Preprod since, stopped taking new accounts on 1 December 2026 because it is shutting down. If you already have a Blockfrost account with a *Midnight Preprod* project, its token keeps working until Blockfrost closes that network. Its announcement closes "Preprod" on 30 December 2026 without saying whether that includes Midnight, so don't count on it past then. Without one, run your own node and indexer, or use another provider that serves Midnight Preprod (on 1 December 2026 Midnight's docs named only Blockfrost).
 
-The details, and how to keep a key out of logs and repos, are in [references/endpoints.md](references/endpoints.md). The script has no default endpoints on purpose. A missing `MIDNIGHT_NETWORK` means `preprod`, so always set it: `init` doesn't check the endpoints, and without the line it writes a Preprod address.
+The details, and how to keep a key out of logs and repos, are in [references/endpoints.md](references/endpoints.md). The script has no default endpoints on purpose, and no default network: every command, `init` included, stops if `MIDNIGHT_NETWORK` is missing, because the funding address differs per network. `init` and `address` also check any endpoints you've set against it, as `balance` and `dust` do.
 
 Optional: a Ledger 9 **proof server**. Without one the wallet proves in-process (WASM), which is slower but needs nothing else.
 
@@ -53,7 +53,7 @@ Copy [`scripts/`](scripts/) into an empty folder of your project and install the
 ```sh
 cp -R <this skill>/scripts ./dust-wallet && cd dust-wallet
 npm ci --ignore-scripts                 # the exact tree in package-lock.json, no install scripts
-node dust-wallet.mjs self-test          # expect: self-test: 18 ok, 0 failed
+node dust-wallet.mjs self-test          # expect: self-test: 34 ok, 0 failed
 ```
 
 Pins (tested together): `@midnightntwrk/wallet-sdk` 2.0.1, `@midnightntwrk/ledger-v9` 1.0.2 (held there with `overrides`; both came out with the Midnight.js 5.0.1 patch set of 17 November 2026 and were still the latest of each on 30 November), `@polkadot/api` 16.5.6. Don't float them: a wallet SDK 1.x can't read Ledger 9 events at all. `package-lock.json` pins every package under them too; `--ignore-scripts` skips the one optional native build (msgpackr-extract), which falls back to plain JavaScript.

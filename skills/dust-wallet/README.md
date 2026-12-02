@@ -9,7 +9,7 @@ From this folder:
 ```sh
 cd scripts
 npm ci --ignore-scripts               # the locked tree, no install scripts
-node dust-wallet.mjs self-test        # self-test: 18 ok, 0 failed (offline; it runs before npm ci too)
+node dust-wallet.mjs self-test        # self-test: 34 ok, 0 failed (offline; it runs before npm ci too)
 ```
 
 That is all that runs without a network. A real wallet needs a node and indexer address for Preview or Preprod and a faucet request: SKILL.md, steps 2 to 6. It refuses mainnet.

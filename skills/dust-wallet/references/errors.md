@@ -8,8 +8,9 @@ All lines below are as the script prints them (masked). Set `DEBUG=1` for the fu
 | `no sync progress for 5 min` | The node or indexer websocket is down, refusing us, or a request cap was hit | Check the endpoints and your quota. Raise `SYNC_STALL_MIN` only for a really slow link |
 | `API/INIT: Error: FATAL: Unable to initialize the API: disconnected …` or `RPC-CORE … disconnected` at startup | Library log lines from the node connection reconnecting | Harmless if the run goes on and ends with `synced`. Hosts only; paths and keys are masked |
 | `not set: MIDNIGHT_NODE_WS, …` | No endpoints in the environment | Create `.env` (SKILL.md step 3) and run with `node --env-file=.env` |
-| `refusing: MIDNIGHT_NETWORK must be preprod or preview` | mainnet, or a typo | This tool is for test networks only. Fix the value |
-| `refusing: the node host names preview but MIDNIGHT_NETWORK is preprod` | Endpoints from a different network | Use the endpoints that match the network |
+| `MIDNIGHT_NETWORK is not set: set it to preview or preprod` | No network line in `.env` (there is no default). Every command stops here, `init` included, before writing anything. If your endpoint hosts name a network, the message says which | Add `MIDNIGHT_NETWORK=preview` or `MIDNIGHT_NETWORK=preprod` to match your endpoints |
+| `refusing: MIDNIGHT_NETWORK must be preview or preprod` | mainnet, or a typo | This tool is for test networks only. Fix the value |
+| `refusing: the node host names preview but MIDNIGHT_NETWORK is preprod` | Endpoints from a different network. `init` and `address` check this too, for any endpoints that are set | Use the endpoints that match the network |
 | `node: wrong scheme https:` | The node URL must be `ws://` or `wss://` | Use the websocket URL for the node; the indexer one is `https://` |
 | `no seed for this wallet: run init first` | Wrong name or folder | Check `DUST_WALLET_DIR` and the name |
 | `seed file mode is 644; run chmod 600 on it first` | The seed is readable by others | `chmod 600 .dust-wallet/<name>/seed`, and ask whether it was copied anywhere |
