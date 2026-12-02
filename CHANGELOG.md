@@ -2,6 +2,26 @@
 
 What changed in each release of the `halfhand` plugin and its skills. Versions follow the plugin version in `.claude-plugin/plugin.json`. Releases are tagged from `v0.7.0` on.
 
+## 0.13.2 (2026-12-01)
+
+**dust-wallet** now refuses to guess the network. In 0.13.1 a Preview `.env` without its `MIDNIGHT_NETWORK` line made `init` write a Preprod address. Two fixes from Midnight's docs come with it: Preview's relaunch date (release notes) and a second Preview faucet (Networks and environments).
+
+### Changed
+
+- **dust-wallet: `MIDNIGHT_NETWORK` is required.** There is no default any more (it was `preprod`). Every command, `init` and `address` included, stops when the line is missing, with "MIDNIGHT_NETWORK is not set: set it to preview or preprod in your .env". If the endpoint hosts that name a network all name the same one, the message suggests it. `init` stops before it writes a seed. **An existing `.env` that relied on the old default now stops too, `balance` and `dust` included: add `MIDNIGHT_NETWORK=preprod` to it.**
+- **dust-wallet: `init` and `address` check the endpoints.** They used to skip the host check. Now any endpoint that is set gets the same checks as in `balance` and `dust`: scheme, no mainnet, and a host that names a network must name `MIDNIGHT_NETWORK`'s. They still need no endpoints, because writing an address uses no network. So a `.env` holding only `MIDNIGHT_NETWORK=preview` still works for them, and so do placeholder hosts that name the right network or none.
+- **dust-wallet self-test**: 34 checks, up from 18. The 16 new ones cover a missing or blank network, case and spaces in the value, Preview's real endpoints with and without the line, `init`/`address` with matching, mismatched, placeholder, missing and mainnet endpoints, a proof server or testnet host on the wrong network, and two runs of the real `init` command in a temp folder (exit 1, no seed). One existing check now names the endpoint it expects to be missing.
+
+### Fixed
+
+- **dust-wallet: Preview's relaunch date.** `SKILL.md` and `references/flow.md` said Preview was "reset on 6 November 2026". Midnight's release notes say Mainnet moved to ledger 9 on 6 November and Preview "relaunched as a new chain on 7 November 2026". Both files now say 7 November.
+- **dust-wallet: Midnight's own Preview faucet.** `references/endpoints.md` now lists `faucet.preview.midnight.network` beside the Nethermind Preview page, as Midnight's Environment reference does. The human-check note now names the Nethermind pages, the ones checked on 30 November. The new page answered on 1 December, but no wallet has been funded from it yet.
+
+### Not released, and why
+
+- **dust-wallet**: still in development. It waits on the Preprod run described under 0.13.1, with a person for the faucet.
+- **nightgate-anchor**: unchanged, waits on a fresh-agent run with an ODATANO access key.
+
 ## 0.13.1 (2026-12-01)
 
 A text fix for **dust-wallet**. It told people to create a Midnight Preprod project on Blockfrost, and since today a new user can't: Blockfrost [announced it is shutting down](https://blog.blockfrost.io/blockfrost-is-shutting-down) and stopped taking new accounts on 1 December 2026. No code changed.
