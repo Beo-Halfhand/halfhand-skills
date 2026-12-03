@@ -8,7 +8,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { decide, checkLine, readPause, foodIds, loadConfig, errorLine, DRIVER_VERSION, pauseNames, makeLogger, strictNumber, parseCliNumber, checkAgentId, validTile, validSpace, createGuard, isControlLost, isLeaseLost, disconnectOk, noSession, notHeld, checkUrl } from './driver.mjs';
+import { checkSchedule, scheduleStep, statusLines, writeStatus, blockLabel, decide, checkLine, readPause, foodIds, loadConfig, errorLine, DRIVER_VERSION, pauseNames, makeLogger, strictNumber, parseCliNumber, checkAgentId, validTile, validSpace, createGuard, isControlLost, isLeaseLost, disconnectOk, noSession, notHeld, checkUrl } from './driver.mjs';
 process.env.CITY_STARTER_TEST = '1';   // lets the children take the test-only flags (--fast, --crash-after)
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -570,5 +570,94 @@ for (const d of TEMPS) fs.rmSync(d, { recursive: true, force: true });
   const got = [], why = await new Promise((o) => kit.wsOpen(`ws://127.0.0.1:${raw.address().port}/ws`, { onMessage: (t) => got.push(t), onClose: o }));
   check('kit ws: a stray continuation frame is refused, not delivered (driver review L3)', got.length === 1 && got[0] === 'one' && /continuation/.test(why), `${JSON.stringify(got)} ${why}`);
   raw.close(); }
+
+// ---- 0.3 (Paul, 12-03): a schedule of blocks that loops, live edits, a status command ----
+{ const sch = checkSchedule([{ name: 'farming', mode: 'gather', jobs: ['pine_logs'], minutes: 40 }, { name: 'hacking', jobs: ['crypto_terminal'], minutes: 20 }]);
+  check('schedule: a block with no mode gathers', sch[1].mode === 'gather');
+  const t0 = Date.parse('2026-12-03T16:00:00Z'), m = 60_000;
+  let st = scheduleStep(null, sch, t0);
+  check('schedule: starts in the first block and logs it', st.index === 0 && st.events.some((e) => e.event === 'block_start' && e.index === 1) && st.endsAt === t0 + 40 * m);
+  st = scheduleStep(st.pos, sch, t0 + 39 * m); check('schedule: stays in the block until its minutes are up', st.index === 0 && st.events.length === 0);
+  st = scheduleStep(st.pos, sch, t0 + 40 * m); check('schedule: moves to the next block on time', st.index === 1 && st.endsAt === t0 + 60 * m && st.events.some((e) => e.event === 'block_start'));
+  const st2 = scheduleStep(st.pos, sch, t0 + 61 * m); check('schedule: loops back to the first block', st2.index === 0 && st2.endsAt === t0 + 100 * m);
+  // "change hacking to 30 minutes", while in hacking: same start, new end
+  const edited = checkSchedule([{ name: 'farming', mode: 'gather', jobs: ['pine_logs'], minutes: 40 }, { name: 'hacking', jobs: ['crypto_terminal'], minutes: 30 }]);
+  let e1 = scheduleStep(st.pos, edited, t0 + 55 * m);
+  check('live edit: changing the minutes of the block it is in keeps its start and moves its end', e1.index === 1 && e1.endsAt === t0 + 70 * m && e1.events.some((e) => e.event === 'schedule_edit'));
+  e1 = scheduleStep(e1.pos, edited, t0 + 65 * m); check('live edit: and it is still in that block past the old end', e1.index === 1 && e1.events.length === 0);
+  const shorter = checkSchedule([{ name: 'farming', mode: 'gather', jobs: ['pine_logs'], minutes: 40 }, { name: 'hacking', jobs: ['crypto_terminal'], minutes: 10 }]);
+  const e2 = scheduleStep(st.pos, shorter, t0 + 55 * m); check('live edit: a block shortened below the time already spent ends now', e2.index === 0 && e2.endsAt === t0 + 90 * m);
+  const reordered = checkSchedule([{ name: 'mining', jobs: ['surface_ore'], minutes: 15 }, { name: 'hacking', jobs: ['crypto_terminal'], minutes: 20 }, { name: 'farming', jobs: ['pine_logs'], minutes: 40 }]);
+  const e3 = scheduleStep(st.pos, reordered, t0 + 45 * m); check('live edit: a block added in front keeps it in the block it was in (by name)', e3.index === 1 && e3.endsAt === t0 + 60 * m && e3.next.name === 'farming');
+  const gone = checkSchedule([{ name: 'mining', jobs: ['surface_ore'], minutes: 15 }]);
+  const e4 = scheduleStep(st.pos, gone, t0 + 45 * m); check('live edit: the block it was in removed: starts again at the first block and says so', e4.index === 0 && e4.events.some((e) => e.event === 'schedule_changed') && e4.endsAt === t0 + 60 * m);
+  const off = scheduleStep(st.pos, null, t0 + 45 * m); check('live edit: the schedule removed: back to single mode, logged', off.block === null && off.events.some((e) => e.event === 'schedule_off'));
+  const long = scheduleStep(st.pos, sch, t0 + 24 * 60 * m + 5 * m); check('schedule: after a long pause it picks up where the clock says', long.index === 0 && long.endsAt === t0 + 24 * 60 * m + 40 * m && long.events.some((e) => e.passed > 0));
+  const one = checkSchedule([{ name: 'hacking', jobs: ['crypto_terminal'], minutes: 30 }]);
+  const o1 = scheduleStep(scheduleStep(null, one, t0).pos, one, t0 + 31 * m); check('schedule: one block just repeats', o1.index === 0 && o1.endsAt === t0 + 60 * m);
+  const unnamed = checkSchedule([{ mode: 'gather', jobs: ['pine_logs'], minutes: 5 }, { mode: 'work', minutes: 5 }]);
+  check('schedule: blocks without names are labelled by number and job', blockLabel(unnamed[0], 0) === 'block 1 (gather pine_logs)' && blockLabel(unnamed[1], 1) === 'block 2 (profession work)');
+  for (const [bad, why] of [[[], 'empty'], [{}, 'not a list'], [[{ name: 'a', minutes: 0 }], 'zero minutes'], [[{ name: 'a', minutes: 2000 }], 'over a day'], [[{ name: 'a', minutes: '20' }], 'minutes as text'],
+    [[{ name: 'a', mode: 'fight', minutes: 5 }], 'an unknown mode'], [[{ name: 'a', jobs: ['--evil'], minutes: 5 }], 'a job that looks like an option'], [[{ name: 'a', jobs: 'ore', minutes: 5 }], 'jobs not a list'],
+    [[{ name: 'a', minutes: 5 }, { name: 'A', minutes: 5 }], 'two blocks with one name'], [[{ name: 'a', minutes: 5, keep: [] }], 'an unknown field'], [Array.from({ length: 25 }, (_, i) => ({ name: `b${i}`, minutes: 5 })), '25 blocks']]) {
+    let threw = false; try { const saved = process.env.CITY_STARTER_TEST; process.env.CITY_STARTER_TEST = '0'; try { checkSchedule(bad); } finally { process.env.CITY_STARTER_TEST = saved; } } catch { threw = true; }
+    check(`schedule: refused: ${why}`, threw);
+  }
+  const SC = { ...C, scheduled: true, blockName: '"hacking" (gather pine_logs)' };
+  check('schedule: a gather block replaces profession work the agent is doing, and says so', (() => { const d = decide(S({ context: { agent: { isPerformingJob: true } } }), { ...SC, jobs: ['pine_logs'] }); return d.act?.join(' ') === 'gather pine_logs' && /replaces the profession work/.test(d.why); })());
+  check('schedule: without a schedule profession work is left running, as before', !!decide(S({ context: { agent: { isPerformingJob: true } } }), { ...C, jobs: ['pine_logs'] }).wait);
+  check('schedule: a work block starts profession work', decide(S(), { ...SC, mode: 'work' }).act?.[0] === 'work');
+  check('schedule: a block change never cuts an action short (mid-action waits)', !!decide(S({ context: { agent: { activeAction: { kind: 'gather' } } } }), { ...SC, jobs: ['surface_ore'] }).wait); }
+{ const r = await drive({ w: world(), cfg: { schedule: [{ name: 'wood', jobs: ['pine_logs'], minutes: 0.004 }, { name: 'ore', jobs: ['surface_ore'], minutes: 0.004 }] }, args: ['--ticks', '24'] });
+  const g = sent(r, 'gather').map((c) => c.split(' ')[1]), starts = r.log.filter((e) => e.event === 'block_start');
+  check('schedule run: it gathers in both blocks, one after the other', g.includes('pine_logs') && g.includes('surface_ore') && g.indexOf('pine_logs') < g.indexOf('surface_ore'), g.join(','));
+  check('schedule run: every block change is logged, and it loops', starts.length >= 3 && starts.some((e) => e.index === 1) && starts.some((e) => e.index === 2) && starts.filter((e) => e.index === 1).length >= 2, starts.map((e) => e.index).join(','));
+  const st = JSON.parse(r.read('status.json'));
+  check('status.json: written whole, says stopped at the end, holds nothing, keeps the last confirmed action', st.state === 'stopped' && st.held === false && /^gather /.test(st.lastConfirmed?.act ?? '') && !fs.readdirSync(r.dir).some((f) => f.endsWith('.tmp'))); }
+{ const r = await drive({ w: world(), cfg: { schedule: [{ name: 'farming', jobs: ['pine_logs'], minutes: 30 }, { name: 'hacking', jobs: ['surface_ore'], minutes: 30 }] }, args: ['--ticks', '60'], before: (d) => {
+    const f = path.join(d, 'driver.json'), base = JSON.parse(fs.readFileSync(f, 'utf8'));
+    setTimeout(() => fs.writeFileSync(f, JSON.stringify({ ...base, schedule: [{ name: 'farming', jobs: ['pine_logs'], minutes: 45 }, { name: 'hacking', jobs: ['surface_ore'], minutes: 30 }] })), 700);   // edit 1: "farm for 45 minutes"
+    setTimeout(() => fs.writeFileSync(f, JSON.stringify({ ...base, schedule: [{ name: 'farming', jobs: ['pine_logs'], minutes: 0.001 }, { name: 'hacking', jobs: ['surface_ore'], minutes: 30 }] })), 1600);   // edit 2: "switch to hacking now"
+  } });
+  const ev = r.log.filter((e) => ['block_start', 'schedule_edit'].includes(e.event)).map((e) => e.event + (e.index ?? ''));
+  const g = sent(r, 'gather').map((c) => c.split(' ')[1]);
+  check('live edit run: two edits mid-run, each logged, and the second moves it to the next block', ev.filter((e) => e === 'schedule_edit').length === 2 && ev.at(-1) === 'block_start2', ev.join(','));
+  check('live edit run: the gathering follows the edit (no restart)', g[0] === 'pine_logs' && g.at(-1) === 'surface_ore' && sent(r, 'connect').length === 1, g.join(',')); }
+{ const r = await drive({ w: world({ agent: { ...world().agent, isPerformingJob: true } }), cfg: { schedule: [{ name: 'wood', jobs: ['pine_logs'], minutes: 30 }] }, args: ['--ticks', '2'] });
+  check('schedule run: a gather block takes over from profession work with one gather (the City stops the work)', acts(r)[0]?.act?.join(' ') === 'gather pine_logs' && sent(r, 'stop-work').length === 0); }
+{ const r = await drive({ w: world(), cfg: { mode: 'work', schedule: [{ name: 'wood', jobs: ['pine_logs'], minutes: 30 }] }, args: ['--ticks', '2'] });
+  check('schedule run: with a schedule the top mode and jobs are not used, and the log says so once', acts(r)[0]?.act?.join(' ') === 'gather pine_logs' && r.log.filter((e) => e.event === 'note' && /not used/.test(e.note)).length === 1); }
+{ const r = await drive({ w: world(), cfg: { schedule: [{ name: 'a', minutes: 0 }] }, args: ['--once'] });
+  check('schedule: a bad schedule in the first config stops before anything connects', r.code === 2 && /schedule block 1 minutes/.test(r.stderr) && sent(r, 'connect').length === 0); }
+{ const r = await drive({ w: world(), args: ['--ticks', '30'], before: (d) => {
+    const f = path.join(d, 'driver.json'), base = JSON.parse(fs.readFileSync(f, 'utf8'));
+    fs.writeFileSync(f, JSON.stringify({ ...base, schedule: [{ name: 'wood', jobs: ['pine_logs'], minutes: 30 }] }));
+    setTimeout(() => fs.writeFileSync(f, JSON.stringify({ ...base, schedule: [{ name: 'wood', minutes: -1 }] })), 700); } });
+  check('schedule: a broken edit mid-run keeps the last good schedule', r.code === 0 && r.log.some((e) => e.event === 'config_error' && /minutes/.test(e.error)) && acts(r).length > 2 && acts(r).every((e) => e.act[1] === 'pine_logs'), `code ${r.code}`); }
+{ const r = await drive({ w: world(), args: ['sources'] });
+  const out = await new Promise((o) => execFile(process.execPath, [path.join(HERE, 'driver.mjs'), '--config', path.join(r.dir, 'driver.json'), 'sources'], { env: { ...process.env, MCITY_HELPER: path.join(HERE, 'fake-city.mjs'), FAKE_CITY_STATE: path.join(r.dir, 'world.json'), FAKE_CITY_CALLS: path.join(r.dir, 'calls2.log') } }, (err, so) => o({ code: err ? err.code : 0, so })));
+  const calls2 = r.read('calls2.log').trim().split('\n');
+  check('sources: lists the open source ids by skill, and the blocked ones with why, with one read and no connect', out.code === 0 && /woodcutting: pine_logs \(level 1\)/.test(out.so) && /mining: surface_ore \(level 1\); not now: deep_ore \(level_too_low\)/.test(out.so) && calls2.length === 1 && calls2[0].startsWith('progression'), out.so + calls2.join('|')); }
+// the status command: plain words from status.json, never the City
+{ const d = tmp('status-');
+  let s = statusLines(d); check('status: with no status.json it says so and exits 1', s.code === 1 && /No status/.test(s.lines[0]));
+  const now = Date.now(), iso = (ms) => new Date(ms).toISOString();
+  writeStatus(d, { state: 'running', tickSeconds: 60, endAt: iso(now + 7 * 3600e3), block: { index: 2, of: 2, label: '"hacking" (gather crypto_terminal)', endsAt: iso(now + 14 * 60e3) }, next: { label: '"farming" (gather pine_logs)', minutes: 40 },
+    lastConfirmed: { act: 'gather crypto_terminal', at: iso(now - 40e3) }, food: { count: 3, items: 'noodles 3', hunger: 'normal' }, bag: { load: 'loaded', workSpeedPercent: 80, top: 'meme_coin 87', crystal: 1200 }, doing: 'job crypto_terminal' });
+  s = statusLines(d, now);
+  const txt = s.lines.join('\n');
+  check('status: block now, time left, last confirmed action, food, bag and what is next, in plain words', s.code === 0 && /Block now: 2 of 2, "hacking"/.test(txt) && /14 min left/.test(txt) && /Next: "farming" \(gather pine_logs\) for 40 min/.test(txt)
+    && /Last confirmed action: gather crypto_terminal, 40 s ago/.test(txt) && /Food: 3 carried \(noodles 3\); hunger normal/.test(txt) && /Bag: load loaded \(work speed 80 %\); most: meme_coin 87; crystal 1200/.test(txt) && /^Driver: running/.test(txt), txt);
+  s = statusLines(d, now, { alive: () => false }); check('status: a driver whose process is gone is NOT running, even if its file says running', /NOT running/.test(s.lines[0]));
+  s = statusLines(d, now + 20 * 60e3); check('status: a driver that has not written for a long time may be stuck, and it says so', /nothing written/.test(s.lines[0]), s.lines[0]);
+  fs.writeFileSync(path.join(d, 'PAUSE'), JSON.stringify({ by: 'me', until: iso(now + 30 * 60e3) }));
+  writeStatus(d, { state: 'running', tickSeconds: 60, paused: { by: 'me', released: true } });
+  s = statusLines(d); check('status: a pause, who holds it, and whether control was handed back', /Paused by me until/.test(s.lines.join('\n')) && /released: true/.test(s.lines.join('\n')));
+  fs.rmSync(path.join(d, 'PAUSE'));
+  const r = await drive({ w: world(), args: ['--ticks', '1'] });
+  const out = await new Promise((o) => execFile(process.execPath, [path.join(HERE, 'driver.mjs'), '--config', path.join(r.dir, 'driver.json'), 'status'], { env: { ...process.env, MCITY_HELPER: '/nonexistent' } }, (err, so) => o({ code: err ? err.code : 0, so })));
+  check('status command: after a run it says stopped, the job and the last confirmed action, and needs no City helper', out.code === 0 && /^Driver: stopped/.test(out.so) && /It holds nothing/.test(out.so) && /Last confirmed action: gather pine_logs/.test(out.so), out.so);
+  const r2 = await drive({ w: world(), args: ['--ticks', '1', '--dry-run'] });
+  check('status: a dry run writes status too, and holds nothing', JSON.parse(r2.read('status.json')).held === false); }
 console.log(`\nselftest: ${ok} ok, ${failed} failed`);
 process.exitCode = failed ? 1 : 0;

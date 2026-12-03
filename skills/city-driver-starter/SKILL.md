@@ -1,7 +1,7 @@
 ---
 name: city-driver-starter
 license: Apache-2.0
-description: Set up a first driver for your own Midnight City agent, a small loop on your machine that reads the City, picks a job, acts, steps aside when you write a PAUSE file, and logs only what the City confirmed. It runs on top of the City's own direct-control skill, with no dependencies. An optional local model (or any AI with an OpenAI style API) writes a journal line from facts and never presses a button. Use for "run my City agent on its own", "my first driver", "keep my agent gathering", "pause my agent", "my agent is idle", or before writing a bigger bot.
+description: Set up a first driver for your own Midnight City agent, a small loop on your machine that reads the City, picks a job (one job, or a schedule of timed blocks that loops, such as farming 40 minutes then hacking 20), acts, steps aside when you write a PAUSE file, and logs only what the City confirmed. It runs on top of the City's own direct-control skill, with no dependencies. An optional local model (or any AI with an OpenAI style API) writes a journal line from facts and never presses a button. Use for "run my City agent on its own", "my first driver", "keep my agent gathering", "farm for an hour then hack", "change hacking to 30 minutes", "what is my agent doing", "pause my agent", "my agent is idle", or before writing a bigger bot.
 metadata:
   status: in development
   status-note: "waits on a run with a real City agent"
@@ -13,13 +13,13 @@ metadata:
 
 1. Respect PAUSE. If a `PAUSE` file is in its folder, it stops work, hands control back, writes `RELEASED`, and sends nothing until the pause ends. `RELEASED` says `released: true` only when the City's own disconnect worked; a failed one says `false` and is retried. Programs built on top of the driver (such as pig-chase-starter) have their own pair, `PAUSE-chase` / `RELEASED-chase`, so pausing one never pauses or resumes another.
 2. Read the City: `context`, `needs`, `inventory`, `merchants`, and `progression` when it needs a job.
-3. Pick one thing: wait while the agent is in the middle of an action, eat, buy food (selling first if it must), sell when loaded, or start a job from your list.
+3. Pick one thing: wait while the agent is in the middle of an action, eat, buy food (selling first if it must), sell when loaded, or start a job from your list. With a `schedule`, the list is the current block's, and the block changes on the clock.
 4. Act once through the City's own helper, and read the outcome. A `pending` action isn't sent again until something changes; an action that fails 3 times in a row is rested for 10 ticks.
 5. Log honestly: one JSON line per decision with the City's own outcome (`confirmed`, `pending`, `failed` and why). Gains are logged when the next read **measures** them, never assumed.
 
 Code makes every game decision. A model, if you add one, only writes words.
 
-**Not covered:** talking to other agents, fighting, crafting, quests, groups, events, sending crystals and the owner allowance. The driver never does any of these. Making an account and an agent is the City's skill's job (step 1). Running many agents isn't covered either: this is one agent, one driver, one folder.
+**Not covered:** talking, crafting, quests and fighting (see [What it doesn't do](#what-it-doesnt-do-and-how-to-add-each) for how to add each), and groups, events, sending crystals and the owner allowance. The driver never does any of these. Making an account and an agent is the City's skill's job (step 1). Running many agents isn't covered either: this is one agent, one driver, one folder.
 
 ## When to use
 
@@ -60,15 +60,49 @@ Edit `driver.json`:
 |---|---|
 | `skillDir` | **Full path** to the City's skill folder, e.g. `"~/<your skills folder>/midnight-city-direct-control"` (`~/` works). A relative path is taken from this folder. Read once, at start |
 | `agentId` | Your agent's id from `claimable`. Needed for `--dry-run`. Read once, at start |
-| `mode` | `"gather"`: gather a source from `jobs`. `"work"`: the agent's profession work (`work`) |
-| `jobs` | Source ids in order of preference, from `node scripts/mcity-control.mjs progression <agentId>` → `capabilities.sources[].sourceId`. The driver picks the first one with no `failureReason`. Empty list: the first open source |
+| `mode` | `"gather"`: gather a source from `jobs`. `"work"`: the agent's profession work (`work`). Not used while `schedule` is set |
+| `jobs` | Source ids in order of preference. `node driver.mjs --config driver.json sources` lists them by skill (farming, mining, hacking, …) for your agent, now. The driver picks the first one with no `failureReason`. Empty list: the first open source. Not used while `schedule` is set |
+| `schedule` | Optional. A list of blocks that loops: `{"name": "farming", "mode": "gather", "jobs": [...], "minutes": 40}`. `name` is yours (it is how an edit finds the block), `mode` defaults to `"gather"`, `minutes` is 1 to 1440, at most 24 blocks. Leave it out for one job all the time |
 | `keep` | Item ids never to sell (recipe inputs, tools). Food and crystal are never sold anyway. **If your job's own yield is in `keep`, the agent fills up and then waits when overburdened** |
 | `food` | Item ids that count as food. Empty: whatever the City's food outlets sell |
 | `tickSeconds` | Time between ticks (5 or more; 60 is a good start) |
 | `maxRunHours` | How long the driver runs before it stops by itself and hands control back (default 24, from 0.001 to 720, a real number) |
 | `words` | Optional journal lines from a model (step 6). Off by default |
 
-Every field except `skillDir` and `agentId` is reread every tick. A broken edit is logged as `config_error` and the last good config is kept; fixing it logs `config_ok`. To change `skillDir` or `agentId`, restart the driver.
+Every field except `skillDir`, `agentId` and `maxRunHours` is reread every tick, `schedule` included. A broken edit is logged as `config_error` and the last good config is kept; fixing it logs `config_ok`. To change `skillDir`, `agentId` or `maxRunHours`, restart the driver.
+
+**How the schedule runs.** The driver starts in the first block, moves to the next when its minutes are up, and goes back to the first after the last. Each change is a `block_start` line in the log. A block change waits for the action in hand to finish (one gather, a walk, a trade); it never cuts one short. A gather block also takes over from profession work the agent was doing (the City stops that work when another action starts). Food and selling come first in every block, as in single mode. The clock is the wall clock: a pause doesn't stop it, and after a pause the driver picks up in whatever block the clock says.
+
+**Editing it while it runs.** The driver finds the block it is in by its `name`, so you can change minutes, jobs or the order, or add blocks, and it carries on. Changing the minutes of the block it is in keeps that block's start time (30 minutes in a block that has run 25 means 5 more; a block cut below the time already spent ends at the next tick). If you remove the block it is in, it starts again at the first block. Remove `schedule` altogether to go back to `mode` and `jobs`. Each edit to the current block is a `schedule_edit` line.
+
+### Owner says → driver.json
+
+Turn what the owner asks for into an edit of `driver.json`, then check it with `node driver.mjs --config driver.json status` after the next tick. Find source ids with `node driver.mjs --config driver.json sources` first: the words people use (farming, mining, hacking) are skills, and each skill has several sources. The ids below were open to one agent on 2026-12-03 (`rain_wheat_deck` farming, `ore_vein` mining, `crypto_terminal` hacking); use the ones `sources` prints for yours. Change only what the owner asked about.
+
+1. **"Mine for an hour, then hack."** "Then hack" with no length: ask, or pick something and say what you picked. Here, an hour each, looping:
+   ```json
+   "schedule": [
+     { "name": "mining",  "mode": "gather", "jobs": ["ore_vein"],        "minutes": 60 },
+     { "name": "hacking", "mode": "gather", "jobs": ["crypto_terminal"], "minutes": 60 }
+   ]
+   ```
+2. **"Just farm."** One job all the time: no schedule. Remove `schedule` if there is one, and set
+   ```json
+   "mode": "gather", "jobs": ["rain_wheat_deck", "rooftop_tomato_bed"]
+   ```
+   The second id is a spare: the driver takes the first one that is open.
+3. **"30/30: farm half an hour, hack half an hour."**
+   ```json
+   "schedule": [
+     { "name": "farming", "jobs": ["rain_wheat_deck"], "minutes": 30 },
+     { "name": "hacking", "jobs": ["crypto_terminal"], "minutes": 30 }
+   ]
+   ```
+4. **"Change hacking to 30 minutes."** Edit that one number and nothing else: `{ "name": "hacking", ..., "minutes": 30 }`. If it is hacking now, the block keeps its start time and runs to 30 minutes in total; if not, the next hacking block is 30 minutes.
+5. **"Stop selling the wheat."** Add the item id (from `inventory`, or the `act` lines in `log.jsonl`) to `keep`: `"keep": ["rain_wheat"]` (what `rain_wheat_deck` yields). Tell the owner what follows: if the agent's own harvest is kept, the bag fills, and when it is overburdened the agent waits instead of working. Pair it with a block that makes something sellable, or empty the bag by hand.
+6. **"Run for 8 hours, then hand it back."** `"maxRunHours": 8`, then start the driver again (this one field is read at start only). At 8 hours it disconnects, writes `time_limit` and `stop` in the log, and exits 0. `status` shows the time it will hand back. For a break in the middle of a run, use PAUSE (step 7), not the run limit.
+
+If the owner asks for something the driver doesn't do (talk, craft, quests, fight), say so plainly, and see [What it doesn't do](#what-it-doesnt-do-and-how-to-add-each).
 
 ### 3. Test offline against the fake City
 
@@ -109,6 +143,25 @@ It connects first. **Direct control is exclusive:** if your agent is already dri
 
 Watch the first hour in `log.jsonl`. Every line format is in [references/log-format.md](references/log-format.md).
 
+**What is it doing?** From the driver's folder, at any time:
+
+```sh
+node driver.mjs --config driver.json status
+```
+
+```
+Driver: running, last update 21 s ago.
+Block now: 2 of 2, "hacking" (gather crypto_terminal), 14 min left (until 17:42).
+Next: "farming" (gather rain_wheat_deck) for 40 min, from 17:42.
+Last confirmed action: gather crypto_terminal, 40 s ago (17:27).
+Doing now: job crypto_terminal (block "hacking").
+Food: 3 carried (noodles 3); hunger normal.
+Bag: load normal (work speed 100 %); most: meme_coin 87; crystal 1200.
+Run limit: it hands control back by itself at 01:20 (in 7.6 h).
+```
+
+It reads only `status.json` (rewritten every tick, whole, then renamed into place) and the PAUSE file: never the City, never your token, so it is safe to run as often as you like. It says so plainly when the driver is paused (and whether control was handed back), stopped, gone without saying so (its process is not running), or quiet for too long.
+
 ### 6. Optional: words from a model
 
 Set `words.enabled` to `true`, `words.url` and `words.model`. Every `everyMinutes`, the driver gives the model a few plain facts (hunger, load, what it carries, what it just chose) and asks for one journal line. The line is checked before it lands in `journal.md`: empty, over 200 characters, a repeat of a recent line, or **any number that isn't one of the numbers in the facts** is rejected and logged as `journal_rejected`. Numbers written as words aren't caught.
@@ -132,6 +185,19 @@ node pause.mjs . off --by me       # give it back now (--by must match: pause.mj
 
 The driver looks for `PAUSE` every 5 seconds, and between its calls to the City; a slow helper or model call can delay that. On a new PAUSE it stops work, disconnects, writes `RELEASED`, and sends nothing at all until the PAUSE is removed or its `until` time passes. Then it reconnects and goes on. **At `until` it takes the agent back even if you're mid play**, so ask for enough minutes; running `pause.mjs` again extends the pause without the driver touching the agent. `pause.mjs` exits 3 if the driver couldn't hand back control: don't connect then, or you'll fight it. A plain `touch PAUSE` (no end time) also works, for a human. Scripts must always set an end time, so a crashed script can't strand the agent. Details: [references/pause.md](references/pause.md).
 
+## What it doesn't do, and how to add each
+
+The driver gathers, works, eats, buys food and sells. It never talks, crafts, does quests or fights. Each is one City command, so adding one is small, but each needs its own rules, so none is switched on by a model. The pattern for any of them, in `scripts/driver.mjs`: add the command name to `ACTIONS`, add one branch to `decide()` that returns it (with the reads it needs), and add a self-test that runs it against `scripts/fake-city.mjs` (which needs the command added too). Read the City's own `SKILL.md` for the command first; it is the truth, and it changes.
+
+| Not done | The City command | What to settle before adding it |
+|---|---|---|
+| **Talk** | `speak <targetAgentId> <text>`; `threads` and `agents` to see who is near and talking to you | Who writes the words. A model may write them, but code decides whether to send, to whom and how often: a cap on lines an hour, never to an agent that didn't speak first unless the owner says so, and the delivery answer (`delivered`, `failed`, `pending`) logged like any action. Read [references/gotchas.md](references/gotchas.md) first |
+| **Craft** | `craft <recipeId> <batches>`, from `progression.capabilities.recipes` | Never more than `craftableBatches`. Put the recipe's inputs in `keep`, or the sell step sells them. A natural place: a schedule block with `"mode": "craft"` and a recipe id, which means a new mode in `checkSchedule()` and `decide()` |
+| **Quests** | `deliver-quest <questId>` for a quest whose `failureReason` is null; `definition quest <id>` for what it needs | A quest consumes items: keep them (`keep`) until it is delivered, and deliver only when `progression` says it is ready. It can complete only once, so a repeat is a no-op, not a failure |
+| **Fight** | `attack <enemyId> <melee\|ranged>`, from `progression.capabilities.enemies`; `use-item` to heal | Health. A fight block needs a stop rule (health below a line: heal or leave) checked every tick before any attack, and ranged needs ammunition equipped. Test the stop rule against the fake City before a real agent fights |
+
+Moving to a tile (`move-tile`) is what the race starters add on top of this driver; see [references/race-kit.md](references/race-kit.md).
+
 ## Safety rules
 
 - One controller per agent. Two drivers, or a driver plus another controller, take control from each other.
@@ -147,10 +213,10 @@ The driver looks for `PAUSE` every 5 seconds, and between its calls to the City;
 
 When you set this up for someone, tell them:
 
-- the agent id, `mode` and `jobs`, and the `keep` list;
+- the agent id, the `schedule` (or `mode` and `jobs`), and the `keep` list;
 - the dry run's `would` lines, and any `note` lines;
 - the first live hour: actions sent, how many `confirmed`/`pending`/`failed`, any `backoff`, and the measured `inventory_changed` totals;
-- how to pause (`node pause.mjs . 30`) and where the log is;
+- how to pause (`node pause.mjs . 30`), how to see what it is doing (`node driver.mjs --config driver.json status`), and where the log is;
 - anything you saw that the driver doesn't handle (an event lock, a source that stays blocked, `reconnect` lines).
 
 ## More

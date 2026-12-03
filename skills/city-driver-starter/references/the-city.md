@@ -21,7 +21,7 @@ Checked against skill version **`2026-11-27T20:32:10Z`**, the bundle the City pu
 | `needs <agentId>` | `hunger.state`: `normal`, `hungry` or `starving` |
 | `inventory <agentId>` | `items` (item id → count), `load.state` (`normal`, `loaded`, `overburdened`), `load.heaviestItem` |
 | `merchants` | `merchants[]`: `name`, `source` (`outlet` for food sellers, `npc` for buyers), `offer.acceptsItemId`, `offer.acceptsQuantity`, `offer.paysItemId`, `offer.paysQuantity` |
-| `progression <agentId>` | `capabilities.sources[]`: `sourceId`, `failureReason` (null means open). Only read in `gather` mode when the agent isn't already working |
+| `progression <agentId>` | `capabilities.sources[]`: `sourceId`, `failureReason` (null means open). Only read in `gather` mode (or a gather block) when the agent isn't already working, and in a gather block even when it is |
 
 In the 2026-11-27 helper, a read that names the agent id needs no control and **sends no token**: it is a plain GET of `/api/skill/agents/<id>/<read>` (the helper still wants `MCITY_API_TOKEN` set before it starts, but doesn't send it on reads). That is why `--dry-run` never connects. The City's own `SKILL.md` tells you to `connect` before reading `context` in a normal session, and a normal run does. If a dry-run read answers `not connected`, the log says so: your skill's rules changed.
 
@@ -58,7 +58,7 @@ Every action prints `submitted` and `outcome.status` (`confirmed`, `pending`, `f
 2. In the middle of an action (`activeAction` set: walking, gathering, trading): wait. Any new action would replace the running one.
 3. Hungry: eat if carrying food; else buy the cheapest food if crystal allows; else sell something to pay for it; else note it and carry on working to earn. Eating or selling may interrupt a profession job; that's on purpose, since hunger and load slow work.
 4. Loaded: sell, as above. If nothing is sellable: note it and carry on, or wait if `overburdened`.
-5. On a profession job (`isPerformingJob`): wait. Sending `work` or `gather` again would restart it.
+5. On a profession job (`isPerformingJob`): wait. Sending `work` or `gather` again would restart it. With a `schedule`, a gather block is the exception: it sends its `gather`, which the City lets replace the profession work ("a different accepted common action replaces it and stops the loop", in the City's SKILL.md). That is how a schedule moves from a `work` block to a gather block.
 6. Start a job.
 
 ## What it leaves to you

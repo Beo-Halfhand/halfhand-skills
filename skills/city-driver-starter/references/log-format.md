@@ -32,6 +32,10 @@ One JSON object per line, in the driver's folder. Every line has `t` (ISO time) 
 | `config_error` / `config_ok` | `error`, `kept` | a bad edit of `driver.json` (the last good config is still in use) / the file is good again |
 | `journal` / `journal_rejected` / `journal_failed` | `why` or `error` | the optional model line landed / was refused by the check / the model didn't answer |
 | `stop` | `why` (`signal`, `skill`, `control`) | the driver exited |
+| `block_start` | `block`, `index`, `of`, `mode`, `jobs`, `minutes`, `until`, sometimes `passed` | a schedule block began (at the start, when the last one's minutes ran out, or after an edit moved it on). `passed`: blocks that went by while the driver was paused |
+| `schedule_edit` | `block`, `minutes` | you edited the block it is in; it keeps its start time, so new minutes count from when the block began |
+| `schedule_changed` | `note` | the block it was in is no longer in the schedule; it starts again from the first block |
+| `schedule_off` | `note` | the schedule was removed from the config; it goes back to the `mode` and `jobs` at the top |
 | `feed_source` | `source`, sometimes `why` | race runners only: where the race reading came from changed (`city-socket`, `city-snapshot`, `race-feed`), and why the better one was not used. See [race-kit.md](race-kit.md) |
 | `watch` | the subject's tile, `source`, `ageMs`, sometimes `me` and `gap` | race runners only, `--watch`: one reading, nothing decided, nothing sent |
 | `tick` | the subject's tile, `me`, `gap`, `source` | race runners only: one reading and the gap to it |
@@ -43,6 +47,9 @@ grep '"act"' log.jsonl | tail -20                       # last actions and their
 grep -c '"result":"confirmed"' log.jsonl                 # confirmed actions
 grep '"inventory_changed"' log.jsonl | tail             # what really changed
 grep -E '"(note|wait)"' log.jsonl | tail                # why it didn't act
+grep -E '"(block_start|schedule_[a-z]+)"' log.jsonl     # the schedule: each block and each edit
 ```
 
 `log.jsonl` rotates by itself at 5 MB (`logMaxMB` in the config, 0.1 to 1000): it is renamed `log.jsonl.1`, then `.2`, `.3`; older files are deleted. The driver opens the file fresh on every line, so moving it aside by hand is also safe.
+
+`status.json`, in the same folder, is the driver's own short summary, rewritten (whole, then renamed into place) every tick and once at the end: state, the block it is in and the next one, the last confirmed action and the last try, food, bag, the run limit. `node driver.mjs status` prints it in plain words; read it rather than parse it, since its fields may change.

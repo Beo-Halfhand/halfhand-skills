@@ -2,6 +2,14 @@
 
 ## 0.3.0 (2026-11-29, not released yet)
 
+**Added 2026-12-03 (Paul's asks for a new self-hoster's AI):**
+
+- **`schedule`**: a list of blocks (`name`, `mode`, `jobs`, `minutes`) that loops, such as farming 40 minutes then hacking 20. It is reread every tick like the other fields, and the driver finds the block it is in by name, so "change hacking to 30 minutes" is one edit and keeps that block's start time. A block change waits for the action in hand; a gather block takes over from profession work. New log lines `block_start`, `schedule_edit`, `schedule_changed`, `schedule_off`. Configs without `schedule` run as before.
+- **`node driver.mjs status`**: what it is doing in plain words (the block and time left in it, what is next, the last confirmed action, food, bag, a pause and whether control was handed back, the run limit). It reads `status.json`, which the driver rewrites whole every tick, never the City. It says when the driver stopped, died without saying so, or has gone quiet.
+- **`node driver.mjs sources`**: the source ids this agent can gather now, by skill (farming, mining, hacking, …), from one `progression` read with no control, so an owner's words become ids without guessing.
+- **SKILL.md**: "Owner says → driver.json" (six worked requests), how the schedule runs and takes edits, and "What it doesn't do, and how to add each" (talk, craft, quests, fight). The doc had said every field but two is reread each tick; `maxRunHours` is read at start too, and now it says so.
+- Self-test: 240 checks (46 new).
+
 - Checked against the City's direct-control skill `2026-11-27T20:32:10Z`, the bundle the City published on 2026-11-29. Every command and field the driver uses is unchanged from the 11-06 skill; `references/the-city.md` lists what did change (`resources` and `agents` summaries, `hosky-talk`) and why none of it touches the driver.
 - Reads by agent id send no token in that skill: the docs say so, and a dry run's hint now says the skill's rules changed if a read asks for control.
 - New log line `skill_version`, once per run from the first good `context`: the City skill you have, the newest the City offers, and the one this starter was checked against, with a `note` when they differ. `TESTED_SKILL_VERSION` and `skillVersionLine()` are exported.
