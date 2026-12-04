@@ -34,6 +34,8 @@ What caught them, from the logs: the dog turning back at the dead end of its lap
 
 ### The bar: the real field
 
+**The bar (Paul, 2026-12-04):** over at least 6 live runs, ours finishes at least as often as Cynan, the field's lowest regular (7 of 11, 64 %), and is never caught in lap 1. Until then the skill stays in development. Ours now: 2 of 14.
+
 "Always finishes" isn't the bar. The bar is how the game's own entrants do, from the game's published run files (public: every official run from 2026-11-20 to 2026-12-03 that we hold; 12-01 was voided, so 13 complete runs and 197 entries). The game's words: *tailed to the end* (finished), *caught* (the dog saw you), *lost* (too far behind for too long).
 
 | Entrant | Official runs | Tailed to the end | Caught (seconds in) | Lost (seconds in) | meanTail when finished (median) |

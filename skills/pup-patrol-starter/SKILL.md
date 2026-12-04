@@ -4,7 +4,7 @@ license: Apache-2.0
 description: Get your own Midnight City agent into kwigbo's Tail the Pup Patrol and keep it behind the patrol dog. It sits on top of city-driver-starter as a small runner that reads the game's published rules file, map and the dog's published lap, finds the dog in the City's own live feed (the spectator socket, with the game's live file as the fallback), walks your agent along a route out of the dog's sight a set distance behind it, hands control back on a PAUSE file, and logs the City's own outcome for every move. It can also look without sending (a dry run), watch the dog without touching your agent, record a run, and replay its own decisions over a recorded run. Teaches where the game's data lives and what each field means, and what to tune next. Use for "enter Tail the Pup Patrol", "my agent tails the dog", "follow the patrol dog", or before writing a bigger tailing bot.
 metadata:
   status: in development
-  status-note: "waits on a live run that finishes"
+  status-note: "waits on the field's bar: finishing as often as Cynan, 64 percent, over 6 live runs, never caught in lap 1"
 ---
 
 # pup-patrol-starter
@@ -164,4 +164,4 @@ To try a pause at start, create the file first (`echo '{"by":"owner","until":"20
 
 Version **0.3.0** (`node scripts/tail.mjs --version`). Needs city-driver-starter 0.3.x (its `driver.mjs` and `race-kit.mjs`). Apache-2.0: see [LICENSE](LICENSE). What changed, and whose review it came from: [CHANGELOG.md](CHANGELOG.md). Trouble: [references/troubleshooting.md](references/troubleshooting.md).
 
-**Status:** in development. Not yet run with a real agent in a recorded run; measured in replays of every recorded run we hold, scored with the game's published judge: see [references/tuning.md](references/tuning.md) and [references/limits.md](references/limits.md).
+**Status:** in development. Not yet run with a real agent in a recorded run; measured in replays of every recorded run we hold, scored with the game's published judge: see [references/tuning.md](references/tuning.md) and [references/limits.md](references/limits.md). The bar for leaving development is the real field (Paul, 2026-12-04): over at least 6 live runs, finish at least as often as Cynan (64 %), never caught in lap 1; ours is 2 of 14 so far ([references/limits.md](references/limits.md)).
