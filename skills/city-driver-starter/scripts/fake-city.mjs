@@ -75,8 +75,8 @@ switch (cmd) {
     if (w.rateLimitReads > 0) { w.rateLimitReads--; fs.writeFileSync(file, JSON.stringify(w, null, 2)); fail('429 Too Many Requests {"error":"rate_limited","retryAfterMs":60000}'); }   // a test: the City says slow down
     const agent = { id: w.agent.id, profession: w.agent.profession ?? null, isPerformingJob: !!w.agent.isPerformingJob, activeAction: w.agent.activeAction ?? null, activeModule: w.agent.activeModule ?? null, position: { spaceId: 'plaza' } };
     if (w.agent.activeActionReads != null && --w.agent.activeActionReads <= 0) { w.agent.activeAction = null; delete w.agent.activeActionReads; }
-    // the 2026-11-27 skill's context carries latestSkillVersion; a test can set skillInstalled / skillLatest, or drop it (noSkillVersion)
-    const inst = w.skillInstalled ?? '2026-11-27T20:32:10Z', latest = w.skillLatest ?? inst;
+    // the City skill's context (2026-11-27 on) carries latestSkillVersion; a test can set skillInstalled / skillLatest, or drop it (noSkillVersion)
+    const inst = w.skillInstalled ?? '2026-12-04T08:08:36Z', latest = w.skillLatest ?? inst;
     out({ agent, ...(w.noSkillVersion ? {} : { latestSkillVersion: { version: latest, installedVersion: inst, updateAvailable: Date.parse(latest) > Date.parse(inst) } }) }); break;
   }
   case 'needs': agentFor(args[0]); out({ hunger: w.hunger || { state: 'normal', value: 0 } }); break;

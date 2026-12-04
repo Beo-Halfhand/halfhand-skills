@@ -127,7 +127,7 @@ cat log.jsonl
 
 A dry run reads your agent by id **without taking control** (no `connect`) and logs `"event":"would"` with what it would have done. Nothing is sent. Read the `why` and every `note` line. If it would sell something you need, add it to `keep`.
 
-`--dry-run --ticks 10` watches ten ticks the same way. In the City's skill of 2026-11-27, a read that names the agent needs no control and sends no token. If yours answers `not connected`, the log line carries a hint: its rules changed, so reread its SKILL.md. The first good read also logs `skill_version`: the City skill you have and the one this starter was checked against.
+`--dry-run --ticks 10` watches ten ticks the same way. In the City's skill of 2026-11-27 (and 2026-12-04, whose helper is the same), a read that names the agent needs no control and sends no token. If yours answers `not connected`, the log line carries a hint: its rules changed, so reread its SKILL.md. The first good read also logs `skill_version`: the City skill you have and the one this starter was checked against.
 
 ### 5. Run it
 

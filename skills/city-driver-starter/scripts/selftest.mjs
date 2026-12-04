@@ -569,7 +569,7 @@ for (const d of TEMPS) fs.rmSync(d, { recursive: true, force: true });
 
 // ---- 0.3.0: checked against the City skill of 2026-11-27; the City saying "too many requests" ----
 { const { TESTED_SKILL_VERSION, skillVersionLine, isRateLimited } = await import('./driver.mjs');
-  check('0.3.0: the tested City skill version is the one published on 2026-11-29', TESTED_SKILL_VERSION === '2026-11-27T20:32:10Z');
+  check('0.3.1: the tested City skill version is the one the City served on 2026-12-04 (its helper is the 2026-11-27 one, byte for byte)', TESTED_SKILL_VERSION === '2026-12-04T08:08:36Z');
   let r = await drive({ w: world(), args: ['--dry-run', '--once'] });
   const sv = r.log.find((e) => e.event === 'skill_version');
   check('0.3.0: the first good context read logs the City skill version, ours and the newest', sv && sv.installed === TESTED_SKILL_VERSION && sv.testedWith === TESTED_SKILL_VERSION && !sv.note, JSON.stringify(sv));

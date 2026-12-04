@@ -6,7 +6,7 @@ A first driver for **your own** Midnight City agent. It runs on your computer, o
 
 - `scripts/driver.mjs`: one loop. Each tick it reads the City, picks one thing (eat, buy food, sell, start a job, or wait), sends it once, and logs the City's own answer. About 600 lines, no dependencies, Node 20+.
 - A pause you can trust: write a `PAUSE` file (or run `pause.mjs`) and the driver hands the agent back and writes `RELEASED`, saying `released: true` only when the City confirms nothing is held (DRV-03 says exactly which answers count).
-- A dry run: reads your agent and logs what it **would** do. No connect, nothing sent, and (with the City's skill of 2026-11-27) no token sent either.
+- A dry run: reads your agent and logs what it **would** do. No connect, nothing sent, and (with the City's skill of 2026-11-27 to 2026-12-04) no token sent either.
 - Honest logs: `log.jsonl`, one line per decision. Gains are logged only when the next read measures them.
 - A fake City and a self-test (no account, no network), plus a held-out test set written from the guarantees below.
 - `scripts/race-kit.mjs`: the shared layer the two race starters (pig-chase-starter, pup-patrol-starter) run on. You don't need it for the driver.
@@ -37,7 +37,7 @@ Each line has an id and a short hash of its text (sha256, first 6). The held-out
 - **DRV-05** `862501` It stops by itself after `maxRunHours`, hands control back and exits 0.
 - **DRV-06** `87b584` A gain is logged (`inventory_changed`) only when a later `inventory` read measures it.
 - **DRV-07** `141bf6` When a call says control was lost, it stops with exit 1 and does not reconnect. The one exception is a City-wide lease reset (DRV-12).
-- **DRV-08** `783e9f` When the City's `context` says which skill version is installed, it logs `skill_version` once, with the version this starter was checked against (`2026-11-27T20:32:10Z`).
+- **DRV-08** `7431aa` When the City's `context` says which skill version is installed, it logs `skill_version` once, with the version this starter was checked against (`2026-12-04T08:08:36Z`).
 - **DRV-09** `142475` A read answered "429 Too Many Requests" is logged as `rate_limited`, and the next read waits at least a minute.
 - **DRV-10** `682995` A bad setting (a string, `"Infinity"`, out of range) is refused with exit 2 before anything connects.
 - **DRV-11** `eb000f` The self-test needs no account and no network.

@@ -18,8 +18,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const DRIVER_VERSION = '0.3.1';
-/** The City direct-control skill version this release was checked against (read from the City's published bundle, 2026-11-29). */
-export const TESTED_SKILL_VERSION = '2026-11-27T20:32:10Z';
+/** The City direct-control skill version this release was checked against (the City's published bundle, read 2026-12-04; its helper is
+ *  byte for byte the 2026-11-27T20:32:10Z one). */
+export const TESTED_SKILL_VERSION = '2026-12-04T08:08:36Z';
 /** What `context` says about the installed City skill, for a log line: the installed version, the City's newest, and ours. */
 export function skillVersionLine(ctx) {
   const v = ctx?.latestSkillVersion;
@@ -744,7 +745,7 @@ export async function run(argv = process.argv.slice(2)) {
     for (const what of ['context', 'needs', 'inventory', 'merchants']) {
       s[what] = await read(what, ...(what === 'merchants' ? [] : who));
       if (s[what].error) {
-        log({ event: 'read_failed', read: what, error: s[what].error, ...(opt.dryRun && leaseLost(s[what]) ? { hint: 'the City skill we checked (2026-11-27) reads an agent by id with no control and no token; yours asked for control, so its rules changed: reread its SKILL.md' } : {}) });
+        log({ event: 'read_failed', read: what, error: s[what].error, ...(opt.dryRun && leaseLost(s[what]) ? { hint: 'the City skills we checked (2026-11-27 to 2026-12-04) read an agent by id with no control and no token; yours asked for control, so its rules changed: reread its SKILL.md' } : {}) });
         if (isRateLimited(s[what])) { s.rateLimited = true; log({ event: 'rate_limited', read: what, waitSeconds: Math.max(RATE_LIMIT_WAIT_MS, cfg.tickSeconds * 1000) / 1000 }); }
         s.failed = true; break;
       }

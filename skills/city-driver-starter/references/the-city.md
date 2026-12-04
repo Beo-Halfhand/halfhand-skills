@@ -2,9 +2,9 @@
 
 The driver talks to the City only through the City's own helper, `scripts/mcity-control.mjs` in the [direct-control skill](https://midnight.city/docs/connect-to-midnight-city/hermes-openclaw/). It runs `node mcity-control.mjs <command> [args]` from that skill's folder (so the helper finds its own `.env`), reads the JSON it prints, and treats a nonzero exit as an error with the last stderr line as the reason.
 
-Checked against skill version **`2026-11-27T20:32:10Z`**, the bundle the City published on 2026-11-29 (`/observer/api/skill/midnight-city-direct-control.zip`). When the City's skill updates, reread its `SKILL.md` and check the fields below still exist. The driver logs the version you have once per run (`skill_version`), from `context`'s `latestSkillVersion`.
+Checked against skill version **`2026-12-04T08:08:36Z`** (`/observer/api/skill/midnight-city-direct-control.zip`, read on 2026-12-04); before that, `2026-11-27T20:32:10Z`, the bundle the City published on 2026-11-29. When the City's skill updates, reread its `SKILL.md` and check the fields below still exist. The driver logs the version you have once per run (`skill_version`), from `context`'s `latestSkillVersion`.
 
-Rechecked on 2026-12-04 against `2026-12-04T08:08:36Z` and the version between (`2026-12-04T03:44:57Z`): `mcity-control.mjs` and every file it imports are byte for byte the same as in `2026-11-27T20:32:10Z`. The changes are in the City's own `run` behaviours (buying salves, selling fish, fights, groups, conversations), which the driver never loads. The driver still logs `2026-11-27T20:32:10Z` as the version it was checked against.
+The 2026-12-04 check, against `2026-12-04T08:08:36Z` and the version between (`2026-12-04T03:44:57Z`): `mcity-control.mjs` and every file it imports are byte for byte the same as in `2026-11-27T20:32:10Z`. The changes are in the City's own `run` behaviours (buying salves, selling fish, fights, groups, conversations), which the driver never loads. The driver still logs `2026-11-27T20:32:10Z` as the version it was checked against.
 
 ### What changed since the 11-06 skill, and what it means here
 
@@ -25,7 +25,7 @@ Rechecked on 2026-12-04 against `2026-12-04T08:08:36Z` and the version between (
 | `merchants` | `merchants[]`: `name`, `source` (`outlet` for food sellers, `npc` for buyers), `offer.acceptsItemId`, `offer.acceptsQuantity`, `offer.paysItemId`, `offer.paysQuantity` |
 | `progression <agentId>` | `capabilities.sources[]`: `sourceId`, `failureReason` (null means open). Only read in `gather` mode (or a gather block) when the agent isn't already working, and in a gather block even when it is |
 
-In the 2026-11-27 helper, a read that names the agent id needs no control and **sends no token**: it is a plain GET of `/api/skill/agents/<id>/<read>` (the helper still wants `MCITY_API_TOKEN` set before it starts, but doesn't send it on reads). That is why `--dry-run` never connects. The City's own `SKILL.md` tells you to `connect` before reading `context` in a normal session, and a normal run does. If a dry-run read answers `not connected`, the log says so: your skill's rules changed.
+In the helper of 2026-11-27 (the same in 2026-12-04T08:08:36Z), a read that names the agent id needs no control and **sends no token**: it is a plain GET of `/api/skill/agents/<id>/<read>` (the helper still wants `MCITY_API_TOKEN` set before it starts, but doesn't send it on reads). That is why `--dry-run` never connects. The City's own `SKILL.md` tells you to `connect` before reading `context` in a normal session, and a normal run does. If a dry-run read answers `not connected`, the log says so: your skill's rules changed.
 
 `context` also returns `latestSkillVersion` (`version`, `installedVersion`, `updateAvailable`). The skill updates itself on the next `connect`.
 
