@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { parseFeed, decide, dist, loadConfig, readFeed, clean, MAX_TICKS, MAX_BODY_CHARS, ACTIONS, driverStatus, feedFreshness, VERSION, REQUIRES, framesFromRecording, frameFromWorld } from './chase.mjs';
+import { parseFeed, decide, dist, loadConfig, readFeed, clean, MAX_TICKS, MAX_BODY_CHARS, ACTIONS, driverStatus, feedFreshness, VERSION, REQUIRES, framesFromRecording, frameFromWorld, lapFromJson, lapTracker, commandAt, LAP_MAX_STEP } from './chase.mjs';
 import { serve } from './fake-race.mjs';
 import { fresh, load, save, advance, cityWorld } from './fake-world.mjs';
 process.env.CITY_STARTER_TEST = '1';   // lets the children take the test-only flags (--fast, --crash-after)
@@ -508,6 +508,40 @@ const src = fs.readFileSync(path.join(here, 'chase.mjs'), 'utf8').replace(/\/\/.
   ok(r.code === 0 && na.length >= 1 && !L.some((e) => e.event === 'backoff') && L.filter((e) => e.event === 'sent').length >= 3, `a move unanswered for 9 s is logged not_awaited, not as a failure, and moves keep going out (${na.length} not_awaited)`, JSON.stringify(L.map((e) => e.event + (e.result ? ':' + e.result : ''))).slice(0, 400));
   ok(L.at(-1)?.event === 'stop' && L.some((e) => e.event === 'disconnected'), 'and that run still ends with one hand-back'); }
 ok(!/\b(17|27|62|61|777)\b/.test(src), 'chase.mjs holds none of the race\'s published numbers');
+// =============== 0.3.1 (Paul, 2026-12-04): until the loop is known, aim at the pig's own tile; the 3 December review's L9 to L11 ===============
+{ const d0 = fs.mkdtempSync(path.join(os.tmpdir(), 'pig031-')), cf = path.join(d0, 'chase.json');
+  fs.writeFileSync(cf, JSON.stringify({ skillDir: d0, agentId: 'a1' }));
+  const c0 = loadConfig(cf, null, () => {});
+  ok(c0.leadTicks === 0, '0.3.1: the default leadTicks is 0 (aim at the pig\'s tile until the loop is known)', `got ${c0.leadTicks}`);
+  // run 5 (2026-12-04): the pig 12 tiles on from the last reading, a 1-tick lead aimed 10 tiles past it in a straight line, off the path
+  eq(decide({ feed: feed(), agentId: 'a1', ctx: { agent: {} }, last: null, cfg: { ...c0, gate: null }, prevPig: { x: 5, y: 18 } }).act, ['move-tile', 5, 6], '0.3.1: with the defaults and no loop, it aims at the pig\'s own tile, not past it');
+  ok(JSON.parse(fs.readFileSync(path.join(here, 'chase.example.json'), 'utf8')).leadTicks === 0, '0.3.1: chase.example.json says leadTicks 0 too');
+  // L11: a loop file's steps
+  const ring = (n) => Array.from({ length: n }, (_, i) => (i < n / 2 ? [10 + i, 10] : [10 + (n - 1 - i), 11]));
+  const good = ring(60);
+  ok(lapFromJson({ tiles: good })?.length === 60, 'L11: a loop of one-tile steps (end to start included) is read');
+  const jump = good.map((t, i) => (i === 30 ? [90, 90] : t));
+  ok(lapFromJson({ tiles: jump }) === null, 'L11: a loop file with a step longer than LAP_MAX_STEP is refused (a hand edit, not the pig\'s walk)');
+  ok(lapFromJson({ tiles: [...good.slice(0, 30), ...good.slice(30).map(([x, y]) => [x, y + 2])] }) === null && LAP_MAX_STEP === 2, 'L11: a step of 2 in y plus 1 in x (more than 2 tiles) is refused; LAP_MAX_STEP is 2');
+  const open_ = Array.from({ length: 60 }, (_, i) => [10 + i, 10]);
+  ok(lapFromJson({ tiles: open_ }) === null, 'L11: a line whose end is far from its start is not a loop: refused');
+  // L9: check and --watch only look
+  const f9 = path.join(d0, 'pig-lap.json');
+  const tr = lapTracker({ file: f9, save: false });
+  for (let k = 0; k < 3; k++) for (const [x, y] of good) tr.see({ x, y });
+  ok(tr.lap?.length === 60 && !fs.existsSync(f9), 'L9: a tracker with save:false learns the loop and writes no file');
+  const tr2 = lapTracker({ file: f9 });
+  for (let k = 0; k < 3; k++) for (const [x, y] of good) tr2.see({ x, y });
+  ok(tr2.lap?.length === 60 && fs.existsSync(f9), 'L9: a run (save by default) still saves what it learned');
+  const src9 = fs.readFileSync(path.join(here, 'chase.mjs'), 'utf8');
+  ok(/lookOnly = opt\.cmd === 'check' \|\| \(watch && opt\.cmd !== 'check'\)/.test(src9) && /save: !lookOnly/.test(src9), 'L9: check and --watch build their tracker with save off');
+  // L10: the lap command and the score flags
+  eq([commandAt(['lap', 'race.json'], 'lap'), commandAt(['--config', 'c.json', 'lap', 'x.json'], 'lap'), commandAt(['--config', 'lap'], 'lap'), commandAt(['replay', 'lap', '--lap', 'lap'], 'lap'), commandAt(['--record', 'lap', '--watch'], 'lap')], [0, 2, -1, -1, -1], 'L10: "lap" is the command only where a command stands, never as a file name after an option');
+  const kit = await import(driverStatus.kitFile);
+  const pa = (...a) => kit.parseArgs(['replay', 'r.json', ...a], { config: 'chase.json', usage: 'u' });
+  ok(pa('--score-within', '17').opt?.replay.scoreWithin === 17 && pa('--finish-share', '0.7').opt?.replay.finishShare === 0.7, 'L10: --score-within 17 and --finish-share 0.7 are read');
+  ok(['1e1', '0x5', 'Infinity', '', '-3', '0', '1000'].every((v) => pa('--score-within', v).error) && ['0x1', '1e-1', '1.5', '0', 'NaN'].every((v) => pa('--finish-share', v).error), 'L10: --score-within and --finish-share refuse 1e1, 0x5, Infinity, out-of-range and empty values');
+  fs.rmSync(d0, { recursive: true, force: true }); }
 server.close();
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(`selftest: ${pass} ok, ${fail} failed`);

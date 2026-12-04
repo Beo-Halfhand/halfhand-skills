@@ -25,7 +25,7 @@ Change one thing at a time. Replay it first over the same saved races (`chase.mj
 
 - How often you look. `tickSeconds` sets the pace of reads and moves. A tighter loop reacts sooner and costs more calls to the City. The City's socket changes every tick; the race's own feed only at its interval (see the rules page), so when the pig comes from the race feed, looking faster returns the same reading.
 - How old your reading is. `replay --feed-age` shows what an older reading costs. `feed_source` in the log shows when you fell back to the race feed.
-- Where you aim. The runner aims along the pig's loop, `lapLeadTiles` ahead less `followGapTiles`. Until it knows the loop it uses `leadTicks` (the pig's last step, repeated). What does the pig do at corners, and does a short cut there gain anything?
+- Where you aim. The runner aims along the pig's loop, `lapLeadTiles` ahead less `followGapTiles`. Until it knows the loop it aims at the pig's own tile; `leadTicks` (default 0) aims past it by its last step, repeated, in a straight line, which the City refuses when it lands off the path. What does the pig do at corners, and does a short cut there gain anything?
 - When to change your mind. `reissueTiles` is how far the pig must move from your current target before you send a new move. Too eager and you restart a walk you've nearly finished; too lazy and you trail.
 - Where to wait before the start. `gate` and `startAt`: the rules page says where the pig starts a race. What is the best tile to be on when it passes?
 - How close to get. The score is a distance. Is closer always better, or can you be on the pig's tile for nothing?

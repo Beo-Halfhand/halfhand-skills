@@ -4,7 +4,7 @@
   "followGapTiles": 3,
   "tickSeconds": 6,
   "reissueTiles": 2,
-  "leadTicks": 1,
+  "leadTicks": 0,
   "gate": null,
   "startAt": null
 }

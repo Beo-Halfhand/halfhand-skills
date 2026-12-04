@@ -51,9 +51,9 @@ Edit `chase.json`: `skillDir` (full path to the City's skill folder) and `agentI
 | `tickSeconds` | seconds between reads and moves (a real number, 5 to 3600) |
 | `lapLeadTiles` | how far ahead along the loop the agent aims before `followGapTiles` is taken off, in tiles (default 10): enough that a walk lasts until the next tick. Change `followGapTiles`, not this |
 | `moveDelaySeconds` | how long a move takes to start, in seconds (0 to 10, default 2.5, measured on live runs on 2026-12-03): the aim is where the pig will be by then. Too low and the agent rides further back than `followGapTiles` says |
-| `lapFile` | where the pig's loop is kept, next to the config (default `pig-lap.json`). The runner learns the loop from the City's socket in the first lap it sees and saves it here; `node chase.mjs lap race.json` builds it from a recorded race |
+| `lapFile` | where the pig's loop is kept, next to the config (default `pig-lap.json`). The runner learns the loop from the City's socket in the first lap it sees and saves it here; `node chase.mjs lap race.json` builds it from a recorded race. `check` and `--watch` only look: they never write it. A file whose tiles are more than 2 tiles apart anywhere (end to start included) wasn't walked by the pig, and is refused |
 | `reissueTiles` | how far the pig must move from your current target before a new move is sent |
-| `leadTicks` | used until the loop is known (the first lap, or with no socket and no `lapFile`): how far past the pig to aim, in its own last steps (0 to 20; 0 aims at the pig) |
+| `leadTicks` | used until the loop is known (the first lap, or with no socket and no `lapFile`): how far past the pig to aim, in its own last steps (0 to 20; default 0, which aims at the pig's own tile). A lead aims in a straight line, which can land off the path: the City refuses those moves ("unreachable destination") |
 | `maxFeedAgeSeconds` | the pig reading must be younger than this (10 to 3600, default 120; our safety limit, not the race's). An older reading sends nothing and the log says `stale feed` |
 | `logMaxMB` | `log.jsonl` rotates at this size (default 5; keeps `log.jsonl.1` to `.3`) |
 | `gate` | `[x, y]` to wait at before a race, or `null`. From 15 minutes before the gate time (our limit) the runner goes there and waits until the pig's crossing starts the race (`race.startMs`), at most 10 minutes past the gate time (our limit); it reads the race's schedule every tick from a minute before the gate time, to see the start. A cancelled race is not waited for |
@@ -125,7 +125,7 @@ Where the data lives, and what each field means: [references/the-race.md](refere
 
 The pig walks the same loop, lap after lap, one tile a City tick, and so does your agent. Watching the City's socket, the runner sees the pig's trail repeat after one lap and keeps that loop (`lapFile`). From then on, each tick it works out where the pig will be when the move starts (the reading's age plus `moveDelaySeconds`), goes `lapLeadTiles` further along the loop, comes back `followGapTiles`, and sends `move-tile` there. So the agent walks alongside the pig instead of after it. A move goes out without waiting for the City's answer (at most 4 at once), so the runner keeps pace; the answer is logged when it comes.
 
-Until the loop is known (the first lap, or no socket and no `lapFile`), it aims just past the pig in a straight line, from its last step, as earlier versions did. That way trails too far to finish a race (limits.md).
+Until the loop is known (the first lap, or no socket and no `lapFile`), it aims at the tile the pig was last seen on. The pig is always on its path, so the City takes that move. (0.3.0 aimed past the pig in a straight line from its last step; in a new folder on 4 December the City refused 10 of its first 13 moves as "unreachable destination", and that first window scored 6.93. See limits.md.) Aiming at the pig trails it by a few tiles until the loop is learned, about one lap.
 
 ## Tune from here
 

@@ -18,7 +18,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-export const VERSION = '0.3.0';
+export const VERSION = '0.3.1';
 /** The pinned dependency: city-driver-starter 0.3.x, for its driver.mjs and race-kit.mjs. */
 export const REQUIRES = {
   driver: '0.3',
@@ -32,7 +32,7 @@ const DEFAULTS = {
   feedUrl: 'https://pig-chase.night-shift-mc.workers.dev/api/live',
   historyUrl: 'https://pig-chase.night-shift-mc.workers.dev/api/history',
   pigName: 'guinea-pig',                       // how the pig is named among the City's characters (npcs)
-  tickSeconds: 6, reissueTiles: 2, leadTicks: 1, maxFeedAgeSeconds: 120, gate: null, startAt: null,
+  tickSeconds: 6, reissueTiles: 2, leadTicks: 0, maxFeedAgeSeconds: 120, gate: null, startAt: null,   // leadTicks 0 (Paul, 2026-12-04): until the loop is known, aim at the pig's own tile
   followGapTiles: 3, lapLeadTiles: 10, moveDelaySeconds: 2.5, lapFile: 'pig-lap.json',    // 2.5: measured live, 2026-12-03 (a move starts about 2.5 s after it is sent)
 };
 /** How often the race's own feed is read for its schedule while the City's socket gives the pig: fōmz asks for about once a minute. */
@@ -179,10 +179,16 @@ export function lapFromJson(j) {
   if (!Array.isArray(raw) || raw.length < LAP_MIN || raw.length > LAP_MAX) return null;
   const out = [];
   for (const p of raw) { if (!Array.isArray(p) || p.length !== 2 || !p.every((v) => Number.isInteger(v) && v >= 0 && v < 100_000)) return null; out.push({ x: p[0], y: p[1] }); }
+  // the pig walks one tile a City tick, so a loop it walked has steps of one tile; a file with a longer step (end to start included)
+  // was not walked by the pig, and a hand-edited one could send moves anywhere (outside review of 3 December 2026, L11)
+  for (let i = 0; i < out.length; i++) if (dist(out[i], out[(i + 1) % out.length]) > LAP_MAX_STEP) return null;
   return out;
 }
 /** The loop as this run knows it: loaded from lapFile, or learned from the pig's tiles fed to see(); dropped if the pig leaves it. */
-export function lapTracker({ file = null, log = () => {} } = {}) {
+/** The longest step between two tiles of a loop file (the pig's own steps are one tile). */
+export const LAP_MAX_STEP = 2;
+// save: false for `check` and `--watch`, which only look (outside review of 3 December 2026, L9); a run and a dry run save what they learn
+export function lapTracker({ file = null, log = () => {}, save = true } = {}) {
   const T = { lap: null, at: null, off: 0, mem: {}, source: null };
   if (file && fs.existsSync(file)) {
     let l = null; try { l = lapFromJson(JSON.parse(fs.readFileSync(file, 'utf8'))); } catch { /* not JSON */ }
@@ -201,7 +207,7 @@ export function lapTracker({ file = null, log = () => {} } = {}) {
     const l = learnLap(T.mem, p);
     if (!l) return;
     T.lap = l; T.at = 0; T.source = 'learned'; T.mem = {};
-    let saved = false; if (file) { try { saveLap(file, l); saved = true; } catch { /* a read-only folder: it still rides the loop this run */ } }
+    let saved = false; if (file && save) { try { saveLap(file, l); saved = true; } catch { /* a read-only folder: it still rides the loop this run */ } }
     log({ event: 'lap_learned', tiles: l.length, saved: saved ? path.basename(file) : false });
   };
   return T;
@@ -338,6 +344,13 @@ export function framesFromRecording(text) {
 }
 
 // ---------- the command line ----------
+/** Where a command word stands on the command line, skipping the values of options that take one (a file named "lap" is a value, not
+ *  the command: outside review of 3 December 2026, L10). -1 if it isn't there. */
+const TAKES_VALUE = new Set(['--config', '--minutes', '--record', '--crash-after', 'replay', '--start', '--tick', '--feed-age', '--act-delay', '--out', '--lap', '--map', '--score-within', '--finish-share']);
+export function commandAt(argv, word) {
+  for (let i = 0; i < argv.length; i++) { if (argv[i] === word) return i; if (TAKES_VALUE.has(argv[i])) i++; }
+  return -1;
+}
 export async function run(argv = process.argv.slice(2)) {
   if (!driverStatus.mod) {
     if (argv.includes('--version')) { console.log(`pig-chase-starter ${VERSION}; city-driver-starter NOT FOUND (needs ${REQUIRES.driver}.x)`); return 2; }
@@ -345,7 +358,7 @@ export async function run(argv = process.argv.slice(2)) {
   }
   const kit = K(), drv = D();
   const usage = `usage: node chase.mjs ${kit.COMMON_USAGE.replace('| check', '| lap FILE | next | results | check')}`;
-  const li = argv.indexOf('lap'), lapSource = li >= 0 ? argv[li + 1] : null;      // lap FILE: build pig-lap.json from a recording
+  const li = commandAt(argv, 'lap'), lapSource = li >= 0 ? argv[li + 1] : null;      // lap FILE: build pig-lap.json from a recording
   if (li >= 0 && !lapSource) { console.error(`lap needs a recorded race file\n${usage}`); return 2; }
   const p = kit.parseArgs(li >= 0 ? argv.filter((_, i) => i !== li && i !== li + 1) : argv, { config: 'chase.json', extraCommands: ['next', 'results'], usage });
   if (p.error) { console.error(p.error); return 2; }
@@ -445,7 +458,8 @@ export async function run(argv = process.argv.slice(2)) {
   let agentOk = agentId;
   if (agentId) { try { drv.checkAgentId(agentId); } catch (e) { if (!watch || opt.cmd === 'check') { console.error(e.message); return 2; } agentOk = ''; console.error('note: "agentId" is not set to a real id yet, so --watch shows the pig only'); } }
   const city = !watch || opt.cmd === 'check' ? drv.makeCity({ helper, cwd: path.dirname(path.dirname(helper)) }) : null;
-  const tracker = opt.cmd === 'check' ? lapTracker({ file: cfg.lapFile ? path.join(dir, cfg.lapFile) : null }) : lapTracker({ file: cfg.lapFile ? path.join(dir, cfg.lapFile) : null, log });
+  const lookOnly = opt.cmd === 'check' || (watch && opt.cmd !== 'check');   // check and --watch only look: they never write pig-lap.json (L9)
+  const tracker = lapTracker({ file: cfg.lapFile ? path.join(dir, cfg.lapFile) : null, log: opt.cmd === 'check' ? () => {} : log, save: !lookOnly });
   const source = makeSource(cfg, { feedOverridden: !!process.env.PIG_FEED_URL, watchOnly: watch && opt.cmd !== 'check', onPig: (p) => tracker.see(p) });
 
   if (opt.cmd === 'check') {

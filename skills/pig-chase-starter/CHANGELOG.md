@@ -1,5 +1,12 @@
 # Changelog: pig-chase-starter
 
+## 0.3.1 (unreleased, for halfhand 0.14.1)
+
+- **Until it knows the loop, it aims at the pig's own tile** (Paul, 2026-12-04). `leadTicks` now defaults to 0 (it was 1). Live run 5, in a new folder with no `pig-lap.json`: the 1-tick lead aimed up to 10 tiles past the pig in a straight line, the City refused 10 of the first 13 moves as "unreachable destination" (6 of them weren't walkable tiles on the race's map), and the first window scored 6.93 against 2.45 for the rest. Every move aimed along the learned loop was accepted (218 of 218). `leadTicks` is still there for anyone who wants a lead.
+- `check` and `--watch` never write `pig-lap.json`: they only look (outside review of 3 December 2026, L9).
+- `lap` is taken as the command only where a command stands, so a file named `lap` after `--config` or `--record` is a file; `--score-within` and `--finish-share` take plain numbers only, like `--minutes` (`1e1`, `0x5` and `Infinity` are refused) (L10).
+- A loop file is checked for steps as well as range: tiles more than 2 apart anywhere, end to start included, and it is refused (the pig walks one tile a step; a hand edit could send moves anywhere) (L11).
+
 
 ## 0.3.0 (2026-12-04, in halfhand 0.14.0)
 

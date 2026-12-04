@@ -3,7 +3,7 @@
 ## What it doesn't do
 
 - Promise a finish in a live race. In replays it finishes every race we could replay (below). A live race has a late feed, slow moves, other agents and the City's own paths; live results are listed below as they come, labelled.
-- Know the loop at once. It learns the pig's loop from the City's socket in the first lap it sees (or from `lapFile`). Until then it aims just past the pig in a straight line, which trails.
+- Know the loop at once. It learns the pig's loop from the City's socket in the first lap it sees (or from `lapFile`). Until then it aims at the pig's own tile, which trails by a few tiles for about one lap (0.3.0 aimed past it in a straight line and lost most of its first moves to "unreachable destination").
 - Walk to Central. Getting your agent into the pig's space is the City skill's job (step 4).
 - Eat, sell, work. Use the starter driver for those, between chases, never at the same time.
 - Stop the agent. When the runner lets go the agent may finish its last walk. Stopping a walk is the City skill's job.
