@@ -39,7 +39,7 @@ const home = (p) => (typeof p === 'string' && p.startsWith('~/') ? path.join(os.
 // a JSON error quotes the file around the fault, which may be a value the owner pasted: say where, never what (outside review of 3 December 2026, L1)
 const cfgErr = (e) => (e instanceof SyntaxError ? `the file is not valid JSON${(() => { const m = /line \d+ column \d+/.exec(e.message) ?? /position \d+/.exec(e.message); return m ? ` (${m[0]})` : ''; })()}` : e.message);
 /** Fields read at start only: an edit to one of them takes effect when the driver is started again. */
-export const START_ONLY = ['skillDir', 'agentId', 'maxRunHours', 'logMaxMB'];
+export const START_ONLY = ['skillDir', 'agentId', 'maxRunHours', 'logMaxMB', 'takebackLog'];
 export function loadConfig(file, last, log) {
   try {
     const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -48,6 +48,7 @@ export function loadConfig(file, last, log) {
     strictNumber('tickSeconds', cfg.tickSeconds, { min: 5, max: 3600 });
     strictNumber('maxRunHours', cfg.maxRunHours, { min: 0.001, max: 720 });   // every loop has an end: at most 30 days, 24 hours unless you say otherwise
     if (cfg.logMaxMB !== undefined) strictNumber('logMaxMB', cfg.logMaxMB, { min: 0.1, max: 1000 });
+    if (cfg.takebackLog !== undefined && cfg.takebackLog !== null && (typeof cfg.takebackLog !== 'string' || !cfg.takebackLog.trim())) throw new Error('takebackLog must be the path of a file to add a line to on every takeback, or left out');
     if (cfg.words?.enabled) { checkUrl('words.url', cfg.words.url); if (cfg.words.timeoutSeconds !== undefined) strictNumber('words.timeoutSeconds', cfg.words.timeoutSeconds, { min: 1, max: 300 }); }
     if (!Array.isArray(cfg.jobs) || !Array.isArray(cfg.keep) || !Array.isArray(cfg.food)) throw new Error('jobs, keep and food must be lists');
     cfg.schedule = checkSchedule(cfg.schedule);
@@ -588,7 +589,7 @@ export async function run(argv = process.argv.slice(2)) {
   const helperCity = makeCity({ helper, cwd: path.dirname(path.dirname(helper)) });
   let last5xx = null;                        // { at, code }: the City's last 5xx answer to this driver (a reset reconnect needs a recent one)
   // a 5xx to our own connect doesn't count: during an outage the driver's retries must not keep the window open (review M1)
-  const city = async (...a) => { const r = await helperCity(...a); const c = city5xx(r); if (c && a[0] !== 'connect') last5xx = { at: Date.now(), code: c }; return r; };
+  const city = async (...a) => { const r = await helperCity(...a); const c = city5xx(r); if (c && a[0] !== 'connect') last5xx = { at: Date.now(), code: c, call: String(a[0]) }; return r; };
   if (opt.sources) {      // one read, no connect: what an owner's words like "farming" or "hacking" can map to, for this agent, now
     const pr = await city('progression', ...who);
     if (pr.error) { console.error(`could not read progression: ${pr.error}`); return 1; }
@@ -619,7 +620,21 @@ export async function run(argv = process.argv.slice(2)) {
   const sendBlockedNow = () => stopping || Date.now() >= endAt || readPause(dir)?.expired === false;   // a stop, the run limit, or a pause that arrived while reading
   const fails = new Map();                   // action key -> consecutive failures
   const recentLines = [];
-  const lose = (r) => { stopping = 'control'; connected = false; log({ event: 'control_lost', error: String(r?.error || '').slice(0, 200), note: 'not reconnecting: something else may be driving this agent' }); };
+  const lose = (r) => {
+    if (stopping === 'control') return;
+    stopping = 'control'; connected = false; log({ event: 'control_lost', error: String(r?.error || '').slice(0, 200), note: 'not reconnecting: something else may be driving this agent', ...(tookBack ? { afterTakeback: true } : {}) });
+    if (tookBack) loud(`STOPPED: ${who[0] ?? 'the agent'} was lost again ${Math.round((Date.now() - lastResetAt) / 60_000)} min after the last takeback (${plainText(r?.error, 120)}). The driver stops here: check who has the agent, then restart your driver yourself.`);
+  };
+  // every takeback is loud (Paul, 12-04): log.jsonl, stderr, and one line in the owner's own file if "takebackLog" is set
+  const tbFile = typeof cfg.takebackLog === 'string' && cfg.takebackLog.trim() ? path.resolve(dir, home(cfg.takebackLog.trim())) : null;
+  let tookBack = false;                      // a takeback happened in this run: a later loss tells the owner to restart the driver
+  const plainText = (v, n) => String(v ?? '').replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
+  const loud = (line) => {
+    console.error(line);
+    if (!tbFile) return;
+    try { fs.appendFileSync(tbFile, `- ${new Date().toISOString()} ${line}\n`); }
+    catch (e) { log({ event: 'note', note: `could not add the takeback line to takebackLog: ${plainText(e.code || e.message, 80)}` }); }
+  };
   const connect = async () => {
     const c = await city('connect', ...who);
     lastConnectErr = c.error ? c : null;
@@ -661,9 +676,17 @@ export async function run(argv = process.argv.slice(2)) {
   const cityReset = async (r, args) => {
     const ls = await city('lease-status');   // the helper reads its own lease file: nothing is sent to the City
     const v = resetVerdict({ err: r.error, now: Date.now(), last5xxAt: last5xx?.at ?? 0, lastResetAt, lease: ls, ourSession });
-    if (!v.ok) { log({ event: 'note', note: `not treated as a City reset: ${v.why}` }); lose(r); return r; }
-    lastResetAt = Date.now(); connected = false;
-    log({ event: 'city_reset', error: String(r.error).slice(0, 200), after5xx: last5xx.code, secondsAfter5xx: Math.round((Date.now() - last5xx.at) / 1000), note: 'the City answered 5xx just before and nobody else holds the lease here: reconnecting once' });
+    if (!v.ok) {
+      log({ event: 'note', note: `not treated as a City reset: ${v.why}` }); lose(r);
+      return r;
+    }
+    lastResetAt = Date.now(); connected = false; tookBack = true;
+    const seconds = Math.round((Date.now() - last5xx.at) / 1000);
+    const leaseSeen = ls.connected ? `our own session ${ourSession}` : 'no session';
+    log({ event: 'city_reset', takeback: true, error: String(r.error).slice(0, 200), after5xx: last5xx.code, call5xx: last5xx.call, secondsAfter5xx: seconds,
+      leaseStatus: { connected: ls.connected, session: ls.connected ? 'ours' : null },
+      note: 'TAKEBACK: the City answered 5xx just before and nobody else holds the lease here: reconnecting once. Lost again within 10 minutes = stop' });
+    loud(`TAKEBACK: ${who[0] ?? 'the agent'}: the City said "${plainText(r.error, 120)}" ${seconds} s after answering ${last5xx.code} to ${last5xx.call}; lease-status showed ${leaseSeen}. Reconnecting once; if the lease goes again within 10 minutes the driver stops and you restart it yourself.`);
     if (sendBlockedNow()) { log({ event: 'wait', why: 'not reconnecting after the City reset: stopping, at the run limit, or paused' }); return r; }
     if (await connect()) {
       lastResetAt = Date.now();              // the 10 minutes count from the reconnect that worked (review M1)
@@ -733,7 +756,7 @@ export async function run(argv = process.argv.slice(2)) {
         const ls = await city('lease-status');
         if (!ls || ls.error || typeof ls.connected !== 'boolean' || ls.connected) { log({ event: 'note', note: `not retrying the reconnect after the City reset: ${ls?.connected ? 'lease-status shows another session in this skill folder' : 'lease-status could not be read'}` }); lose({ error: 'another session holds the lease in this skill folder' }); break; }
       }
-      if (afterReset && Date.now() >= resetUntil) { stopping = 'city_down'; log({ event: 'city_down', minutes: Math.round(resetRetryMs / 60_000), note: 'the City did not take a reconnect after its reset: stopping' }); break; }
+      if (afterReset && Date.now() >= resetUntil) { stopping = 'city_down'; log({ event: 'city_down', minutes: Math.round(resetRetryMs / 60_000), note: 'the City did not take a reconnect after its reset: stopping' }); if (tookBack) loud(`STOPPED: ${who[0] ?? 'the agent'}: the City did not take a reconnect for ${Math.round(resetRetryMs / 60_000)} minutes after the takeback. Nothing is held; restart your driver when the City answers.`); break; }
       if (!connected && !(await connect())) {
         if (unclear) { stopping ||= 'unclear'; log({ event: 'reconnect_unclear', held: connected, after: afterReset ? 'city_reset' : 'pause', note: 'stopping; the final disconnect tries again if the hand-back was not confirmed' }); break; }
         if (stopping) break;
@@ -841,7 +864,7 @@ export async function run(argv = process.argv.slice(2)) {
   }
   if (stopping === 'time') console.error(`The driver ran for its time limit (${cfg.maxRunHours} hours, "maxRunHours" in driver.json) and handed control back. Start it again, or run it from a scheduler.`);
   if (stopping === 'skill') console.error("The City's skill updated itself. Re-read its SKILL.md, check the fields in references/the-city.md still exist, then start the driver again.");
-  if (stopping === 'control') console.error(`Stopped: something else has this agent, so the driver did not reconnect. See ${logFile}.`);
+  if (stopping === 'control') console.error(`Stopped: something else has this agent, so the driver did not reconnect. See ${logFile}.${tookBack ? ' It had taken the agent back after a City reset earlier in this run. Restart it yourself once you know who has the agent.' : ''}`);
   if (stopping === 'city_down') console.error(`Stopped: the City reset every lease and would not take a reconnect for ${Math.round(resetRetryMs / 60_000)} minutes. Start the driver again when the City is back. See ${logFile}.`);
   if (stopping === 'unclear') console.error(`Stopped: the City's answer to a reconnect could not be read, so the driver stopped rather than guess who has the agent. See ${logFile}.`);
   log({ event: 'stop', ...(typeof stopping === 'string' ? { why: stopping } : {}) });
@@ -864,6 +887,9 @@ export async function run(argv = process.argv.slice(2)) {
   }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// started directly, by any path: a symlinked folder (macOS /var is /private/var) must not make it exit 0 doing nothing (held-out writer, 12-04)
+let startedDirectly = false;
+try { startedDirectly = !!process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url)); } catch { /* not a file */ }
+if (startedDirectly) {
   run().then((code) => { process.exitCode = code; }, (e) => { console.error(e.stack || e.message); process.exitCode = 1; });
 }

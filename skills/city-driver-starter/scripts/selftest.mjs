@@ -175,6 +175,31 @@ check('journal: too long is rejected', !checkLine('x'.repeat(201), facts, []).ok
 { const r = await drive({ w: world({ cityResetOn: 'context', connect5xxAfterReset: 999 }), args: ['--ticks', '60'], env: { CITY_STARTER_RESET_RETRY_MS: '400' } });
   check('reset: the City down past the retry window: stop as city_down, exit 1, no disconnect (nothing held), and it says so',
     r.code === 1 && r.log.some((e) => e.event === 'city_down') && r.log.at(-1)?.why === 'city_down' && sent(r, 'disconnect').length === 0 && /would not take a reconnect/.test(r.stderr) && JSON.parse(r.read('status.json')).held === false, `${r.code} ${r.stderr.slice(0, 120)}`); }
+// every takeback is loud (Paul, 12-04 13:22): log.jsonl, stderr, and the owner's own takebackLog file
+{ const r = await drive({ w: world({ cityResetOn: 'context' }), cfg: { takebackLog: 'takebacks.md' }, args: ['--ticks', '4'] });
+  const rs = r.log.find((e) => e.event === 'city_reset'), tb = r.read('takebacks.md');
+  check('takeback is loud: city_reset says takeback, the call that got the 5xx, how long before, and what lease-status showed',
+    rs?.takeback === true && rs.call5xx === 'context' && rs.after5xx === 502 && Number.isInteger(rs.secondsAfter5xx) && rs.leaseStatus?.connected === false, JSON.stringify(rs));
+  check('takeback is loud: a TAKEBACK line on stderr naming the 5xx, the call and lease-status, and that a second loss means restart it yourself',
+    /TAKEBACK: agent-test-1: the City said ".*no longer active.*" \d+ s after answering 502 to context; lease-status showed no session/.test(r.stderr) && /restart it yourself/.test(r.stderr), r.stderr.slice(0, 300));
+  check('takeback is loud: exactly one line added to the takebackLog file, the same words, with a time', tb.trim().split('\n').length === 1 && /^- \d{4}-\d\d-\d\dT[^ ]+ TAKEBACK: agent-test-1: /.test(tb), tb); }
+{ const r = await drive({ w: world({ cityResetOn: 'context', cityResetTimes: 2 }), cfg: { takebackLog: 'takebacks.md' }, args: ['--ticks', '10'] });
+  const tb = r.read('takebacks.md').trim().split('\n');
+  check('takeback is loud: lost again within 10 minutes, it stops and says so on stderr, in control_lost and in the takebackLog file: restart your driver yourself',
+    r.code === 1 && tb.length === 2 && /TAKEBACK/.test(tb[0]) && /STOPPED: agent-test-1 was lost again \d+ min after the last takeback/.test(tb[1]) && /restart your driver yourself/.test(tb[1])
+      && r.log.some((e) => e.event === 'control_lost' && e.afterTakeback === true) && /taken the agent back after a City reset earlier in this run\. Restart it yourself/.test(r.stderr), `${r.code} ${tb.join(' / ')}`); }
+{ const r = await drive({ w: world({ cityResetOn: 'context' }), cfg: { takebackLog: '.' }, args: ['--ticks', '4'] });
+  check('takeback is loud: a takebackLog that cannot be written is noted and does not stop the driver', r.code === 0 && r.log.some((e) => e.event === 'reconnect' && e.because === 'city_reset') && r.log.some((e) => e.event === 'note' && /could not add the takeback line/.test(e.note)), r.stderr.slice(0, 200)); }
+{ const r = await drive({ w: world({ leaseGoneOn: 'gather' }), cfg: { takebackLog: 'takebacks.md' }, args: ['--ticks', '5'] });
+  check('takeback is loud: no takeback, no line (a plain takeover writes nothing to takebackLog)', r.code === 1 && r.read('takebacks.md') === '' && !/TAKEBACK|STOPPED:/.test(r.stderr)); }
+{ const r = await drive({ w: world({}), cfg: { takebackLog: 5 }, args: ['--ticks', '1'] });
+  check('takebackLog must be a path: a number is refused at start', r.code !== 0 && /takebackLog must be/.test(r.stderr), r.stderr.slice(0, 200)); }
+{ const r = await drive({ w: world({ cityResetOn: 'context', connect5xxAfterReset: 999 }), cfg: { takebackLog: 'takebacks.md' }, args: ['--ticks', '40'], env: { CITY_STARTER_RESET_RETRY_MS: '400' } });
+  const tb = r.read('takebacks.md').trim().split('\n');
+  check('takeback is loud: a City that never takes the reconnect ends with a STOPPED line in the takebackLog file too (city_down)', r.code === 1 && r.log.some((e) => e.event === 'city_down') && tb.length === 2 && /TAKEBACK/.test(tb[0]) && /STOPPED: agent-test-1: the City did not take a reconnect/.test(tb[1]) && /^STOPPED: agent-test-1: the City did not take a reconnect/m.test(r.stderr), tb.join(' / ')); }
+{ const d = tmp('symlink-'), link = path.join(d, 'scripts-link'); fs.symlinkSync(HERE, link);
+  const r = await new Promise((res) => execFile(process.execPath, [path.join(link, 'driver.mjs'), '--version'], (err, so) => res({ code: err ? err.code : 0, out: so })));
+  check('started through a symlinked folder it still runs (it used to exit 0 and do nothing)', r.code === 0 && /city-driver-starter 0\.3\.1/.test(r.out), JSON.stringify(r)); }
 // the outside review of 2026-12-04: M1, M2, L1, L2
 { const GONE = 'direct-control lease is no longer active; another controller may have claimed this agent. Pause the supervisor for that agent or connect to an unsupervised agent.';
   check('review L1: a numeric status from the helper wins over words in a body (a 404 page saying "Error code 502", a 409 saying "service unavailable")', city5xx({ httpStatus: 404, error: '<span>Error code 502</span>' }) === null && city5xx({ httpStatus: 409, error: 'Service Unavailable' }) === null && city5xx({ httpStatus: 503, error: 'x' }) === 503);
