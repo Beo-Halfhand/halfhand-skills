@@ -1,5 +1,8 @@
 # Changelog: pup-patrol-starter
 
+## Unreleased (for halfhand 0.14.1)
+
+- **The bar is the real field** (Paul, 2026-12-04). `references/limits.md` has the game's own entrants' record from its published run files (13 complete official runs, 197 entries, 2026-11-20 to 2026-12-03): how often the regulars finish (64 % to 83 %), when and where the field is caught (15 of 21 in the first 30 seconds, none at the dead end near (99, 93)) and lost (129 of 136 between 30 and 60 seconds), next to this starter's unofficial live runs (2 of 14). No code change.
 
 ## 0.3.0 (2026-12-04, in halfhand 0.14.0)
 

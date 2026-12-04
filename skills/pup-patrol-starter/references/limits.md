@@ -32,6 +32,26 @@ What caught them, from the logs: the dog turning back at the dead end of its lap
 
 **Live (official).** None yet.
 
+### The bar: the real field
+
+"Always finishes" isn't the bar. The bar is how the game's own entrants do, from the game's published run files (public: every official run from 2026-11-20 to 2026-12-03 that we hold; 12-01 was voided, so 13 complete runs and 197 entries). The game's words: *tailed to the end* (finished), *caught* (the dog saw you), *lost* (too far behind for too long).
+
+| Entrant | Official runs | Tailed to the end | Caught (seconds in) | Lost (seconds in) | meanTail when finished (median) |
+|---|---|---|---|---|---|
+| LoafPickle | 12 | 10 | 1 (70) | 1 (254) | 0.82 |
+| kwigbo | 13 | 10 | 1 (6) | 2 (180, 249) | 3.48 |
+| scottishking | 9 | 6 | 1 (464) | 2 (36, 137) | 3.96 |
+| Cynan | 11 | 7 | 0 | 4 (34, 36, 36, 251) | 2.19 |
+| everyone (197 entries) | | 40 (20 %) | 21 | 136 | 2.15 (all 40 finishes) |
+
+When and where the field goes out:
+
+- **Caught:** 15 of 21 in the first 30 seconds, as the dog leaves the start (the dog near (19, 49) to (19, 62)); 19 of 21 in the first lap. The few caught later were at the far end of the lap, the dog near (87 to 103, 23 to 27): kwigbelle at 80 s and 81 s, LoafPickle at 70 s, Halfhand at 89 s and 276 s, scottishking at 464 s (lap 3). None was caught at the dead end near (99, 93).
+- **Lost:** 129 of 136 between 30 and 60 seconds, as the dog walks the top road (the dog near (45 to 52, 27)): most of the field never keeps up after the start. On 12-02 the three regulars were all lost at about 250 s in lap 2, at the same spot.
+- One lap is about 187 seconds; a run is three laps, about 9 minutes 20 seconds.
+
+**This starter against that bar:** 2 finishes in 14 unofficial agent runs (14 %), both on a build since dropped, and 0 of 2 on 0.3.0, where the regulars finish 64 % to 83 % of their runs. Its catches came later than the field's (79 to 455 s) and at a place the field doesn't get caught: the dead end near (99, 93), where the dog turns back. So the work left is the turn-back, not the start. Labels move to tested only when live runs at the defaults come close to the regulars' rate, and a cold handoff (a fresh agent with only this skill) finishes a run.
+
 A replay is a model. It assumes your agent walks as fast as the dog, on the City's shortest path, and starts each move `moveDelaySeconds` after it is sent. Check your own run on the game's page.
 
 ## Where it can be wrong
