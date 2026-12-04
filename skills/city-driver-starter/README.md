@@ -41,7 +41,7 @@ Each line has an id and a short hash of its text (sha256, first 6). The held-out
 - **DRV-09** `142475` A read answered "429 Too Many Requests" is logged as `rate_limited`, and the next read waits at least a minute.
 - **DRV-10** `682995` A bad setting (a string, `"Infinity"`, out of range) is refused with exit 2 before anything connects.
 - **DRV-11** `eb000f` The self-test needs no account and no network.
-- **DRV-12** `96ee8f` After "lease is no longer active" it reconnects once only when the City answered it a 5xx in the 5 minutes before, the City helper's local `lease-status` shows no other session, and it has not done this in the last 10 minutes; otherwise it stops as in DRV-07. A reconnect the City keeps answering with a 5xx is tried each tick for up to 10 minutes, then it stops with exit 1 (`city_down`).
+- **DRV-12** `8fd3bb` After "lease is no longer active" it reconnects once only when the City answered one of its calls other than `connect` with a 5xx in the 5 minutes before, the City helper's local `lease-status` shows no other session, and no reconnect of this kind worked in the last 10 minutes; otherwise it stops as in DRV-07. A reconnect the City answers with a 5xx is tried each tick for up to 10 minutes, reading `lease-status` first each time, then it stops with exit 1 (`city_down`); a reconnect refused without a 5xx, or another session in `lease-status`, stops it as in DRV-07.
 
 ## What's deliberately left out
 

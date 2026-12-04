@@ -325,8 +325,8 @@ export function parseArgs(argv, { config, extraCommands = [], usage }) {
     else if (a === '--lap') { opt.replay.lap = argv[++i]; if (!opt.replay.lap) return { error: `--lap needs a file\n${usage}` }; }
     else if (a === '--map') { opt.replay.map = argv[++i]; if (!opt.replay.map) return { error: `--map needs a file\n${usage}` }; }
     // plain numbers only, as for --minutes: "1e1", "0x5", "Infinity" are refused (outside review of 3 December 2026, L10)
-    else if (a === '--score-within') { let v; try { v = num(a, argv[++i], { min: 0, max: 999, exclusiveMin: true }); } catch { return { error: `--score-within needs a plain number of tiles, like 17 (from the race's rules page)\n${usage}` }; } opt.replay.scoreWithin = v; }
-    else if (a === '--finish-share') { let v; try { v = num(a, argv[++i], { min: 0, max: 1, exclusiveMin: true }); } catch { return { error: `--finish-share needs a share between 0 and 1, like 0.7 (from the race's rules page)\n${usage}` }; } opt.replay.finishShare = v; }
+    else if (a === '--score-within') { let v; try { v = num(a, argv[++i], { min: 0, max: 999.999, exclusiveMin: true }); } catch (e) { return { error: `${e.message}: --score-within is a number of tiles, like 17 (from the race's rules page)\n${usage}` }; } opt.replay.scoreWithin = v; }
+    else if (a === '--finish-share') { let v; try { v = num(a, argv[++i], { min: 0, max: 1, exclusiveMin: true }); } catch (e) { return { error: `${e.message}: --finish-share is a share between 0 and 1, like 0.7 (from the race's rules page)\n${usage}` }; } opt.replay.finishShare = v; }
     else if (a === 'check' || extraCommands.includes(a)) opt.cmd = a;
     else return { error: `unknown option ${a}\n${usage}` };
   }

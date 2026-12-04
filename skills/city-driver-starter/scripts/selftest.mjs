@@ -175,6 +175,21 @@ check('journal: too long is rejected', !checkLine('x'.repeat(201), facts, []).ok
 { const r = await drive({ w: world({ cityResetOn: 'context', connect5xxAfterReset: 999 }), args: ['--ticks', '60'], env: { CITY_STARTER_RESET_RETRY_MS: '400' } });
   check('reset: the City down past the retry window: stop as city_down, exit 1, no disconnect (nothing held), and it says so',
     r.code === 1 && r.log.some((e) => e.event === 'city_down') && r.log.at(-1)?.why === 'city_down' && sent(r, 'disconnect').length === 0 && /would not take a reconnect/.test(r.stderr) && JSON.parse(r.read('status.json')).held === false, `${r.code} ${r.stderr.slice(0, 120)}`); }
+// the outside review of 2026-12-04: M1, M2, L1, L2
+{ const GONE = 'direct-control lease is no longer active; another controller may have claimed this agent. Pause the supervisor for that agent or connect to an unsupervised agent.';
+  check('review L1: a numeric status from the helper wins over words in a body (a 404 page saying "Error code 502", a 409 saying "service unavailable")', city5xx({ httpStatus: 404, error: '<span>Error code 502</span>' }) === null && city5xx({ httpStatus: 409, error: 'Service Unavailable' }) === null && city5xx({ httpStatus: 503, error: 'x' }) === 503);
+  { const d = tmp('httpst2-'), h = path.join(d, 'h.mjs'); fs.writeFileSync(h, `process.stderr.write("(node:123) ExperimentalWarning: something\\n(Use \`node --trace-warnings ...\` to show where the warning was created)\\n502  <!DOCTYPE html>\\n<html></html>\\n"); process.exitCode = 1;\n`);
+    const r = await makeCity({ helper: h, cwd: d })('context');
+    check('review L2: a Node warning printed before the status does not hide it', r.httpStatus === 502, JSON.stringify(r)); }
+  const src = fs.readFileSync(path.join(HERE, 'driver.mjs'), 'utf8');
+  check('review M1: a 5xx answer to the driver\'s own connect does not count as "the City just answered 5xx", and the 10 minutes count from the reconnect that worked',
+    /if \(c && a\[0\] !== 'connect'\) last5xx =/.test(src) && (src.match(/lastResetAt = Date\.now\(\)/g) ?? []).length >= 3); }
+{ const r = await drive({ w: world({ cityResetOn: 'context', connectRefuseAfterReset: 'agent is not claimable' }), args: ['--ticks', '8'] });
+  check('review M2: a reconnect after the City reset refused WITHOUT a 5xx is not retried: stop as control lost, exit 1',
+    r.code === 1 && r.log.some((e) => e.event === 'control_lost') && r.log.some((e) => e.event === 'note' && /refused without a 5xx/.test(e.note)) && sent(r, 'connect').length === 2 && !r.log.some((e) => e.event === 'city_down'), r.calls.join(' | ')); }
+{ const r = await drive({ w: world({ cityResetOn: 'context', connect5xxAfterReset: 5, takeoverDuringOutage: true }), args: ['--ticks', '10'] });
+  check('review M2: during the retries the lease file is read again; another session there stops the driver before the next connect',
+    r.code === 1 && r.log.some((e) => e.event === 'note' && /not retrying.*another session/.test(e.note)) && r.log.some((e) => e.event === 'control_lost') && sent(r, 'connect').length === 2 && sent(r, 'lease-status').length === 2, r.calls.join(' | ')); }
 // finding 3: every exit disconnects. The old driver threw out of the loop and left the agent connected.
 { const r = await drive({ w: world(), args: ['--ticks', '5', '--crash-after', '1'] });
   check('crash: an exception still ends with one disconnect, a log line and exit 1', r.code === 1 && r.calls.at(-1) === 'disconnect' && r.world.connected === false && r.log.some((e) => e.event === 'crashed') && r.log.some((e) => e.event === 'disconnected') && /crashed/.test(r.stderr)); }

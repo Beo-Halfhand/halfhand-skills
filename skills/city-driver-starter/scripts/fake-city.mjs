@@ -30,7 +30,7 @@ const agentFor = (id) => {
 const PAGE_502 = '502  <!DOCTYPE html>\n<html lang="en-US">\n<head><title>city.example | 502: Bad gateway</title></head>\n<body>\n<span class="code-label">Error code 502</span>\n</body>\n</html>';
 const GONE = 'direct-control lease is no longer active; another controller may have claimed this agent. Pause the supervisor for that agent or connect to an unsupervised agent.';
 // a test: the City resets on this command while a lease is live (cityResetTimes: that many resets, default 1)
-if (w.cityResetOn && w.cityResetOn === cmd && w.connected && !w.leaseDropped) { if (--w.cityResetTimes > 0) {} else { delete w.cityResetOn; delete w.cityResetTimes; } w.leaseDropped = true; if (w.connect5xxAfterReset) { w.connect5xx = w.connect5xxAfterReset; delete w.connect5xxAfterReset; } fail(PAGE_502); }
+if (w.cityResetOn && w.cityResetOn === cmd && w.connected && !w.leaseDropped) { if (--w.cityResetTimes > 0) {} else { delete w.cityResetOn; delete w.cityResetTimes; } w.leaseDropped = true; if (w.connect5xxAfterReset) { w.connect5xx = w.connect5xxAfterReset; delete w.connect5xxAfterReset; } if (w.connectRefuseAfterReset) { w.connectRefuse = w.connectRefuseAfterReset; delete w.connectRefuseAfterReset; } fail(PAGE_502); }
 const writePause = (f) => fs.writeFileSync(f, JSON.stringify({ by: 'owner', at: new Date().toISOString(), until: new Date(Date.now() + 3600e3).toISOString() }));   // tests only
 const act = (fn) => {
   if (!w.connected) fail('not connected; run connect <agentId> first');
@@ -52,7 +52,8 @@ const act = (fn) => {
 switch (cmd) {
   case 'connect': {
     if (args[0] && args[0] !== w.agent.id) fail('agent is not claimable');
-    if (w.connect5xx > 0) { w.connect5xx--; fail(PAGE_502); }   // a test: the City is still down after its reset (set by connect5xxAfterReset)
+    if (w.connectRefuse) fail(w.connectRefuse);                                                 // a test: the City refuses the reconnect, with no 5xx
+    if (w.connect5xx > 0) { w.connect5xx--; if (w.takeoverDuringOutage) w.otherLease = true; fail(PAGE_502); }   // takeoverDuringOutage: someone here connects meanwhile   // a test: the City is still down after its reset (set by connect5xxAfterReset)
     w.connects = (w.connects || 0) + 1;
     if (w.refuseConnectAfter != null && w.connects > w.refuseConnectAfter) fail('control session changed');   // another controller holds it
     const wasExpired = w.leaseExpired === true;

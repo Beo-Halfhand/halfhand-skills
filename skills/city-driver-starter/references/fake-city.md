@@ -49,5 +49,12 @@ These item and merchant names are made up. Use ids from your own agent's `mercha
 | `refuseConnectAfter` | refuse every `connect` after this many (another controller holds the agent) |
 | `skillUpdate` | returned once by the next `connect`, e.g. `{"updated": true, "installedVersion": "…"}` |
 | `failDisconnect` | `disconnect` fails |
+| `cityResetOn` | a City-wide lease reset, as on 2026-12-04: the next use of that command (while connected) answers the gateway's 502 page, and the next action says "direct-control lease is no longer active; another controller may have claimed this agent" and drops the lease. `cityResetTimes`: that many resets (default 1) |
+| `leaseGoneOn` | the next use of that action says the lease is no longer active, with no 5xx before it (another controller took the agent). With `takeoverHere: true`, `lease-status` then shows another session |
+| `connect5xxAfterReset` | after a reset, this many `connect`s answer the 502 page (the City still down). With `takeoverDuringOutage: true`, `lease-status` shows another session after the first of them |
+| `connectRefuseAfterReset` | after a reset, every `connect` is refused with this text and no 5xx |
+| `leaseStatusFails` | `lease-status` fails |
+
+`lease-status` answers like the City helper's: `{ "connected": false, "lease": null }` when nothing is held, or `{ "connected": true, "lease": { "sessionId": … } }`. `connect` answers with `lease.sessionId` (`s-1`, `s-2`, …).
 
 `FAKE_CITY_CALLS=calls.log` writes every command the driver sent, one per line.
