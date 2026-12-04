@@ -10,6 +10,19 @@
 - **SKILL.md**: "Owner says → driver.json" (six worked requests), how the schedule runs and takes edits, and "What it doesn't do, and how to add each" (talk, craft, quests, fight). The doc had said every field but two is reread each tick; `maxRunHours` is read at start too, and now it says so.
 - Self-test: 240 checks (46 new).
 
+**Added 2026-12-03, evening (from live runs and a fresh AI's config edits):**
+
+- **`config_changed`** in the log when a good edit of `driver.json` is read, with the names of the fields that changed (never their values). A fresh AI asked to "stop selling" an item could not tell whether the driver had read its edit; now one line says so.
+- race-kit: a move sent without waiting stops waiting for the City's answer after 9 seconds and logs `not_awaited`. The City's helper keeps asking for up to 20 seconds, and with four of those in flight a runner moving every 3 seconds was held back: live, its moves started 2.5 to 4 seconds after they were sent instead of about 1.5. `driver.makeCity(...).withTimeout(ms)` and `guard.actQuick(ms, ...)` do it.
+- race-kit: `onOutcome(act, result, reason)`, an optional runner hook called with each move's answer (the pup runner leaves out a tile the City refused).
+
+**From the outside review of 3 December 2026 (1 High, 4 Medium, 13 Low; the pup and pig findings are in their changelogs):**
+
+- High: a log that can't be written (disk full, folder moved) while a move's answer was being logged could end a race runner with the agent still held. Now a failed log write stops the run and hands control back, the chain of a move sent without waiting can never reject, and an unhandled rejection stops the run the same way.
+- Medium: a move sent without waiting never reconnects or resends. On a lost lease it marks the runner disconnected and the next tick reconnects, in order with a pause and the final hand-back, so a reconnect can't land after either. Its answer, if it comes after a pause or a stop began, changes nothing (it may be the pause's own disconnect).
+- A broken `driver.json` is logged with where it broke, never the text around it (it could be a value you pasted). `config_changed` lists fields read at start only under `needsRestart`. The drain before the hand-back no longer keeps the process alive 25 seconds. A race runner's tick limit grows with `--minutes`. SKILL.md says a gather block cuts profession work short.
+- Self-test: 249 checks.
+
 - Checked against the City's direct-control skill `2026-11-27T20:32:10Z`, the bundle the City published on 2026-11-29. Every command and field the driver uses is unchanged from the 11-06 skill; `references/the-city.md` lists what did change (`resources` and `agents` summaries, `hosky-talk`) and why none of it touches the driver.
 - Reads by agent id send no token in that skill: the docs say so, and a dry run's hint now says the skill's rules changed if a read asks for control.
 - New log line `skill_version`, once per run from the first good `context`: the City skill you have, the newest the City offers, and the one this starter was checked against, with a `note` when they differ. `TESTED_SKILL_VERSION` and `skillVersionLine()` are exported.

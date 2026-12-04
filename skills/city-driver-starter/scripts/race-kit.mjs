@@ -347,7 +347,7 @@ export function parseArgs(argv, { config, extraCommands = [], usage }) {
  *   tickFields(frame, d) → extra fields for the tick line     dryPrint(frame, d) → what a one-tick dry run prints
  *   startFields → extra fields for the start line             mode: 'live' | 'dry' | 'watch'
  */
-export const MAX_TICKS = 20_000;       // our limit: a day of the shortest ticks, and a little over
+export const MAX_TICKS = 20_000;       // our limit on ticks in one run, unless --minutes asks for more (then minutes at the config's tick, and a little over)
 export const ACTIONS = new Set(['move-tile']);   // the only thing a race runner ever sends
 export async function raceLoop(spec, opt) {
   const { readPause, createGuard, makeLogger, isControlLost, isLeaseLost, isRateLimited, RATE_LIMIT_WAIT_MS, skillVersionLine } = driver;
@@ -356,13 +356,22 @@ export async function raceLoop(spec, opt) {
   const mode = opt.watch ? 'watch' : opt.dryRun ? 'dry' : 'live';
   const oneLook = mode === 'dry' && !opt.minutes;           // a plain --dry-run: one look, print it, exit
   let logMax = 5;
-  const log = (o) => makeLogger(dir, { maxBytes: logMax * 1024 * 1024, tag: name })(o);
+  // a log that can't be written (disk full, folder moved) stops the run and hands control back; it never throws out of a handler
+  // that nothing awaits, which would end the process still holding the agent (outside review of 3 December 2026, H1)
+  let logBroken = false, stopRef = null;
+  const log = (o) => {
+    try { makeLogger(dir, { maxBytes: logMax * 1024 * 1024, tag: name })(o); }
+    catch (e) { if (!logBroken) { logBroken = true; console.error(`${label}: could not write log.jsonl (${clean(e?.message, 200)}); stopping and handing control back`); } stopRef?.requestStop('log'); }
+  };
   let cfg = spec.cfg;
   logMax = cfg.logMaxMB ?? 5;
   const maxAgeMs = () => cfg.maxFeedAgeSeconds * 1000;
   let endAt = Date.now() + 120_000;
   const guard = mode === 'watch' ? null : createGuard({ dir, runner: name, city, log, dryRun: mode !== 'live', agentId, canSend: () => Date.now() < endAt && readPause(dir, Date.now(), name)?.expired !== false });
   const G = guard ?? { stop: null, connected: false, pausedFor: null, requestStop(w) { this.stop ||= w; }, async finish() { return true; } };
+  stopRef = G;
+  const onRejection = (e) => { console.error(`${label}: ${clean(e?.message ?? String(e), 200)}; stopping and handing control back`); G.requestStop('error'); };
+  process.on('unhandledRejection', onRejection);
   let last = null, lastSeq = null, fails = 0, rest = 0, code = 0, triedConnect = false, leaseRetry = false, lastSource = null, skillLogged = false, lastWatchPrint = 0, restUntil = 0;
   // The City's helper waits for each action's outcome before it exits: for a walk, until the agent arrives (up to about 20 s). A runner
   // that waited would decide once a walk. With spec.noWait(act) true (the race runners' moves), the move goes out and the loop goes
@@ -372,6 +381,7 @@ export async function raceLoop(spec, opt) {
     if (r.timedOut) { log({ event: 'act', act: d.act, why: d.why, result: 'not_awaited', reason: `no answer within ${MOVE_ANSWER_WAIT_MS / 1000} s; a later move replaces it` }); return; }
     const o = r.outcome || {}, result = r.error ? 'error' : o.status || 'unknown';
     log(r.error ? { event: 'act', act: d.act, why: d.why, result, error: clean(r.error, 300) } : { event: 'act', act: d.act, why: d.why, submitted: r.submitted === true, result: clean(result, 40), ...(o.reason ? { reason: clean(o.reason, 200) } : {}) });
+    spec.onOutcome?.(d.act, result, o.reason ?? r.error ?? null);      // the runner may learn from it (pup: a tile the City refused)
     if (result === 'failed' || result === 'error') { if (++fails >= 3) { fails = 0; rest = 3; log({ event: 'backoff', ticks: 3 }); } } else fails = 0;
     if (isRateLimited(r)) { log({ event: 'rate_limited', read: d.act[0], waitSeconds: RATE_LIMIT_WAIT_MS / 1000 }); restUntil = Date.now() + RATE_LIMIT_WAIT_MS; }
   };
@@ -399,9 +409,9 @@ export async function raceLoop(spec, opt) {
   try {
     if (cfg.startAt && mode === 'live') { while (Date.now() < Date.parse(cfg.startAt) && !G.stop) { await sleep(opt.fast ? 50 : 1000); cfg = spec.loadConfig(cfgFile, cfg, log); } }
     endAt = Date.now() + (opt.minutes ? opt.minutes * 60_000 : mode === 'watch' ? 5 * 60_000 : 120_000);
-    const tickCap = oneLook ? 1 : mode === 'watch' ? Number.MAX_SAFE_INTEGER : MAX_TICKS;   // watch only is bounded by its minutes alone (it can poll every half tick while recording)
+    const tickCap = oneLook ? 1 : mode === 'watch' ? Number.MAX_SAFE_INTEGER : Math.max(MAX_TICKS, Math.ceil(((opt.minutes ?? 0) * 60) / Math.max(1, cfg.tickSeconds)) + 100);   // watch only is bounded by its minutes alone (it can poll every half tick while recording)
     for (let tick = 0; tick < tickCap && !G.stop && Date.now() < endAt; tick++) {
-      if (tick === MAX_TICKS - 1 && mode !== 'watch') log({ event: 'note', note: `this is the last tick our limit of ${MAX_TICKS} allows in one run` });
+      if (tick === tickCap - 1 && mode !== 'watch') log({ event: 'note', note: `this is the last tick our limit of ${tickCap} allows in one run` });
       if (opt.crashAfter != null && tick >= opt.crashAfter) throw new Error('test crash');
       cfg = spec.loadConfig(cfgFile, cfg, log); logMax = cfg.logMaxMB ?? 5;
       if (guard) {
@@ -473,7 +483,9 @@ export async function raceLoop(spec, opt) {
           if (inFlight.size >= MAX_IN_FLIGHT) log({ event: 'wait', why: `${inFlight.size} moves still waiting for the City's answer; not sending more yet` });
           else {
             log({ event: 'sent', act: d.act, why: d.why });
-            const p = (guard.actQuick ? guard.actQuick(MOVE_ANSWER_WAIT_MS, ...d.act) : guard.act(...d.act)).then((r) => { if (!r.skipped) settle(r, d); }, (e) => log({ event: 'act', act: d.act, result: 'error', error: clean(e?.message, 200) })).finally(() => inFlight.delete(p));
+            const p = (guard.actQuick ? guard.actQuick(MOVE_ANSWER_WAIT_MS, ...d.act) : guard.act(...d.act)).then((r) => { if (!r.skipped) settle(r, d); }, (e) => log({ event: 'act', act: d.act, result: 'error', error: clean(e?.message, 200) }))
+              .catch((e) => { console.error(`${label}: handling a move's answer failed: ${clean(e?.message, 200)}`); G.requestStop('error'); })   // nothing awaits p: it must never reject
+              .finally(() => inFlight.delete(p));
             inFlight.add(p); last = { target: d.target };
             if (opt.fast) await p;   // tests only: the fake world moves in steps, one a feed read, so a move must land before the next read
           }
@@ -484,6 +496,7 @@ export async function raceLoop(spec, opt) {
         if (r.skipped) continue;
         const o = r.outcome || {}, result = r.error ? 'error' : o.status || 'unknown';
         log(r.error ? { event: 'act', act: d.act, why: d.why, result, error: clean(r.error, 300) } : { event: 'act', act: d.act, why: d.why, submitted: r.submitted === true, result: clean(result, 40), ...(o.reason ? { reason: clean(o.reason, 200) } : {}) });
+        spec.onOutcome?.(d.act, result, o.reason ?? r.error ?? null);
         if (guard.stop) break;
         if (result === 'failed' || result === 'error') { if (++fails >= 3) { fails = 0; rest = 3; log({ event: 'backoff', ticks: 3 }); } } else { fails = 0; last = { target: d.target }; }
         if (isRateLimited(r)) { log({ event: 'rate_limited', read: d.act[0], waitSeconds: RATE_LIMIT_WAIT_MS / 1000 }); await nap(RATE_LIMIT_WAIT_MS); continue; }
@@ -495,10 +508,13 @@ export async function raceLoop(spec, opt) {
     code = 1; log({ event: 'crashed', error: clean(e.message, 200) }); say(`The ${name} crashed: ${e.message}. It will now hand control back.`);
   } finally {
     spec.closeFeed?.();
-    if (inFlight.size) await Promise.race([Promise.allSettled([...inFlight]), sleep(25_000)]);   // their answers, before the hand-back
+    if (inFlight.size) { let t; await Promise.race([Promise.allSettled([...inFlight]), new Promise((r) => { t = setTimeout(r, 25_000); })]); clearTimeout(t); }   // their answers, before the hand-back
     if (!(await G.finish())) { code = 1; say('Could NOT hand control back (the City\'s disconnect failed). Don\'t connect by hand until you have checked the City; see log.jsonl.'); }
     for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.off(sig, onSig);
+    process.off('unhandledRejection', onRejection);
   }
+  if (G.stop === 'log') { code = 1; say(`Stopped: log.jsonl could not be written, so the ${name} stopped and handed control back. Check the folder and the disk.`); }
+  if (G.stop === 'error') { code = 1; say(`Stopped after an error handling a move's answer (printed above); control was handed back.`); }
   if (G.stop === 'skill') { code = 3; say(`The City's skill updated itself. Re-read its SKILL.md and check the fields in ${spec.fieldsDoc} and city-driver-starter's references/the-city.md, then start the ${name} again.`); }
   if (G.stop === 'unclear') { code = 1; say(`Stopped: the City's answer to a reconnect could not be read, so the ${name} stopped rather than guess who has the agent. See ${path.join(dir, 'log.jsonl')}.`); }
   if (G.stop === 'control') { code = 1; say(`Stopped: something else has this agent, so the ${name} did not reconnect. See ${path.join(dir, 'log.jsonl')}.`); }

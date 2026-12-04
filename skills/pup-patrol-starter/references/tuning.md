@@ -2,20 +2,31 @@
 
 ## The one setting: `followDistance`
 
-`followDistance` in `tail.json` is how far behind the dog the runner keeps, in tiles. It plans its hiding route at that distance, never inside what the dog can see. The game ranks by `meanTail`, the mean distance from its ideal (5 tiles, in the rules file): **lower is better.** So a nearer `followDistance` lowers the score. The default (`null`) is the rules file's `lostDistance`, 12 tiles under v4.2: well back on purpose, a safe start you are meant to tighten.
+`followDistance` in `tail.json` is how far behind the dog the runner keeps, in tiles. It plans its hiding route at that distance, never inside what the dog can see. The game ranks by `meanTail`, the mean distance from its ideal (5 tiles, in the rules file): **lower is better.** So a nearer `followDistance` lowers the score, and a farther one raises it, up to the lost distance (12 tiles under v4.2), where the game counts you out.
 
-Replays of every official run we hold (14, from 2026-11-20 to 2026-12-03; 13 complete, as 12-01 was voided), each run's dog and map, today's rules (v4.2), scored by the game's own published judge (`judge.mjs`, which agrees with the game's posted results to 0.000 on all 14 runs). Median `meanTail` of the finished runs, with the range:
+The default (`null`) is the rules file's `lostDistance` less 3 tiles: 9 under v4.2. The 3 tiles are slack. Your agent walks no faster than the dog, so a few seconds lost (a tile the City refuses, a slow answer, a detour round something standing in the way) are never made up; in live runs on 3 December 2026, agents riding at the lost line fell behind once and were lost 30 seconds later. Set it higher to score higher if your runs show you keep up; set it lower to score lower.
 
-| `followDistance` | Socket (feed 0.5 s old) | Polling the game's live file (feed 4.5 s old, a slow case) |
-|---|---|---|
-| `null` (default: the lost distance, 12) | 4.73 (4.40 to 4.86), finished 13 of 13 | 4.85 (4.47 to 5.27), finished 13 of 13 |
-| 9 | 3.45 (3.31 to 3.79), finished 13 of 13 | 3.66 (3.16 to 4.01), finished 13 of 13 |
-| 7 | 1.69 (1.46 to 1.98), finished 13 of 13 | 2.46 (2.30 to 2.56), finished 13 of 13 |
-| Without a route (the earlier aim, as in 0.2: follows the dog's path, `tickSeconds` 6) | caught in 14 of 14, 78 to 136 s in | caught in 14 of 14 |
+Replays of every official run we hold (14, from 2026-11-20 to 2026-12-03; 13 complete, as 12-01 was voided), each run's dog and map, today's rules (v4.2), scored by the game's own published judge (`judge.mjs`, which agrees with the game's posted results to 0.000 on all 14 runs). `moveDelaySeconds` at its default, 1.5. Median `meanTail` of the finished runs, the range, and how many of the 13 finished:
 
-**A `meanTail` of 5 or more can't be reached by this runner without being lost.** `meanTail` is the mean distance from 5 tiles, so 5 to 7 means averaging 10 to 12 tiles behind, on the lost line itself (12 tiles under v4.2). On this map there is no route that far back that also stays out of the dog's sight all the way round; about 4.9 is the most the replays reach. That is why the default rides at the lost distance, and why it sits near 4.7.
+| `followDistance` | Socket, a move starts 1.5 s after it is sent | Socket, 1 s | Polling the game's live file (4.5 s old), 1.5 s | Polling, 1 s |
+|---|---|---|---|---|
+| `null` (default: the lost distance less 3, so 9) | 3.40 (3.03 to 3.79), 13 | 2.75 (2.43 to 3.13), 13 | 3.64 (3.08 to 3.85), 13 | 3.01 (2.47 to 3.25), 13 |
+| 10 | 4.03 (3.87 to 4.38), 13 | 3.41 (3.06 to 3.72), 13 | 4.25 (3.71 to 4.49), 13 | 3.62 (3.12 to 3.90), 13 |
+| 12 (the lost distance: no slack) | 4.33 (4.04 to 4.45), 13 | 3.75 (3.45 to 3.87), 13 | 4.52 (4.09 to 4.79), 13 | 3.96 (3.49 to 4.20), 12 |
+| 7 | 1.89 (1.53 to 2.06), 12 | 1.17 (0.94 to 1.35), 12 | 2.62 (2.41 to 2.69), 10 | 1.90 (1.83 to 2.02), 12 |
+| Without a route (the earlier aim, as in 0.2: follows the dog's path, `tickSeconds` 6) | caught in 14 of 14, 78 to 136 s in | | caught in 14 of 14 | |
 
-Above 12 the score does not go up: the route stays three quarters of a tile inside the lost distance (12 tiles under v4.2), and at 12 the map already holds it there for most of the lap. Below 7 there are fewer tiles out of sight that near, and the route may be refused (a `route` line with `"ok":false`). A replay is a model: it assumes your agent walks one tile a City tick on the shortest path and a move starts after `moveDelaySeconds`. Live results are in limits.md, labelled.
+A replay moves your agent exactly when and where it is told. A live run does not, which is why the replays finish at 12 and live runs at 10 and 12 were lost (limits.md has them, labelled). Below 8 the ring and the view in front leave fewer tiles to hide on, and the replays start to be caught.
+
+**A `meanTail` of 5 or more can't be reached reliably by this runner.** `meanTail` is the mean distance from 5 tiles, so 5 to 7 means averaging 10 to 12 tiles behind, on the lost line itself. On this map there is no route that far back that also stays out of the dog's sight all the way round, and a live agent riding that far back has no room to fall behind. (A test build that kept each tile hidden for a whole tick reached 5.0 in one live run and 5.24 in socket replays, but on the polled feed it was caught in every replay, so it was dropped.)
+
+Before the gate the route keeps 2.5 tiles inside the lost distance on every lap, for the game's entry check (SKILL.md, the strategy). At the default that changes nothing, as 9 is already inside; at 12 it is why the replays score 4.33 and not 4.73.
+
+Above 12 the score does not go up: the route stays three quarters of a tile inside the lost distance, and at 12 the map already holds it there for most of the lap. Far below 8 there may be no route at all (a `route` line with `"ok":false`), and the runner follows the dog's path instead.
+
+### `moveDelaySeconds`: set it to your agent, not lower
+
+The route aims where the dog will be when your move starts. Measured on our live runs of 2026-12-03, by where the agent stood against its plan: about 1.5 seconds with this release, and 2.5 to 4 seconds in an earlier build that kept many moves waiting for the City's answer. The default is 1.5. A setting higher than the real delay only puts you nearer the dog (lower `meanTail`, as the 1 s columns show). A setting lower than the real delay puts you where the dog is looking: with a 2.5 s delay and the default setting, the replays are caught in every run. If the game's account of your run says you were seen, most often just after a bend in the lap, raise it by half a second.
 
 To change it while the runner runs, edit the number; the next tick plans the route again.
 

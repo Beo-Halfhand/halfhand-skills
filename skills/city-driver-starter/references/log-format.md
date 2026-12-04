@@ -29,6 +29,7 @@ One JSON object per line, in the driver's folder. Every line has `t` (ISO time) 
 | `paused` | `by`, `until`, `stoppedWork`, `released` (`true` only if the City's disconnect worked; `false` if it failed; `null` in a dry run, which holds no control) | a PAUSE was honoured |
 | `pause_renewed` | `by`, `until` | a new or extended PAUSE while already paused; answered in RELEASED, nothing sent |
 | `resumed` / `pause_expired` | `by` | the PAUSE was removed / its `until` passed |
+| `config_changed` | `fields`, `needsRestart` | a good edit of `driver.json` was read at this tick; the names of the fields that changed (never their values). `needsRestart`: changed fields read at start only, which take effect when the driver starts again |
 | `config_error` / `config_ok` | `error`, `kept` | a bad edit of `driver.json` (the last good config is still in use) / the file is good again |
 | `journal` / `journal_rejected` / `journal_failed` | `why` or `error` | the optional model line landed / was refused by the check / the model didn't answer |
 | `stop` | `why` (`signal`, `skill`, `control`) | the driver exited |

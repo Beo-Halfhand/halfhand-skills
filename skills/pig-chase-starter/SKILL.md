@@ -59,7 +59,7 @@ Edit `chase.json`: `skillDir` (full path to the City's skill folder) and `agentI
 | `gate` | `[x, y]` to wait at before a race, or `null`. From 15 minutes before the gate time (our limit) the runner goes there and waits until the pig's crossing starts the race (`race.startMs`), at most 10 minutes past the gate time (our limit); it reads the race's schedule every tick from a minute before the gate time, to see the start. A cancelled race is not waited for |
 | `startAt` | a date and time; the runner waits for it before connecting, or `null`; more than 7 days ahead is refused at start |
 
-Everything but `skillDir`, `agentId` and `citySocket` is reread every tick. Every number must be a real finite number in its range: `"Infinity"` or a string is refused before anything connects, and `--minutes` takes a plain number from above 0 to 1440, such as `30` or `0.5`: `--minutes Infinity` is refused.
+Everything but `skillDir`, `agentId`, `citySocket`, `lapFile` and `pigName` is reread every tick; those five are read at start. Every number must be a real finite number in its range: `"Infinity"` or a string is refused before anything connects, and `--minutes` takes a plain number from above 0 to 1440, such as `30` or `0.5`: `--minutes Infinity` is refused.
 
 ### 3. Read the rules page, once
 

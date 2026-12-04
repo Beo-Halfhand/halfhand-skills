@@ -4,10 +4,15 @@
 ## 0.3.0 (2026-11-29, not released yet)
 
 - **A hiding route.** At the start the runner plans, for every step of the dog's published lap, a tile the dog can't see (its ring, its view in front, walls), as near `followDistance` as the map allows and one tile from the last, and walks it beside the dog. In replays of the 14 official runs we hold (2026-11-20 to 2026-12-03), scored by the game's own judge, it finishes all 13 complete runs at the default; the earlier aim was caught in all 14, at the first turnaround. Scores at three settings, socket and polling: references/tuning.md.
-- **`followDistance`** (default `null`: the rules file's `lostDistance`, 12 under v4.2): the one setting to tune; nearer scores lower (better). `moveDelaySeconds` (default 1): how long a move takes to start. `tickSeconds` now defaults to 3 (from 2 up).
+- **`followDistance`** (default `null`: the rules file's `lostDistance` less 3, so 9 under v4.2; at the lost distance itself two live agents fell behind and were lost): the one setting to tune; nearer scores lower (better). `moveDelaySeconds` (default 1.5, from live runs on 2026-12-03): how long a move takes to start. `tickSeconds` now defaults to 3 (from 2 up).
 - A move goes out without waiting for the City's answer (at most 4 in flight); the answer is logged when it comes, so the runner keeps pace with the dog.
 - The polling fallback is the game's own live file (`https://tail.kwigbo.com/data/live.json`, about 25 KB) instead of the City's several-MB snapshot, which still works as `feedUrl`.
 - A `route` log line says whether a route was planned, and why not.
+- Before the gate the route keeps 2.5 tiles inside the lost distance (`ENTRY_MARGIN_TILES`), so the game's entry check holds; elsewhere three quarters of a tile. From a live run where an agent was not entered.
+- A tile the City answers "unreachable destination" for is left out of the route for 5 minutes, with its neighbours, and the route is planned again (`refused_tile` in the log). From live runs where the dog walked into an agent whose hiding tiles were refused one after another. The runner also never aims at a tile another agent stands on.
+- The default `followDistance` keeps 3 tiles inside the lost distance (see above).
+- From the outside review of 3 December 2026: the route planner refuses a lap and lost distance too big to plan safely (`ROUTE_CELL_BUDGET`) and makes its first plan before connecting; the fallback is described as the game's live file everywhere; the replay prints the real default.
+- Needs city-driver-starter's race-kit with `onOutcome` and moves that stop waiting for an answer after 9 seconds (`not_awaited` in the log), both in this release.
 
 **Credit: the outside reviews (two rounds, fresh reviewers) and the held-out test writers listed at the end of this entry.**
 

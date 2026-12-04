@@ -35,6 +35,10 @@ const HOLD_PENDING_TICKS = 3, FAILS_BEFORE_BACKOFF = 3, BACKOFF_TICKS = 10;
 const home = (p) => (typeof p === 'string' && p.startsWith('~/') ? path.join(os.homedir(), p.slice(2)) : p);
 
 // ---------- config (hot reload: a bad edit keeps the last good config) ----------
+// a JSON error quotes the file around the fault, which may be a value the owner pasted: say where, never what (outside review of 3 December 2026, L1)
+const cfgErr = (e) => (e instanceof SyntaxError ? `the file is not valid JSON${(() => { const m = /line \d+ column \d+/.exec(e.message) ?? /position \d+/.exec(e.message); return m ? ` (${m[0]})` : ''; })()}` : e.message);
+/** Fields read at start only: an edit to one of them takes effect when the driver is started again. */
+export const START_ONLY = ['skillDir', 'agentId', 'maxRunHours', 'logMaxMB'];
 export function loadConfig(file, last, log) {
   try {
     const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -47,10 +51,12 @@ export function loadConfig(file, last, log) {
     if (!Array.isArray(cfg.jobs) || !Array.isArray(cfg.keep) || !Array.isArray(cfg.food)) throw new Error('jobs, keep and food must be lists');
     cfg.schedule = checkSchedule(cfg.schedule);
     if (last?.badConfig) log({ event: 'config_ok' });
+    // a good edit says which fields changed (names only, never values), so an owner can see the driver read it
+    if (last) { const fields = [...new Set([...Object.keys(cfg), ...Object.keys(last)])].filter((k) => k !== 'badConfig' && JSON.stringify(cfg[k]) !== JSON.stringify(last[k])); if (fields.length) { const later = fields.filter((k) => START_ONLY.includes(k)); log({ event: 'config_changed', fields: fields.filter((k) => !START_ONLY.includes(k)), ...(later.length ? { needsRestart: later } : {}) }); } }
     return cfg;
   } catch (e) {
-    if (!last) throw new Error(`config ${file}: ${e.message}`);
-    log({ event: 'config_error', error: e.message, kept: 'last good config' });
+    if (!last) throw new Error(`config ${file}: ${cfgErr(e)}`);
+    log({ event: 'config_error', error: cfgErr(e), kept: 'last good config' });
     return { ...last, badConfig: true };
   }
 }
@@ -442,8 +448,21 @@ export function createGuard({ dir, runner = '', city, log, dryRun = false, agent
     return r;
   };
   g.act = actWith(city);
-  /** act, but stop waiting for the City's answer after ms (the move is sent; its outcome is logged only if it comes in time). */
-  g.actQuick = (ms, ...args) => actWith(city.withTimeout ? city.withTimeout(ms) : city)(...args);
+  /** For a move the caller does not wait for: stop waiting for the City's answer after ms. It never reconnects and never resends
+   *  (it runs beside the caller's loop, and a reconnect here could land during a pause or after the hand-back: outside review of
+   *  2026-12-03, M1). A lost lease only marks us disconnected; the caller's loop reconnects on its next tick, in order with its pause and
+   *  its finish. An answer that comes after a pause or a stop began is returned as it is and changes nothing (its control errors may be
+   *  the pause's own disconnect). */
+  const quick = city.withTimeout ? (ms) => city.withTimeout(ms) : () => city;
+  g.actQuick = async (ms, ...args) => {
+    const b0 = sendBlocked();
+    if (b0) { log({ event: 'wait', why: `not sending ${args[0]}: ${b0}` }); return { skipped: b0 }; }
+    const r = await quick(ms)(...args);
+    if (g.pausedFor || g.stop) return r;
+    if (isControlLost(r)) { g.lose(r); return r; }
+    if (isLeaseLost(r)) { g.connected = false; log({ event: 'lease_lost', error: r.error, note: 'the next tick reconnects' }); }
+    return r;
+  };
   /** Call at the top of every tick. 'run' go on; 'paused' sleep and skip the tick; 'resumed' go on (state was reset); 'resume-failed' skip the tick. */
   g.pauseStep = async () => {
     const p = await pauseNow();

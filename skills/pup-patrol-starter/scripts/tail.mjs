@@ -37,7 +37,7 @@ const DEFAULTS = {
   rulesUrl: 'https://tail.kwigbo.com/rules.json',
   lapUrl: 'dog-lap.json',          // read relative to rulesUrl, and only from the same host
   tickSeconds: 3, trailKeep: 8, leadTicks: 1, maxFeedAgeSeconds: 120, startAt: null,
-  followDistance: null, moveDelaySeconds: 2.5,      // followDistance null: the rules file's lostDistance (the route stays a margin inside it)
+  followDistance: null, moveDelaySeconds: 1.5,      // followDistance null: the rules file's lostDistance less DEFAULT_SLACK_TILES
 };
 /** Text from outside (the feed, the rules file) on its way to the screen or the log: no control characters, and short. It is data; nothing in it is ever followed. */
 export const clean = (v, max = 80) => String(v ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g, ' ').slice(0, max);   // control, zero-width and text-direction characters
@@ -65,6 +65,8 @@ async function loadKit() {
 export const driverStatus = await loadKit();
 const D = () => { if (!driverStatus.mod) throw new Error(driverStatus.error); return driverStatus.mod; };
 const K = () => { if (!driverStatus.kit) throw new Error(driverStatus.error); return driverStatus.kit; };
+// a JSON error quotes the file around the fault, which may be a value the owner pasted: say where, never what (outside review of 3 December 2026, L1)
+const cfgErr = (e) => (e instanceof SyntaxError ? `the file is not valid JSON${(() => { const m = /line \d+ column \d+/.exec(e.message) ?? /position \d+/.exec(e.message); return m ? ` (${m[0]})` : ''; })()}` : e.message);
 
 export function loadConfig(file, last, log = () => {}) {
   try {
@@ -89,14 +91,15 @@ export function loadConfig(file, last, log = () => {}) {
     if (last?.badConfig) log({ event: 'config_ok' });
     return cfg;
   } catch (e) {
-    if (!last) throw new Error(`config ${file}: ${e.message}`);
-    log({ event: 'config_error', error: e.message, kept: 'last good config' });
+    if (!last) throw new Error(`config ${file}: ${cfgErr(e)}`);
+    log({ event: 'config_error', error: cfgErr(e), kept: 'last good config' });
     return { ...last, badConfig: true };
   }
 }
 
 // ---------- the game's rules file: we read the numbers, we never copy them ----------
 const dist1 = (v) => typeof v === 'number' && Number.isFinite(v) && v > 0 && v <= 10_000;
+const tileOf2 = (a) => (Array.isArray(a) && a.length === 2 && a.every((v) => Number.isInteger(v) && v >= 0 && v < 10_000) ? { x: a[0], y: a[1] } : null);
 export function parseRules(j) {
   const need = { lostDistance: j?.lostDistance, minDistance: j?.spot?.minDistance, frontDistance: j?.spot?.frontDistance, idealDistance: j?.idealDistance };
   const bad = Object.entries(need).filter(([, v]) => !dist1(v)).map(([k]) => k);
@@ -105,7 +108,7 @@ export function parseRules(j) {
   const { validSpace } = D();
   const num = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 10_000 ? v : null);
   const view = { viewAngle: num(j?.spot?.viewAngle), headingSeconds: num(j?.spot?.headingSeconds), lineOfSight: j?.spot?.lineOfSight === true, glanceDistance: num(j?.glance?.closest?.distance ?? j?.glance?.distance) };
-  return { ...need, ...view, dogName: typeof j.subject?.name === 'string' ? j.subject.name : null, space: validSpace(j.subject?.spaceId) ?? 'central', entrySeconds: Number.isFinite(j.entrySeconds) ? j.entrySeconds : null, gridPath: typeof j.map?.grid === 'string' ? j.map.grid : null };
+  return { ...need, ...view, dogName: typeof j.subject?.name === 'string' ? j.subject.name : null, space: validSpace(j.subject?.spaceId) ?? 'central', entrySeconds: Number.isFinite(j.entrySeconds) ? j.entrySeconds : null, gate: tileOf2(j?.gate?.at), gridPath: typeof j.map?.grid === 'string' ? j.map.grid : null };
 }
 export const MAX_BODY_CHARS = 30_000_000;   // a feed or rules file bigger than this is refused unparsed
 const getJson = (url, opts) => K().getJson(url, opts);
@@ -217,6 +220,21 @@ export function lapAim(st, loop, rules, { now = Date.now(), tickSeconds }) {
 // each no more than one tile from the last: a route the agent can walk beside the dog, lap after lap, never seen.
 /** Our margins, not the game's: a route keeps this far outside what the dog sees, and this far inside the lost distance. */
 export const SEEN_MARGIN_TILES = 1, LOST_MARGIN_TILES = 0.75;
+/** Before the gate the route keeps this much nearer than the lost distance, for the game's entry check (inside it for entrySeconds
+ *  before the start). Live on 3 December 2026 an agent riding 0.75 inside it drifted out for a few seconds at the gate and was not entered. */
+export const ENTRY_MARGIN_TILES = 2.5;
+/** A tile the City refused ("unreachable destination") is left out of the route this long. Seen live: rows of tiles the map calls
+ *  walkable, refused for a while and accepted later (something standing there). */
+export const REFUSED_MINUTES = 5;
+/** The default followDistance is the lost distance less this. Your agent walks no faster than the dog, so a few seconds lost (a refused
+ *  tile, a slow answer) are never made up: live, agents riding at the lost line fell behind once and were lost 30 seconds later. */
+export const DEFAULT_SLACK_TILES = 3;
+export const defaultFollow = (rules) => rules.lostDistance - DEFAULT_SLACK_TILES;
+/** The planner's work grows with the lap and the lost distance, both the game's to change. Over this many cells (lap steps × the square
+ *  round each step × 3 laps) it refuses to plan rather than freeze or run out of memory while connected (outside review of 3 December 2026,
+ *  M2). Rules v4.2 with today's lap is a little under a million. */
+export const ROUTE_CELL_BUDGET = 3_000_000;
+export const routeCells = (loop, rules) => (loop?.length ?? 0) * (2 * (Math.ceil(rules.lostDistance) + 2) + 1) ** 2 * 3;
 /** Clear line of sight between two tiles: every tile the straight line crosses, apart from the ends, is walkable (sampled at quarter tiles). */
 export function sightClear(grid, a, b) {
   const n = Math.ceil(dist(a, b) * 4);
@@ -224,38 +242,29 @@ export function sightClear(grid, a, b) {
   return true;
 }
 /** [{x,y}] one tile per lap step (plan[i] goes with loop[i]), or null: no lap, no map, or the rules file lacks what the plan needs. */
-export function planRoute({ loop, grid, rules, followDistance = null, laps = 3, holdBefore = 0, holdAfter = 0 }) {
-  followDistance ??= rules.lostDistance;     // the default: as far back as the game allows (less the margin below)
-  if (!loop || !grid || rules.viewAngle == null || rules.headingSeconds == null) return null;
+export function planRoute({ loop, grid, rules, followDistance = null, laps = 3, blocked = null }) {
+  followDistance ??= defaultFollow(rules);   // the default: a few tiles inside the lost distance, room to fall behind and still be in
+  if (!loop || !grid || rules.viewAngle == null || rules.headingSeconds == null || routeCells(loop, rules) > ROUTE_CELL_BUDGET) return null;
   const L = loop.length, ring = rules.minDistance, reach = rules.frontDistance, lost = rules.lostDistance, glanceR = rules.glanceDistance ?? 0;   // no glance in the rules: nothing to keep clear of
   const cosV = Math.cos((rules.viewAngle * Math.PI) / 180), back = Math.max(1, Math.round(rules.headingSeconds * (1000 / K().CITY_TICK_MS)));
   const clear = (a, b) => !rules.lineOfSight || sightClear(grid, a, b), R = Math.ceil(lost) + 2, key = (x, y) => x * 100_000 + y;
   const costs = [], SEEN = -1;     // a tile the dog sees at that step: never on the route
+  // the entry stretch: the steps just before the gate (the start is the dog's first pass over it), and two after
+  let gi = -1; if (rules.gate && rules.entrySeconds != null) { let bd = 1e9; loop.forEach((t, i) => { const d = dist(t, rules.gate); if (d < bd) { bd = d; gi = i; } }); }
+  const entrySteps = Math.ceil(((rules.entrySeconds ?? 0) + 5) * 1000 / K().CITY_TICK_MS), inEntry = (i) => gi >= 0 && ((gi - i + L) % L <= entrySteps || (i - gi + L) % L <= 2);
   for (let i = 0; i < L; i++) {
     const g = loop[i], p = loop[(i - back + L) % L], hx = g.x - p.x, hy = g.y - p.y, m = new Map();
+    const far = lost - (inEntry(i) ? ENTRY_MARGIN_TILES : LOST_MARGIN_TILES), want = Math.min(followDistance, far);
     for (let x = g.x - R; x <= g.x + R; x++) for (let y = g.y - R; y <= g.y + R; y++) {
-      if (!grid.ok(x, y)) continue;
+      if (!grid.ok(x, y) || blocked?.has(`${x},${y}`)) continue;
       const c = { x, y }, d = dist(c, g);
       if (d > R) continue;
       const front = d > 0 && (hx || hy) && (hx * (x - g.x) + hy * (y - g.y)) / (Math.hypot(hx, hy) * d) > cosV + 1e-9;
       if (d < ring + SEEN_MARGIN_TILES || (front && d <= reach + SEEN_MARGIN_TILES && clear(g, c))) { m.set(key(x, y), SEEN); continue; }
       // a little extra for standing where a glance back could notice it, a lot for the edge of the lost distance
-      m.set(key(x, y), Math.abs(d - followDistance) + (!front && d <= glanceR + 0.5 && clear(g, c) ? 3 : 0) + (d > lost - LOST_MARGIN_TILES ? 50 : 0));
+      m.set(key(x, y), Math.abs(d - want) + (!front && d <= glanceR + 0.5 && clear(g, c) ? 3 : 0) + (d > far ? 50 : 0));
     }
     costs.push(m);
-  }
-  // the agent doesn't stand on a route tile for one step only: it gets there early and waits for the next decision. So a tile is
-  // kept only if the dog can't see it from holdBefore steps before its own step to holdAfter steps after
-  if (holdBefore > 0 || holdAfter > 0) {
-    const held = costs.map((m, i) => {
-      const h = new Map(m);
-      for (const [k, c] of m) {
-        if (c === SEEN) continue;
-        for (let j = i - holdBefore; j <= i + holdAfter; j++) if (j !== i && costs[((j % L) + L) % L].get(k) === SEEN) { h.set(k, SEEN); break; }
-      }
-      return h;
-    });
-    costs.splice(0, L, ...held);
   }
   let cur = new Map([...costs[0]].filter(([, c]) => c !== SEEN));
   const from = [];
@@ -277,15 +286,17 @@ export function planRoute({ loop, grid, rules, followDistance = null, laps = 3, 
   for (let t = L * laps - 1; t > 0; t--) { k = from[t - 1].get(k); path[t - 1] = k; }
   return path.slice(L, 2 * L).map((q) => ({ x: Math.floor(q / 100_000), y: q % 100_000 }));     // the middle lap: settled at both ends
 }
-/** The route for a config: the hold window is one tick of the dog's steps before each tile's own step (the agent gets there early and waits) and one after. */
-export const routeFor = ({ loop, grid, rules, cfg }) => planRoute({ loop, grid, rules, followDistance: cfg.followDistance, holdBefore: Math.round((cfg.tickSeconds * 1000) / K().CITY_TICK_MS), holdAfter: 1 });
+/** The route for a config, leaving out tiles the City refused (a Set of "x,y"). */
+export const routeFor = ({ loop, grid, rules, cfg, blocked = null }) => planRoute({ loop, grid, rules, followDistance: cfg.followDistance, blocked });
 /** Where on the route to walk to: the route tile for the dog's place when this move has landed and the next decision comes. */
-export function routeAim(st, loop, plan, { now = Date.now(), tickSeconds, moveDelaySeconds }) {
+export function routeAim(st, loop, plan, { now = Date.now(), tickSeconds, moveDelaySeconds, occupied = null }) {
   if (!plan || !loop || st.idx == null || st.pace == null || st.at == null || !st.steady) return null;
-  const age = Math.max(0, (now - st.at) / 1000), ahead = Math.round(st.pace * (age + moveDelaySeconds + tickSeconds));
+  const age = Math.max(0, (now - st.at) / 1000), ahead = Math.round(st.pace * (age + moveDelaySeconds + tickSeconds)), L = loop.length;
   if (ahead > MAX_AHEAD_STEPS) return null;
-  const t = plan[(st.idx + ahead) % loop.length];
-  return { x: t.x, y: t.y };
+  const i = (st.idx + ahead) % L;
+  // another agent standing on the tile: the route tile a step or two either side instead (live, the City refused tiles in crowds)
+  for (const off of [0, -1, 1, -2, 2, -3, 3]) { const t = plan[(i + off + L) % L]; if (!occupied?.has(`${t.x},${t.y}`)) return { x: t.x, y: t.y }; }
+  return { x: plan[i].x, y: plan[i].y };
 }
 
 // ---------- the city's public feed ----------
@@ -405,7 +416,7 @@ function makeSource(cfg, rules, { feedOverridden, feedUrl }) {
       if (Date.now() - lastSnapAt < Math.min(5_000, c.tickSeconds * 1000) && process.env.CITY_STARTER_TEST !== '1') return { error: `${why}; the last snapshot read was moments ago` };
       lastSnapAt = Date.now();
       const f = await readFeed(feedUrl(), rules.dogName);
-      if (f.error) return { error: socketUrl ? `${why}; and the snapshot: ${f.error}` : f.error };
+      if (f.error) return { error: socketUrl ? `${why}; and feedUrl: ${f.error}` : f.error };
       return { frame: f, why };
     },
   };
@@ -471,7 +482,7 @@ export async function run(argv = process.argv.slice(2)) {
     if (start && grid && !grid.ok(start.x, start.y)) { console.error(`--start ${start.x},${start.y} is not a walkable tile on the run's map`); return 2; }
     if (!start) { let k = s0; while (k > 0 && dist(rec.frames[k].subject, rec.frames[s0].subject) < rules.idealDistance) k--; start = { x: rec.frames[k].subject.x, y: rec.frames[k].subject.y }; }
     const trail = [], st = {};
-    const replayPlan = routeFor({ loop, grid, rules, cfg: { ...cfg, tickSeconds: ro.tickSeconds } });     // followDistance null: the rules file's lostDistance
+    const replayPlan = routeFor({ loop, grid, rules, cfg: { ...cfg, tickSeconds: ro.tickSeconds } });     // followDistance null: the default, from the rules file's lostDistance
     const adapter = {
       newMemory: () => ({}),
       frame: (seen, { me }) => ({ dog: seen.subject, subject: seen.subject, agents: [me], sequence: String(seen.tick ?? seen.ms), timestampMs: seen.ms, source: 'replay' }),
@@ -488,7 +499,7 @@ export async function run(argv = process.argv.slice(2)) {
     let outAt = null, run_ = 0;
     if (lostSec != null) for (let i = 0; i < gaps.length; i++) { run_ = gaps[i] > rules.lostDistance ? run_ + 1 : 0; if (run_ * kit.CITY_TICK_MS / 1000 >= lostSec) { outAt = Math.round((i * kit.CITY_TICK_MS) / 1000); break; } }
     console.log(JSON.stringify({ run: rec.about, rulesRead: { lostDistance: rules.lostDistance, idealDistance: rules.idealDistance, minDistance: rules.minDistance, lostSeconds: lostSec },
-      model: { tickSeconds: ro.tickSeconds, feedAgeSeconds: ro.feedAgeSeconds, actDelaySeconds: ro.actDelaySeconds, start, walk: grid ? 'one tile a City tick, shortest path on the run\'s map' : 'one tile a City tick, straight line (no map)', aim: replayPlan ? `the hiding route (followDistance ${cfg.followDistance ?? `${rules.lostDistance}, the rules file's lostDistance`})` : loop ? 'lap (no hiding route: no map, or the rules file lacks a view rule)' : 'trail only (no lap: pass --lap dog-lap.json)' },
+      model: { tickSeconds: ro.tickSeconds, feedAgeSeconds: ro.feedAgeSeconds, actDelaySeconds: ro.actDelaySeconds, start, walk: grid ? 'one tile a City tick, shortest path on the run\'s map' : 'one tile a City tick, straight line (no map)', aim: replayPlan ? `the hiding route (followDistance ${cfg.followDistance ?? `${defaultFollow(rules)}, the default: the rules file's lostDistance less ${DEFAULT_SLACK_TILES}`})` : loop ? 'lap (no hiding route: no map, or the rules file lacks a view rule)' : 'trail only (no lap: pass --lap dog-lap.json)' },
       ...sum, withinLostDistance: `${kit.shareWithin(gaps, rules.lostDistance)} %`, tooClose: `${Math.round((gaps.filter((g) => g < rules.minDistance).length / gaps.length) * 1000) / 10} %`,
       meanTailError: Math.round((gaps.reduce((a, g) => a + Math.abs(g - rules.idealDistance), 0) / gaps.length) * 100) / 100, outOfTheRunAtSecond: lostSec == null ? 'unknown: the rules have no lostSeconds' : outAt ?? 'never',
       note: 'a model, not a run: it does not model being seen (the view rules, smell, glance, pace); the game\'s judge is the truth' }, null, 2));
@@ -543,14 +554,20 @@ export async function run(argv = process.argv.slice(2)) {
   if (!opt.dryRun && !watch && !(opt.minutes > 0)) { source.close(); console.error('say how long to tail: --minutes N (or --dry-run, or --watch)'); return 2; }
   let lastTs = null, lastTick = null; const trail = [], st = {};
   let plan = null, planFor = null;
-  const planNow = (c) => {      // planned at start, and again when followDistance changes
-    const key = `${c.followDistance} ${c.tickSeconds}`;
+  const refused = new Map();    // "x,y" -> until (ms): tiles the City answered "unreachable destination" for, and their neighbours
+  const othersOn = (f) => new Set((f.agents ?? []).filter((a) => a.id !== agentId && (a.space == null || a.space === rules.space)).map((a) => `${a.x},${a.y}`));
+  const planKey = (c) => `${c.followDistance} ${[...refused.keys()].sort().join(' ')}`;
+  const planNow = (c) => {      // planned at start, and again when followDistance changes or the refused tiles do
+    const now = Date.now(); for (const [k, until] of refused) if (until <= now) refused.delete(k);
+    const key = planKey(c);
     if (planFor === key) return plan;
-    planFor = key; plan = routeFor({ loop, grid, rules, cfg: c });
-    log({ event: 'route', ok: !!plan, followDistance: c.followDistance ?? rules.lostDistance, ...(plan ? { tiles: plan.length } : { why: !loop ? 'no lap file' : !grid ? 'no map' : 'the rules file lacks a view rule this runner reads, or no unseen route at this distance: following the dog\'s path instead' }) });
+    planFor = key; plan = pre?.key === key ? pre.plan : routeFor({ loop, grid, rules, cfg: c, blocked: refused.size ? new Set(refused.keys()) : null }); pre = null;
+    log({ event: 'route', ok: !!plan, followDistance: c.followDistance ?? defaultFollow(rules), ...(refused.size ? { leftOut: refused.size } : {}), ...(plan ? { tiles: plan.length } : { why: !loop ? 'no lap file' : !grid ? 'no map' : routeCells(loop, rules) > ROUTE_CELL_BUDGET ? `the lap and the lost distance are too big to plan safely (${routeCells(loop, rules)} cells, our limit ${ROUTE_CELL_BUDGET}): following the dog's path instead` : 'the rules file lacks a view rule this runner reads, or no unseen route at this distance: following the dog\'s path instead' }) });
     return plan;
   };
   const forget = () => { trail.length = 0; for (const k of Object.keys(st)) delete st[k]; lastTs = null; lastTick = null; };
+  // the first plan is made here, before the runner connects: a slow plan never holds the agent (it is logged at the first tick)
+  let pre = watch ? null : { key: planKey(cfg), plan: routeFor({ loop, grid, rules, cfg, blocked: null }) };
   return kit.raceLoop({
     name: 'tail', word: 'dog', label: 'tail', version: VERSION, cfgFile, cfg, loadConfig, agentId: agentOk, city, feedName: 'city feed', fieldsDoc: 'references/the-game.md',
     startFields: { rulesRead: { lost: rules.lostDistance, ideal: rules.idealDistance }, lap: !!loop, socket: !!source.socketUrl },
@@ -572,8 +589,14 @@ export async function run(argv = process.argv.slice(2)) {
       trackDog(st, loop, feed);
       return w;
     },
-    decide: ({ frame, ctx, last, cfg: c }) => { cfg = c; return decide({ feed: frame, agentId, ctx, trail, last, rules, grid, lead: c.leadTicks, aim: lapAim(st, loop, rules, { tickSeconds: c.tickSeconds }), route: routeAim(st, loop, planNow(c), { tickSeconds: c.tickSeconds, moveDelaySeconds: c.moveDelaySeconds }) }); },
+    decide: ({ frame, ctx, last, cfg: c }) => { cfg = c; return decide({ feed: frame, agentId, ctx, trail, last, rules, grid, lead: c.leadTicks, aim: lapAim(st, loop, rules, { tickSeconds: c.tickSeconds }), route: routeAim(st, loop, planNow(c), { tickSeconds: c.tickSeconds, moveDelaySeconds: c.moveDelaySeconds, occupied: othersOn(frame) }) }); },
     noWait: (act) => act[0] === 'move-tile',     // a move goes out and the tail goes on; its answer is logged when it comes
+    onOutcome: (act, result, reason) => {      // a tile the City won't walk to: leave it out of the route for a while, and plan again
+      if (act[0] !== 'move-tile' || result !== 'failed' || !/unreachable/i.test(String(reason ?? ''))) return;
+      const fresh = !refused.has(`${act[1]},${act[2]}`), until = Date.now() + REFUSED_MINUTES * 60_000;
+      for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) refused.set(`${act[1] + dx},${act[2] + dy}`, until);   // and its neighbours: what blocks it is usually a crowd, not one tile
+      if (fresh) log({ event: 'refused_tile', tile: [act[1], act[2]], minutes: REFUSED_MINUTES });
+    },
     dryPrint: (frame, d) => ({ dog: frame.dog, from: frame.source, me: d.me ?? null, gap: d.gap ?? null, decision: d.act ? { act: d.act, why: d.why } : { wait: d.wait } }),
   }, opt);
 }

@@ -189,7 +189,17 @@ for (const bad of ['Infinity', '1e999', '0x10', '-1', '1.5', 'abc', '']) {
   check('config: a broken edit keeps the last good config and logs it', kept.mode === 'work' && seen[0]?.event === 'config_error');
   fs.writeFileSync(f, '{"mode":"gather"}');
   const back = loadConfig(f, kept, (e) => seen.push(e));
-  check('config: fixing the file is logged too', back.mode === 'gather' && seen[1]?.event === 'config_ok'); }
+  check('config: fixing the file is logged too', back.mode === 'gather' && seen[1]?.event === 'config_ok');
+  const n0 = seen.length; fs.writeFileSync(f, '{"mode":"gather","keep":["encrypted_packet"],"schedule":[{"name":"a","mode":"gather","jobs":["x"],"minutes":30}]}');
+  const k1 = loadConfig(f, back, (e) => seen.push(e)), ch = seen.slice(n0);
+  check('config: a good edit logs config_changed with the field names, no values', ch.length === 1 && ch[0].event === 'config_changed' && JSON.stringify(ch[0].fields) === '["keep","schedule"]' && !JSON.stringify(ch).includes('encrypted_packet'), JSON.stringify(ch));
+  const n1 = seen.length; loadConfig(f, k1, (e) => seen.push(e)); loadConfig(f, loadConfig(f, k1, () => {}), (e) => seen.push(e));
+  check('config: rereading an unchanged file logs nothing', seen.length === n1, JSON.stringify(seen.slice(n1)));
+  const n2 = seen.length; fs.writeFileSync(f, '{"mode":"gather","keep":["encrypted_packet"],"maxRunHours":8,"schedule":[{"name":"a","mode":"gather","jobs":["x"],"minutes":30}]}');
+  loadConfig(f, k1, (e) => seen.push(e)); const c2 = seen.slice(n2);
+  check('config: a start-only field is listed as needsRestart, not as read', c2.length === 1 && JSON.stringify(c2[0].fields) === '[]' && JSON.stringify(c2[0].needsRestart) === '["maxRunHours"]', JSON.stringify(c2));
+  fs.writeFileSync(f, '{"mode":"gather", "agentId": SECRETVALUE}'); const n3 = seen.length; loadConfig(f, k1, (e) => seen.push(e));
+  check('config: a broken file is logged without quoting it', seen[n3]?.event === 'config_error' && !JSON.stringify(seen.slice(n3)).includes('SECRET'), JSON.stringify(seen.slice(n3))); }
 { const r = await drive({ w: world(), cfg: { mode: 'fly' }, args: ['--once'] });
   check('config: a bad first config stops with a clear message', r.code === 2 && /mode must be/.test(r.stderr)); }
 { const r = await drive({ w: world(), args: ['--once'], env: { MCITY_HELPER: '/nonexistent/mcity-control.mjs' } });

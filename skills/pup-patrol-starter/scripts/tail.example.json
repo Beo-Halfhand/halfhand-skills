@@ -3,7 +3,7 @@
   "agentId": "<your agent id from claimable>",
   "followDistance": null,
   "tickSeconds": 3,
-  "moveDelaySeconds": 1,
+  "moveDelaySeconds": 1.5,
   "trailKeep": 8,
   "leadTicks": 1,
   "startAt": null

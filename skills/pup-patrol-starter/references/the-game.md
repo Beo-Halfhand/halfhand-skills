@@ -38,7 +38,8 @@ The file explains itself: most fields come with a `rule` or `note` string. Those
 The runner finds the dog in the City's own live world, two ways:
 
 - **The socket** (first): `wss://midnight.city/observer/ws?space=central`, the one the City's own viewer uses and kwigbo's recorder reads. It sends one `snapshot` (the whole world, several MB), then one `spectator_delta` a City tick (500 ms) with patches for the agents and characters that changed. A reading is about half a second old. No key.
-- **The snapshot** (when the socket is quiet for 3 seconds, closed or refused): `https://midnight.city/observer/api/spectator/bootstrap?space=central`. Several MB a read, and since 2026-11-22 often some seconds old and served from copies that are not in step, so the runner refuses a snapshot older than a reading it has already used.
+- **The game's live file** (the default `feedUrl`, read when the socket is quiet for 3 seconds, closed or refused): `https://tail.kwigbo.com/data/live.json`, about 25 KB: `at`, `seq` (the City's tick), `pup` and the agents near it, about a second old when read. The runner drops a reading whose `seq` is lower than one already used.
+- **The City's snapshot** (set `feedUrl` to it if you'd rather): `https://midnight.city/observer/api/spectator/bootstrap?space=central`. Several MB a read, and since 2026-11-22 often some seconds old and served from copies that are not in step, so the runner refuses a snapshot older than a reading it has already used.
 
 Either way the world has `npcs[]`, the city's other characters, each with `name`, `kind`, `position { spaceId, x, y }` (the dog is the one whose `name` is the rules file's `subject.name`), and `agents[]`: `id`, `name`, `position`. `tick` counts City ticks and `timestamp` says when the world was true. `log.jsonl` says which source each reading came from (`feed_source`, and `source` on every `tick`).
 

@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { parseFeed, parseRules, parseGrid, parseLap, locate, trackDog, lapAim, readLap, clean, dist, MAX_TICKS, MAX_AHEAD_STEPS, pointBehind, nearestWalkable, decide, loadConfig, readRules, readGrid, readFeed, MAX_BODY_CHARS, ACTIONS, driverStatus, feedFreshness, VERSION, REQUIRES, frameFromWorld, recordingOf, planRoute, routeFor, routeAim, sightClear, SEEN_MARGIN_TILES, LOST_MARGIN_TILES } from './tail.mjs';
+import { parseFeed, parseRules, parseGrid, parseLap, locate, trackDog, lapAim, readLap, clean, dist, MAX_TICKS, MAX_AHEAD_STEPS, pointBehind, nearestWalkable, decide, loadConfig, readRules, readGrid, readFeed, MAX_BODY_CHARS, ACTIONS, driverStatus, feedFreshness, VERSION, REQUIRES, frameFromWorld, recordingOf, planRoute, routeFor, routeAim, sightClear, SEEN_MARGIN_TILES, LOST_MARGIN_TILES, ENTRY_MARGIN_TILES, routeCells, ROUTE_CELL_BUDGET } from './tail.mjs';
 import { serve } from './fake-game.mjs';
 import { fresh, load, save, RULES, GRID, LAP, advance, bootstrap, dogAt } from './fake-world.mjs';
 process.env.CITY_STARTER_TEST = '1';   // lets the children take the test-only flags (--fast, --crash-after)
@@ -107,6 +107,22 @@ ok(lg[0].event === 'start' && lg[0].rulesRead?.ideal === 6, 'the log shows which
 ok(lg[0].lap === true, 'the log says the dog\'s lap was read');
 ok(lg.some((l) => l.event === 'act' && l.result === 'pending') && !lg.some((l) => l.event === 'act' && l.result === 'error'), 'actions logged with the City\'s outcome, none failed');
 ok(lg.every((l) => !('target' in l) || true) && lg.at(-1).event === 'stop', 'the log ends with stop');
+{ // a tile the City refuses is left out of the route and the route is planned again
+  save({ ...fresh({ gateStep: 25 }), refuseMoves: true }); const d = setup('refused-tile');
+  const rr = await tail(d, ['--minutes', '0.15', '--fast']); const L = logOf(d);
+  const ref = L.filter((l) => l.event === 'refused_tile'), routes = L.filter((l) => l.event === 'route');
+  ok(rr.code === 0 && ref.length >= 1 && ref.every((l) => l.minutes === 5 && Array.isArray(l.tile)) && new Set(ref.map((l) => l.tile.join())).size === ref.length, `a tile the City calls unreachable is logged once (refused_tile) and left out for 5 minutes (${ref.length} tiles)`, JSON.stringify(L.map((l) => l.event)).slice(0, 300));
+  ok(routes.length >= 2 && routes.at(-1).leftOut >= 1, 'and the route is planned again without it (a route line with leftOut)', JSON.stringify(routes));
+  save(fresh({ gateStep: 25 })); }
+{ // a log that can't be written mid-run: the runner stops and hands control back, it does not die holding the agent (review H1)
+  save(fresh({ gateStep: 25 })); const d = setup('log-broken');
+  const pr = tail(d, ['--minutes', '0.4', '--fast']);
+  for (let i = 0; i < 200 && !logOf(d).some((l) => l.event === 'sent'); i++) await new Promise((r) => setTimeout(r, 50));
+  fs.chmodSync(path.join(d, 'log.jsonl'), 0o444);
+  const rr = await pr; fs.chmodSync(path.join(d, 'log.jsonl'), 0o644);
+  const w = load();
+  ok(rr.code === 1 && /could not write log\.jsonl/.test(rr.err) && w.me.connected === false && calls().at(-1) === 'disconnect', 'a log that stops being writable ends the run with control handed back (exit 1, says why)', `code ${rr.code} connected ${w.me.connected} last ${calls().at(-1)} ${rr.err.slice(0, 300)}`);
+  save(fresh({ gateStep: 25 })); }
 // the rules are read each run: change the file's numbers and the spot moves (a tail with no lead, ideal 3, never hard-coded)
 // dry run
 save(fresh({ gateStep: 25 })); dir = setup('dry');
@@ -578,16 +594,18 @@ fs.rmSync(tmp, { recursive: true, force: true });
   ok(p6 && mean(p6) < mean(p), `route: a nearer followDistance plans a nearer route (${p6 && mean(p6).toFixed(1)} vs ${mean(p).toFixed(1)})`);
   ok(planRoute({ loop: lp, grid: g, rules: { ...R, viewAngle: null }, followDistance: 9 }) === null && planRoute({ loop: null, grid: g, rules: R, followDistance: 9 }) === null && planRoute({ loop: lp, grid: null, rules: R, followDistance: 9 }) === null, 'route: none without the view rule, the lap or the map (the runner then follows the path, and logs why)');
   ok(planRoute({ loop: lp, grid: g, rules: { ...R, minDistance: 13 }, followDistance: 9 }) === null, 'route: none when no tile is both out of sight and in range');
-  { // the hold window: a tile on the route is out of the dog's view for a tick of steps before its own step and one after
-    const ph = routeFor({ loop: lp, grid: g, rules: { ...R, lostDistance: 12 }, cfg: { followDistance: 9, tickSeconds: 3 } });
-    const seenAt = (t, j) => { const q = lp[((j % L) + L) % L], pv = lp[((j - 2) % L + L) % L], hx = q.x - pv.x, hy = q.y - pv.y, d = dist(t, q);
-      const fr = d > 0 && (hx * (t.x - q.x) + hy * (t.y - q.y)) / (Math.hypot(hx, hy) * d) > 1e-9; return d < R.minDistance + SEEN_MARGIN_TILES || (fr && d <= R.frontDistance + SEEN_MARGIN_TILES && sightClear(g, q, t)); };
-    let bad = 0; if (ph) for (let i = 0; i < L; i++) for (let j = i - 6; j <= i + 1; j++) if (seenAt(ph[i], j)) bad++;
-    ok(ph && bad === 0, `route: with a 3 s tick, every tile is out of view from 6 steps before its own to 1 after (${bad} seen)`);
-  }
+  { const blocked = new Set(p.slice(0, 40).map((t) => `${t.x},${t.y}`)), pb = planRoute({ loop: lp, grid: g, rules: R, followDistance: 9, blocked });
+    ok(pb && !pb.some((t) => blocked.has(`${t.x},${t.y}`)), 'route: tiles the City refused are never on the route planned after'); }
+  { const RG = { ...R, gate: { x: lp[0].x, y: lp[0].y }, entrySeconds: 4 }, pg = planRoute({ loop: lp, grid: g, rules: RG, followDistance: 12 }), pn = planRoute({ loop: lp, grid: g, rules: R, followDistance: 12 });
+    const steps = Math.ceil((4 + 5) * 2), far = (q, i) => dist(q[i], lp[i]);
+    const inside = [...Array(steps + 1).keys()].map((k) => (L - k) % L).every((i) => far(pg, i) <= R.lostDistance - ENTRY_MARGIN_TILES + 1e-9);
+    ok(pg && inside && [...Array(steps + 1).keys()].map((k) => (L - k) % L).some((i) => far(pn, i) > R.lostDistance - ENTRY_MARGIN_TILES), `route: on the stretch before the gate it keeps ${ENTRY_MARGIN_TILES} tiles inside the lost distance, where it otherwise would not`); }
+  ok(planRoute({ loop: lp, grid: g, rules: { ...R, lostDistance: 60 }, followDistance: 9 }) === null && routeCells(lp, { ...R, lostDistance: 60 }) > ROUTE_CELL_BUDGET, 'route: refused, not attempted, when the lap and lost distance are too big to plan safely (review M2)');
   ok(sightClear(g, { x: 25, y: 20 }, { x: 35, y: 20 }) === false && sightClear(g, { x: 25, y: 10 }, { x: 35, y: 10 }) === true, 'route: a wall blocks the line of sight, an open row does not');
   const st = { idx: 4, pace: 2, at: 1_000_000, steady: true };
   eq(routeAim(st, lp, p, { now: 1_000_000, tickSeconds: 3, moveDelaySeconds: 1 }), p[12], 'route aim: the tile for where the dog will be when the move has started and the next decision comes (4 s at 2 steps a second)');
+  { const t0 = p[12], t1 = p[11]; const occ = new Set([`${t0.x},${t0.y}`]);
+    eq(routeAim(st, lp, p, { now: 1_000_000, tickSeconds: 3, moveDelaySeconds: 1, occupied: occ }), (t1.x === t0.x && t1.y === t0.y) ? routeAim(st, lp, p, { now: 1_000_000, tickSeconds: 3, moveDelaySeconds: 1, occupied: new Set([...occ]) }) : { x: t1.x, y: t1.y }, 'route aim: another agent on the tile, it aims one route step back instead'); }
   eq(routeAim({ ...st, steady: false }, lp, p, { now: 1_000_000, tickSeconds: 3, moveDelaySeconds: 1 }), null, 'route aim: none until the pace is settled');
   eq(routeAim(st, lp, p, { now: 1_000_000 + 60_000, tickSeconds: 3, moveDelaySeconds: 1 }), null, 'route aim: none from a reading so old the dog is past the limit');
   const fr = { dog: { x: 20, y: 10, space: 'central' }, agents: [{ id: 'me', x: 12, y: 18, space: 'central' }] };

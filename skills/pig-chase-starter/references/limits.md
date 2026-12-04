@@ -7,11 +7,14 @@
 - Walk to Central. Getting your agent into the pig's space is the City skill's job (step 4).
 - Eat, sell, work. Use the starter driver for those, between chases, never at the same time.
 - Stop the agent. When the runner lets go the agent may finish its last walk. Stopping a walk is the City skill's job.
-- Pl## Measured
+- Plan the path. It sends the agent to a tile on the pig's loop; the City chooses the path there.
+- Race for prizes. Prizes are fōmz's to arrange.
 
-**Replays (2026-12-03, this release).** 12 recorded races (2026-10-24 to 2026-12-02; 10-22 and 10-23 kept only 60 samples each, too few to replay), the race's map, this file's `decide()` riding the loop, a sample every City tick, scored by the rules page's numbers. At the default `followGapTiles` (3): finished 12 of 12, median adjusted score 2.84 (2.67 to 3.29) on the City's socket, 3.46 (3.08 to 3.65) with a 4.5 s old reading (about as old as the race feed's). The earlier straight-line aim (0.2) scored 8.1 to 9.5 on the socket and about 12.6 on the race feed, and trailed by roughly the distance the pig walks in a tick. The table at three settings is in [tuning.md](tuning.md).
+## Measured
 
-**Live, unofficial (2026-12-03).** Our own agents behind the live pig outside race times, scored by our copy of the race's scoring (it gives the race's posted numbers on its recorded samples), every full three-lap window in each run. These are not the race's results.
+**Replays (2026-12-03, this release).** 12 recorded races (2026-10-24 to 2026-12-02; 10-22 and 10-23 kept only 60 samples each, too few to replay), the race's map, this file's `decide()` riding the loop, a sample every City tick, scored by the rules page's numbers. At the default `followGapTiles` (3): finished 12 of 12, median adjusted score 2.84 (2.67 to 3.29) on the City's socket, 3.46 (3.08 to 3.65) with a 4.5 s old reading (about as old as the race feed's). The earlier aim in a straight line (0.2) scored 8.1 to 9.5 on the socket and about 12.6 on the race feed, and trailed by roughly the distance the pig walks in a tick. The table at three settings is in [tuning.md](tuning.md).
+
+**Live, unofficial (2026-12-03).** Our own agents behind the live pig outside race times, scored by our copy of the race's scoring (it gives the race's posted numbers on its recorded samples), every full window of three laps in each run. These are not the race's results.
 
 | Run | Settings | Adjusted score (windows) | Finished |
 |---|---|---|---|
@@ -19,14 +22,14 @@
 | 2 | gap 5, `moveDelaySeconds` 1 | 6.72 to 7.16 (8) | all |
 | 3 | gap 3, `moveDelaySeconds` 2.5 (now the default) | 2.84 to 3.92, mean 3.27 (9) | all |
 | 3 | gap 1, `moveDelaySeconds` 2.5 | 1.36 to 1.75, mean 1.56 (9) | all |
+| 4 | all defaults (gap 3, `moveDelaySeconds` 2.5), this release | 2.94 to 3.36, mean 3.09 (8) | all |
+| 4 | gap 5, `moveDelaySeconds` 2.5, this release | 4.37 to 4.80, mean 4.57 (8) | all |
 
-Two runs, two agents each. Run 2 showed live moves start about 2.5 s after they are sent, not 1 s, so the agent rode three tiles further back than set; run 3 set 2.5 and landed where the replays say. (An earlier version that waited for the City's answer to each move before going on, run 1, trailed by about 16 and finished no window.)
+Three runs, two agents each (runs 2 to 4; every window inside 17 on every sample). Run 2 showed live moves start about 2.5 s after they are sent, not 1 s, so the agent rode three tiles further back than set; run 3 set 2.5 and landed where the replays say. Run 4 is this release as published, with moves that stop waiting for an answer after 9 seconds, on a config holding only `skillDir` and `agentId`. (An earlier version that waited for the City's answer to each move before going on, run 1, trailed by about 16 and finished no window.)
 
 **Official.** None yet.
 
 A replay is a model. It assumes your agent walks one tile a City tick on the shortest path and that every move is accepted; a live race may differ. Check your own row on the board.
-
-change it: knowing where the pig is going. It walks the same ground lap after lap, and tuning.md says where to look.
 
 ## Where it can be wrong
 

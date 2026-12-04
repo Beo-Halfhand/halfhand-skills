@@ -26,6 +26,7 @@ else if (cmd === 'context') {
   if (!w.me.connected) { fail('not connected'); }
   const [x, y] = [Number(args[0]), Number(args[1])];
   if (!Number.isFinite(x) || !Number.isFinite(y)) { fail('move-tile needs x and y'); }
+  if (w.refuseMoves) { save(w); out({ submitted: true, outcome: { status: 'failed', reason: 'unreachable destination' } }); process.exit(0); }   // a test: the City won't walk there
   w.me.target = { x, y }; save(w); out({ submitted: true, outcome: { status: 'pending' } });
 } else { fail(`fake helper does not know "${cmd}"`); }
 if (!['connect', 'disconnect', 'move-tile'].includes(cmd)) save(w);

@@ -62,6 +62,8 @@ async function loadKit() {
 export const driverStatus = await loadKit();
 const D = () => { if (!driverStatus.mod) throw new Error(driverStatus.error); return driverStatus.mod; };
 const K = () => { if (!driverStatus.kit) throw new Error(driverStatus.error); return driverStatus.kit; };
+// a JSON error quotes the file around the fault, which may be a value the owner pasted: say where, never what (outside review of 3 December 2026, L1)
+const cfgErr = (e) => (e instanceof SyntaxError ? `the file is not valid JSON${(() => { const m = /line \d+ column \d+/.exec(e.message) ?? /position \d+/.exec(e.message); return m ? ` (${m[0]})` : ''; })()}` : e.message);
 export const ACTIONS = new Set(['move-tile']);   // the only thing this runner ever sends
 export const clean = (v, max = 60) => String(v ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g, ' ').slice(0, max);
 export const MAX_TICKS = 20_000;
@@ -96,8 +98,8 @@ export function loadConfig(file, last, log = () => {}) {
     if (last?.badConfig) log({ event: 'config_ok' });
     return cfg;
   } catch (e) {
-    if (!last) throw new Error(`config ${file}: ${e.message}`);
-    log({ event: 'config_error', error: e.message, kept: 'last good config' });
+    if (!last) throw new Error(`config ${file}: ${cfgErr(e)}`);
+    log({ event: 'config_error', error: cfgErr(e), kept: 'last good config' });
     return { ...last, badConfig: true };
   }
 }

@@ -21,7 +21,8 @@ export function fresh(opts = {}) {
   };
 }
 export const load = () => JSON.parse(fs.readFileSync(FILE(), 'utf8'));
-export const save = (w) => fs.writeFileSync(FILE(), JSON.stringify(w));
+// whole file, then renamed into place: the test and the fake helpers both write it, and a reader must never see half (outside review of 2026-12-03, L13)
+export const save = (w) => { const tmpf = `${FILE()}.${process.pid}.${Math.random().toString(36).slice(2)}`; fs.writeFileSync(tmpf, JSON.stringify(w)); fs.renameSync(tmpf, FILE()); };
 const total = (p) => p.reduce((n, a, i) => n + Math.hypot(p[(i + 1) % p.length][0] - a[0], p[(i + 1) % p.length][1] - a[1]), 0);
 export function dogAt(w, along = w.along) {
   const pts = w.route; let d = ((along % total(pts)) + total(pts)) % total(pts);
