@@ -2,29 +2,18 @@
 
 ## What it doesn't do
 
-- Finish a race. This is a way into the race and a baseline to beat. The strategy follows a position that is already a little old when your agent starts walking to it, and your agent walks about as fast as the pig, so it stands still between ticks and trails. The numbers are under "Measured" below.
+- Promise a finish in a live race. In replays it finishes every race we could replay (below). A live race has a late feed, slow moves, other agents and the City's own paths; live results are listed below as they come, labelled.
+- Know the loop at once. It learns the pig's loop from the City's socket in the first lap it sees (or from `lapFile`). Until then it aims just past the pig in a straight line, which trails.
 - Walk to Central. Getting your agent into the pig's space is the City skill's job (step 4).
 - Eat, sell, work. Use the starter driver for those, between chases, never at the same time.
 - Stop the agent. When the runner lets go the agent may finish its last walk. Stopping a walk is the City skill's job.
-- Plan routes. It sends the agent to a tile; the City chooses the path.
-- Race for prizes. Prizes are fōmz's to arrange.
+- Pl## Measured
 
-## Measured
+**Replays (2026-12-03, this release).** 12 recorded races (2026-10-24 to 2026-12-02; 10-22 and 10-23 kept only 60 samples each, too few to replay), the race's map, this file's `decide()` riding the loop, a sample every City tick, scored by the rules page's numbers. At the default `followGapTiles` (3): finished 12 of 12, median adjusted score 3.04 (2.97 to 3.28) on the City's socket, 3.68 (3.45 to 3.93) with a 4.5 s old reading (about as old as the race feed's). The earlier straight-line aim (0.2) scored 8.1 to 9.5 on the socket and about 12.6 on the race feed, and trailed by roughly the distance the pig walks in a tick. The table at three settings is in [tuning.md](tuning.md).
 
-Not in a live race. In replays (`chase.mjs replay`, 2026-11-29) of the 9 races whose evidence files we kept (2026-11-20 to 2026-11-28: 2 official and 7 practice, one practice cancelled part way), with this starter's own `decide()`, the default `tickSeconds` (6) and `leadTicks` (1), and the kit's model of an agent: one tile per City tick, a move that lands half a second after it is decided, a start on the pig.
+A replay is a model. It assumes your agent walks one tile a City tick on the shortest path and that every move is accepted; a live race may differ. Check your own row on the board.
 
-| Reading age | Mean gap | Within 3 tiles | Rough place |
-|---|---|---|---|
-| 0.5 s (the City's socket) | 8.3 to 9.6 tiles | 4 to 10 % of the time | near the bottom of the 8 to 17 agents recorded in nearly every slot (last in 5 of 9 races; at best 7th of 8 and 8th of 10) |
-| 4.5 s (about as old as the race feed's) | 12.8 to 14.1 tiles | 2 to 3 % | last |
-
-- It does not finish a race. Your agent walks about as fast as the pig, and with a 6 second tick it is always heading for where the pig was: it trails by roughly the distance the pig walks in a tick.
-- The fresher reading is the biggest single gain the starter gets without new logic: about 4 tiles of mean gap. That is why it reads the City's socket first.
-- The rough place is by mean distance among agents that stayed with the pig almost the whole race, not the race's score; the race's own board is the judge.
-
-A replay is a model. It assumes your agent walks as fast as the pig in a straight line (the evidence file has no map) and that every move is accepted; a live race may differ. Check your own row on the board.
-
-What would change it: knowing where the pig is going. It walks the same ground lap after lap, and tuning.md says where to look.
+change it: knowing where the pig is going. It walks the same ground lap after lap, and tuning.md says where to look.
 
 ## Where it can be wrong
 

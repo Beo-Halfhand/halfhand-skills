@@ -33,6 +33,7 @@ const DEFAULTS = {
   historyUrl: 'https://pig-chase.night-shift-mc.workers.dev/api/history',
   pigName: 'guinea-pig',                       // how the pig is named among the City's characters (npcs)
   tickSeconds: 6, reissueTiles: 2, leadTicks: 1, maxFeedAgeSeconds: 120, gate: null, startAt: null,
+  followGapTiles: 3, lapLeadTiles: 10, moveDelaySeconds: 1, lapFile: 'pig-lap.json',
 };
 /** How often the race's own feed is read for its schedule while the City's socket gives the pig: fōmz asks for about once a minute. */
 export const RACE_META_EVERY_MS = 60_000;
@@ -78,6 +79,10 @@ export function loadConfig(file, last, log = () => {}) {
     strictNumber('reissueTiles', cfg.reissueTiles, { min: 1, max: 1000 });
     strictNumber('leadTicks', cfg.leadTicks, { min: 0, max: 20 });
     strictNumber('maxFeedAgeSeconds', cfg.maxFeedAgeSeconds, { min: 10, max: 3600 });
+    strictNumber('followGapTiles', cfg.followGapTiles, { min: 0, max: 15, int: true });
+    strictNumber('lapLeadTiles', cfg.lapLeadTiles, { min: 0, max: 60, int: true });
+    strictNumber('moveDelaySeconds', cfg.moveDelaySeconds, { min: 0, max: 10 });
+    if (cfg.lapFile !== null && !(typeof cfg.lapFile === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}\.json$/.test(cfg.lapFile))) throw new Error('lapFile must be a plain file name ending in .json (it lives next to the config), or null for none');
     if (cfg.logMaxMB !== undefined) strictNumber('logMaxMB', cfg.logMaxMB, { min: 0.1, max: 1000 });
     if (cfg.gate != null) {
       if (!(Array.isArray(cfg.gate) && cfg.gate.length === 2)) throw new Error('gate must be [x, y] or null');
@@ -138,8 +143,84 @@ export function feedFreshness(feed, { now = Date.now(), maxAgeMs }) {
   return { fresh: true };
 }
 
+// ---------- the pig's loop: learned from what it walks ----------
+// The pig walks the same loop again and again. Seen one City tick at a time (the City's socket), its trail repeats after one lap; from
+// then on the runner aims a few tiles ahead of the pig ALONG that loop, where the pig is going, instead of ahead in a straight line.
+// The loop is saved next to the config (lapFile) and read again on the next run. If the pig leaves it, it is dropped and learned again.
+export const LAP_MIN = 50, LAP_MAX = 3000, LAP_MATCH = 6, LAP_LOST_TICKS = 3;
+/** Feed one pig tile (one a City tick). Returns the loop as [{x,y}] the moment it is found, else null. mem: { trail: [] }. */
+export function learnLap(mem, p) {
+  const t = (mem.trail ??= []), last = t.at(-1);
+  if (!p || (last && last.x === p.x && last.y === p.y)) return null;
+  if (last && Math.abs(last.x - p.x) + Math.abs(last.y - p.y) > 4) t.length = 0;   // a jump (a missed stretch, a restart): start the trail again
+  t.push({ x: p.x, y: p.y }); if (t.length > LAP_MAX * 2) t.splice(0, t.length - LAP_MAX * 2);
+  const n = t.length - 1;
+  for (let i = n - LAP_MIN; i >= LAP_MATCH && n - i <= LAP_MAX; i--) {
+    if (t[i].x !== p.x || t[i].y !== p.y) continue;
+    let same = true; for (let j = 1; j <= LAP_MATCH && same; j++) same = t[i - j].x === t[n - j].x && t[i - j].y === t[n - j].y;
+    if (same) return t.slice(i, n);
+  }
+  return null;
+}
+/** Where on the loop is the pig? A tile the loop passes twice (a dead end) is read as the one just ahead of where it was. null if off the loop. */
+export function lapIndex(lap, p, prev = null) {
+  let best = null;
+  for (let i = 0; i < lap.length; i++) {
+    if (lap[i].x !== p.x || lap[i].y !== p.y) continue;
+    const ahead = prev == null ? 0 : (((i - prev) % lap.length) + lap.length) % lap.length;
+    if (best === null || ahead < best.ahead) best = { i, ahead };
+  }
+  return best ? best.i : null;
+}
+export function lapFromJson(j) {
+  const raw = Array.isArray(j) ? j : j?.tiles;
+  if (!Array.isArray(raw) || raw.length < LAP_MIN || raw.length > LAP_MAX) return null;
+  const out = [];
+  for (const p of raw) { if (!Array.isArray(p) || p.length !== 2 || !p.every((v) => Number.isInteger(v) && v >= 0 && v < 100_000)) return null; out.push({ x: p[0], y: p[1] }); }
+  return out;
+}
+/** The loop as this run knows it: loaded from lapFile, or learned from the pig's tiles fed to see(); dropped if the pig leaves it. */
+export function lapTracker({ file = null, log = () => {} } = {}) {
+  const T = { lap: null, at: null, off: 0, mem: {}, source: null };
+  if (file && fs.existsSync(file)) {
+    let l = null; try { l = lapFromJson(JSON.parse(fs.readFileSync(file, 'utf8'))); } catch { /* not JSON */ }
+    if (l) { T.lap = l; T.source = 'file'; log({ event: 'lap_loaded', tiles: l.length, file: path.basename(file) }); }
+    else log({ event: 'note', note: `${path.basename(file)} is not a loop this runner can read; it learns the loop again (one lap, about two minutes on the City's socket)` });
+  }
+  T.see = (p) => {
+    if (!p) return;
+    if (T.lap) {
+      const i = lapIndex(T.lap, p, T.at);
+      if (i !== null) { T.at = i; T.off = 0; return; }
+      if (++T.off < LAP_LOST_TICKS) return;
+      log({ event: 'lap_lost', note: `the pig is off the loop it was on (${T.source === 'file' ? 'from the saved file' : 'learned in this run'}): learning it again` });
+      T.lap = null; T.at = null; T.off = 0; T.mem = {}; T.source = null;
+    }
+    const l = learnLap(T.mem, p);
+    if (!l) return;
+    T.lap = l; T.at = 0; T.source = 'learned'; T.mem = {};
+    let saved = false; if (file) { try { saveLap(file, l); saved = true; } catch { /* a read-only folder: it still rides the loop this run */ } }
+    log({ event: 'lap_learned', tiles: l.length, saved: saved ? path.basename(file) : false });
+  };
+  return T;
+}
+/** The race's map (/api/map on the race site, saved to a file): { width, height, walkable: [[true|false, run], ...] }, for replay only. */
+export function mapGrid(file) {
+  let j; try { j = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; }
+  const w = j?.width, h = j?.height;
+  if (!Number.isInteger(w) || !Number.isInteger(h) || w <= 0 || h <= 0 || w * h > 4_000_000 || !Array.isArray(j.walkable)) return null;
+  const cells = new Uint8Array(w * h); let k = 0;
+  for (const r of j.walkable) { if (!Array.isArray(r) || typeof r[0] !== 'boolean' || !Number.isInteger(r[1]) || r[1] < 0 || k + r[1] > w * h) return null; cells.fill(r[0] ? 1 : 0, k, k + r[1]); k += r[1]; }
+  return k === w * h ? { w, h, ok: (x, y) => cells[y * w + x] === 1 } : null;
+}
+export function saveLap(file, lap) {
+  const t = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(t, JSON.stringify({ v: 1, what: 'the guinea pig\'s loop as this runner saw it, one tile per step (learned from its own walk)', at: new Date().toISOString(), tiles: lap.map((p) => [p.x, p.y]) }) + '\n');
+  fs.renameSync(t, file);
+}
+
 // ---------- the pure part: given the pig, my agent and what we did last, what one thing do we do? ----------
-export function decide({ feed, agentId, ctx, last, cfg, prevPig = null }) {
+export function decide({ feed, agentId, ctx, last, cfg, prevPig = null, lap = null, lapAt = null }) {
   const { validTile } = D();
   const w = K().whereAmI({ subject: feed?.pig, agents: feed?.agents ?? [], agentId, ctx, word: 'pig' });
   if (w.wait) return w;
@@ -158,6 +239,18 @@ export function decide({ feed, agentId, ctx, last, cfg, prevPig = null }) {
     const heading = last?.target && last.target.x === g.x && last.target.y === g.y && ctx?.agent?.activeAction;
     if (!there && !heading) return sendTo(g, 'a race is coming: go to the gate from the rules page');
     return { ...out, wait: 'at the gate, waiting for the pig' };
+  }
+  // with the loop known: aim where the pig will be when the move lands (the reading's age plus moveDelaySeconds, at one tile a City
+  // tick), then lapLeadTiles further along the loop, so the agent walks with the pig instead of after it
+  if (lap && lapAt != null) {
+    const age = feed.nowMs != null && feed.sourceMs != null ? Math.max(0, Math.min(30, (feed.nowMs - feed.sourceMs) / 1000)) : 0;
+    // followGapTiles: how far behind that point the agent rides. 0 is as close as this runner gets; each tile more scores higher (worse)
+    const steps = Math.max(0, Math.round((age + cfg.moveDelaySeconds) * (1000 / K().CITY_TICK_MS)) + cfg.lapLeadTiles - cfg.followGapTiles);
+    const t = lap[(lapAt + steps) % lap.length];
+    const walking = !!ctx?.agent?.activeAction;
+    if (walking && last?.target && dist(last.target, t) < cfg.reissueTiles) return { ...out, wait: 'still walking with the pig along its loop', lapAt };
+    if (!walking && me && me.x === t.x && me.y === t.y) return { ...out, wait: 'waiting on the pig\'s loop, ahead of it', lapAt };
+    return { ...sendTo(t, me ? `ride the pig's loop, ${steps} steps ahead of the reading (${gap.toFixed(1)} tiles away)` : `ride the pig's loop (my tile is not in the feed; the City says I am in ${mySpace})`), lapAt };
   }
   // by the time we arrive the pig has walked on: aim past it by its own last step, leadTicks times
   let lead = cfg.leadTicks > 0 && prevPig && dist(prevPig, feed.pig) <= JUMP_TILES ? { x: (feed.pig.x - prevPig.x) * cfg.leadTicks, y: (feed.pig.y - prevPig.y) * cfg.leadTicks } : { x: 0, y: 0 };
@@ -180,10 +273,11 @@ export function frameFromWorld(world, { pigName, meta = null, now = Date.now() }
   return { frame: { pig, subject: pig, agents: K().agentsOf(world), sequence: String(world.tick ?? ''), tick: world.tick, sourceMs: world.timestampMs, nowMs: now,
     phase: meta?.phase ?? null, mode: meta?.mode ?? null, race: meta?.race ?? null, source: world.source === 'socket' ? 'city-socket' : 'city-snapshot' } };
 }
-function makeSource(cfg, { feedOverridden, watchOnly = false }) {
+function makeSource(cfg, { feedOverridden, watchOnly = false, onPig = null }) {
   const kit = K();
   const socketUrl = kit.socketUrlFor(cfg, { feedOverridden });
-  const feed = socketUrl ? kit.openCityFeed({ socketUrl, snapshotUrl: null }) : null;
+  // every change the socket applies (one a City tick) shows the pig's tile to the loop learner
+  const feed = socketUrl ? kit.openCityFeed({ socketUrl, snapshotUrl: null, onChange: onPig ? (w) => onPig(kit.tileOf(w.npcs.get(cfg.pigName))) : null }) : null;
   let meta = null, metaAt = 0, clockOffset = 0;
   const feedUrl = () => process.env.PIG_FEED_URL || cfg.feedUrl;
   return {
@@ -226,11 +320,15 @@ export function framesFromRecording(text) {
   let j = null; try { j = JSON.parse(text); } catch { /* not one JSON value: maybe our own lines */ }
   if (j && Array.isArray(j.slots)) {
     const frames = [];
-    // a slot the race did not count (a gap in its City reads) is not used
-    for (const s of j.slots) { if (!Array.isArray(s?.pig) || !Number.isFinite(s.ms) || s.usable === false) continue; const t = D().validTile({ x: s.pig[0], y: s.pig[1], spaceId: 'central' }); if (t) frames.push({ ms: s.ms, tick: s.tick ?? null, subject: t }); }
+    // two shapes seen: up to 2026-11-29 `pig: [x, y]`, `ms`, `a: { name: [x, y, counted, distance] }`; from 2026-11-30
+    // `pig: { spaceId, x, y }`, `sourceMs`, `agents: { id: { name, position, distance } }`. A slot the race did not count is not used.
+    const pigOf = (s) => (Array.isArray(s?.pig) ? { x: s.pig[0], y: s.pig[1], spaceId: 'central' } : s?.pig && typeof s.pig === 'object' ? { x: s.pig.x, y: s.pig.y, spaceId: s.pig.spaceId ?? 'central' } : null);
+    const msOf = (s) => [s?.ms, s?.sourceMs, s?.scheduledMs].find((v) => Number.isFinite(v));
+    for (const s of j.slots) { const p = pigOf(s), m = msOf(s); if (!p || m === undefined || s.usable === false) continue; const t = D().validTile(p); if (t && (!frames.length || m > frames.at(-1).ms)) frames.push({ ms: m, tick: s.tick ?? null, subject: t }); }
     // the field: each agent's own mean distance over the slots it was in (the race scores differently; this is for a rough place)
     const sum = new Map();
-    for (const s of j.slots) if (s?.usable !== false) for (const [name, a] of Object.entries(s?.a ?? {})) { if (!Array.isArray(a) || !Number.isFinite(a[3])) continue; const e = sum.get(name) ?? { n: 0, d: 0 }; e.n++; e.d += a[3]; sum.set(name, e); }
+    const rows = (s) => [...Object.entries(s?.a ?? {}).map(([k, a]) => [k, Array.isArray(a) ? a[3] : null]), ...Object.entries(s?.agents ?? {}).map(([k, a]) => [k, a?.distance])];
+    for (const s of j.slots) if (s?.usable !== false) for (const [name, d] of rows(s)) { if (!Number.isFinite(d)) continue; const e = sum.get(name) ?? { n: 0, d: 0 }; e.n++; e.d += d; sum.set(name, e); }
     const field = [...sum.values()].filter((e) => e.n >= frames.length * 0.9).map((e) => e.d / e.n);
     return { frames, field, about: { id: clean(j.id, 40), kind: j.kind == null ? 'official' : clean(j.kind, 20), status: clean(j.status, 20), rulesVersion: clean(j.rulesVersion, 60) } };
   }
@@ -244,10 +342,13 @@ export async function run(argv = process.argv.slice(2)) {
     console.error(driverStatus.error); return 2;
   }
   const kit = K(), drv = D();
-  const usage = `usage: node chase.mjs ${kit.COMMON_USAGE.replace('| check', '| next | results | check')}`;
-  const p = kit.parseArgs(argv, { config: 'chase.json', extraCommands: ['next', 'results'], usage });
+  const usage = `usage: node chase.mjs ${kit.COMMON_USAGE.replace('| check', '| lap FILE | next | results | check')}`;
+  const li = argv.indexOf('lap'), lapSource = li >= 0 ? argv[li + 1] : null;      // lap FILE: build pig-lap.json from a recording
+  if (li >= 0 && !lapSource) { console.error(`lap needs a recorded race file\n${usage}`); return 2; }
+  const p = kit.parseArgs(li >= 0 ? argv.filter((_, i) => i !== li && i !== li + 1) : argv, { config: 'chase.json', extraCommands: ['next', 'results'], usage });
   if (p.error) { console.error(p.error); return 2; }
   const opt = p.opt;
+  if (li >= 0) { opt.cmd = 'lap'; opt.lapSource = lapSource; }
   if (opt.cmd === 'version') { console.log(`pig-chase-starter ${VERSION}; city-driver-starter ${driverStatus.version} (needs ${REQUIRES.driver}.x); race-kit ${kit.RACE_KIT_VERSION}`); return 0; }
   const cfgFile = path.resolve(opt.config), dir = path.dirname(cfgFile);
   const log = (o) => drv.makeLogger(dir, { maxBytes: 5 * 1024 * 1024, tag: 'chase' })(o);
@@ -280,27 +381,55 @@ export async function run(argv = process.argv.slice(2)) {
     console.log(JSON.stringify({ note: 'the race keeps only its last 7 races of each kind: save any evidence file you want to replay', races: rows }, null, 2).replace(/[\u0080-\u009f]/g, '?'));
     return 0;
   }
+  if (opt.cmd === 'lap') {      // build pig-lap.json from a recorded race: for a runner that cannot hold the City's socket
+    let text; try { text = await kit.readRecording(opt.lapSource); } catch (e) { console.error(`could not read ${opt.lapSource}: ${clean(e.message, 120)}`); return 2; }
+    const rec = framesFromRecording(text);
+    const mem = {}; let lap = null;
+    for (const fr of rec.frames) { lap = learnLap(mem, fr.subject); if (lap) break; }
+    if (!lap) { console.error(`no full loop of the pig in ${path.basename(opt.lapSource)} (${rec.frames.length} readings): it needs one reading every City tick for at least one lap, like a race's evidence file or a --watch --record file`); return 1; }
+    if (!cfg.lapFile) { console.error('lapFile is null in the config: nowhere to save the loop'); return 2; }
+    const file = path.join(dir, cfg.lapFile); saveLap(file, lap);
+    console.log(`saved the pig's loop (${lap.length} tiles) to ${file}. The runner reads it at start; if the pig has changed its loop, it drops it and learns again.`);
+    return 0;
+  }
   if (opt.cmd === 'replay') {
     let text; try { text = await kit.readRecording(opt.replayFile); } catch (e) { console.error(`could not read ${opt.replayFile}: ${clean(e.message, 120)}`); return 2; }
     const rec = framesFromRecording(text);
     if (rec.frames.length < 2) { console.error('the file holds no pig readings: give a race evidence file from the race (results prints their addresses) or a --watch --record file'); return 2; }
-    const ro = { tickSeconds: cfg.tickSeconds, feedAgeSeconds: 0.5, actDelaySeconds: 0.5, ...opt.replay };
-    let prevPig = null;
+    const ro = { tickSeconds: cfg.tickSeconds, feedAgeSeconds: 0.5, actDelaySeconds: cfg.moveDelaySeconds, ...opt.replay };
+    // the loop: from --lap FILE (a pig-lap.json), else learned as the replay goes. A socket-like feed (a reading under 1.5 s old) shows
+    // every City tick, as the live socket does; an older one (the race's own feed, polled) shows one reading a tick, like the live runner
+    const everyTick = ro.feedAgeSeconds <= 1.5;
+    let lapNote = 'learned during the replay';
+    const tracker = lapTracker({});
+    if (ro.lap) { let l = null; try { l = lapFromJson(JSON.parse(fs.readFileSync(ro.lap, 'utf8'))); } catch { /* below */ } if (!l) { console.error(`--lap ${ro.lap} is not a pig-lap.json`); return 2; } tracker.lap = l; tracker.source = 'file'; lapNote = 'from --lap'; }
+    let grid = null;
+    if (ro.map) { grid = mapGrid(ro.map); if (!grid) { console.error(`--map ${ro.map} is not the race's map (save /api/map from the race site)`); return 2; } }
+    let prevPig = null, lapFoundMs = tracker.lap ? rec.frames[0].ms : null;
     const adapter = {
       newMemory: () => ({}),
       frame: (seen, { me, nowMs }) => ({ pig: seen.subject, subject: seen.subject, agents: [me], sequence: String(seen.tick ?? seen.ms), sourceMs: seen.ms, nowMs, race: null, source: 'replay' }),
       observe: () => null,
-      decide: ({ frame, ctx, last }) => { const d = decide({ feed: frame, agentId: 'replay-agent', ctx, last, cfg, prevPig }); prevPig = { x: frame.pig.x, y: frame.pig.y }; return d; },
+      tick: (_m, seen) => { tracker.see(seen.subject); if (tracker.lap && lapFoundMs == null) lapFoundMs = seen.ms; },
+      decide: ({ frame, ctx, last }) => {
+        if (!everyTick) { tracker.see(frame.pig); if (tracker.lap && lapFoundMs == null) lapFoundMs = frame.sourceMs; }
+        const d = decide({ feed: frame, agentId: 'replay-agent', ctx, last, cfg, prevPig, lap: tracker.lap, lapAt: tracker.at }); prevPig = { x: frame.pig.x, y: frame.pig.y }; return d;
+      },
     };
     const out = ro.out ? fs.openSync(path.resolve(ro.out), 'w') : null;
-    const res = kit.replayRace({ frames: rec.frames, adapter, start: ro.start ?? { x: rec.frames[0].subject.x, y: rec.frames[0].subject.y }, tickSeconds: ro.tickSeconds, feedAgeSeconds: ro.feedAgeSeconds, actDelaySeconds: ro.actDelaySeconds, onSample: out ? (s) => fs.writeSync(out, JSON.stringify(s) + '\n') : null });
+    const res = kit.replayRace({ frames: rec.frames, adapter, everyTick, grid, start: ro.start ?? { x: rec.frames[0].subject.x, y: rec.frames[0].subject.y }, tickSeconds: ro.tickSeconds, feedAgeSeconds: ro.feedAgeSeconds, actDelaySeconds: ro.actDelaySeconds, onSample: out ? (s) => fs.writeSync(out, JSON.stringify(s) + '\n') : null });
     if (out) fs.closeSync(out);
     if (res.error) { console.error(res.error); return 1; }
     const { gaps, ...sum } = res;
+    // a score only with the race's own numbers, copied from its rules page (they are the race's to change, so none is built in)
+    const W = ro.scoreWithin, within = W ? gaps.filter((g) => g <= W).length / gaps.length : null;
+    const score = W ? { adjusted: Math.round((gaps.reduce((a, g) => a + Math.min(W, g), 0) / gaps.length) * 100) / 100, [`within${W}`]: `${Math.round(within * 1000) / 10} %`, ...(ro.finishShare ? { finishes: within >= ro.finishShare } : {}) } : {};
     const place = rec.field?.length ? { roughPlace: 1 + rec.field.filter((m) => m < res.meanGap).length, of: rec.field.length + 1, by: 'mean distance among the agents in nearly every slot (not the race\'s own score)' } : null;
-    console.log(JSON.stringify({ race: rec.about, model: { tickSeconds: ro.tickSeconds, feedAgeSeconds: ro.feedAgeSeconds, actDelaySeconds: ro.actDelaySeconds, start: ro.start ?? 'on the pig', walk: 'one tile a City tick, straight line (no map)' }, ...sum,
+    console.log(JSON.stringify({ race: rec.about, model: { tickSeconds: ro.tickSeconds, feedAgeSeconds: ro.feedAgeSeconds, actDelaySeconds: ro.actDelaySeconds, start: ro.start ?? 'on the pig', walk: grid ? 'one tile a City tick, on the race\'s map' : 'one tile a City tick, straight line (no map: give --map)', feed: everyTick ? 'every City tick (the City\'s socket)' : 'one reading a tick (polled)' },
+      loop: tracker.lap ? { tiles: tracker.lap.length, how: lapNote, knownAfterSeconds: lapFoundMs != null ? Math.round((lapFoundMs - rec.frames[0].ms) / 1000) : null } : 'not found: the whole replay used the straight-line aim',
+      ...sum, ...score,
       withinTiles: Object.fromEntries([1, 2, 3, 5].map((r) => [r, `${kit.shareWithin(gaps, r)} %`])), ...(place ? { place } : {}),
-      note: 'a model, not a race: the rules page says how close counts; the race is the judge' }, null, 2));
+      note: W ? 'a model, not a race. adjusted: the mean gap with every gap over --score-within counted as that many tiles; finishes: within it on --finish-share of samples. The race is the judge' : 'a model, not a race. For a score, give --score-within and --finish-share from the race\'s rules page' }, null, 2));
     return 0;
   }
 
@@ -314,7 +443,8 @@ export async function run(argv = process.argv.slice(2)) {
   let agentOk = agentId;
   if (agentId) { try { drv.checkAgentId(agentId); } catch (e) { if (!watch || opt.cmd === 'check') { console.error(e.message); return 2; } agentOk = ''; console.error('note: "agentId" is not set to a real id yet, so --watch shows the pig only'); } }
   const city = !watch || opt.cmd === 'check' ? drv.makeCity({ helper, cwd: path.dirname(path.dirname(helper)) }) : null;
-  const source = makeSource(cfg, { feedOverridden: !!process.env.PIG_FEED_URL, watchOnly: watch && opt.cmd !== 'check' });
+  const tracker = opt.cmd === 'check' ? lapTracker({ file: cfg.lapFile ? path.join(dir, cfg.lapFile) : null }) : lapTracker({ file: cfg.lapFile ? path.join(dir, cfg.lapFile) : null, log });
+  const source = makeSource(cfg, { feedOverridden: !!process.env.PIG_FEED_URL, watchOnly: watch && opt.cmd !== 'check', onPig: (p) => tracker.see(p) });
 
   if (opt.cmd === 'check') {
     const rf = await source.read(cfg), f = rf.frame ?? {}, ctxRaw = await city('context', agentId);
@@ -336,7 +466,8 @@ export async function run(argv = process.argv.slice(2)) {
       ['your agent is in the pig\'s space (the City\'s word)', sameSpace, mySpace ? (sameSpace ? (me ? `at ${me.x},${me.y}` : `the City says ${mySpace}; the feed does not list it (it is a filtered list), which is fine`) : `the City says ${mySpace}, the pig is in ${f.pig?.space ?? '?'}: move it with the City skill`) : 'the City did not say which space it is in'],
       ['City socket (optional)', source.socketUrl ? f.source === 'city-socket' : false, source.socketUrl ? (f.source === 'city-socket' ? 'live, one change a tick' : `not answering; the race feed is used instead${rf.why ? ` (${clean(rf.why, 120)})` : ''}`) : 'off: the race feed is used (its pig is several seconds older)'],
       ['City skill version (optional)', sv ? !sv.note : false, sv ? (sv.note ? clean(sv.note, 200) : `${sv.installed}, the one this starter was checked against`) : 'the City did not say'],
-      ['gate set (optional)', cfg.gate != null, cfg.gate ? 'yes' : 'not set: fine for practice; set it from the rules page for a race']];
+      ['gate set (optional)', cfg.gate != null, cfg.gate ? 'yes' : 'not set: fine for practice; set it from the rules page for a race'],
+      ['the pig\'s loop (optional)', !!tracker.lap, tracker.lap ? `${tracker.lap.length} tiles in ${cfg.lapFile}` : `none saved yet: on the City's socket it is learned in about one lap; without the socket, build it once with "chase.mjs lap <race evidence file>"`]];
     for (const [n, ok, why] of rows) console.log(`${ok ? 'ok  ' : n.includes('optional') ? 'note' : 'FAIL'} ${n}: ${why}`);
     return rows.filter((r) => !r[0].includes('optional')).every((r) => r[1]) ? 0 : 1;
   }
@@ -346,13 +477,15 @@ export async function run(argv = process.argv.slice(2)) {
     name: 'chase', word: 'pig', label: 'chase', version: VERSION, cfgFile, cfg, loadConfig, agentId: agentOk, city, feedName: 'race feed', fieldsDoc: 'references/the-race.md',
     startFields: { socket: !!source.socketUrl },
     readFrame: (c, o) => source.read(c, o), closeFeed: () => source.close(),
+    noWait: (act) => act[0] === 'move-tile',     // a move goes out and the chase goes on; its answer is logged when it comes
     freshness: feedFreshness,
     newMemory: () => { prevPig = null; prevSource = null; return {}; },
     observe: () => null,
     decide: ({ frame, ctx, last, cfg: c }) => {
       const f = frame.raceNowMs != null ? { ...frame, nowMs: frame.raceNowMs } : frame;
       if (frame.source !== prevSource) { prevPig = null; prevSource = frame.source; }   // two sources, two ages: a step between them is not the pig's own step (pig review L5)
-      const d = decide({ feed: f, agentId, ctx, last, cfg: c, prevPig }); prevPig = { x: frame.pig.x, y: frame.pig.y }; return d;
+      if (frame.source !== 'city-socket') tracker.see(frame.pig);   // the socket shows every tick through onPig; another source, one reading a tick
+      const d = decide({ feed: f, agentId, ctx, last, cfg: c, prevPig, lap: tracker.lap, lapAt: tracker.at }); prevPig = { x: frame.pig.x, y: frame.pig.y }; return d;
     },
     tickFields: (frame) => ({ phase: frame.phase == null ? null : clean(typeof frame.phase === 'string' ? frame.phase : JSON.stringify(frame.phase), 40) }),
     dryPrint: (frame, d) => ({ pig: frame.pig, from: frame.source, me: d.me ?? null, gap: d.gap ?? null, decision: d.act ? { act: d.act, why: d.why } : { wait: d.wait } }),

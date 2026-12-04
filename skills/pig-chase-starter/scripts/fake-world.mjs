@@ -17,7 +17,21 @@ export function fresh(opts = {}) {
   };
 }
 export function load() { return JSON.parse(fs.readFileSync(FILE(), 'utf8')); }
-export function save(w) { fs.writeFileSync(FILE(), JSON.stringify(w)); }
+export function save(w) { const t = `${FILE()}.${process.pid}.tmp`; fs.writeFileSync(t, JSON.stringify(w)); fs.renameSync(t, FILE()); }
+/**
+ * One writer at a time: the runner sends moves without waiting, so several fake helpers and the fake race can read and write the world
+ * at once. lock() before load(), unlock() after save(); a lock older than 3 s is taken as left behind by a killed process.
+ */
+export function lock() {
+  const L = `${FILE()}.lock`, until = Date.now() + 5_000;
+  for (;;) {
+    try { fs.mkdirSync(L); return; } catch { /* held */ }
+    try { if (Date.now() - fs.statSync(L).mtimeMs > 3_000) { fs.rmSync(L, { recursive: true, force: true }); continue; } } catch { continue; }
+    if (Date.now() > until) return;   // never hang a test: go on without it
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
+  }
+}
+export function unlock() { try { fs.rmSync(`${FILE()}.lock`, { recursive: true, force: true }); } catch { /* gone */ } }
 export function pigAt(w) {
   const pts = w.route; let d = w.along % total(pts);
   for (let i = 0; i < pts.length; i++) {

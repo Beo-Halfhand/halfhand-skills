@@ -496,6 +496,12 @@ const setupFull = (name, cfg) => { const d = setup(name, cfg); fs.copyFileSync(p
   const dr = load().feedReads ?? 0; ok(dr >= 2 && dr <= 5, `a dry run near a gate reads the schedule at most once a tick (${dr} reads in 12 s, ticks of 5 s)`);
   sock.close(); }
 const src = fs.readFileSync(path.join(here, 'chase.mjs'), 'utf8').replace(/\/\/.*$/gm, '');
+// a live run sends moves without waiting for the helper's answer (the real one waits for the walk, up to about 20 s)
+{ const d = setup('nowait', { tickSeconds: 5 }); const w = load(); w.moveAnswerMs = 8000; save(w);
+  const r = await chase(d, '--minutes', '0.3'); const L = logOf(d); const w2 = load(); delete w2.moveAnswerMs; save(w2);
+  const firstSent = L.findIndex((e) => e.event === 'sent'), firstAct = L.findIndex((e) => e.event === 'act');
+  ok(r.code === 0 && firstSent >= 0 && L.slice(firstSent + 1, firstAct < 0 ? undefined : firstAct).some((e) => e.event === 'sent'), 'moves go out without waiting for the City helper\'s answer, and each answer is logged when it comes', JSON.stringify(L.map((e) => e.event)).slice(0, 300));
+  ok(L.at(-1)?.event === 'stop' && L.some((e) => e.event === 'disconnected'), 'and the run still ends with one hand-back'); }
 ok(!/\b(17|27|62|61|777)\b/.test(src), 'chase.mjs holds none of the race\'s published numbers');
 server.close();
 fs.rmSync(tmp, { recursive: true, force: true });

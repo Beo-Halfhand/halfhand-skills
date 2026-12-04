@@ -44,8 +44,10 @@ Edit `tail.json`: `skillDir` (full path to the City's skill folder) and `agentId
 | `rulesUrl` | the game's rules file (default `https://tail.kwigbo.com/rules.json`). `PUP_RULES_URL` overrides it. The map file named in `map.grid` is read relative to this address |
 | `lapUrl` | the dog's lap file (default `dog-lap.json`, read relative to `rulesUrl` and only from the same host). `PUP_LAP_URL` overrides it. With no readable lap the runner still runs, aiming from the trail it has seen, and says so (limits.md says what that costs) |
 | `citySocket` | the City's spectator socket (default `wss://midnight.city/observer/ws?space=central`); `null` turns it off, and City snapshots are used. `CITY_SOCKET_URL` overrides it (`off` turns it off). A socket reading over 10 seconds old (our limit) is not used: a snapshot is read instead |
-| `feedUrl` | the City's snapshot for Central, the fallback when the socket can't answer. `PUP_FEED_URL` overrides it (and then the socket stays off unless `CITY_SOCKET_URL` is set too) |
-| `tickSeconds` | seconds between reads and moves (a real number, 5 to 3600). The lap aim only reaches a limited way ahead of the dog: with a long tick, or an old feed, it is dropped and the runner aims from the trail instead (the `act` line then says "path", not "lap"; limits.md) |
+| `feedUrl` | the fallback when the socket can't answer: the game's own live file (default `https://tail.kwigbo.com/data/live.json`, the one its page polls: the dog, the agents near it, the City's tick and time, about 25 KB). The City's snapshot (`https://midnight.city/observer/api/spectator/bootstrap?space=central`, several MB) works here too. `PUP_FEED_URL` overrides it (and then the socket stays off unless `CITY_SOCKET_URL` is set too). Polling is slower to see the dog move than the socket: the replay table in [tuning.md](references/tuning.md) gives both |
+| `followDistance` | **the one setting to tune.** How far behind the dog to keep, in tiles (1 to 60), or `null` (the default): the rules file's `lostDistance`, 12 tiles under rules v4.2, so the route rides as far back as the game allows, less its margin. Nearer scores lower (better); farther is safer. The runner plans its route at this distance and never inside what the dog can see, so it can't come nearer than the dog's view allows: see [tuning.md](references/tuning.md) for the scores at three settings |
+| `tickSeconds` | seconds between reads and moves (a real number, 2 to 3600, default 3). The lap aim only reaches a limited way ahead of the dog: with a long tick, or an old feed, it is dropped and the runner aims from the trail instead (the `act` line then says "path", not "lap"; limits.md) |
+| `moveDelaySeconds` | how long a move takes to start, in seconds (0 to 10, default 1): the route aims where the dog will be by then |
 | `trailKeep` | how many of the dog's recent tiles to remember (a whole number, 3 to 100) |
 | `leadTicks` | used on any tick the lap gives no aim (no lap file, the first ticks of a run, a dog reading off the lap): how far past the dog's newest tile to aim, in its own last steps (0 to 20; 0 aims behind where the dog is now) |
 | `maxFeedAgeSeconds` | the city feed's snapshot must be younger than this (10 to 3600, default 120; our safety limit, not the game's). An older or cached one sends nothing and the log says `stale feed` |
@@ -53,7 +55,7 @@ Edit `tail.json`: `skillDir` (full path to the City's skill folder) and `agentId
 | `logMaxMB` | `log.jsonl` rotates at this size (default 5; keeps `log.jsonl.1` to `.3`) |
 | `startAt` | a date and time; the runner waits for it before connecting, or `null`; more than 7 days ahead is refused at start |
 
-The numbers (`tickSeconds`, `trailKeep`, `leadTicks`, `maxFeedAgeSeconds`, `logMaxMB`) and `feedUrl` are reread every tick. `skillDir`, `agentId`, `rulesUrl`, `lapUrl`, `citySocket`, `allowNoMap` and `startAt` are read at start, and the rules file, the map and the lap are read once per run. Every number must be a real finite number in its range: `"Infinity"` or a string is refused before anything connects, and `--minutes` takes a plain number from above 0 to 1440, such as `30` or `0.5`: `--minutes Infinity` is refused.
+The numbers (`followDistance`, `tickSeconds`, `moveDelaySeconds`, `trailKeep`, `leadTicks`, `maxFeedAgeSeconds`, `logMaxMB`) and `feedUrl` are reread every tick; a new `followDistance` plans the route again (a `route` line in the log). `skillDir`, `agentId`, `rulesUrl`, `lapUrl`, `citySocket`, `allowNoMap` and `startAt` are read at start, and the rules file, the map and the lap are read once per run. Every number must be a real finite number in its range: `"Infinity"` or a string is refused before anything connects, and `--minutes` takes a plain number from above 0 to 1440, such as `30` or `0.5`: `--minutes Infinity` is refused.
 
 ### 3. Read the game's rules, once
 
@@ -105,23 +107,23 @@ node tail.mjs --config tail.json replay run.json --lap dog-lap.json
 node tail.mjs --config tail.json replay run.jsonl --tick 10                # your own --watch --record file
 ```
 
-Replay runs this file's own `decide()` over the run, offline: it never reads the network and never runs the City's helper. A run file carries its own rules and map, so it is scored by the rules of its day: the share of readings inside `lostDistance`, the share closer than `minDistance`, the mean distance from `idealDistance` (the tail error), and the second the agent would have been out (beyond `lostDistance` for `lostSeconds` in a row), all read from the file. It does **not** model being seen (the view rules, smell, glance, pace): the game's published judge does that. The agent is modelled as in city-driver-starter's [race-kit.md](../city-driver-starter/references/race-kit.md): one tile a City tick on the run's map, `--feed-age` 0.5 s (the socket), `--act-delay` 0.5 s; `--start X,Y` sets where it begins (a walkable tile; on the dog's path, the ideal distance behind it, by default); the scored part is the same either way. Without `--lap` it aims from the trail only, and says so.
+Replay runs this file's own `decide()` over the run, offline: it never reads the network and never runs the City's helper. A run file carries its own rules and map, so it is scored by the rules of its day: the share of readings inside `lostDistance`, the share closer than `minDistance`, the mean distance from `idealDistance` (the tail error), and the second the agent would have been out (beyond `lostDistance` for `lostSeconds` in a row), all read from the file. It does **not** model being seen (the view rules, smell, glance, pace): the game's published judge does that, and the scores in tuning.md come from running that judge over the same replays. The agent is modelled as in city-driver-starter's [race-kit.md](../city-driver-starter/references/race-kit.md): one tile a City tick on the run's map, `--feed-age` 0.5 s (the socket; the polling column in tuning.md uses 4.5 s, a slow case: the game's live file was 0.7 to 1.6 s old when read on 2026-12-03), `--act-delay` your `moveDelaySeconds`; `--start X,Y` sets where it begins (a walkable tile; on the dog's path, the ideal distance behind it, by default); the scored part is the same either way. Without `--lap` it aims from the trail only, and says so.
 
 ## Reading the game
 
 Where the data lives and what each field means: [references/the-game.md](references/the-game.md).
 
-## A simple first strategy
+## The strategy: a hiding route, planned once
 
-Each tick: read the dog's tile and find its place on the published lap; from the feed's own timestamps, work out its pace (it is trusted once two readings in a row agree; until then, and whenever the lap gives no aim, the runner aims from the trail of tiles it has seen); aim at the tile on the lap that is the rules file's ideal distance behind where the dog will be one tick from now; if that tile is blocked on the game's map, use the nearest walkable one; `move-tile` there.
+The dog walks its published lap one tile a City tick, and your agent walks one tile a tick. So for every step of the lap the runner knows in advance where the dog will be, which way it will face, and what it can see (the rules file says how: the ring all round, the view in front, walls that block it). At the start it plans a **hiding route**: for each step of the lap, one tile the dog can't see, as near `followDistance` as the map allows, each no more than one tile from the last, so the agent can walk it beside the dog lap after lap. It keeps a margin of one tile outside what the dog sees and three quarters of a tile inside the lost distance, and it avoids the spots where a glance back would notice it when it can.
 
-Why aim ahead: your agent and the dog walk at about the same speed, a feed reading is already old when it arrives, and a move takes time to act on. Aim at where the dog was and your agent stands still while the dog walks on, until it is too far back to count. Aim at where the dog will be and it keeps walking.
+Each tick: read the dog's tile, find its place on the lap and its pace (trusted once two readings agree), and `move-tile` to the route's tile for where the dog will be at the next decision. A move goes out without waiting for the City's answer, so the runner keeps pace; the answer is logged when it comes. Until the pace is trusted (the first ticks of a run, after a pause), or when the reading is too old for the route, it uses the earlier aim for that tick: the rules file's ideal distance behind the dog, on its lap or its trail.
 
-It does nothing clever at the ends of a street, where the dog turns round, and that is where it gets caught (limits.md). The rules page says finding the hiding spots there is the game, so the starter leaves them to you.
+This is why it gets past the turnarounds that caught the earlier versions: the route already waits out of sight where the dog comes back. With no lap, no map, or a rules file without the view rule it reads, there is no route, and the runner follows the dog's path the old way (and says so in a `route` line). That way is caught at the first turnaround.
 
 ## Tune from here
 
-What to experiment with, never what to set it to: [references/tuning.md](references/tuning.md).
+`followDistance` and its scores at three settings, then what else to experiment with: [references/tuning.md](references/tuning.md).
 
 ## Try it without a City
 
@@ -160,4 +162,4 @@ To try a pause at start, create the file first (`echo '{"by":"owner","until":"20
 
 Version **0.3.0** (`node scripts/tail.mjs --version`). Needs city-driver-starter 0.3.x (its `driver.mjs` and `race-kit.mjs`). Apache-2.0: see [LICENSE](LICENSE). What changed, and whose review it came from: [CHANGELOG.md](CHANGELOG.md). Trouble: [references/troubleshooting.md](references/troubleshooting.md).
 
-**Status:** in development. Not yet run with a real agent in a recorded run; measured only in replays of recorded runs: see [references/limits.md](references/limits.md).
+**Status:** in development. Not yet run with a real agent in a recorded run; measured in replays of every recorded run we hold, scored with the game's published judge: see [references/tuning.md](references/tuning.md) and [references/limits.md](references/limits.md).

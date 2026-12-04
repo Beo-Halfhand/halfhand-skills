@@ -6,13 +6,13 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { FILE, fresh, load, save, advance, feedJson } from './fake-world.mjs';
+import { FILE, fresh, load, save, advance, feedJson, lock, unlock } from './fake-world.mjs';
 
 export function serve({ port = 0, reset = false, noRace = false, space } = {}) {
   if (reset || !fs.existsSync(FILE())) save(fresh({ noRace, space }));
   const server = http.createServer(async (req, res) => {
     if (req.url?.startsWith('/api/live')) {
-      const w = load(); w.feedReads = (w.feedReads ?? 0) + 1; const r = advance(w); save(w);   // feedReads: tests count how often the race is read
+      lock(); let w, r; try { w = load(); w.feedReads = (w.feedReads ?? 0) + 1; r = advance(w); save(w); } finally { unlock(); }   // feedReads: tests count how often the race is read
       if (w.feedDelayMs && w.step >= (w.delayFromStep ?? 0)) await new Promise((o) => setTimeout(o, w.feedDelayMs));      // tests only: a slow feed, so a stop or a deadline can arrive mid-read
       res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify(feedJson(w, r)));
     }

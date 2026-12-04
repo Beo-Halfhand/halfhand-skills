@@ -164,10 +164,15 @@ export function worldFrom(dynamicWorld, source) {
  */
 /** A tick this far below the newest seen means the City started again, not an old copy (about 10 minutes of ticks). */
 export const RESTART_TICKS = 1_200;
+/** Race moves sent without waiting for the City's answer, at most this many at once. */
+export const MAX_IN_FLIGHT = 4;
 /** How long one socket is kept before it is opened again for a fresh snapshot (its time is the City's own again). */
 export const REFRESH_MS = 30 * 60_000;
 export function openCityFeed({ socketUrl = CITY_SOCKET_URL, snapshotUrl = CITY_SNAPSHOT_URL, log = () => {}, now = Date.now, quietMs = 3_000,
-  resyncAfterMs = 10_000, snapshotEveryMs = 5_000, firstWaitMs = 12_000, open = wsOpen, getJsonImpl = getJson } = {}) {
+  resyncAfterMs = 10_000, snapshotEveryMs = 5_000, firstWaitMs = 12_000, open = wsOpen, getJsonImpl = getJson, onChange = null } = {}) {
+  // onChange(world): optional, called after every snapshot and change the socket applies (one a City tick), for a runner that wants
+  // every tick (the pig runner learns the pig's loop this way). It must be quick and must not throw; an error in it is ignored.
+  const changed = (w) => { if (onChange) try { onChange(w); } catch { /* the runner's hook is not allowed to break the feed */ } };
   const f = { state: null, appliedAt: 0, openedAt: 0, sock: null, token: 0, retryAt: 0, backoff: 1_000, closed: false, newestTick: Number.MIN_SAFE_INTEGER, lastSnapAt: 0, why: null, lastStatic: null,
     n: { snapshots: 0, changes: 0, resyncs: 0, closes: 0, snapshotReads: 0, restarts: 0 } };
   const connect = () => {
@@ -188,7 +193,7 @@ export function openCityFeed({ socketUrl = CITY_SOCKET_URL, snapshotUrl = CITY_S
       // a new world version, or a tick far below the newest seen: the City restarted. Start counting again (driver review M1)
       if (w.tick != null && (j.staticVersion !== f.lastStatic && f.lastStatic != null || w.tick < f.newestTick - RESTART_TICKS)) { f.newestTick = Number.MIN_SAFE_INTEGER; f.n.restarts++; log({ event: 'note', note: 'the City\'s world started again (a new version or a much lower tick): counting ticks from here' }); }
       f.lastStatic = j.staticVersion;
-      f.state = { ...w, staticVersion: j.staticVersion, sequence: j.sequence }; f.appliedAt = now(); f.n.snapshots++; return;
+      f.state = { ...w, staticVersion: j.staticVersion, sequence: j.sequence }; f.appliedAt = now(); f.n.snapshots++; changed(f.state); return;
     }
     if (j?.type === 'spectator_delta') {
       const s = f.state; if (!s) return;
@@ -201,6 +206,7 @@ export function openCityFeed({ socketUrl = CITY_SOCKET_URL, snapshotUrl = CITY_S
       const dt = s.tick != null ? (b.tick - s.tick) * s.tickRateMs : NaN;
       s.sequence = j.toSequence; s.tick = b.tick; s.timestampMs = Number.isFinite(b.timestamp) ? b.timestamp : s.timestampMs != null && Number.isFinite(dt) ? s.timestampMs + dt : null;
       f.appliedAt = now(); f.n.changes++; f.backoff = 1_000;   // only an applied change proves the socket works (driver review L1)
+      changed(s);
     }
   }
   const fromSocket = () => {
@@ -291,7 +297,7 @@ export function whereAmI({ subject, agents, agentId, ctx, word }) {
 }
 
 // ---------- the command line every race runner shares ----------
-export const COMMON_USAGE = '[--config FILE] [--minutes N | --dry-run [--minutes N] | --watch [--minutes N] [--record FILE] | replay FILE [--start X,Y] [--tick S] [--feed-age S] [--act-delay S] [--out FILE] [--lap FILE] | check | --version]';
+export const COMMON_USAGE = '[--config FILE] [--minutes N | --dry-run [--minutes N] | --watch [--minutes N] [--record FILE] | replay FILE [--start X,Y] [--tick S] [--feed-age S] [--act-delay S] [--out FILE] [--lap FILE] [--map FILE] [--score-within TILES --finish-share SHARE] | check | --version]';
 export function parseArgs(argv, { config, extraCommands = [], usage }) {
   const { parseCliNumber } = driver;
   const opt = { config, dryRun: false, watch: false, minutes: null, cmd: 'run', fast: false, crashAfter: null, record: null, replayFile: null, replay: {} };
@@ -314,6 +320,9 @@ export function parseArgs(argv, { config, extraCommands = [], usage }) {
     }
     else if (a === '--out') { opt.replay.out = argv[++i]; if (!opt.replay.out) return { error: `--out needs a file\n${usage}` }; }
     else if (a === '--lap') { opt.replay.lap = argv[++i]; if (!opt.replay.lap) return { error: `--lap needs a file\n${usage}` }; }
+    else if (a === '--map') { opt.replay.map = argv[++i]; if (!opt.replay.map) return { error: `--map needs a file\n${usage}` }; }
+    else if (a === '--score-within') { const v = Number(argv[++i]); if (!(v > 0 && v < 1000)) return { error: `--score-within needs a number of tiles (from the race's rules page)\n${usage}` }; opt.replay.scoreWithin = v; }
+    else if (a === '--finish-share') { const v = Number(argv[++i]); if (!(v > 0 && v <= 1)) return { error: `--finish-share needs a share between 0 and 1, like 0.7 (from the race's rules page)\n${usage}` }; opt.replay.finishShare = v; }
     else if (a === 'check' || extraCommands.includes(a)) opt.cmd = a;
     else return { error: `unknown option ${a}\n${usage}` };
   }
@@ -351,7 +360,17 @@ export async function raceLoop(spec, opt) {
   let endAt = Date.now() + 120_000;
   const guard = mode === 'watch' ? null : createGuard({ dir, runner: name, city, log, dryRun: mode !== 'live', agentId, canSend: () => Date.now() < endAt && readPause(dir, Date.now(), name)?.expired !== false });
   const G = guard ?? { stop: null, connected: false, pausedFor: null, requestStop(w) { this.stop ||= w; }, async finish() { return true; } };
-  let last = null, lastSeq = null, fails = 0, rest = 0, code = 0, triedConnect = false, leaseRetry = false, lastSource = null, skillLogged = false, lastWatchPrint = 0;
+  let last = null, lastSeq = null, fails = 0, rest = 0, code = 0, triedConnect = false, leaseRetry = false, lastSource = null, skillLogged = false, lastWatchPrint = 0, restUntil = 0;
+  // The City's helper waits for each action's outcome before it exits: for a walk, until the agent arrives (up to about 20 s). A runner
+  // that waited would decide once a walk. With spec.noWait(act) true (the race runners' moves), the move goes out and the loop goes
+  // on: the next move replaces it in the City, and each outcome is logged when its helper ends. At most MAX_IN_FLIGHT at once.
+  const inFlight = new Set();
+  const settle = (r, d) => {
+    const o = r.outcome || {}, result = r.error ? 'error' : o.status || 'unknown';
+    log(r.error ? { event: 'act', act: d.act, why: d.why, result, error: clean(r.error, 300) } : { event: 'act', act: d.act, why: d.why, submitted: r.submitted === true, result: clean(result, 40), ...(o.reason ? { reason: clean(o.reason, 200) } : {}) });
+    if (result === 'failed' || result === 'error') { if (++fails >= 3) { fails = 0; rest = 3; log({ event: 'backoff', ticks: 3 }); } } else fails = 0;
+    if (isRateLimited(r)) { log({ event: 'rate_limited', read: d.act[0], waitSeconds: RATE_LIMIT_WAIT_MS / 1000 }); restUntil = Date.now() + RATE_LIMIT_WAIT_MS; }
+  };
   let mem = spec.newMemory();
   const recordTo = opt.record ? path.resolve(opt.record) : null;
   if (recordTo && fs.existsSync(recordTo) && fs.statSync(recordTo).size > 0) { console.error(`--record: ${recordTo} already exists; give a new file (one recording per file)`); return 2; }
@@ -445,6 +464,18 @@ export async function raceLoop(spec, opt) {
       else {
         if (!ACTIONS.has(d.act[0])) throw new Error(`refusing unknown action ${d.act[0]}`);
         if (readPause(dir, Date.now(), name)?.expired === false) { log({ event: 'wait', why: 'a pause arrived while I was reading; not sending' }); continue; }
+        if (Date.now() < restUntil) { log({ event: 'wait', why: 'rate limited: waiting before sending again' }); await nap(cfg.tickSeconds * 1000); continue; }
+        if (spec.noWait?.(d.act)) {
+          if (inFlight.size >= MAX_IN_FLIGHT) log({ event: 'wait', why: `${inFlight.size} moves still waiting for the City's answer; not sending more yet` });
+          else {
+            log({ event: 'sent', act: d.act, why: d.why });
+            const p = guard.act(...d.act).then((r) => { if (!r.skipped) settle(r, d); }, (e) => log({ event: 'act', act: d.act, result: 'error', error: clean(e?.message, 200) })).finally(() => inFlight.delete(p));
+            inFlight.add(p); last = { target: d.target };
+            if (opt.fast) await p;   // tests only: the fake world moves in steps, one a feed read, so a move must land before the next read
+          }
+          if (oneLook) break;
+          await nap(cfg.tickSeconds * 1000); continue;
+        }
         const r = await guard.act(...d.act);
         if (r.skipped) continue;
         const o = r.outcome || {}, result = r.error ? 'error' : o.status || 'unknown';
@@ -460,6 +491,7 @@ export async function raceLoop(spec, opt) {
     code = 1; log({ event: 'crashed', error: clean(e.message, 200) }); say(`The ${name} crashed: ${e.message}. It will now hand control back.`);
   } finally {
     spec.closeFeed?.();
+    if (inFlight.size) await Promise.race([Promise.allSettled([...inFlight]), sleep(25_000)]);   // their answers, before the hand-back
     if (!(await G.finish())) { code = 1; say('Could NOT hand control back (the City\'s disconnect failed). Don\'t connect by hand until you have checked the City; see log.jsonl.'); }
     for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.off(sig, onSig);
   }
@@ -478,7 +510,7 @@ export async function raceLoop(spec, opt) {
  * the race as it was `feedAgeSeconds` earlier. It never reads the network and never runs the City's helper.
  */
 export const CITY_TICK_MS = 500, MAX_REPLAY_MS = 6 * 3_600_000;
-export function replayRace({ frames, adapter, start, tickSeconds = 6, feedAgeSeconds = 0.5, actDelaySeconds = 0.5, grid = null, agentId = 'replay-agent', onSample = null, scoreFromMs = Number.MIN_SAFE_INTEGER, scoreToMs = Number.MAX_SAFE_INTEGER }) {
+export function replayRace({ frames, adapter, start, tickSeconds = 6, feedAgeSeconds = 0.5, actDelaySeconds = 0.5, grid = null, agentId = 'replay-agent', onSample = null, scoreFromMs = Number.MIN_SAFE_INTEGER, scoreToMs = Number.MAX_SAFE_INTEGER, everyTick = false }) {
   if (!Array.isArray(frames) || frames.length < 2) return { error: 'the recording has fewer than two readings' };
   const t0 = frames[0].ms, tEnd = frames.at(-1).ms;
   if (!(tEnd > t0) || tEnd - t0 > MAX_REPLAY_MS) return { error: `the recording spans ${Math.round((tEnd - t0) / 60000)} minutes; replay takes up to ${MAX_REPLAY_MS / 3_600_000} hours, in time order` };
@@ -496,6 +528,7 @@ export function replayRace({ frames, adapter, start, tickSeconds = 6, feedAgeSec
     }
     if (target && me.x === target.x && me.y === target.y) target = null;
     const real = at(t);
+    if (everyTick && adapter.tick) adapter.tick(mem, seenAt(t - feedAgeSeconds * 1000));   // what a socket shows each City tick (onChange)
     if (t >= nextDecide) {
       nextDecide += tickSeconds * 1000;
       const seen = seenAt(t - feedAgeSeconds * 1000);

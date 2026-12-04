@@ -65,19 +65,23 @@ Edit `driver.json`:
 | `schedule` | Optional. A list of blocks that loops: `{"name": "farming", "mode": "gather", "jobs": [...], "minutes": 40}`. `name` is yours (it is how an edit finds the block), `mode` defaults to `"gather"`, `minutes` is 1 to 1440, at most 24 blocks. Leave it out for one job all the time |
 | `keep` | Item ids never to sell (recipe inputs, tools). Food and crystal are never sold anyway. **If your job's own yield is in `keep`, the agent fills up and then waits when overburdened** |
 | `food` | Item ids that count as food. Empty: whatever the City's food outlets sell |
-| `tickSeconds` | Time between ticks (5 or more; 60 is a good start) |
+| `tickSeconds` | Time between ticks (5 to 3600, default 60). An edit to `driver.json` takes effect at the next tick, so `status` shows it up to this long after you save |
 | `maxRunHours` | How long the driver runs before it stops by itself and hands control back (default 24, from 0.001 to 720, a real number) |
 | `words` | Optional journal lines from a model (step 6). Off by default |
 
-Every field except `skillDir`, `agentId` and `maxRunHours` is reread every tick, `schedule` included. A broken edit is logged as `config_error` and the last good config is kept; fixing it logs `config_ok`. To change `skillDir`, `agentId` or `maxRunHours`, restart the driver.
+Every field except `skillDir`, `agentId`, `maxRunHours` and `logMaxMB` is reread every tick, `schedule` included. A broken edit is logged as `config_error` and the last good config is kept; fixing it logs `config_ok`. To change `skillDir`, `agentId`, `maxRunHours` or `logMaxMB`, restart the driver.
 
 **How the schedule runs.** The driver starts in the first block, moves to the next when its minutes are up, and goes back to the first after the last. Each change is a `block_start` line in the log. A block change waits for the action in hand to finish (one gather, a walk, a trade); it never cuts one short. A gather block also takes over from profession work the agent was doing (the City stops that work when another action starts). Food and selling come first in every block, as in single mode. The clock is the wall clock: a pause doesn't stop it, and after a pause the driver picks up in whatever block the clock says.
 
-**Editing it while it runs.** The driver finds the block it is in by its `name`, so you can change minutes, jobs or the order, or add blocks, and it carries on. Changing the minutes of the block it is in keeps that block's start time (30 minutes in a block that has run 25 means 5 more; a block cut below the time already spent ends at the next tick). If you remove the block it is in, it starts again at the first block. Remove `schedule` altogether to go back to `mode` and `jobs`. Each edit to the current block is a `schedule_edit` line.
+**Editing it while it runs.** The driver finds the block it is in by its `name`, so you can change minutes, jobs or the order, or add blocks, and it carries on. Changing the minutes of the block it is in keeps that block's start time (30 minutes in a block that has run 25 means 5 more; a block cut below the time already spent ends at the next tick, and the next block then gets its full minutes from that tick; it is never skipped). If you remove the block it is in, it starts again at the first block. Remove `schedule` altogether to go back to `mode` and `jobs`. Each edit to the current block is a `schedule_edit` line. Two blocks with no `name` and the same mode and jobs are refused (the driver could not tell them apart): name them. When a gather block starts while the agent is on profession work, the driver sends `stop-work` first (the City may cut the work cycle under way short), then gathers.
 
 ### Owner says → driver.json
 
-Turn what the owner asks for into an edit of `driver.json`, then check it with `node driver.mjs --config driver.json status` after the next tick. Find source ids with `node driver.mjs --config driver.json sources` first: the words people use (farming, mining, hacking) are skills, and each skill has several sources. The ids below were open to one agent on 2026-12-03 (`rain_wheat_deck` farming, `ore_vein` mining, `crypto_terminal` hacking); use the ones `sources` prints for yours. Change only what the owner asked about.
+Turn what the owner asks for into an edit of `driver.json`:
+
+- **First, run `node driver.mjs --config driver.json sources`.** The words people use (farming, mining, hacking) are skills, and each skill has several sources; which ones your agent can use depends on its levels. The ids in the examples below (`rain_wheat_deck` farming, `ore_vein` mining, `crypto_terminal` hacking) belong to **another agent** on 2026-12-03: don't copy them, use the ones `sources` prints for yours, best first.
+- Change only what the owner asked about.
+- After the next tick, check it with `node driver.mjs --config driver.json status`.
 
 1. **"Mine for an hour, then hack."** "Then hack" with no length: ask, or pick something and say what you picked. Here, an hour each, looping:
    ```json
@@ -100,7 +104,7 @@ Turn what the owner asks for into an edit of `driver.json`, then check it with `
    ```
 4. **"Change hacking to 30 minutes."** Edit that one number and nothing else: `{ "name": "hacking", ..., "minutes": 30 }`. If it is hacking now, the block keeps its start time and runs to 30 minutes in total; if not, the next hacking block is 30 minutes.
 5. **"Stop selling the wheat."** Add the item id (from `inventory`, or the `act` lines in `log.jsonl`) to `keep`: `"keep": ["rain_wheat"]` (what `rain_wheat_deck` yields). Tell the owner what follows: if the agent's own harvest is kept, the bag fills, and when it is overburdened the agent waits instead of working. Pair it with a block that makes something sellable, or empty the bag by hand.
-6. **"Run for 8 hours, then hand it back."** `"maxRunHours": 8`, then start the driver again (this one field is read at start only). At 8 hours it disconnects, writes `time_limit` and `stop` in the log, and exits 0. `status` shows the time it will hand back. For a break in the middle of a run, use PAUSE (step 7), not the run limit.
+6. **"Run for 8 hours, then hand it back."** `"maxRunHours": 8`, then stop the running driver (Ctrl-C, or `kill` its process; wait for `stop` as the last line of `log.jsonl`) and start it again (this one field is read at start only). Never start a second driver while one runs: two programs would drive one agent. At 8 hours it disconnects, writes `time_limit` and `stop` in the log, and exits 0. `status` shows the time it will hand back. For a break in the middle of a run, use PAUSE (step 7), not the run limit.
 
 If the owner asks for something the driver doesn't do (talk, craft, quests, fight), say so plainly, and see [What it doesn't do](#what-it-doesnt-do-and-how-to-add-each).
 

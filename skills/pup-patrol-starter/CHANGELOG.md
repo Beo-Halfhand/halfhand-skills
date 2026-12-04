@@ -3,6 +3,12 @@
 
 ## 0.3.0 (2026-11-29, not released yet)
 
+- **A hiding route.** At the start the runner plans, for every step of the dog's published lap, a tile the dog can't see (its ring, its view in front, walls), as near `followDistance` as the map allows and one tile from the last, and walks it beside the dog. In replays of the 14 official runs we hold (2026-11-20 to 2026-12-03), scored by the game's own judge, it finishes all 13 complete runs at the default; the earlier aim was caught in all 14, at the first turnaround. Scores at three settings, socket and polling: references/tuning.md.
+- **`followDistance`** (default `null`: the rules file's `lostDistance`, 12 under v4.2): the one setting to tune; nearer scores lower (better). `moveDelaySeconds` (default 1): how long a move takes to start. `tickSeconds` now defaults to 3 (from 2 up).
+- A move goes out without waiting for the City's answer (at most 4 in flight); the answer is logged when it comes, so the runner keeps pace with the dog.
+- The polling fallback is the game's own live file (`https://tail.kwigbo.com/data/live.json`, about 25 KB) instead of the City's several-MB snapshot, which still works as `feedUrl`.
+- A `route` log line says whether a route was planned, and why not.
+
 **Credit: the outside reviews (two rounds, fresh reviewers) and the held-out test writers listed at the end of this entry.**
 
 - The dog comes from the City's own spectator socket first (about half a second old), with a City snapshot as the fallback when the socket is quiet, closed or refused. A snapshot older than a reading already used is refused (the City's snapshot copies are not always in step, seen since 2026-11-22). `log.jsonl` says where each reading came from (`feed_source`, and `source` on every `tick`). New setting `citySocket`.

@@ -3,11 +3,12 @@
 // understands connect, disconnect, context and move-tile, prints JSON like the real one, and keeps the
 // agent's place in the same world file the fake race feed reads. Use it with MCITY_HELPER=<this file>.
 import fs from 'node:fs';
-import { load, save, FILE } from './fake-world.mjs';
+import { load, save, lock, unlock, FILE } from './fake-world.mjs';
 
 const [cmd, ...args] = process.argv.slice(2);
 const out = (o) => console.log(JSON.stringify(o));
 const fail = (msg) => { save(w); process.stderr.write(msg + '\n'); process.exit(1); };   // like the real helper: errors go to stderr, exit 1
+lock(); process.on('exit', unlock);   // the whole command is one read and one write of the world
 const w = load();
 const note = (c) => { w.calls.push(c); };
 note([cmd, ...args].join(' '));
@@ -26,6 +27,9 @@ else if (cmd === 'context') {
   if (!w.me.connected) { fail('not connected'); }
   const [x, y] = [Number(args[0]), Number(args[1])];
   if (!Number.isFinite(x) || !Number.isFinite(y)) { fail('move-tile needs x and y'); }
-  w.me.target = { x, y }; save(w); out({ submitted: true, outcome: { status: 'pending' } });
+  w.me.target = { x, y }; save(w); unlock();
+  // moveAnswerMs: like the real helper, answer only after a while (it waits for the walk's outcome)
+  if (w.moveAnswerMs) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Math.min(10_000, w.moveAnswerMs));
+  out({ submitted: true, outcome: { status: 'pending' } });
 } else { fail(`fake helper does not know "${cmd}"`); }
 if (!['connect', 'disconnect', 'move-tile'].includes(cmd)) save(w);

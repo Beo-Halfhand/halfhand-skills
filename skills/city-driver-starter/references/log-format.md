@@ -25,7 +25,7 @@ One JSON object per line, in the driver's folder. Every line has `t` (ISO time) 
 | `wait` | `why` | no action this tick: in the middle of an action, already working, event lock, overburdened, no open job, or an action held after `pending` or `backoff` |
 | `backoff` | `act`, `ticks` | the same action failed 3 times in a row; it isn't sent again for `ticks` ticks |
 | `would` | `act`, `why` | dry run: what it would have sent |
-| `act` | `act` (the command), `why`, `submitted`, `result` (`confirmed`, `pending`, `failed`, `unknown`, `error`), `reason` or `error` | one action and the City's own answer |
+| `act` | `act` (the command), `why`, `submitted`, `result` (`confirmed`, `pending`, `failed`, `unknown`, `error`), `reason` or `error` | one action and the City's own answer. `pending` with "no matching completion ... within 20000ms" is normal for a gather or a long walk: the City took the action and it hasn't finished within the helper's 20 seconds. `status` shows it as the last try until a later action is confirmed |
 | `paused` | `by`, `until`, `stoppedWork`, `released` (`true` only if the City's disconnect worked; `false` if it failed; `null` in a dry run, which holds no control) | a PAUSE was honoured |
 | `pause_renewed` | `by`, `until` | a new or extended PAUSE while already paused; answered in RELEASED, nothing sent |
 | `resumed` / `pause_expired` | `by` | the PAUSE was removed / its `until` passed |

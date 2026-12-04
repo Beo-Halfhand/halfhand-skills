@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { parseFeed, parseRules, parseGrid, parseLap, locate, trackDog, lapAim, readLap, clean, dist, MAX_TICKS, MAX_AHEAD_STEPS, pointBehind, nearestWalkable, decide, loadConfig, readRules, readGrid, readFeed, MAX_BODY_CHARS, ACTIONS, driverStatus, feedFreshness, VERSION, REQUIRES, frameFromWorld, recordingOf } from './tail.mjs';
+import { parseFeed, parseRules, parseGrid, parseLap, locate, trackDog, lapAim, readLap, clean, dist, MAX_TICKS, MAX_AHEAD_STEPS, pointBehind, nearestWalkable, decide, loadConfig, readRules, readGrid, readFeed, MAX_BODY_CHARS, ACTIONS, driverStatus, feedFreshness, VERSION, REQUIRES, frameFromWorld, recordingOf, planRoute, routeAim, sightClear, SEEN_MARGIN_TILES, LOST_MARGIN_TILES } from './tail.mjs';
 import { serve } from './fake-game.mjs';
 import { fresh, load, save, RULES, GRID, LAP, advance, bootstrap, dogAt } from './fake-world.mjs';
 process.env.CITY_STARTER_TEST = '1';   // lets the children take the test-only flags (--fast, --crash-after)
@@ -528,7 +528,7 @@ ok(decide({ feed: feedOf(), agentId: 'a1', ctx: { agent: {} }, trail: tr, last: 
   const dir = setup('replay');
   let r = await GO(dir, ['replay', file, '--lap', lapf], { MCITY_HELPER: '/nonexistent/helper.mjs', PUP_RULES_URL: 'http://127.0.0.1:1/never', PUP_FEED_URL: 'http://127.0.0.1:1/never' });
   let o = null; try { o = JSON.parse(r.out); } catch { /* */ }
-  ok(r.code === 0 && o?.rulesRead?.idealDistance === 6 && o.model.aim === 'lap' && o.samples > 500 && o.moves > 0, 'replay: the run file\'s own rules, map and the lap are used, offline', r.err || r.out.slice(0, 300));
+  ok(r.code === 0 && o?.rulesRead?.idealDistance === 6 && /^(lap|the hiding route)/.test(o.model.aim) && o.samples > 500 && o.moves > 0, 'replay: the run file\'s own rules, map and the lap are used, offline', r.err || r.out.slice(0, 300));
   ok(o && Number.isFinite(o.meanTailError) && /%$/.test(o.withinLostDistance), 'replay: scored against the run\'s own rules (tail error, inside the lost distance)');
   ok(calls().length === 0, 'replay: the City helper is never run');
   r = await GO(dir, ['replay', file]); const o2 = JSON.parse(r.out || '{}');
@@ -552,5 +552,42 @@ const src = fs.readFileSync(path.join(here, 'tail.mjs'), 'utf8').replace(/\/\/.*
 ok(!/\b(12|19|62|27|33|110|99|94|1\.8|0\.1)\b/.test(src), 'tail.mjs holds none of the game\'s published numbers');
 server.close();
 fs.rmSync(tmp, { recursive: true, force: true });
+
+{ // the hiding route: an open 60x40 yard with one wall, the dog walking a rectangle (clockwise), view rules like the game's
+  const W = 60, H = 40, wall = (x, y) => x === 30 && y >= 14 && y <= 26;
+  const runs = []; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const v = wall(x, y) ? 0 : 1; if (runs.length && runs.at(-1)[0] === v) runs.at(-1)[1]++; else runs.push([v, 1]); }
+  const g = parseGrid({ w: W, h: H, runs });
+  const lp = parseLap({ lap: [[10, 10], [50, 10], [50, 30], [10, 30]] });
+  const R = { minDistance: 3, frontDistance: 10, lostDistance: 12, viewAngle: 90, headingSeconds: 1, lineOfSight: true, glanceDistance: 6 };
+  const p = planRoute({ loop: lp, grid: g, rules: R, followDistance: 9 });
+  ok(p && p.length === lp.length, 'route: one tile for each step of the lap');
+  const L = lp.length; let stepOk = true, seen = 0, far = 0, walk = true;
+  for (let i = 0; i < L; i++) {
+    const t = p[i], d = dist(t, lp[i]), prev = lp[(i - 2 + L) % L], hx = lp[i].x - prev.x, hy = lp[i].y - prev.y;
+    const front = d > 0 && (hx * (t.x - lp[i].x) + hy * (t.y - lp[i].y)) / (Math.hypot(hx, hy) * d) > Math.cos(Math.PI / 2) + 1e-9;
+    if (d < R.minDistance + SEEN_MARGIN_TILES || (front && d <= R.frontDistance + SEEN_MARGIN_TILES && sightClear(g, lp[i], t))) seen++;
+    if (d > R.lostDistance - LOST_MARGIN_TILES) far++;
+    if (!g.ok(t.x, t.y)) walk = false;
+    const n = p[(i + 1) % L]; if (Math.abs(n.x - t.x) + Math.abs(n.y - t.y) > 1) stepOk = false;
+  }
+  ok(seen === 0, `route: never in the dog's ring or its view in front, with the margin (${seen} steps seen)`);
+  ok(far === 0, `route: always inside the lost distance, with the margin (${far} steps too far)`);
+  ok(walk && stepOk, 'route: every tile walkable, and at most one tile from the last, all round the loop (the agent can keep up)');
+  const mean = (q) => q.reduce((a, t, i) => a + dist(t, lp[i]), 0) / L;
+  const p6 = planRoute({ loop: lp, grid: g, rules: R, followDistance: 6 });
+  ok(p6 && mean(p6) < mean(p), `route: a nearer followDistance plans a nearer route (${p6 && mean(p6).toFixed(1)} vs ${mean(p).toFixed(1)})`);
+  ok(planRoute({ loop: lp, grid: g, rules: { ...R, viewAngle: null }, followDistance: 9 }) === null && planRoute({ loop: null, grid: g, rules: R, followDistance: 9 }) === null && planRoute({ loop: lp, grid: null, rules: R, followDistance: 9 }) === null, 'route: none without the view rule, the lap or the map (the runner then follows the path, and logs why)');
+  ok(planRoute({ loop: lp, grid: g, rules: { ...R, minDistance: 13 }, followDistance: 9 }) === null, 'route: none when no tile is both out of sight and in range');
+  ok(sightClear(g, { x: 25, y: 20 }, { x: 35, y: 20 }) === false && sightClear(g, { x: 25, y: 10 }, { x: 35, y: 10 }) === true, 'route: a wall blocks the line of sight, an open row does not');
+  const st = { idx: 4, pace: 2, at: 1_000_000, steady: true };
+  eq(routeAim(st, lp, p, { now: 1_000_000, tickSeconds: 3, moveDelaySeconds: 1 }), p[12], 'route aim: the tile for where the dog will be when the move has started and the next decision comes (4 s at 2 steps a second)');
+  eq(routeAim({ ...st, steady: false }, lp, p, { now: 1_000_000, tickSeconds: 3, moveDelaySeconds: 1 }), null, 'route aim: none until the pace is settled');
+  eq(routeAim(st, lp, p, { now: 1_000_000 + 60_000, tickSeconds: 3, moveDelaySeconds: 1 }), null, 'route aim: none from a reading so old the dog is past the limit');
+  const fr = { dog: { x: 20, y: 10, space: 'central' }, agents: [{ id: 'me', x: 12, y: 18, space: 'central' }] };
+  const d1 = decide({ feed: fr, agentId: 'me', ctx: { agent: {} }, trail: [{ x: 20, y: 10 }], last: null, rules: { ...rules, ...R }, grid: g, route: { x: 13, y: 18 } });
+  ok(d1.act?.[0] === 'move-tile' && d1.act[1] === 13 && d1.act[2] === 18 && /hiding route/.test(d1.why), 'decide: with a route it walks to the route tile');
+  const d2 = decide({ feed: fr, agentId: 'me', ctx: { agent: {} }, trail: [{ x: 20, y: 10 }], last: null, rules: { ...rules, ...R }, grid: g, route: { x: 12, y: 18 } });
+  ok(!d2.act && /on the hiding route/.test(d2.wait ?? ''), 'decide: on the route tile already, it waits');
+}
 console.log(`selftest: ${pass} ok, ${fail} failed`);
 process.exitCode = fail ? 1 : 0;

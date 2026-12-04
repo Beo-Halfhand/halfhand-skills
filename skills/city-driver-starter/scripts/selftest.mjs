@@ -586,7 +586,15 @@ for (const d of TEMPS) fs.rmSync(d, { recursive: true, force: true });
   check('live edit: changing the minutes of the block it is in keeps its start and moves its end', e1.index === 1 && e1.endsAt === t0 + 70 * m && e1.events.some((e) => e.event === 'schedule_edit'));
   e1 = scheduleStep(e1.pos, edited, t0 + 65 * m); check('live edit: and it is still in that block past the old end', e1.index === 1 && e1.events.length === 0);
   const shorter = checkSchedule([{ name: 'farming', mode: 'gather', jobs: ['pine_logs'], minutes: 40 }, { name: 'hacking', jobs: ['crypto_terminal'], minutes: 10 }]);
-  const e2 = scheduleStep(st.pos, shorter, t0 + 55 * m); check('live edit: a block shortened below the time already spent ends now', e2.index === 0 && e2.endsAt === t0 + 90 * m);
+  const e2 = scheduleStep(st.pos, shorter, t0 + 55 * m); check('live edit: a block shortened below the time already spent ends now, and the next block gets its full time from now', e2.index === 0 && e2.endsAt === t0 + 95 * m, e2);
+  { // review M1: hacking 60, farming 10; at minute 45 "hacking 20": farming must come next, not be skipped
+    const a = checkSchedule([{ name: 'hacking', jobs: ['crypto_terminal'], minutes: 60 }, { name: 'farming', jobs: ['pine_logs'], minutes: 10 }]);
+    const b = checkSchedule([{ name: 'hacking', jobs: ['crypto_terminal'], minutes: 20 }, { name: 'farming', jobs: ['pine_logs'], minutes: 10 }]);
+    const p0 = scheduleStep(null, a, t0), p1 = scheduleStep(p0.pos, b, t0 + 45 * m);
+    check('live edit: cutting a block short never skips the next block', p1.block.name === 'farming' && p1.endsAt === t0 + 55 * m && !p1.events.some((e) => e.passed), p1);
+    const back = scheduleStep(p0.pos, a, t0 - 60 * m); check('schedule: a clock set back never leaves more than the block\'s own minutes', back.endsAt - (t0 - 60 * m) <= 60 * m, back.endsAt - t0); }
+  { let threw = ''; try { checkSchedule([{ jobs: ['pine_logs'], minutes: 20 }, { jobs: ['crypto_terminal'], minutes: 5 }, { jobs: ['pine_logs'], minutes: 10 }]); } catch (e) { threw = e.message; }
+    check('schedule: two unnamed blocks with the same mode and jobs are refused (the driver could not tell them apart)', /same mode and jobs/.test(threw), threw); }
   const reordered = checkSchedule([{ name: 'mining', jobs: ['surface_ore'], minutes: 15 }, { name: 'hacking', jobs: ['crypto_terminal'], minutes: 20 }, { name: 'farming', jobs: ['pine_logs'], minutes: 40 }]);
   const e3 = scheduleStep(st.pos, reordered, t0 + 45 * m); check('live edit: a block added in front keeps it in the block it was in (by name)', e3.index === 1 && e3.endsAt === t0 + 60 * m && e3.next.name === 'farming');
   const gone = checkSchedule([{ name: 'mining', jobs: ['surface_ore'], minutes: 15 }]);
@@ -604,6 +612,8 @@ for (const d of TEMPS) fs.rmSync(d, { recursive: true, force: true });
     check(`schedule: refused: ${why}`, threw);
   }
   const SC = { ...C, scheduled: true, blockName: '"hacking" (gather pine_logs)' };
+  check('schedule: a gather block during a profession work cycle stops the work first (cycles may run back to back)', decide(S({ context: { agent: { isPerformingJob: true, activeAction: { kind: 'work' } } } }), { ...SC, jobs: ['pine_logs'] }).act?.join(' ') === 'stop-work');
+  check('no schedule: a profession work cycle is left alone', !!decide(S({ context: { agent: { isPerformingJob: true, activeAction: { kind: 'work' } } } }), C).wait);
   check('schedule: a gather block replaces profession work the agent is doing, and says so', (() => { const d = decide(S({ context: { agent: { isPerformingJob: true } } }), { ...SC, jobs: ['pine_logs'] }); return d.act?.join(' ') === 'gather pine_logs' && /replaces the profession work/.test(d.why); })());
   check('schedule: without a schedule profession work is left running, as before', !!decide(S({ context: { agent: { isPerformingJob: true } } }), { ...C, jobs: ['pine_logs'] }).wait);
   check('schedule: a work block starts profession work', decide(S(), { ...SC, mode: 'work' }).act?.[0] === 'work');
@@ -658,6 +668,6 @@ for (const d of TEMPS) fs.rmSync(d, { recursive: true, force: true });
   const out = await new Promise((o) => execFile(process.execPath, [path.join(HERE, 'driver.mjs'), '--config', path.join(r.dir, 'driver.json'), 'status'], { env: { ...process.env, MCITY_HELPER: '/nonexistent' } }, (err, so) => o({ code: err ? err.code : 0, so })));
   check('status command: after a run it says stopped, the job and the last confirmed action, and needs no City helper', out.code === 0 && /^Driver: stopped/.test(out.so) && /It holds nothing/.test(out.so) && /Last confirmed action: gather pine_logs/.test(out.so), out.so);
   const r2 = await drive({ w: world(), args: ['--ticks', '1', '--dry-run'] });
-  check('status: a dry run writes status too, and holds nothing', JSON.parse(r2.read('status.json')).held === false); }
+  check('status: a dry run in the same folder never overwrites the live driver\'s status', (() => { try { return JSON.parse(r2.read('status.json')).state !== 'dry-run'; } catch { return true; } })()); }
 console.log(`\nselftest: ${ok} ok, ${failed} failed`);
 process.exitCode = failed ? 1 : 0;

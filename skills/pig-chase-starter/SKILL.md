@@ -47,9 +47,13 @@ Edit `chase.json`: `skillDir` (full path to the City's skill folder) and `agentI
 | `historyUrl` | the race's results (default `/api/history`), for the `results` command |
 | `citySocket` | the City's spectator socket (default `wss://midnight.city/observer/ws?space=central`); `null` turns it off, and the race feed is used for the pig. `CITY_SOCKET_URL` overrides it (`off` turns it off) |
 | `pigName` | the pig's name among the City's characters (default `guinea-pig`). `check` says if the City has no character by that name |
+| `followGapTiles` | **the one setting to tune.** How far behind the pig's coming tiles the agent rides, along its loop (a whole number, 0 to 15, default 3). The race scores the distance to the pig, lower is better: each tile more scores higher. 0 is as close as this runner gets. Scores at three settings: [tuning.md](references/tuning.md) |
 | `tickSeconds` | seconds between reads and moves (a real number, 5 to 3600) |
+| `lapLeadTiles` | how far ahead along the loop the agent aims before `followGapTiles` is taken off, in tiles (default 10): enough that a walk lasts until the next tick. Change `followGapTiles`, not this |
+| `moveDelaySeconds` | how long a move takes to start, in seconds (0 to 10, default 1): the aim is where the pig will be by then |
+| `lapFile` | where the pig's loop is kept, next to the config (default `pig-lap.json`). The runner learns the loop from the City's socket in the first lap it sees and saves it here; `node chase.mjs lap race.json` builds it from a recorded race |
 | `reissueTiles` | how far the pig must move from your current target before a new move is sent |
-| `leadTicks` | how far past the pig to aim, in its own last steps (0 to 20; 0 aims at the pig) |
+| `leadTicks` | used until the loop is known (the first lap, or with no socket and no `lapFile`): how far past the pig to aim, in its own last steps (0 to 20; 0 aims at the pig) |
 | `maxFeedAgeSeconds` | the pig reading must be younger than this (10 to 3600, default 120; our safety limit, not the race's). An older reading sends nothing and the log says `stale feed` |
 | `logMaxMB` | `log.jsonl` rotates at this size (default 5; keeps `log.jsonl.1` to `.3`) |
 | `gate` | `[x, y]` to wait at before a race, or `null`. From 15 minutes before the gate time (our limit) the runner goes there and waits until the pig's crossing starts the race (`race.startMs`), at most 10 minutes past the gate time (our limit); it reads the race's schedule every tick from a minute before the gate time, to see the start. A cancelled race is not waited for |
@@ -108,6 +112,7 @@ The standings (`presentation.lines`) are the official result. Check your agent's
 curl -sS -o race.json https://pig-chase.night-shift-mc.workers.dev/api/races/race-<id>   # an evidence file; `results` prints the addresses
 node chase.mjs --config chase.json replay race.json
 node chase.mjs --config chase.json replay race.jsonl --tick 10 --feed-age 5             # your own --watch --record file; other settings
+node chase.mjs --config chase.json replay race.json --lap pig-lap.json --map map.json --score-within 17 --finish-share 0.7   # with the loop, the race's map, and a score by the rules page's numbers
 ```
 
 Replay runs this file's own `decide()` over the race, offline: it never reads the network and never runs the City's helper. It prints the gap to the pig over the race (mean, median, worst), the share of readings within 1, 2, 3 and 5 tiles, and a rough place among the agents recorded in the same race (by mean distance, not the race's score). The agent is modelled: it walks one tile per City tick toward its target, sees the race `--feed-age` seconds late (0.5 by default, the socket) and its move lands `--act-delay` seconds after it is decided. `--start X,Y` sets where it begins (on the pig by default); `--out file.jsonl` writes every sample. **The race keeps only its last 7 races of each kind: save the evidence files you want.** The model is in city-driver-starter's [race-kit.md](../city-driver-starter/references/race-kit.md).
@@ -116,13 +121,15 @@ Replay runs this file's own `decide()` over the race, offline: it never reads th
 
 Where the data lives, and what each field means: [references/the-race.md](references/the-race.md).
 
-## A simple first strategy
+## The strategy: ride the pig's loop
 
-Each tick: find the pig, work out where it is heading from its last step, and `move-tile` to just past it, unless your agent is already walking toward that spot. That's all. It gets an agent onto the board and trailing the pig; it does not stay close enough, for long enough, to finish a race (limits.md says why, with numbers).
+The pig walks the same loop, lap after lap, one tile a City tick, and so does your agent. Watching the City's socket, the runner sees the pig's trail repeat after one lap and keeps that loop (`lapFile`). From then on, each tick it works out where the pig will be when the move starts (the reading's age plus `moveDelaySeconds`), goes `lapLeadTiles` further along the loop, comes back `followGapTiles`, and sends `move-tile` there. So the agent walks alongside the pig instead of after it. A move goes out without waiting for the City's answer (at most 4 at once), so the runner keeps pace; the answer is logged when it comes.
+
+Until the loop is known (the first lap, or no socket and no `lapFile`), it aims just past the pig in a straight line, from its last step, as earlier versions did. That way trails too far to finish a race (limits.md).
 
 ## Tune from here
 
-What to experiment with, never what to set it to: [references/tuning.md](references/tuning.md).
+`followGapTiles` and its scores at three settings, then what else to experiment with: [references/tuning.md](references/tuning.md).
 
 ## Try it without a City
 
@@ -161,4 +168,4 @@ To try a pause at start, create the file first (`echo '{"by":"owner","until":"20
 
 Version **0.3.0** (`node scripts/chase.mjs --version`). Needs city-driver-starter 0.3.x (its `driver.mjs` and `race-kit.mjs`). Apache-2.0: see [LICENSE](LICENSE). What changed, and whose review it came from: [CHANGELOG.md](CHANGELOG.md).
 
-**Status:** in development. Not yet run with a real agent in a real race; measured only in replays of recorded races: see [references/limits.md](references/limits.md).
+**Status:** in development. Not yet run with a real agent in a real race; measured in replays of recorded races, and in unofficial runs of our own agents behind the live pig: see [references/tuning.md](references/tuning.md) and [references/limits.md](references/limits.md).

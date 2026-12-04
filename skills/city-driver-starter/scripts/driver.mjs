@@ -67,8 +67,8 @@ export function checkSchedule(s) {
   if (!Array.isArray(s) || s.length === 0) throw new Error('schedule must be a list of blocks like [{"name":"farming","mode":"gather","jobs":["<sourceId>"],"minutes":40}], or left out');
   if (s.length > SCHEDULE_MAX_BLOCKS) throw new Error(`schedule can hold at most ${SCHEDULE_MAX_BLOCKS} blocks, not ${s.length}`);
   const minMinutes = process.env.CITY_STARTER_TEST === '1' ? 0.001 : 1;   // the self-test runs blocks of a fraction of a second
-  const names = new Set();
-  return s.map((b, i) => {
+  const names = new Set(), keys = new Set();
+  const out = s.map((b, i) => {
     const at = `schedule block ${i + 1}`;
     if (!b || typeof b !== 'object' || Array.isArray(b)) throw new Error(`${at} must be an object like {"name":"hacking","mode":"gather","jobs":["crypto_terminal"],"minutes":20}`);
     const extra = Object.keys(b).filter((k) => !['name', 'mode', 'jobs', 'minutes'].includes(k));
@@ -82,6 +82,9 @@ export function checkSchedule(s) {
     strictNumber(`${at} minutes`, b.minutes, { min: minMinutes, max: 24 * 60 });
     return { ...(b.name !== undefined ? { name: b.name } : {}), mode, jobs: [...jobs], minutes: b.minutes };
   });
+  // the driver finds its place by name, or by mode and jobs for a block with no name: two blocks with the same of those would be mixed up
+  out.forEach((b, i) => { const k = blockKey(b); if (keys.has(k)) throw new Error(`schedule block ${i + 1} has the same mode and jobs as an earlier block with no name: give each a "name"`); keys.add(k); });
+  return out;
 }
 export const blockKey = (b) => (b.name !== undefined ? `name:${b.name.toLowerCase()}` : `${b.mode}:${b.jobs.join(',')}`);
 export const blockLabel = (b, i) => (b.name !== undefined ? `"${b.name}"` : `block ${i + 1}`) + ` (${b.mode === 'work' ? 'profession work' : `gather ${b.jobs.length ? b.jobs.join(' or ') : 'the first open source'}`})`;
@@ -93,20 +96,22 @@ const blockSig = (b) => JSON.stringify([b.mode, b.jobs, b.minutes]);
 export function scheduleStep(prev, schedule, now) {
   if (!schedule) return { pos: null, block: null, events: prev ? [{ event: 'schedule_off', note: 'no schedule in the config: back to the one mode and jobs at the top' }] : [] };
   const events = [];
-  let pos = prev, passed = 0;
+  let pos = prev, passed = 0, edited = false;
   if (pos) {
     const i = schedule[pos.i] && blockKey(schedule[pos.i]) === pos.key ? pos.i : schedule.findIndex((b) => blockKey(b) === pos.key);
     if (i < 0) { events.push({ event: 'schedule_changed', note: 'the block I was in is no longer in the schedule: starting again from the first block' }); pos = null; }
     else {
       const sig = blockSig(schedule[i]);
-      if (sig !== pos.sig) events.push({ event: 'schedule_edit', block: blockLabel(schedule[i], i), minutes: schedule[i].minutes, note: 'the block I am in was edited; it keeps its start time' });
-      pos = { ...pos, i, sig };
+      if (sig !== pos.sig) { edited = true; events.push({ event: 'schedule_edit', block: blockLabel(schedule[i], i), minutes: schedule[i].minutes, note: 'the block I am in was edited; it keeps its start time' }); }
+      pos = { ...pos, i, sig, startedAt: Math.min(pos.startedAt, now) };   // a clock set back never makes a block longer
     }
   }
   const fresh = !pos;
   if (!pos) pos = { i: 0, key: blockKey(schedule[0]), sig: blockSig(schedule[0]), startedAt: now };
   const cycle = schedule.reduce((n, b) => n + b.minutes * 60_000, 0);
   const endOf = (p) => p.startedAt + schedule[p.i].minutes * 60_000;
+  // an edit that makes the current block already over ends it now, and the next block starts now with its full time (review M1)
+  if (edited && now >= endOf(pos)) { const ni = (pos.i + 1) % schedule.length; pos = { i: ni, key: blockKey(schedule[ni]), sig: blockSig(schedule[ni]), startedAt: now }; passed = 1; }
   if (now - endOf(pos) > cycle) { const n = Math.floor((now - endOf(pos)) / cycle); pos = { ...pos, startedAt: pos.startedAt + n * cycle }; passed += n * schedule.length; }   // a long pause: whole loops go by at once
   while (now >= endOf(pos)) {
     const end = endOf(pos), ni = (pos.i + 1) % schedule.length;
@@ -291,6 +296,9 @@ export function decide(s, cfg) {
   const keep = new Set([...cfg.keep, 'crystal', ...food]);
   if (agent.activeModule?.locksCommonActions) return { wait: 'an event has the agent; only event actions are allowed' };
   // mid-action (walking, gathering, trading): any new action would replace it, so wait for it to finish
+  // a gather block while profession work runs: the City may start each work cycle as soon as the last ends, so the agent is never seen
+  // idle; stop the work (the cycle under way may be cut short), and the next tick gathers (review M3)
+  if (agent.activeAction && agent.isPerformingJob && cfg.scheduled && cfg.mode === 'gather') return { act: ['stop-work'], why: `${cfg.blockName} is a gather block: stopping the profession work first` };
   if (agent.activeAction) return { wait: `mid-action (${agent.activeAction.kind || 'busy'})` };
   // from here on the agent is idle or on a profession job; eating or selling may interrupt the job, which is wanted
   if (hunger !== 'normal') {
@@ -389,7 +397,7 @@ export function createGuard({ dir, runner = '', city, log, dryRun = false, agent
   };
   g.requestStop = (why) => { g.stop ||= why; };
   g.lose = (r) => { g.stop = 'control'; g.connected = false; log({ event: 'control_lost', error: String(r?.error || '').slice(0, 200), note: 'not reconnecting: something else may be driving this agent' }); };
-  g.connect = async () => {
+  const connectOnce = async () => {
     const c = await city('connect', agentId);
     if (c.error) {
       log({ event: 'connect_failed', error: c.error }); if (isControlLost(c)) g.lose(c);
@@ -400,6 +408,9 @@ export function createGuard({ dir, runner = '', city, log, dryRun = false, agent
     if (c.skillUpdate?.updated === true) { log({ event: 'skill_updated', installedVersion: c.skillUpdate.installedVersion ?? null }); g.stop ||= 'skill'; }
     return true;
   };
+  // one connect at a time: a runner with moves in flight can meet a lost lease in two of them at once (race-kit sends without waiting)
+  let connecting = null;
+  g.connect = (...a) => (connecting ??= connectOnce(...a).finally(() => { connecting = null; }));
   // the one gate in front of every send, the resend after a reconnect included: a stop (signal, control lost) or the caller's own
   // condition (its time limit, a pause that just arrived) may have come up while the caller was reading. Not sending is the safe answer.
   const sendBlocked = () => (g.stop ? `stopping (${typeof g.stop === 'string' ? g.stop : 'stop'})` : canSend && !canSend() ? 'the caller\'s send check said no (time limit or a pause)' : null);
@@ -489,12 +500,17 @@ export async function run(argv = process.argv.slice(2)) {
   }
   const cfgFile = path.resolve(opt.config);
   const dir = path.dirname(cfgFile);
-  if (opt.status) { const s = statusLines(dir); console.log(s.lines.join('\n')); return s.code; }
+  if (opt.status) { const s = statusLines(dir); console.log(s.lines.map((l) => l.replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/g, ' ')).join('\n')); return s.code; }   // City text in status.json is printed plain
   const logFile = path.join(dir, 'log.jsonl');
   let logMax = 5;
   const log = (o) => makeLogger(dir, { maxBytes: logMax * 1024 * 1024 })(o);
   let cfg;
-  try { cfg = loadConfig(cfgFile, null, log); } catch (e) { console.error(e.message); return 2; }
+  try { cfg = loadConfig(cfgFile, null, log); } catch (e) {
+    // sources only needs skillDir and agentId: list the ids even when the rest of the config (a schedule being written) is broken
+    let raw = null; if (opt.sources) { try { raw = JSON.parse(fs.readFileSync(cfgFile, 'utf8')); } catch { /* below */ } }
+    if (!raw || typeof raw !== 'object') { console.error(e.message); return 2; }
+    console.error(`note: ${e.message} (listing sources anyway)`); cfg = { skillDir: typeof raw.skillDir === 'string' ? raw.skillDir : undefined, agentId: typeof raw.agentId === 'string' ? raw.agentId : undefined };
+  }
   logMax = cfg.logMaxMB ?? 5;
   // skillDir and agentId are read once, at start; everything else in driver.json is re-read every tick
   const skillDir = home(process.env.MCITY_SKILL_DIR) || (cfg.skillDir && path.resolve(dir, home(cfg.skillDir)));
@@ -512,14 +528,15 @@ export async function run(argv = process.argv.slice(2)) {
     const pr = await city('progression', ...who);
     if (pr.error) { console.error(`could not read progression: ${pr.error}`); return 1; }
     const by = new Map();
-    for (const x of pr.capabilities?.sources ?? []) { if (!isPlainId(x?.sourceId)) continue; const k = typeof x.skill === 'string' ? x.skill.slice(0, 30) : 'other'; if (!by.has(k)) by.set(k, []); by.get(k).push(x); }
+    const plain = (v, n) => String(v).replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').slice(0, n);
+    for (const x of pr.capabilities?.sources ?? []) { if (!isPlainId(x?.sourceId)) continue; const k = typeof x.skill === 'string' ? plain(x.skill, 30) : 'other'; if (!by.has(k)) by.set(k, []); by.get(k).push(x); }
     if (!by.size) { console.log('No sources in progression: the City offered this agent nothing to gather right now.'); return 0; }
     for (const [skill, xs] of [...by].sort((a, b) => a[0].localeCompare(b[0]))) {
       const open = xs.filter((x) => !x.failureReason).sort((a, b) => (b.requiredLevel ?? 0) - (a.requiredLevel ?? 0));
       const shut = xs.filter((x) => x.failureReason);
-      console.log(`${skill}: ${open.length ? open.map((x) => `${x.sourceId}${x.requiredLevel != null ? ` (level ${x.requiredLevel})` : ''}`).join(', ') : 'none open'}${shut.length ? `; not now: ${shut.map((x) => `${x.sourceId} (${String(x.failureReason).slice(0, 30)})`).join(', ')}` : ''}`);
+      console.log(`${skill}: ${open.length ? open.map((x) => `${x.sourceId}${Number.isFinite(x.requiredLevel) ? ` (level ${x.requiredLevel})` : ''}`).join(', ') : 'none open'}${shut.length ? `; not now: ${shut.map((x) => `${x.sourceId} (${plain(x.failureReason, 30)})`).join(', ')}` : ''}`);
     }
-    console.log('Copy the ids into "jobs" (first open one wins). Higher-level sources usually pay more XP; the City decides. Blocked rows are not listed: progression --all shows them.');
+    console.log('Copy the ids into "jobs" (first open one wins). Higher-level sources usually pay more XP; the City decides. Ids under "not now" are blocked for this agent at the moment (the reason is in brackets).');
     return 0;
   }
   let stopping = false, pausedFor = null, lastInv = null, lastWords = 0, lastNotes = '', releasedOk = null, connected = false, exitCode = 0, unclear = false, reconnectDue = false;
@@ -528,9 +545,9 @@ export async function run(argv = process.argv.slice(2)) {
   let endAt = Infinity;                      // set at the start of the loop: the run limit
   let sched = null, lastConfirmed = null, lastTry = null, lastSeen = {}, topNoted = false;   // where we are in the schedule; what status.json says
   const statusBase = () => ({ state: opt.dryRun ? 'dry-run' : 'running', tickSeconds: cfg.tickSeconds, endAt: Number.isFinite(endAt) ? new Date(endAt).toISOString() : null, lastConfirmed, lastTry, ...lastSeen });
-  const status = (extra = {}) => writeStatus(dir, { ...statusBase(), ...(sched?.block ? {
+  const status = (extra = {}) => !opt.dryRun && writeStatus(dir, { ...statusBase(), ...(sched?.block ? {
     block: { index: sched.index + 1, of: cfg.schedule?.length ?? 1, label: blockLabel(sched.block, sched.index), endsAt: new Date(sched.endsAt).toISOString() },
-    next: { label: blockLabel(sched.next, sched.nextIndex), minutes: sched.next.minutes } } : { single: cfg.mode === 'work' ? 'profession work' : `gather ${cfg.jobs.length ? cfg.jobs.join(' or ') : 'the first open source'}` }), ...extra });
+    next: { label: blockLabel(sched.next, sched.nextIndex), minutes: sched.next.minutes } } : cfg.schedule ? { single: 'a schedule is set; the driver finds its block when it next reads the City (after the pause, if paused)' } : { single: cfg.mode === 'work' ? 'profession work' : `gather ${cfg.jobs.length ? cfg.jobs.join(' or ') : 'the first open source'}` }), ...extra });
   const sendBlockedNow = () => stopping || Date.now() >= endAt || readPause(dir)?.expired === false;   // a stop, the run limit, or a pause that arrived while reading
   const fails = new Map();                   // action key -> consecutive failures
   const recentLines = [];
@@ -621,7 +638,7 @@ export async function run(argv = process.argv.slice(2)) {
       if (!connected && !(await connect())) {
         if (unclear) { stopping ||= 'unclear'; log({ event: 'reconnect_unclear', held: connected, after: 'pause', note: 'stopping; the final disconnect tries again if the hand-back was not confirmed' }); break; }
         if (stopping) break;
-        log({ event: 'wait', why: 'not connected (the reconnect after a pause failed): trying again next tick' }); if (!last) await nap(cfg.tickSeconds * 1000); continue;
+        log({ event: 'wait', why: 'not connected (the reconnect after a pause failed): trying again next tick' }); status({ doing: 'waiting: the reconnect after the pause failed; trying again each tick' }); if (!last) await nap(cfg.tickSeconds * 1000); continue;
       }
       reconnectDue = false;
     }
@@ -645,7 +662,7 @@ export async function run(argv = process.argv.slice(2)) {
       s.progression = await read('progression', ...who);
       if (s.progression.error) { log({ event: 'read_failed', read: 'progression', error: s.progression.error }); s.failed = true; }
     }
-    if (s.failed) { if (!last) await nap(s.rateLimited ? Math.max(RATE_LIMIT_WAIT_MS, cfg.tickSeconds * 1000) : cfg.tickSeconds * 1000); continue; }
+    if (s.failed) { status({ doing: `waiting: a City read failed${s.rateLimited ? ' (rate limited)' : ''}; trying again next tick` }); if (!last) await nap(s.rateLimited ? Math.max(RATE_LIMIT_WAIT_MS, cfg.tickSeconds * 1000) : cfg.tickSeconds * 1000); continue; }
     if (!skillLogged) { skillLogged = true; const sv = skillVersionLine(s.context); if (sv) log(sv); }
     // what changed since last tick, measured, not assumed
     const inv = s.inventory.items || s.inventory.inventory || {};
@@ -676,10 +693,10 @@ export async function run(argv = process.argv.slice(2)) {
       if (!ACTIONS.has(d.act[0])) throw new Error(`refusing unknown action ${d.act[0]}`);
       // names and ids come from the City's feed and go to the helper as plain arguments: refuse anything that could be read as an option or holds control characters
       const badArg = d.act.slice(1).find((a) => /^-/.test(String(a)) || /[\u0000-\u001f\u007f]/.test(String(a)) || String(a).length > 120);
-      if (badArg !== undefined) { log({ event: 'note', note: `refused to send ${d.act[0]}: an argument from the City's feed is not a plain name or id (${JSON.stringify(String(badArg).slice(0, 40))})` }); if (!last) await nap(cfg.tickSeconds * 1000); continue; }
+      if (badArg !== undefined) { log({ event: 'note', note: `refused to send ${d.act[0]}: an argument from the City's feed is not a plain name or id (${JSON.stringify(String(badArg).slice(0, 40))})` }); status({ doing: `waiting: refused to send ${d.act[0]} (an argument from the City is not a plain id)` }); if (!last) await nap(cfg.tickSeconds * 1000); continue; }
       if (!stopping && Date.now() >= endAt) { stopping = 'time'; log({ event: 'time_limit', hours: cfg.maxRunHours }); }
       if (stopping) { log({ event: 'wait', why: `not sending ${d.act[0]}: ${stopping === 'time' ? 'the run limit' : 'a stop'} came up while reading` }); break; }
-      if (readPause(dir)?.expired === false) { log({ event: 'wait', why: `not sending ${d.act[0]}: a pause arrived while reading` }); continue; }
+      if (readPause(dir)?.expired === false) { log({ event: 'wait', why: `not sending ${d.act[0]}: a pause arrived while reading` }); status({ doing: 'waiting: a pause arrived; handing back next tick' }); continue; }
       const r = await call(...d.act);
       const o = r.outcome || {};
       const result = r.error ? 'error' : o.status || 'unknown';
