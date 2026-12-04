@@ -11,6 +11,7 @@
 - Before the gate the route keeps 2.5 tiles inside the lost distance (`ENTRY_MARGIN_TILES`), so the game's entry check holds; elsewhere three quarters of a tile. From a live run where an agent was not entered.
 - A tile the City answers "unreachable destination" for is left out of the route for 5 minutes, with its neighbours, and the route is planned again (`refused_tile` in the log). From live runs where the dog walked into an agent whose hiding tiles were refused one after another. The runner also never aims at a tile another agent stands on.
 - The default `followDistance` keeps 3 tiles inside the lost distance (see above).
+- Live, unofficial, on 3 December 2026: seven runs with two of our own agents; 2 of 14 finished, both on a build since dropped, and 0 of 2 on this release. Every run is in limits.md, labelled. Status stays in development.
 - From the outside review of 3 December 2026: the route planner refuses a lap and lost distance too big to plan safely (`ROUTE_CELL_BUDGET`) and makes its first plan before connecting; the fallback is described as the game's live file everywhere; the replay prints the real default.
 - Needs city-driver-starter's race-kit with `onOutcome` and moves that stop waiting for an answer after 9 seconds (`not_awaited` in the log), both in this release.
 

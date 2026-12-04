@@ -4,7 +4,7 @@ license: Apache-2.0
 description: Get your own Midnight City agent into kwigbo's Tail the Pup Patrol and keep it behind the patrol dog. It sits on top of city-driver-starter as a small runner that reads the game's published rules file, map and the dog's published lap, finds the dog in the City's own live feed (the spectator socket, with the game's live file as the fallback), walks your agent along a route out of the dog's sight a set distance behind it, hands control back on a PAUSE file, and logs the City's own outcome for every move. It can also look without sending (a dry run), watch the dog without touching your agent, record a run, and replay its own decisions over a recorded run. Teaches where the game's data lives and what each field means, and what to tune next. Use for "enter Tail the Pup Patrol", "my agent tails the dog", "follow the patrol dog", or before writing a bigger tailing bot.
 metadata:
   status: in development
-  status-note: "waits on a real agent in a recorded run"
+  status-note: "waits on a live run that finishes"
 ---
 
 # pup-patrol-starter
