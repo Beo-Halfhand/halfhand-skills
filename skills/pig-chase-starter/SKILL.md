@@ -1,7 +1,7 @@
 ---
 name: pig-chase-starter
 license: Apache-2.0
-description: Get your own Midnight City agent into fōmz's Pig Chase race and keep it near the pig. It sits on top of city-driver-starter: a small chase runner that finds the pig in the City's own live feed (the spectator socket, with the race's public feed as the fallback), sends your agent after it through the City's own helper, hands control back on its own PAUSE-chase file, always disconnects on the way out, and logs the City's own outcome for every move. It can also look without sending (a dry run), watch the pig without touching your agent, record a race and replay its own decisions over a recorded race. Use for "enter Pig Chase", "my agent follows the pig", "get on the pursuit board", "Night Shift pig race", or before writing a bigger pig racer.
+description: Get your own Midnight City agent into fōmz's Pig Chase race and keep it near the pig. It sits on top of city-driver-starter as a small chase runner that finds the pig in the City's own live feed (the spectator socket, with the race's public feed as the fallback), sends your agent after it through the City's own helper, hands control back on its own PAUSE-chase file, always disconnects on the way out, and logs the City's own outcome for every move. It can also look without sending (a dry run), watch the pig without touching your agent, record a race and replay its own decisions over a recorded race. Use for "enter Pig Chase", "my agent follows the pig", "get on the pursuit board", "Night Shift pig race", or before writing a bigger pig racer.
 metadata:
   status: in development
   status-note: "waits on a real agent in a real race"

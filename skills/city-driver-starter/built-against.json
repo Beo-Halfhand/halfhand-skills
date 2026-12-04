@@ -1,8 +1,8 @@
 {
   "_what": "What this skill was last measured on. tools/freshness.mjs compares it with what is current; update it after every measured run.",
   "skill": "city-driver-starter",
-  "version": "0.2.3",
-  "measured": "2026-11-29",
+  "version": "0.3.0",
+  "measured": "2026-12-03",
   "platform": "macOS arm64 (Darwin 27.2)",
   "runtime": {
     "node": "26.12.1"
@@ -11,18 +11,18 @@
   "mcp": {},
   "github": {},
   "city": {
-    "skill": "2026-11-06T12:11:00Z",
-    "note": "command names and fields read from that version of the City skill; the self-test runs against a fake City"
+    "skill": "2026-11-27T20:32:10Z",
+    "note": "command names and fields read from that version of the City skill; the self-test runs against a fake City; a live agent ran on it from 2026-12-03 16:00 PT (a 24-hour soak, with a pause and hand-back)"
   },
   "other": {},
   "tests": [
     {
       "run": "node scripts/selftest.mjs",
-      "passed": 170,
-      "total": 170
+      "passed": 249,
+      "total": 249
     }
   ],
   "notMeasured": [
-    "a live agent in the City"
+    "the end of that 24-hour soak (due 2026-12-04 16:00 PT)"
   ]
 }
