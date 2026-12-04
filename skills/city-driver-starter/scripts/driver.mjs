@@ -163,15 +163,20 @@ export function errorLine(stderr, fallback) {
   return (lines.find((l) => /^\d{3} [A-Z]/.test(l)) || lines.find((l) => /\b\w*Error\b|error:/.test(l)) || lines.at(-1) || fallback).slice(0, 300);   // an HTTP status line first (driver review 2, L4)
 }
 export function makeCity({ helper, cwd, timeoutMs = 120_000 }) {
-  return (...args) => new Promise((resolve) => {
+  const call = (...args) => new Promise((resolve) => {
     execFile(process.execPath, [helper, ...args.map(String)], { cwd, timeout: timeoutMs, maxBuffer: 16 << 20 },
       (err, stdout, stderr) => {
+        // stopped on our own time limit (a caller that does not wait for the outcome): the action was sent or not, nothing more is known
+        if (err?.killed && timeoutMs < 120_000) return resolve({ timedOut: true, error: `no answer within ${timeoutMs / 1000} s` });
         // `ambiguous`: we cannot tell what the helper did (it was killed on the time limit, overflowed, or printed junk). A connect that
         // comes back ambiguous may have taken control, so callers must try to hand it back.
         if (err) return resolve({ error: errorLine(stderr, err.message), ...((err.killed || err.signal || /maxBuffer/i.test(err.code || err.message)) ? { ambiguous: true } : {}) });
         try { resolve(JSON.parse(stdout)); } catch { resolve({ error: 'helper printed something that is not JSON', ambiguous: true }); }
       });
   });
+  /** The same helper, stopped after ms: for a move whose answer the caller won't wait for (the helper only reads while it waits). */
+  call.withTimeout = (ms) => makeCity({ helper, cwd, timeoutMs: ms });
+  return call;
 }
 // Two different things. "Lease expired / not connected": OUR hold ran out, so one reconnect is fair. "Control lost / session changed /
 // another controller": someone else has the agent, so the only safe move is to stop, say so, and not connect again.
@@ -414,7 +419,7 @@ export function createGuard({ dir, runner = '', city, log, dryRun = false, agent
   // the one gate in front of every send, the resend after a reconnect included: a stop (signal, control lost) or the caller's own
   // condition (its time limit, a pause that just arrived) may have come up while the caller was reading. Not sending is the safe answer.
   const sendBlocked = () => (g.stop ? `stopping (${typeof g.stop === 'string' ? g.stop : 'stop'})` : canSend && !canSend() ? 'the caller\'s send check said no (time limit or a pause)' : null);
-  g.act = async (...args) => {
+  const actWith = (city) => async (...args) => {
     const b0 = sendBlocked();
     if (b0) { log({ event: 'wait', why: `not sending ${args[0]}: ${b0}` }); return { skipped: b0 }; }
     let r = await city(...args);
@@ -436,6 +441,9 @@ export function createGuard({ dir, runner = '', city, log, dryRun = false, agent
     }
     return r;
   };
+  g.act = actWith(city);
+  /** act, but stop waiting for the City's answer after ms (the move is sent; its outcome is logged only if it comes in time). */
+  g.actQuick = (ms, ...args) => actWith(city.withTimeout ? city.withTimeout(ms) : city)(...args);
   /** Call at the top of every tick. 'run' go on; 'paused' sleep and skip the tick; 'resumed' go on (state was reset); 'resume-failed' skip the tick. */
   g.pauseStep = async () => {
     const p = await pauseNow();

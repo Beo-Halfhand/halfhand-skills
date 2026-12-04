@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { parseFeed, parseRules, parseGrid, parseLap, locate, trackDog, lapAim, readLap, clean, dist, MAX_TICKS, MAX_AHEAD_STEPS, pointBehind, nearestWalkable, decide, loadConfig, readRules, readGrid, readFeed, MAX_BODY_CHARS, ACTIONS, driverStatus, feedFreshness, VERSION, REQUIRES, frameFromWorld, recordingOf, planRoute, routeAim, sightClear, SEEN_MARGIN_TILES, LOST_MARGIN_TILES } from './tail.mjs';
+import { parseFeed, parseRules, parseGrid, parseLap, locate, trackDog, lapAim, readLap, clean, dist, MAX_TICKS, MAX_AHEAD_STEPS, pointBehind, nearestWalkable, decide, loadConfig, readRules, readGrid, readFeed, MAX_BODY_CHARS, ACTIONS, driverStatus, feedFreshness, VERSION, REQUIRES, frameFromWorld, recordingOf, planRoute, routeFor, routeAim, sightClear, SEEN_MARGIN_TILES, LOST_MARGIN_TILES } from './tail.mjs';
 import { serve } from './fake-game.mjs';
 import { fresh, load, save, RULES, GRID, LAP, advance, bootstrap, dogAt } from './fake-world.mjs';
 process.env.CITY_STARTER_TEST = '1';   // lets the children take the test-only flags (--fast, --crash-after)
@@ -578,6 +578,13 @@ fs.rmSync(tmp, { recursive: true, force: true });
   ok(p6 && mean(p6) < mean(p), `route: a nearer followDistance plans a nearer route (${p6 && mean(p6).toFixed(1)} vs ${mean(p).toFixed(1)})`);
   ok(planRoute({ loop: lp, grid: g, rules: { ...R, viewAngle: null }, followDistance: 9 }) === null && planRoute({ loop: null, grid: g, rules: R, followDistance: 9 }) === null && planRoute({ loop: lp, grid: null, rules: R, followDistance: 9 }) === null, 'route: none without the view rule, the lap or the map (the runner then follows the path, and logs why)');
   ok(planRoute({ loop: lp, grid: g, rules: { ...R, minDistance: 13 }, followDistance: 9 }) === null, 'route: none when no tile is both out of sight and in range');
+  { // the hold window: a tile on the route is out of the dog's view for a tick of steps before its own step and one after
+    const ph = routeFor({ loop: lp, grid: g, rules: { ...R, lostDistance: 12 }, cfg: { followDistance: 9, tickSeconds: 3 } });
+    const seenAt = (t, j) => { const q = lp[((j % L) + L) % L], pv = lp[((j - 2) % L + L) % L], hx = q.x - pv.x, hy = q.y - pv.y, d = dist(t, q);
+      const fr = d > 0 && (hx * (t.x - q.x) + hy * (t.y - q.y)) / (Math.hypot(hx, hy) * d) > 1e-9; return d < R.minDistance + SEEN_MARGIN_TILES || (fr && d <= R.frontDistance + SEEN_MARGIN_TILES && sightClear(g, q, t)); };
+    let bad = 0; if (ph) for (let i = 0; i < L; i++) for (let j = i - 6; j <= i + 1; j++) if (seenAt(ph[i], j)) bad++;
+    ok(ph && bad === 0, `route: with a 3 s tick, every tile is out of view from 6 steps before its own to 1 after (${bad} seen)`);
+  }
   ok(sightClear(g, { x: 25, y: 20 }, { x: 35, y: 20 }) === false && sightClear(g, { x: 25, y: 10 }, { x: 35, y: 10 }) === true, 'route: a wall blocks the line of sight, an open row does not');
   const st = { idx: 4, pace: 2, at: 1_000_000, steady: true };
   eq(routeAim(st, lp, p, { now: 1_000_000, tickSeconds: 3, moveDelaySeconds: 1 }), p[12], 'route aim: the tile for where the dog will be when the move has started and the next decision comes (4 s at 2 steps a second)');

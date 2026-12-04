@@ -50,7 +50,7 @@ Edit `chase.json`: `skillDir` (full path to the City's skill folder) and `agentI
 | `followGapTiles` | **the one setting to tune.** How far behind the pig's coming tiles the agent rides, along its loop (a whole number, 0 to 15, default 3). The race scores the distance to the pig, lower is better: each tile more scores higher. 0 is as close as this runner gets. Scores at three settings: [tuning.md](references/tuning.md) |
 | `tickSeconds` | seconds between reads and moves (a real number, 5 to 3600) |
 | `lapLeadTiles` | how far ahead along the loop the agent aims before `followGapTiles` is taken off, in tiles (default 10): enough that a walk lasts until the next tick. Change `followGapTiles`, not this |
-| `moveDelaySeconds` | how long a move takes to start, in seconds (0 to 10, default 1): the aim is where the pig will be by then |
+| `moveDelaySeconds` | how long a move takes to start, in seconds (0 to 10, default 2.5, measured on live runs on 2026-12-03): the aim is where the pig will be by then. Too low and the agent rides further back than `followGapTiles` says |
 | `lapFile` | where the pig's loop is kept, next to the config (default `pig-lap.json`). The runner learns the loop from the City's socket in the first lap it sees and saves it here; `node chase.mjs lap race.json` builds it from a recorded race |
 | `reissueTiles` | how far the pig must move from your current target before a new move is sent |
 | `leadTicks` | used until the loop is known (the first lap, or with no socket and no `lapFile`): how far past the pig to aim, in its own last steps (0 to 20; 0 aims at the pig) |

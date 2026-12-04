@@ -166,6 +166,9 @@ export function worldFrom(dynamicWorld, source) {
 export const RESTART_TICKS = 1_200;
 /** Race moves sent without waiting for the City's answer, at most this many at once. */
 export const MAX_IN_FLIGHT = 4;
+/** How long a move sent without waiting may wait for the City's answer. A confirmed move answered within about 8 s in live runs
+ *  (2026-12-03); one the next move replaced never answers, and its helper would poll the City for the full 20 s. */
+export const MOVE_ANSWER_WAIT_MS = 9_000;
 /** How long one socket is kept before it is opened again for a fresh snapshot (its time is the City's own again). */
 export const REFRESH_MS = 30 * 60_000;
 export function openCityFeed({ socketUrl = CITY_SOCKET_URL, snapshotUrl = CITY_SNAPSHOT_URL, log = () => {}, now = Date.now, quietMs = 3_000,
@@ -366,6 +369,7 @@ export async function raceLoop(spec, opt) {
   // on: the next move replaces it in the City, and each outcome is logged when its helper ends. At most MAX_IN_FLIGHT at once.
   const inFlight = new Set();
   const settle = (r, d) => {
+    if (r.timedOut) { log({ event: 'act', act: d.act, why: d.why, result: 'not_awaited', reason: `no answer within ${MOVE_ANSWER_WAIT_MS / 1000} s; a later move replaces it` }); return; }
     const o = r.outcome || {}, result = r.error ? 'error' : o.status || 'unknown';
     log(r.error ? { event: 'act', act: d.act, why: d.why, result, error: clean(r.error, 300) } : { event: 'act', act: d.act, why: d.why, submitted: r.submitted === true, result: clean(result, 40), ...(o.reason ? { reason: clean(o.reason, 200) } : {}) });
     if (result === 'failed' || result === 'error') { if (++fails >= 3) { fails = 0; rest = 3; log({ event: 'backoff', ticks: 3 }); } } else fails = 0;
@@ -469,7 +473,7 @@ export async function raceLoop(spec, opt) {
           if (inFlight.size >= MAX_IN_FLIGHT) log({ event: 'wait', why: `${inFlight.size} moves still waiting for the City's answer; not sending more yet` });
           else {
             log({ event: 'sent', act: d.act, why: d.why });
-            const p = guard.act(...d.act).then((r) => { if (!r.skipped) settle(r, d); }, (e) => log({ event: 'act', act: d.act, result: 'error', error: clean(e?.message, 200) })).finally(() => inFlight.delete(p));
+            const p = (guard.actQuick ? guard.actQuick(MOVE_ANSWER_WAIT_MS, ...d.act) : guard.act(...d.act)).then((r) => { if (!r.skipped) settle(r, d); }, (e) => log({ event: 'act', act: d.act, result: 'error', error: clean(e?.message, 200) })).finally(() => inFlight.delete(p));
             inFlight.add(p); last = { target: d.target };
             if (opt.fast) await p;   // tests only: the fake world moves in steps, one a feed read, so a move must land before the next read
           }

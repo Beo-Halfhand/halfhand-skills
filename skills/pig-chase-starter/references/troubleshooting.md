@@ -34,6 +34,8 @@ Start with `tail -20 log.jsonl` (lines from this runner have `"runner":"chase"`)
 | `config_error` | A bad edit of `chase.json`; the last good config is in use | Fix the file: numbers must be real numbers in range (no `"Infinity"`, no strings) |
 | Exit 2 on `--minutes` | It must be a plain number from above 0 to 1440 (`30`, `0.5`) | e.g. `--minutes 30` |
 | `log.jsonl.1`, `.2`, `.3` appear | Rotation at `logMaxMB` (default 5) | Expected |
+| `act` with `"result":"not_awaited"` | A move went out without waiting and got no answer within 9 seconds, so the runner stopped asking; the next move replaces it | Nothing: most moves end this way. A confirmed move answers in about 4 to 8 seconds |
+| `wait` with "4 moves still waiting for the City's answer" | Four moves sent in the last 9 seconds are still unanswered | Nothing, if it is now and then. Every tick: raise `tickSeconds` a little |
 | `backoff`, "resting after repeated failures" | Three moves in a row failed; it rests three ticks | Read the `reason` in the `act` lines |
 
 ## The other lines this runner writes

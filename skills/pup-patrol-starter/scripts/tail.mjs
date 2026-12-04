@@ -37,7 +37,7 @@ const DEFAULTS = {
   rulesUrl: 'https://tail.kwigbo.com/rules.json',
   lapUrl: 'dog-lap.json',          // read relative to rulesUrl, and only from the same host
   tickSeconds: 3, trailKeep: 8, leadTicks: 1, maxFeedAgeSeconds: 120, startAt: null,
-  followDistance: null, moveDelaySeconds: 1,      // followDistance null: the rules file's lostDistance (the route stays a margin inside it)
+  followDistance: null, moveDelaySeconds: 2.5,      // followDistance null: the rules file's lostDistance (the route stays a margin inside it)
 };
 /** Text from outside (the feed, the rules file) on its way to the screen or the log: no control characters, and short. It is data; nothing in it is ever followed. */
 export const clean = (v, max = 80) => String(v ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g, ' ').slice(0, max);   // control, zero-width and text-direction characters
@@ -224,7 +224,7 @@ export function sightClear(grid, a, b) {
   return true;
 }
 /** [{x,y}] one tile per lap step (plan[i] goes with loop[i]), or null: no lap, no map, or the rules file lacks what the plan needs. */
-export function planRoute({ loop, grid, rules, followDistance = null, laps = 3 }) {
+export function planRoute({ loop, grid, rules, followDistance = null, laps = 3, holdBefore = 0, holdAfter = 0 }) {
   followDistance ??= rules.lostDistance;     // the default: as far back as the game allows (less the margin below)
   if (!loop || !grid || rules.viewAngle == null || rules.headingSeconds == null) return null;
   const L = loop.length, ring = rules.minDistance, reach = rules.frontDistance, lost = rules.lostDistance, glanceR = rules.glanceDistance ?? 0;   // no glance in the rules: nothing to keep clear of
@@ -243,6 +243,19 @@ export function planRoute({ loop, grid, rules, followDistance = null, laps = 3 }
       m.set(key(x, y), Math.abs(d - followDistance) + (!front && d <= glanceR + 0.5 && clear(g, c) ? 3 : 0) + (d > lost - LOST_MARGIN_TILES ? 50 : 0));
     }
     costs.push(m);
+  }
+  // the agent doesn't stand on a route tile for one step only: it gets there early and waits for the next decision. So a tile is
+  // kept only if the dog can't see it from holdBefore steps before its own step to holdAfter steps after
+  if (holdBefore > 0 || holdAfter > 0) {
+    const held = costs.map((m, i) => {
+      const h = new Map(m);
+      for (const [k, c] of m) {
+        if (c === SEEN) continue;
+        for (let j = i - holdBefore; j <= i + holdAfter; j++) if (j !== i && costs[((j % L) + L) % L].get(k) === SEEN) { h.set(k, SEEN); break; }
+      }
+      return h;
+    });
+    costs.splice(0, L, ...held);
   }
   let cur = new Map([...costs[0]].filter(([, c]) => c !== SEEN));
   const from = [];
@@ -264,6 +277,8 @@ export function planRoute({ loop, grid, rules, followDistance = null, laps = 3 }
   for (let t = L * laps - 1; t > 0; t--) { k = from[t - 1].get(k); path[t - 1] = k; }
   return path.slice(L, 2 * L).map((q) => ({ x: Math.floor(q / 100_000), y: q % 100_000 }));     // the middle lap: settled at both ends
 }
+/** The route for a config: the hold window is one tick of the dog's steps before each tile's own step (the agent gets there early and waits) and one after. */
+export const routeFor = ({ loop, grid, rules, cfg }) => planRoute({ loop, grid, rules, followDistance: cfg.followDistance, holdBefore: Math.round((cfg.tickSeconds * 1000) / K().CITY_TICK_MS), holdAfter: 1 });
 /** Where on the route to walk to: the route tile for the dog's place when this move has landed and the next decision comes. */
 export function routeAim(st, loop, plan, { now = Date.now(), tickSeconds, moveDelaySeconds }) {
   if (!plan || !loop || st.idx == null || st.pace == null || st.at == null || !st.steady) return null;
@@ -456,7 +471,7 @@ export async function run(argv = process.argv.slice(2)) {
     if (start && grid && !grid.ok(start.x, start.y)) { console.error(`--start ${start.x},${start.y} is not a walkable tile on the run's map`); return 2; }
     if (!start) { let k = s0; while (k > 0 && dist(rec.frames[k].subject, rec.frames[s0].subject) < rules.idealDistance) k--; start = { x: rec.frames[k].subject.x, y: rec.frames[k].subject.y }; }
     const trail = [], st = {};
-    const replayPlan = planRoute({ loop, grid, rules, followDistance: cfg.followDistance });     // null: the rules file's lostDistance
+    const replayPlan = routeFor({ loop, grid, rules, cfg: { ...cfg, tickSeconds: ro.tickSeconds } });     // followDistance null: the rules file's lostDistance
     const adapter = {
       newMemory: () => ({}),
       frame: (seen, { me }) => ({ dog: seen.subject, subject: seen.subject, agents: [me], sequence: String(seen.tick ?? seen.ms), timestampMs: seen.ms, source: 'replay' }),
@@ -529,8 +544,9 @@ export async function run(argv = process.argv.slice(2)) {
   let lastTs = null, lastTick = null; const trail = [], st = {};
   let plan = null, planFor = null;
   const planNow = (c) => {      // planned at start, and again when followDistance changes
-    if (planFor === c.followDistance) return plan;
-    planFor = c.followDistance; plan = planRoute({ loop, grid, rules, followDistance: c.followDistance });
+    const key = `${c.followDistance} ${c.tickSeconds}`;
+    if (planFor === key) return plan;
+    planFor = key; plan = routeFor({ loop, grid, rules, cfg: c });
     log({ event: 'route', ok: !!plan, followDistance: c.followDistance ?? rules.lostDistance, ...(plan ? { tiles: plan.length } : { why: !loop ? 'no lap file' : !grid ? 'no map' : 'the rules file lacks a view rule this runner reads, or no unseen route at this distance: following the dog\'s path instead' }) });
     return plan;
   };

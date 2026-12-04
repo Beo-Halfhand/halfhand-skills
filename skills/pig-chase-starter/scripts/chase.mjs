@@ -33,7 +33,7 @@ const DEFAULTS = {
   historyUrl: 'https://pig-chase.night-shift-mc.workers.dev/api/history',
   pigName: 'guinea-pig',                       // how the pig is named among the City's characters (npcs)
   tickSeconds: 6, reissueTiles: 2, leadTicks: 1, maxFeedAgeSeconds: 120, gate: null, startAt: null,
-  followGapTiles: 3, lapLeadTiles: 10, moveDelaySeconds: 1, lapFile: 'pig-lap.json',
+  followGapTiles: 3, lapLeadTiles: 10, moveDelaySeconds: 2.5, lapFile: 'pig-lap.json',    // 2.5: measured live, 2026-12-03 (a move starts about 2.5 s after it is sent)
 };
 /** How often the race's own feed is read for its schedule while the City's socket gives the pig: fōmz asks for about once a minute. */
 export const RACE_META_EVERY_MS = 60_000;

@@ -21,7 +21,7 @@ Two small files in the driver's folder let a person or another script take the a
 1. It looks for PAUSE at the start of every tick and every 5 seconds while it waits. So it answers within about 5 seconds once its current call returns; a slow helper call, or a slow model (`words.timeoutSeconds`), can make that longer.
 2. On a PAUSE: reads `context`; if the agent is working, sends `stop-work`; sends `disconnect`; writes RELEASED (`released` true only if the disconnect worked); logs `paused` once. A failed disconnect is retried every few seconds while paused. It never reconnects during this handoff.
 3. While paused it sends nothing at all. A new or extended PAUSE (a second `pause.mjs`, a re-`touch`) is answered with a fresh RELEASED and a `pause_renewed` line; still nothing is sent, so it never stops your own work.
-4. When PAUSE is gone or past `until`: logs `resumed` or `pause_expired`, deletes RELEASED, connects again, and goes on. **At `until` that happens even if you're mid play.**
+4. When PAUSE is gone or past `until`: logs `resumed` or `pause_expired`, deletes RELEASED, connects again, and goes on. **At `until` that happens even if you're mid play.** The expired `PAUSE` file stays in the folder and is ignored; `pause.mjs . off --by <name>` removes it.
 
 ## When a person takes over
 

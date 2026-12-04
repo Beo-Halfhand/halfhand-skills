@@ -502,6 +502,11 @@ const src = fs.readFileSync(path.join(here, 'chase.mjs'), 'utf8').replace(/\/\/.
   const firstSent = L.findIndex((e) => e.event === 'sent'), firstAct = L.findIndex((e) => e.event === 'act');
   ok(r.code === 0 && firstSent >= 0 && L.slice(firstSent + 1, firstAct < 0 ? undefined : firstAct).some((e) => e.event === 'sent'), 'moves go out without waiting for the City helper\'s answer, and each answer is logged when it comes', JSON.stringify(L.map((e) => e.event)).slice(0, 300));
   ok(L.at(-1)?.event === 'stop' && L.some((e) => e.event === 'disconnected'), 'and the run still ends with one hand-back'); }
+{ const d = setup('nowait-slow', { tickSeconds: 5 }); const w = load(); w.moveAnswerMs = 10_000; save(w);      // slower than the runner waits
+  const r = await chase(d, '--minutes', '0.4'); const L = logOf(d); const w2 = load(); delete w2.moveAnswerMs; save(w2);
+  const na = L.filter((e) => e.event === 'act' && e.result === 'not_awaited');
+  ok(r.code === 0 && na.length >= 1 && !L.some((e) => e.event === 'backoff') && L.filter((e) => e.event === 'sent').length >= 3, `a move unanswered for 9 s is logged not_awaited, not as a failure, and moves keep going out (${na.length} not_awaited)`, JSON.stringify(L.map((e) => e.event + (e.result ? ':' + e.result : ''))).slice(0, 400));
+  ok(L.at(-1)?.event === 'stop' && L.some((e) => e.event === 'disconnected'), 'and that run still ends with one hand-back'); }
 ok(!/\b(17|27|62|61|777)\b/.test(src), 'chase.mjs holds none of the race\'s published numbers');
 server.close();
 fs.rmSync(tmp, { recursive: true, force: true });
