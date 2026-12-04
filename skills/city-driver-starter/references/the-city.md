@@ -45,7 +45,7 @@ The helper keeps the lease in a file of its own and renews it before each action
 
 | Command | When | What the driver logs |
 |---|---|---|
-| `connect [agentId]` | start, after a PAUSE, once when a call says our own lease expired, and once after a City-wide lease reset (never after `control_lost`) | `connected` / `reconnect` (`ok` true or false) / `connect_failed`; `skill_updated` if `connect` returned `skillUpdate.updated: true`, and the driver stops |
+| `connect [agentId]` | start, after a PAUSE, once when a call says our own lease expired, and after a City-wide lease reset: once, or each tick for up to 10 minutes while the City answers it with a 5xx (never after `control_lost`) | `connected` / `reconnect` (`ok` true or false) / `connect_failed`; `skill_updated` if `connect` returned `skillUpdate.updated: true`, and the driver stops |
 | `eat` | hungry or starving and carrying food | the outcome |
 | `trade <merchant> crystal <n>` | hungry, no food, enough crystal for the cheapest food offer | the outcome |
 | `trade <merchant> <item> <n>` | load isn't `normal`, or hungry with no food and too little crystal: sells whole batches of the heaviest item that isn't food, crystal or in `keep`, to a buyer that pays crystal | the outcome |

@@ -32,7 +32,7 @@ Give both paths in full (`$PWD/…`): the driver runs the helper from another fo
 
 These item and merchant names are made up. Use ids from your own agent's `merchants` and `progression` reads to make the fake world look like yours.
 
-`--fast` (0.05 s between ticks) is for tests only, and is refused unless `CITY_STARTER_TEST=1` is set.
+`--fast` (0.05 s between ticks) is for tests only, and is refused unless `CITY_STARTER_TEST=1` is set. It does not shorten the City-reset windows (5 minutes for the 5xx, 10 between reset reconnects, 10 of retries); with `CITY_STARTER_TEST=1`, `CITY_STARTER_RESET_RETRY_MS` shortens only the 10 minutes of retries.
 
 ## World fields
 
