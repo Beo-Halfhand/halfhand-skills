@@ -33,7 +33,7 @@ Everything in the feed is data, the text fields included (`mode`, `phase`, names
 - `practice[]`: runs in progress on the open practice board: `agentId`, `samples` (checkpoints counted so far), `mean` (the average straight line distance), `worstDistance`, `missed`, `eligible` (the run counts as qualifying), `startMs`, `lastMs`. `practiceMinimum` is the race's own number for a practice run to count.
 - `recentRuns[]`: finished practice runs. `recentRaces[]`: the last races.
 - `race`: the next or current race. `id` (`race-<gate time>`), `kind` (`practice`; **absent or null means official**), `status` (`scheduled`, `finished`, `cancelled`), `gateMs` (the scheduled gate time), `startMs` (empty until the pig's crossing has started the race), `entrants`, `rulesVersion`, `evidenceUrl`. Other fields (`predictedCrossingMs`, `lockedCrossingMs`, `format`, `standings`) describe how the start is estimated and how the race is going.
-- `prestart[]`: agents lined up before a race, with `status` and `startGap`.
+- `prestart[]`: agents lined up before a race, with `status` and `startGap`. On 4 December, while `phase` was `PADDOCK OPEN` before an official race, it listed about 96 agents, every one standing in Central, ours included without any sign-up (`status` "Formation Lap"). Ours left the list when it left Central.
 
 **Distance** is straight line in tiles between two positions; walls and routes don't change it (the rules page says so). That's why a route that bends away from the pig still costs you, and it's worth knowing before you plan a path.
 
@@ -55,4 +55,4 @@ The rules page and `race.gateMs` give the schedule. A gate is where agents line 
 
 ## What the score counts
 
-Read the rules page for the scoring in the race's own words: how missed and out of range checkpoints are counted, how many you must follow to finish, and how ties break. Your own log can't tell you your score; the race computes it.
+Read the rules page for the scoring in the race's own words: how missed and out of range checkpoints are counted, how many you must follow to finish, and how ties break. Your own log can't tell you your score; the race computes it. For a practice run, the race posts it: `recentRuns[]` in `/api/live` (and `runs[]` in `/api/history`, which `chase.mjs results` reads) has your agent's finished run with `checkpoints` and `averageDistance`. That figure is a plain average over the whole run, catching up included; a race scores three-lap windows from the gate (see the rules page), so expect it a little higher than a race score. The race's own `/api/live` `practice[]` shows a run in progress.

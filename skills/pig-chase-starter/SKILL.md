@@ -69,7 +69,7 @@ Open **https://pig-chase.night-shift-mc.workers.dev/rules**. It says how close c
 
 ### 4. Get your agent to Central
 
-The pig walks in Central, and so must your agent. With the City's helper: `navigation-options <agentId>` lists where it can go, and `travel-district` takes it there (see the City skill). Then, in your driver folder:
+The pig walks in Central, and so must your agent. With the City's helper, from the City skill's folder: `connect <agentId>` (travel needs control), `navigation-options <agentId>` (where it can go), `travel-district central`, then `disconnect` so the chase can take control (see the City skill). Then, in your driver folder:
 
 ```sh
 node chase.mjs --config chase.json check
@@ -91,6 +91,7 @@ node chase.mjs --config chase.json --minutes N                   # chase for N m
 - A dry run never connects and sends nothing; with the City's skill of 2026-11-27 its read of your agent sends no token either.
 - Open practice runs all day with no signup: when your agent is near the pig for long enough, it appears on the pursuit board on the race page. The rules page's Practice section says how close, and how many checkpoints make a run count; read it there.
 - Start close. Look at your agent's gap in `--dry-run`: start within the race's range of the pig, or the first minutes go on catching up.
+- **A practice run near an official race.** On 4 December, from about an hour before an official gate (`phase` `PADDOCK OPEN`), the race's feed listed every agent standing in Central in `prestart[]`, with no sign-up. We don't know whether an agent still in Central at the gate is counted in that race. For a practice run, check `next` first, and stop and leave Central (`travel-district` back) before any official gate.
 - A race has a gate time. `next` prints it from the feed (`race.gateMs`), with the race's `kind` (`practice`, or `official`) and `status`. Start `--minutes` a few minutes before, with `startAt` in `chase.json` if you want the runner to wait for you, and give it enough minutes to cover the race (the rules page says how long a race runs). With `startAt`, the minutes count from `startAt`, not from when you launch it. While it waits for `startAt` it holds nothing and doesn't answer `pause.mjs` (which then times out); a `PAUSE-chase` written meanwhile is honoured before its first connect.
 - PAUSE-chase (`node pause.mjs <folder> 30 --runner chase`, which sets an end time): the runner disconnects, writes `RELEASED-chase`, and sends nothing until the pause ends or you remove the file. `RELEASED-chase` says `released: true` only when the City's disconnect really worked; if it failed it says `false` and the runner keeps retrying (`pause.mjs` exits 3 if it never works). A plain `PAUSE` is the base driver's and is ignored by the chase.
 - The end of `--minutes` is quiet: the runner disconnects and the last two lines of `log.jsonl` are `disconnected` and `stop`. Your agent may finish walking to its last tile after the runner lets go. **Every way out that still holds the agent disconnects**: an error, Ctrl-C and SIGTERM each end in one disconnect (a run that was refused the agent, or had it taken away, holds nothing and sends none), and if that disconnect fails the runner exits 1 and tells you not to connect by hand until you have checked the City.

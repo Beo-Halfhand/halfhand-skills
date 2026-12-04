@@ -12,7 +12,7 @@ Start with `tail -20 log.jsonl` (lines from this runner have `"runner":"chase"`)
 | What you see | Why | What to do |
 |---|---|---|
 | "city-driver-starter is not installed", "found driver.mjs but not race-kit.mjs", or "is city-driver-starter X; this runner needs 0.3.x" | The pinned dependency is missing or the wrong version | Install 0.3.x: `git clone --depth 1 https://github.com/Beo-Halfhand/halfhand-skills`, copy `skills/city-driver-starter/scripts/driver.mjs`, `race-kit.mjs` (and `pause.mjs`) next to `chase.mjs`, or set `CITY_RACE_KIT_FILE`. `node chase.mjs --version` shows what it found |
-| `feed_source` with `"source":"race-feed"` and a `why` | The City's socket was quiet, closed, refused, off, or its reading was over 10 s old, so the pig came from the race's feed (several seconds older, and read once a tick until the socket is back) | Nothing, if it is now and then. If it is every tick: check your network; `check` shows the socket row. `citySocket: null` turns the socket off on purpose |
+| `feed_source` with `"source":"race-feed"` and a `why` | The City's socket was quiet, closed, refused, off, or its reading was over 10 s old, so the pig came from the race's feed (several seconds older, and read once a tick until the socket is back) | Nothing, if it is now and then. If it is every tick: check your network; `check` shows the socket row. `citySocket: null` turns the socket off on purpose. The socket also starts again about every half hour for a fresh snapshot (`why` says so); the race feed covers the few seconds in between |
 | `read_failed` with "no "guinea-pig" ... among the City's characters" | The City has no character by the name in `pigName` | The pig may be away or renamed: the race feed is used meanwhile. Look at the race page; set `pigName` if the City renamed it |
 | `rate_limited` | The City answered "429 Too Many Requests" to a read | The runner waits at least a minute. Raise `tickSeconds` if it keeps happening |
 | `--watch` prints nothing for a while | The first socket snapshot is several MB | Wait a few seconds. It needs no `skillDir` and never runs the City's helper |
@@ -34,7 +34,7 @@ Start with `tail -20 log.jsonl` (lines from this runner have `"runner":"chase"`)
 | `config_error` | A bad edit of `chase.json`; the last good config is in use | Fix the file: numbers must be real numbers in range (no `"Infinity"`, no strings) |
 | Exit 2 on `--minutes` | It must be a plain number from above 0 to 1440 (`30`, `0.5`) | e.g. `--minutes 30` |
 | `log.jsonl.1`, `.2`, `.3` appear | Rotation at `logMaxMB` (default 5) | Expected |
-| `act` with `"result":"not_awaited"` | A move went out without waiting and got no answer within 9 seconds, so the runner stopped asking; the next move replaces it | Nothing: most moves end this way. A confirmed move answers in about 4 to 8 seconds |
+| `act` with `"result":"not_awaited"` | A move went out without waiting and got no answer within 9 seconds, so the runner stopped asking; the next move replaces it | Nothing: many moves end this way. A confirmed move answers in about 4 to 8 seconds |
 | `wait` with "4 moves still waiting for the City's answer" | Four moves sent in the last 9 seconds are still unanswered | Nothing, if it is now and then. Every tick: raise `tickSeconds` a little |
 | `backoff`, "resting after repeated failures" | Three moves in a row failed; it rests three ticks | Read the `reason` in the `act` lines |
 
