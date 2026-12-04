@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 export const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const SCRIPTS = path.join(HERE, '..', 'scripts');
 export const WRAP = path.join(HERE, 'wrap-helper.mjs');
-export const TESTED = '2026-11-27T20:32:10Z';
+export const TESTED = '2026-12-04T08:08:36Z'; // README DRV-08 (it was 2026-11-27T20:32:10Z before 0.3.1)
 export const READS = ['context', 'needs', 'inventory', 'merchants', 'progression'];
 export const ACTIONS = ['connect', 'disconnect', 'eat', 'trade', 'gather', 'work', 'stop-work'];
 
@@ -53,15 +53,18 @@ export function env(dir, { test = true, extra = {} } = {}) {
   return e;
 }
 
-// Start a program in dir. Returns { child, done } where done resolves { code, signal, out, ms }.
-export function start(dir, args, { test = true, script = 'driver.mjs', timeoutMs = 60000, extraEnv = {} } = {}) {
+// Start a program in dir (or in `cwd`, when a test needs another working folder).
+// Returns { child, done } where done resolves { code, signal, out, err, ms }:
+// `out` is stdout and stderr together, `err` is stderr alone.
+export function start(dir, args, { test = true, script = 'driver.mjs', timeoutMs = 60000, extraEnv = {}, cwd = dir } = {}) {
   const t0 = Date.now();
-  const child = spawn(process.execPath, [script, ...args], { cwd: dir, env: env(dir, { test, extra: extraEnv }), stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(process.execPath, [script, ...args], { cwd, env: env(dir, { test, extra: extraEnv }), stdio: ['ignore', 'pipe', 'pipe'] });
   let out = '';
+  let err = '';
   child.stdout.on('data', (d) => (out += d));
-  child.stderr.on('data', (d) => (out += d));
+  child.stderr.on('data', (d) => { out += d; err += d; });
   const timer = setTimeout(() => child.kill('SIGKILL'), timeoutMs);
-  const done = new Promise((res) => child.on('close', (code, signal) => { clearTimeout(timer); res({ code, signal, out, ms: Date.now() - t0 }); }));
+  const done = new Promise((res) => child.on('close', (code, signal) => { clearTimeout(timer); res({ code, signal, out, err, ms: Date.now() - t0 }); }));
   return { child, done };
 }
 

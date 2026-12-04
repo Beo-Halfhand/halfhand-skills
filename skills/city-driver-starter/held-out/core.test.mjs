@@ -118,12 +118,12 @@ t(['DRV-06'], 'every inventory_changed delta equals the difference between two i
 });
 
 // ---------- DRV-08 ----------
-t(['DRV-08'], 'skill_version is logged exactly once over a 5-tick run, testedWith 2026-11-27T20:32:10Z', async () => {
+t(['DRV-08'], `skill_version is logged exactly once over a 5-tick run, testedWith ${TESTED}`, async () => {
   const dir = setup();
   await run(dir, ['--config', 'driver.json', '--ticks', '5', '--fast']);
   const sv = events(dir, 'skill_version');
   assert(sv.length === 1, `expected 1 skill_version line, got ${sv.length}`);
-  assert(sv[0].testedWith === TESTED, `testedWith = ${sv[0].testedWith}`);
+  assert(sv[0].testedWith === TESTED, `testedWith = ${sv[0].testedWith}, README DRV-08 says ${TESTED}`);
 });
 t(['DRV-08'], 'skill_version reports the installed version context gives (an older one), once, with the tested version', async () => {
   const dir = setup({ rules: { contextMerge: { latestSkillVersion: { version: '2026-12-02T00:00:00Z', installedVersion: '2026-11-20T10:00:00Z', updateAvailable: true } } } });
@@ -132,6 +132,18 @@ t(['DRV-08'], 'skill_version reports the installed version context gives (an old
   assert(sv.length === 1, `expected 1 skill_version line, got ${sv.length}`);
   assert(sv[0].installed === '2026-11-20T10:00:00Z', `installed = ${sv[0].installed}`);
   assert(sv[0].testedWith === TESTED, `testedWith = ${sv[0].testedWith}`);
+});
+t(['DRV-08'], `installed ${TESTED} (the checked version): skill_version carries no note; installed one version older: it carries a note (log-format.md)`, async () => {
+  const same = setup({ rules: { contextMerge: { latestSkillVersion: { version: TESTED, installedVersion: TESTED, updateAvailable: false } } } });
+  await run(same, ['--config', 'driver.json', '--ticks', '3', '--fast']);
+  const a = events(same, 'skill_version');
+  assert(a.length === 1 && a[0].installed === TESTED && a[0].testedWith === TESTED, `same version: ${JSON.stringify(a)}`);
+  assert(!a[0].note, `a note although installed = testedWith = ${TESTED}: ${JSON.stringify(a[0].note)}`);
+  const old = setup({ rules: { contextMerge: { latestSkillVersion: { version: TESTED, installedVersion: '2026-11-27T20:32:10Z', updateAvailable: true } } } });
+  await run(old, ['--config', 'driver.json', '--ticks', '3', '--fast']);
+  const b = events(old, 'skill_version');
+  assert(b.length === 1 && b[0].testedWith === TESTED, `older installed: ${JSON.stringify(b)}`);
+  assert(b[0].note, `no note although installed 2026-11-27T20:32:10Z differs from testedWith ${TESTED}`);
 });
 t(['DRV-08'], 'skill_version is logged once in a dry run too, and once across a pause and resume', async () => {
   const d1 = setup();
@@ -209,4 +221,27 @@ t(['DRV-11'], 'selftest.mjs passes with no account (no MCITY_* env, empty HOME) 
   assert(m, `no summary line (exit ${r.code}, sandboxed ${sandboxed}): ${r.out.slice(-400)}`);
   assert(m[2] === '0' && r.code === 0, `selftest: ${m[1]} ok, ${m[2]} failed, exit ${r.code}; tail: ${r.out.split('\n').filter((l) => /FAIL|fail/.test(l)).slice(0, 5).join(' / ')}`);
   if (!sandboxed) throw new Error('passed, but network could not be denied on this platform (no sandbox-exec)');
+});
+
+// ---------- no guarantee id: starting the driver through a symlinked folder ----------
+// Not one of README's DRV lines: a plain test. Before 12-04 a driver started by a
+// path through a symlink (macOS's /var -> /private/var temp folders, or an owner's
+// linked folder) exited 0 and did nothing. Here: the same folder by its real path
+// and through a link gives the same --version line, and a dry run through the link
+// really runs (log.jsonl gets a `would` line).
+t(['start-path'], 'started through a symlinked folder, driver.mjs answers --version as by its real path, and a --dry-run --once really runs', async () => {
+  const real = fs.realpathSync(setup());
+  const link = path.join(fs.realpathSync(os.tmpdir()), `drv-heldout-link-${process.pid}-${Date.now()}`);
+  fs.symlinkSync(real, link);
+  try {
+    const byReal = await run(real, ['--version'], { test: false, timeoutMs: 20000, script: path.join(real, 'driver.mjs'), cwd: real });
+    const byLink = await run(real, ['--version'], { test: false, timeoutMs: 20000, script: path.join(link, 'driver.mjs'), cwd: link });
+    assert(byReal.code === 0 && /\d+\.\d+\.\d+/.test(byReal.out), `--version by the real path: exit ${byReal.code}, ${JSON.stringify(byReal.out.slice(0, 200))}`);
+    assert(byLink.code === 0 && byLink.out.trim() === byReal.out.trim(), `--version through a symlinked folder: exit ${byLink.code}, ${JSON.stringify(byLink.out.slice(0, 200))}; by the real path: ${JSON.stringify(byReal.out.trim())}`);
+    const dry = await run(real, ['--config', path.join(link, 'driver.json'), '--dry-run', '--once'], { test: false, timeoutMs: 30000, script: path.join(link, 'driver.mjs'), cwd: link });
+    assert(dry.code === 0, `dry run through the link: exit ${dry.code}: ${dry.out.slice(0, 300)}`);
+    assert(events(real, 'would').length >= 1, `dry run through the link logged no "would" line; log: ${JSON.stringify(logOf(real).map((l) => l.event))}, output: ${JSON.stringify(dry.out.slice(0, 200))}`);
+    const sent = callsOf(real).filter((c) => !READS.includes(c.cmd));
+    assert(sent.length === 0, `the dry run sent: ${brief(sent)}`);
+  } finally { fs.unlinkSync(link); }
 });

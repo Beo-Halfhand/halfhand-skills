@@ -1,6 +1,6 @@
 # Held-out tests: pig-chase-starter
 
-These tests come from the skill's written promises only (README "What it guarantees", PIG-01 to PIG-12, plus SKILL.md, references/*.md and city-driver-starter's docs). They were written without reading any `.mjs` source. The shipped scripts run as black boxes: `scripts/chase.mjs`, `scripts/fake-race.mjs`, `scripts/fake-city.mjs` and `../city-driver-starter/scripts/pause.mjs`.
+These tests come from the skill's written promises only (README "What it guarantees", PIG-01 to PIG-14, plus SKILL.md, references/*.md and city-driver-starter's docs). They were written without reading any `.mjs` source. The shipped scripts run as black boxes: `scripts/chase.mjs`, `scripts/fake-race.mjs`, `scripts/fake-city.mjs` and `../city-driver-starter/scripts/pause.mjs`.
 
 ```sh
 node held-out/run.mjs            # everything, about 1 minute (4 at a time; HELDOUT_JOBS=N to change)
@@ -28,6 +28,7 @@ It prints one line per test (`ok` / `FAIL`, ids, name, and the reason under a FA
 | `t-pause-exit.test.mjs` | PIG-04, 05 |
 | `t-feed.test.mjs` | PIG-06, 11, 12 (and one PIG-08 replay check) |
 | `t-setup.test.mjs` | PIG-08, 09, 10 |
+| `t-loop.test.mjs` | PIG-13, 14: our own walking-pig feed on 127.0.0.1, a default `chase.json` (only `skillDir` and `agentId`), and loop files built with the documented `chase.mjs lap race.json` |
 
 ## Ids and tests
 
@@ -46,12 +47,18 @@ It prints one line per test (`ok` / `FAIL`, ids, name, and the reason under a FA
 | PIG-11 | control codes (ESC, OSC, BEL, BS) placed in the feed's `phase`, `mode` and race `id`/`kind`/`status`, and in agent ids and names, for `next`, `check`, `--watch` and `--dry-run`; in `/api/history` standings, for `results`; in the City helper's error text, for `check` and `--dry-run`; in an evidence file, for `replay`. Nothing printed may carry a raw control character or a JSON `\u00XX` escape of one. Each test also checks that the text reached the output |
 | PIG-12 | the pig in `forest` per the feed; the City saying `forest`, with the feed still listing the agent in central and with the agent hidden from the feed; `--dry-run` with the City saying `harbor`; the City naming a space whose name carries a control code. No move in any of them, and the reason names the space |
 
+| PIG-13 | at the default settings (a `chase.json` with only `skillDir` and `agentId`), socket off and no loop file: the fake race's pig; our own pig walking a straight line, where any lead would show; and a loop file the pig then leaves (after `lap_lost`). Every `move-tile` the fake City got matches the log's `sent` line, and goes to the pig's tile in the `tick` reading just before it (and, on our feed, to a tile the feed really served). A control run with `leadTicks: 2` shows the check can see a lead (4) |
+| PIG-14 | `check` in a folder with no loop file (default `pig-lap.json` and a custom `lapFile`); `--watch` over several laps of a looping pig (default, custom `lapFile`, and with `--record`); an existing loop file under `check` and `--watch` with the pig on its loop, with the pig off it, and with a loop file that is refused (a 9-tile jump). No loop file appears, and an existing one keeps its bytes, mtime and inode (5) |
+
 ## Strict readings (where the docs leave room)
 
 - PIG-01 counts the City helper's reads as reads, not as actions sent.
 - PIG-05 "one disconnect" is counted as exactly one `disconnect` command in the whole run, sent last. In the failed-disconnect cases only the exit code is checked.
 - PIG-11 treats a control character printed as a JSON escape as not removed.
 - PIG-12 treats any space the City names, other than the pig's, as "another space", even when the name looks odd.
+- PIG-13 takes "the reading it acted on" to be the `tick` line logged just before the move's `sent` line. A move sent in the last moment of a run may miss the fake City's record, so the City's list may be up to two short of the log; every move it has must match the log in order.
+- PIG-13 counts the time after `lap_lost` as "until it knows the pig's loop" again: the loop was dropped. (troubleshooting.md still says `lap_lost` "aims in a straight line again", which was 0.3.0's aim; SKILL.md "The strategy" and PIG-13 say it aims at the pig's tile. The tests follow PIG-13.)
+- PIG-14 counts any change of bytes, mtime or inode as a write, so a rewrite with the same content, or a rename into place, fails it.
 
 ## What could not be tested as a black box
 
@@ -59,4 +66,6 @@ It prints one line per test (`ok` / `FAIL`, ids, name, and the reason under a FA
 - **PIG-05, a crash.** Only the test-only `--crash-after N` can make the runner crash. Its name comes from CHANGELOG 0.2.2, not from SKILL.md. An unplanned crash somewhere else isn't covered.
 - **PIG-09, "wrong version".** Without the source, no real 0.2.x or 0.4.x kit was at hand. Stand-in files with a version export stand in for one, so a kit that loads but reports another version is covered only loosely.
 - **PIG-04, `pause.mjs` exit 3** (a disconnect that never works). Its wait time isn't documented, so it isn't tested. `RELEASED-chase` `released:false` is.
+- **PIG-13 while the loop is being learned from the socket.** "Until it knows the loop" also covers the first lap seen on the City's socket. The docs never say how to start `fake-city-socket.mjs` or what its messages look like, so only the routes without a socket are tested: no socket and no loop file, and a loop file the pig has left.
+- **PIG-14 against a real learning run.** The loop is learned from the City's socket, which these tests can't provide (above). `--watch` over a pig that loops on the race feed, and loop files that are dropped or refused, are the closest black-box cases: a runner that wrote the file on any of those would be caught, one that writes only after a socket lap would not.
 - **The real City helper and the real race.** These are never reached on purpose. All City answers come from the shipped fake City or our own fixtures.

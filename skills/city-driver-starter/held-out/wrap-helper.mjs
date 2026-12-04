@@ -5,6 +5,15 @@
 //   fail:  { "<cmd>": { "skip": k, "times": n|null, "stderr": "..." } }  -> exit 1 with that stderr
 //   reply: { "<cmd>": { "skip": k, "times": n|null, "stdout": {...} } }  -> print this JSON, do not forward
 //   contextMerge: {...}  -> merged (shallow) into every forwarded context answer
+//   steps: [ { id, cmd, after, afterMs, skip, times, stderr | stdout | own } ]  -> a sequence:
+//     a step waits until the step named in `after` has fired (and `afterMs` has
+//     passed since it first fired), lets `skip` matching calls through, then
+//     answers the next `times` (default 1; null = every) matching calls: with
+//     `stderr` (exit 1), with `stdout` (JSON, or a plain string printed as is,
+//     exit 0), or, with `own: true`, as lease-status naming the session the
+//     last good `connect` answered with. Steps are checked first, in order;
+//     the first one waiting on this command decides. Fired steps are recorded
+//     in WRAP_RULES + '.steps' ({ fired: { id: { n, t } }, seen: { id: n } }).
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -40,6 +49,39 @@ function finish(code, stdout, stderr, how) {
   if (stdout) process.stdout.write(stdout);
   if (stderr) process.stderr.write(stderr);
   process.exit(code);
+}
+
+if (Array.isArray(rules.steps) && rulesPath) {
+  const sp = rulesPath + '.steps';
+  let st = { fired: {}, seen: {} };
+  try { st = JSON.parse(fs.readFileSync(sp, 'utf8')); } catch {}
+  for (const s of rules.steps) {
+    if (s.cmd !== cmd) continue;
+    const id = s.id || JSON.stringify(s);
+    const fired = st.fired[id]?.n || 0;
+    const times = s.times === undefined ? 1 : s.times;
+    if (times != null && fired >= times) continue;
+    if (s.after) {
+      const a = st.fired[s.after];
+      if (!a || t - a.t < (s.afterMs || 0)) continue;
+    }
+    st.seen[id] = (st.seen[id] || 0) + 1;
+    if (st.seen[id] <= (s.skip || 0)) break; // this step decides: let the call through
+    st.fired[id] = { n: fired + 1, t: st.fired[id]?.t || t, last: t };
+    fs.writeFileSync(sp, JSON.stringify(st));
+    if (s.stderr != null) finish(1, '', s.stderr.endsWith('\n') ? s.stderr : s.stderr + '\n', 'step:' + id);
+    if (s.own) {
+      let sessionId = null;
+      try {
+        const lines = fs.readFileSync(logPath, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+        const c = lines.filter((l) => l.cmd === 'connect' && l.code === 0).pop();
+        sessionId = JSON.parse(c.out).lease.sessionId;
+      } catch {}
+      finish(0, JSON.stringify({ connected: true, expired: false, lease: { sessionId, agentId: 'agent-test-1' } }, null, 2) + '\n', '', 'step:' + id);
+    }
+    finish(0, typeof s.stdout === 'string' ? s.stdout : JSON.stringify(s.stdout, null, 2) + '\n', '', 'step:' + id);
+  }
+  fs.writeFileSync(sp, JSON.stringify(st));
 }
 
 const f = rules.fail && rules.fail[cmd];
