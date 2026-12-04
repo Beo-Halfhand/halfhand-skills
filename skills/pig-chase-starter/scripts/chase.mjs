@@ -154,7 +154,9 @@ export const LAP_MIN = 50, LAP_MAX = 3000, LAP_MATCH = 6, LAP_LOST_TICKS = 3;
 export function learnLap(mem, p) {
   const t = (mem.trail ??= []), last = t.at(-1);
   if (!p || (last && last.x === p.x && last.y === p.y)) return null;
-  if (last && Math.abs(last.x - p.x) + Math.abs(last.y - p.y) > 4) t.length = 0;   // a jump (a missed stretch, a restart): start the trail again
+  // a jump (a missed stretch, a restart): start the trail again. The same limit as a loop file's steps, so a loop learned here always
+  // loads again on the next start (outside review of 2026-12-04, M3)
+  if (last && dist(last, p) > LAP_MAX_STEP) t.length = 0;
   t.push({ x: p.x, y: p.y }); if (t.length > LAP_MAX * 2) t.splice(0, t.length - LAP_MAX * 2);
   const n = t.length - 1;
   for (let i = n - LAP_MIN; i >= LAP_MATCH && n - i <= LAP_MAX; i--) {
@@ -359,7 +361,7 @@ export async function run(argv = process.argv.slice(2)) {
   const kit = K(), drv = D();
   const usage = `usage: node chase.mjs ${kit.COMMON_USAGE.replace('| check', '| lap FILE | next | results | check')}`;
   const li = commandAt(argv, 'lap'), lapSource = li >= 0 ? argv[li + 1] : null;      // lap FILE: build pig-lap.json from a recording
-  if (li >= 0 && !lapSource) { console.error(`lap needs a recorded race file\n${usage}`); return 2; }
+  if (li >= 0 && (!lapSource || lapSource.startsWith('-'))) { console.error(`lap needs a recorded race file\n${usage}`); return 2; }   // "lap --watch" is not a file (review L6)
   const p = kit.parseArgs(li >= 0 ? argv.filter((_, i) => i !== li && i !== li + 1) : argv, { config: 'chase.json', extraCommands: ['next', 'results'], usage });
   if (p.error) { console.error(p.error); return 2; }
   const opt = p.opt;

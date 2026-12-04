@@ -542,6 +542,26 @@ ok(!/\b(17|27|62|61|777)\b/.test(src), 'chase.mjs holds none of the race\'s publ
   ok(pa('--score-within', '17').opt?.replay.scoreWithin === 17 && pa('--finish-share', '0.7').opt?.replay.finishShare === 0.7, 'L10: --score-within 17 and --finish-share 0.7 are read');
   ok(['1e1', '0x5', 'Infinity', '', '-3', '0', '1000'].every((v) => pa('--score-within', v).error) && ['0x1', '1e-1', '1.5', '0', 'NaN'].every((v) => pa('--finish-share', v).error), 'L10: --score-within and --finish-share refuse 1e1, 0x5, Infinity, out-of-range and empty values');
   fs.rmSync(d0, { recursive: true, force: true }); }
+// the outside review of 2026-12-04: M3, L6, L7
+{ const d3 = fs.mkdtempSync(path.join(os.tmpdir(), 'pigm3-')), f3 = path.join(d3, 'pig-lap.json');
+  const ring = (n) => Array.from({ length: n }, (_, i) => (i < n / 2 ? [10 + i, 10] : [10 + (n - 1 - i), 11]));
+  const r60 = ring(60);
+  // one reading missed on a straight (a 2-tile step): learned, saved, and read back at the next start
+  const skip1 = r60.filter((_, i) => i !== 20);
+  const a = lapTracker({ file: f3 }); for (let k = 0; k < 3; k++) for (const [x, y] of skip1) a.see({ x, y });
+  const b = lapTracker({ file: f3 });
+  ok(a.lap && b.lap?.length === a.lap.length && b.source === 'file', 'review M3: a loop learned with a missed reading (a 2-tile step) is saved and loads again at the next start');
+  // two missed in a row (a 3-tile step): never learned with that gap, so never saved as a file the next start would refuse
+  fs.rmSync(f3, { force: true });
+  const skip2 = r60.filter((_, i) => i !== 20 && i !== 21);
+  const c = lapTracker({ file: f3 }); for (let k = 0; k < 3; k++) for (const [x, y] of skip2) c.see({ x, y });
+  ok(!fs.existsSync(f3) || lapFromJson(JSON.parse(fs.readFileSync(f3, 'utf8'))) !== null, 'review M3: whatever the runner saves, it can read back (no loop with a 3-tile step is saved)');
+  fs.rmSync(d3, { recursive: true, force: true });
+  const kit = await import(driverStatus.kitFile);
+  ok(kit.parseArgs(['replay', 'r.json', '--score-within', '999.5'], { config: 'c', usage: 'u' }).opt?.replay.scoreWithin === 999.5, 'review L7: --score-within 999.5 is still read (the old limit was under 1000)');
+  ok(/must be/.test(kit.parseArgs(['replay', 'r.json', '--finish-share', '1.5'], { config: 'c', usage: 'u' }).error ?? ''), 'review L7: the refusal says why');
+  const lw = await new Promise((res) => execFile(process.execPath, [path.join(here, 'chase.mjs'), 'lap', '--watch'], (err, so, se) => res({ code: err ? err.code : 0, se })));
+  ok(lw.code === 2 && /lap needs a recorded race file/.test(lw.se), 'review L6: "lap --watch" is refused: --watch is not a file name', `${lw.code} ${lw.se.slice(0, 80)}`); }
 server.close();
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(`selftest: ${pass} ok, ${fail} failed`);
