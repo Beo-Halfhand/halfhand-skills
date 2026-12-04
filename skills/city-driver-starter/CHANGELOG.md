@@ -1,6 +1,6 @@
 # Changelog: city-driver-starter
 
-## 0.3.1 (unreleased, for halfhand 0.14.1)
+## 0.3.1 (2026-12-04, in halfhand 0.14.1)
 
 - **A City-wide lease reset no longer ends the run** (Paul, 2026-12-04). On 4 December at 06:11 UTC the City answered 502 and dropped every agent's lease at once; the helper's words for that ("lease is no longer active; another controller may have claimed this agent") are the same as for a real takeover, so the 0.3.0 driver stopped after 6 h 12 min of its 24-hour run. Now it reconnects once when the City answered one of its calls (not its own `connect`) with a 5xx in the 5 minutes before, the helper's local `lease-status` shows no other session, and no reset reconnect worked in the last 10 minutes. Anything else is still "control lost" (SOP question 6). A reconnect the City keeps answering with a 5xx is tried each tick for up to 10 minutes, reading `lease-status` before each try, then the driver stops (`city_down`, exit 1); a reconnect refused without a 5xx is control lost. An outside review on the same day (M1, M2) tightened the first version of this rule; the details are in SKILL.md. New log events `city_reset` and `city_down`; guarantee DRV-12, and DRV-07 names it as the one exception. The race kit's guard (pig and pup runners) is unchanged: it still stops.
 - `makeCity` keeps the HTTP status the helper printed first as `httpStatus`: a gateway's 502 page put "Error code 502" on the line the log showed, and the status could be lost.

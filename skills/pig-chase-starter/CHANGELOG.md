@@ -1,6 +1,6 @@
 # Changelog: pig-chase-starter
 
-## 0.3.1 (unreleased, for halfhand 0.14.1)
+## 0.3.1 (2026-12-04, in halfhand 0.14.1)
 
 - **Until it knows the loop, it aims at the pig's own tile** (Paul, 2026-12-04). `leadTicks` now defaults to 0 (it was 1). Live run 5, in a new folder with no `pig-lap.json`: the 1-tick lead aimed up to 10 tiles past the pig in a straight line, the City refused 10 of the first 13 moves as "unreachable destination" (6 of them weren't walkable tiles on the race's map), and the first window scored 6.93 against 2.45 for the rest. Every move aimed along the learned loop was accepted (218 of 218). `leadTicks` is still there for anyone who wants a lead.
 - **Measured live (run 6, 4 December, unofficial, our own agent, a new folder):** no move refused (run 5: 10 of the first 13); the first window 5.87 (run 5: 6.93), the other eight 2.37 to 3.07, mean 2.57, all finished. The first window is the agent catching up from 14 to 29 tiles away (`references/limits.md`).
