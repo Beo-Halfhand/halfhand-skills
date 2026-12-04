@@ -4,20 +4,33 @@ What changed in each release of the `halfhand` plugin and its skills. Versions f
 
 ## 0.14.1 (2026-12-04)
 
-Paul's two calls of 4 December, an outside review, and the first cold handoff. city-driver-starter and pig-chase-starter move to 0.3.1; pup-patrol-starter stays 0.3.0 with new notes. All three stay **in development**. Each skill's own CHANGELOG has the detail.
+Paul's calls of 4 December, an outside review, and the first two cold handoffs. city-driver-starter and pig-chase-starter move to 0.3.1; pup-patrol-starter stays 0.3.0 with new notes. All three stay **in development**. Each skill's own CHANGELOG has the detail.
 
 ### Changed
 
-- **city-driver-starter 0.3.1: a City-wide lease reset no longer ends the run.** On 4 December the City answered 502 and dropped every agent's lease at once, and the 0.3.0 driver stopped as if another controller had taken the agent. Now it reconnects once when the City answered one of its calls with a 5xx in the 5 minutes before, the City helper's local `lease-status` shows no other session, and no such reconnect worked in the last 10 minutes. A reconnect the City keeps answering with a 5xx is tried each tick for up to 10 minutes (`city_down` after that); anything else is still "control lost" and the driver stops. New guarantee DRV-12. The race kit's guard (pig and pup runners) still stops on a lost lease.
-- **city-driver-starter: checked against the City skill of 4 December.** The driver now logs `2026-12-04T08:08:36Z` as the version it was checked against (DRV-08), so it no longer notes an old skill on every run.
-- **pig-chase-starter 0.3.1: until it knows the pig's loop, it aims at the pig's own tile** (`leadTicks` now 0). In a live run from a new folder (unofficial, our own agent) no move was refused (0.3.0: 10 of the first 13) and the first window scored 5.87 (0.3.0: 6.93); the eight after it averaged 2.57. Also: `check` and `--watch` never write the loop file, `lap` is found only where a command stands, `--score-within` and `--finish-share` take plain numbers, a loop file is checked for steps, and a loop the runner learns is always one it can read back.
-- **The first cold handoff** (Paul's gate for "tested"): a fresh agent with only the pig skill ran our agent as a practice run. It got in, finished, and the race's practice board posted the run (3.42). It stopped once (travel needs `connect` first) and guessed how to get a score and how to keep out of an official race in the paddock. The docs now say all three; `limits.md` records the run.
-- **pup-patrol-starter: the bar is the real field.** `limits.md` has the game's own entrants' record from its 13 complete official runs (197 entries): the regulars finish 64 % to 83 % of their runs, most catches come in the first 30 seconds, most losses between 30 and 60. Ours finished 2 of 14 live runs.
-- **An outside review** of the 0.3.1 changes: 0 High, 3 Medium, 7 Low. Fixed: the three Mediums (after a long outage the driver could take an agent back from a real controller; a refused reconnect was retried whatever the refusal; the pig could save a loop it then refused to load) and all seven Lows (four in code, three in the docs).
+- **city-driver-starter 0.3.1: a City-wide lease reset no longer ends the run.** On 4 December the City answered 502 and dropped every agent's lease at once, and the 0.3.0 driver stopped as if another controller had taken the agent. Now it takes the agent back once, but only when three things hold: the City answered one of its calls with a 5xx in the 5 minutes before; the City helper's local `lease-status` shows no other session; and no takeback worked in the last 10 minutes. If the agent is lost again within 10 minutes of a takeback, the driver stops, and the owner restarts it. A reconnect the City keeps answering with a 5xx is tried each tick for up to 10 minutes (`city_down` after that). Anything else is still "control lost", and the driver stops. New guarantee DRV-12.
+- **Every takeback is loud** (DRV-13). The `city_reset` line says what was seen, the 5xx, the call that got it and what `lease-status` showed. A `TAKEBACK:` line goes to stderr. With the new `takebackLog` option, the same line also goes to a file of the owner's. A stop afterwards gives a `STOPPED:` line in the same places.
+- **city-driver-starter: checked against the City skill of 4 December.** The driver now logs `2026-12-04T08:08:36Z` as the version it was checked against (DRV-08). Also fixed: started through a symlinked folder, the driver used to exit 0 and do nothing.
+- **pig-chase-starter 0.3.1: until it knows the pig's loop, it aims at the pig's own tile** (`leadTicks` now 0). In a live run from a new folder (unofficial, our own agent), no move was refused (0.3.0: 10 of the first 13), and the first window scored 5.87 (0.3.0: 6.93). Also:
+  - `check` and `--watch` never write the loop file;
+  - `lap` is found only where a command stands;
+  - `--score-within` and `--finish-share` take plain numbers;
+  - a loop file is checked for steps, and a loop the runner learns is always one it can read back.
+- **Two cold handoffs** (Paul's gate for "tested"). Each time a fresh agent with only the pig skill ran our agent as a practice run: it got in, finished, and the race's practice board posted the run (3.42, then 2.85). Each stopped once and had to guess:
+  - travel needs `connect`;
+  - an agent inside a building needs `exit-building`;
+  - where the practice score is posted.
+
+  The docs now cover all of these. Neither run was clean, so the label doesn't move.
+- **Label rule for race skills** (Paul, CONTRIBUTING.md). For a race skill, "tested" is a fresh agent's practice run that the race's practice board posts; "released" also needs an official race.
+- **The paddock, from fōmz's race board's own evidence** (pig SKILL.md). There is no sign-up. In the 4 December official race the board tracked 1,604 agents, put 81 on its grid and published 9 results, the finishers only. Standing in Central didn't put an agent on the grid: 76 of the 153 agents in Central at the start weren't on it.
+- **pup-patrol-starter: the bar is the real field.** `limits.md` has the record of the game's own entrants from its 13 complete official runs. The bar Paul set: over at least 6 live runs, finish at least as often as Cynan (64 %), and never be caught in lap 1. Ours: 2 of 14.
+- **The race runners' guard is unchanged** (Paul's call). The pig and pup runners stop on any lost lease, a City reset included.
+- **An outside review** of the reset and first-lap changes found 0 High, 3 Medium and 7 Low; all are fixed, each with a test. Held-out tests written from the docs alone cover DRV-12, DRV-13, PIG-13 and PIG-14.
 
 ### Not released, and why
 
-- The driver's 24-hour run of 0.3.1 on a live agent began on 4 December at 11:39 PT. The pig starter waits on a cold handoff with no stop, and on an official race. The pup starter waits on a live run that finishes as often as the field.
+- The driver's 24-hour run of the final 0.3.1 on a live agent began on 4 December at 14:24 PT. The pig starter waits on a clean cold handoff (and on an official race for "released"). The pup starter waits on the field's bar.
 
 ## 0.14.0 (2026-12-04)
 
