@@ -21,10 +21,10 @@ Pig Chase is [fōmz's](https://pig-chase.night-shift-mc.workers.dev/) race in Mi
 
 ### 1. The City's skill and an agent, and the starter driver
 
-Follow city-driver-starter's step 1 (the City's `midnight-city-direct-control` skill and an agent in your own control), then get **city-driver-starter 0.3.0** (any 0.3.x). The chase refuses to run on any other version, and its self-test fails without it:
+Follow city-driver-starter's step 1 (the City's `midnight-city-direct-control` skill and an agent in your own control), then get **city-driver-starter 0.3.1** (any 0.3.x). The chase refuses to run on any other version, and its self-test fails without it:
 
 ```sh
-git clone --depth 1 https://github.com/Beo-Halfhand/halfhand-skills      # city-driver-starter 0.3.0 and this skill
+git clone --depth 1 https://github.com/Beo-Halfhand/halfhand-skills      # city-driver-starter 0.3.1 and this skill
 ```
 
 (Source: https://github.com/Beo-Halfhand/halfhand-skills/tree/main/skills/city-driver-starter .) Make a folder (say `~/my-driver`) and copy in three of its files: `scripts/driver.mjs`, `scripts/race-kit.mjs` and `scripts/pause.mjs`. `driver.mjs` and `race-kit.mjs` must sit side by side. If you keep the repo layout (this skill's folder next to `city-driver-starter/`) you need no copy at all, and `CITY_RACE_KIT_FILE=<path to race-kit.mjs>` points the chase at one anywhere. `node chase.mjs --version` prints all three versions.
@@ -166,6 +166,6 @@ To try a pause at start, create the file first (`echo '{"by":"owner","until":"20
 
 ## Version and licence
 
-Version **0.3.0** (`node scripts/chase.mjs --version`). Needs city-driver-starter 0.3.x (its `driver.mjs` and `race-kit.mjs`). Apache-2.0: see [LICENSE](LICENSE). What changed, and whose review it came from: [CHANGELOG.md](CHANGELOG.md).
+Version **0.3.1** (`node scripts/chase.mjs --version`). Needs city-driver-starter 0.3.x (its `driver.mjs` and `race-kit.mjs`). Apache-2.0: see [LICENSE](LICENSE). What changed, and whose review it came from: [CHANGELOG.md](CHANGELOG.md).
 
 **Status:** in development. Not yet run with a real agent in a real race; measured in replays of recorded races, and in unofficial runs of our own agents behind the live pig: see [references/tuning.md](references/tuning.md) and [references/limits.md](references/limits.md).

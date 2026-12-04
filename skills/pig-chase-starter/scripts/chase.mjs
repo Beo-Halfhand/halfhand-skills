@@ -22,7 +22,7 @@ export const VERSION = '0.3.1';
 /** The pinned dependency: city-driver-starter 0.3.x, for its driver.mjs and race-kit.mjs. */
 export const REQUIRES = {
   driver: '0.3',
-  driverVersion: '0.3.0',
+  driverVersion: '0.3.1',
   installUrl: 'https://github.com/Beo-Halfhand/halfhand-skills/tree/main/skills/city-driver-starter',
   installCmd: 'git clone --depth 1 https://github.com/Beo-Halfhand/halfhand-skills',
 };

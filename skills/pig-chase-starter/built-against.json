@@ -1,7 +1,7 @@
 {
   "_what": "What this skill was last measured on. tools/freshness.mjs compares it with what is current; update it after every measured run.",
   "skill": "pig-chase-starter",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "measured": "2026-12-04",
   "platform": "macOS arm64 (Darwin 27.2)",
   "runtime": {
@@ -12,14 +12,14 @@
   "github": {},
   "city": {
     "skill": "2026-12-04T08:08:36Z",
-    "note": "command names and fields read from the City skill of 2026-11-27T20:32:10Z; rechecked on 2026-12-04 against 2026-12-04T03:44:57Z and 2026-12-04T08:08:36Z: the helper (mcity-control.mjs) and every file it imports are byte-identical. The self-test runs against a fake City, 197/197 on Node 26.14.0 and on 26.12.1. Four unofficial live runs with two of our own agents on 2026-12-03, and one on 2026-12-04 (run 5: one agent, bare defaults, the 2026-12-04T08:08:36Z skill, Node 26.14.0: mean 2.45 over 8 windows after the loop was learned, all finished; limits.md)"
+    "note": "command names and fields read from the City skill of 2026-11-27T20:32:10Z; rechecked on 2026-12-04 against 2026-12-04T03:44:57Z and 2026-12-04T08:08:36Z: the helper (mcity-control.mjs) and every file it imports are byte-identical. The self-test runs against a fake City, 215/215 on Node 26.12.1 (0.3.1). Four unofficial live runs with two of our own agents on 2026-12-03, and one on 2026-12-04 (run 5: one agent, bare defaults, the 2026-12-04T08:08:36Z skill, Node 26.14.0: mean 2.45 over 8 windows after the loop was learned, all finished), and run 6 on 2026-12-04 with 0.3.1 (one agent, bare defaults, a new folder: no move refused; first window 5.87, then mean 2.57 over 8, all finished; limits.md)"
   },
   "other": {},
   "tests": [
     {
       "run": "node scripts/selftest.mjs",
-      "passed": 197,
-      "total": 197
+      "passed": 215,
+      "total": 215
     }
   ],
   "notMeasured": [
