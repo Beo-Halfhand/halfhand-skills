@@ -25,10 +25,18 @@ const agentFor = (id) => {
   if (id && id !== w.agent.id) fail(`agent ${id} not found (404)`);
   if (!id && !w.connected) fail('not connected; run connect <agentId> first');
 };
+// A City-wide lease reset, as on 4 December 2026 (06:11 UTC): one call gets the gateway's 502 page, every lease is dropped, and the next
+// action's heartbeat finds its session gone. The helper then deletes its lease file and says GONE (its own words, a guess about who).
+const PAGE_502 = '502  <!DOCTYPE html>\n<html lang="en-US">\n<head><title>city.example | 502: Bad gateway</title></head>\n<body>\n<span class="code-label">Error code 502</span>\n</body>\n</html>';
+const GONE = 'direct-control lease is no longer active; another controller may have claimed this agent. Pause the supervisor for that agent or connect to an unsupervised agent.';
+// a test: the City resets on this command while a lease is live (cityResetTimes: that many resets, default 1)
+if (w.cityResetOn && w.cityResetOn === cmd && w.connected && !w.leaseDropped) { if (--w.cityResetTimes > 0) {} else { delete w.cityResetOn; delete w.cityResetTimes; } w.leaseDropped = true; if (w.connect5xxAfterReset) { w.connect5xx = w.connect5xxAfterReset; delete w.connect5xxAfterReset; } fail(PAGE_502); }
 const writePause = (f) => fs.writeFileSync(f, JSON.stringify({ by: 'owner', at: new Date().toISOString(), until: new Date(Date.now() + 3600e3).toISOString() }));   // tests only
 const act = (fn) => {
   if (!w.connected) fail('not connected; run connect <agentId> first');
-  if (w.loseControlOn === cmd) fail('control_lost: another controller took this agent');   // a test can make another controller take the agent on one command
+  if (w.loseControlOn === cmd) fail('control_lost: another controller took this agent');
+  if (w.leaseDropped) { delete w.leaseDropped; w.connected = false; if (w.takeoverHere) w.otherLease = true; fail(GONE); }   // after a City reset: the heartbeat finds the session gone
+  if (w.leaseGoneOn === cmd) { delete w.leaseGoneOn; w.connected = false; if (w.takeoverHere) w.otherLease = true; fail(GONE); }   // a test: another controller took it, with no 5xx (takeoverHere: from this same skill folder)   // a test can make another controller take the agent on one command
   if (w.expireOn === cmd) { delete w.expireOn; w.leaseExpired = true; if (w.pauseOnExpiry) writePause(w.pauseOnExpiry); }   // a test can expire the lease on one command (and have a PAUSE land at that moment)
   if (w.leaseExpired) fail('direct-control lease expired; run connect <agentId> again');
   const forced = w.next?.[cmd];                      // a test can force the next outcome: "pending" or "failed:<reason>"
@@ -44,6 +52,7 @@ const act = (fn) => {
 switch (cmd) {
   case 'connect': {
     if (args[0] && args[0] !== w.agent.id) fail('agent is not claimable');
+    if (w.connect5xx > 0) { w.connect5xx--; fail(PAGE_502); }   // a test: the City is still down after its reset (set by connect5xxAfterReset)
     w.connects = (w.connects || 0) + 1;
     if (w.refuseConnectAfter != null && w.connects > w.refuseConnectAfter) fail('control session changed');   // another controller holds it
     const wasExpired = w.leaseExpired === true;
@@ -51,8 +60,15 @@ switch (cmd) {
     if (wasExpired && w.pauseOnReconnect) writePause(w.pauseOnReconnect);      // a test can have a PAUSE land just as the driver reconnects after a lease ran out
     if (w.connectJunk || (w.connectJunkAfter != null && w.connects > w.connectJunkAfter)) { fs.writeFileSync(file, JSON.stringify(w, null, 2)); process.stdout.write('this is not json\n'); process.exit(0); }   // took control, then printed junk: the caller cannot tell
     const skillUpdate = w.skillUpdate; delete w.skillUpdate;                                                   // a test can fake a self-update
-    out({ connected: true, agentId: w.agent.id, ...(skillUpdate ? { skillUpdate } : {}) }); break;
+    w.otherLease = false;
+    out({ connected: true, agentId: w.agent.id, lease: { sessionId: `s-${w.connects}`, agentId: w.agent.id }, ...(skillUpdate ? { skillUpdate } : {}) }); break;
   }
+  // local, like the real helper: what this skill folder's lease file says. Nothing is sent to the City.
+  case 'lease-status':
+    if (w.leaseStatusFails) fail('Error: lease file unreadable');
+    out(w.otherLease ? { connected: true, expired: false, lease: { sessionId: 's-other', agentId: w.agent.id } }
+      : w.connected ? { connected: true, expired: false, lease: { sessionId: `s-${w.connects}`, agentId: w.agent.id } } : { connected: false, lease: null });
+    break;
   case 'disconnect': if (!w.connected) fail('not connected; run connect <agentId> first'); if (w.failDisconnect) fail('Error: disconnect refused'); if (w.failDisconnectTimes > 0) { w.failDisconnectTimes--; fs.writeFileSync(file, JSON.stringify(w, null, 2)); fail('Error: disconnect refused (once)'); } if (w.disconnectNotReleased) { out({ released: false }); break; } if (w.disconnectNoSession) { w.connected = false; out({ disconnected: true, released: false }); break; } w.connected = false; out({ disconnected: true, released: true }); break;
   case 'context': {
     agentFor(args[0]);

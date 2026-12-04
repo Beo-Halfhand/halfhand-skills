@@ -36,11 +36,12 @@ Each line has an id and a short hash of its text (sha256, first 6). The held-out
 - **DRV-04** `ebc6e8` Every way out that still holds the agent (the run limit, Ctrl-C or SIGTERM, a crash) ends in one disconnect, and a failed final disconnect exits 1.
 - **DRV-05** `862501` It stops by itself after `maxRunHours`, hands control back and exits 0.
 - **DRV-06** `87b584` A gain is logged (`inventory_changed`) only when a later `inventory` read measures it.
-- **DRV-07** `5caf07` When a call says control was lost, it stops with exit 1 and does not reconnect.
+- **DRV-07** `141bf6` When a call says control was lost, it stops with exit 1 and does not reconnect. The one exception is a City-wide lease reset (DRV-12).
 - **DRV-08** `783e9f` When the City's `context` says which skill version is installed, it logs `skill_version` once, with the version this starter was checked against (`2026-11-27T20:32:10Z`).
 - **DRV-09** `142475` A read answered "429 Too Many Requests" is logged as `rate_limited`, and the next read waits at least a minute.
 - **DRV-10** `682995` A bad setting (a string, `"Infinity"`, out of range) is refused with exit 2 before anything connects.
 - **DRV-11** `eb000f` The self-test needs no account and no network.
+- **DRV-12** `96ee8f` After "lease is no longer active" it reconnects once only when the City answered it a 5xx in the 5 minutes before, the City helper's local `lease-status` shows no other session, and it has not done this in the last 10 minutes; otherwise it stops as in DRV-07. A reconnect the City keeps answering with a 5xx is tried each tick for up to 10 minutes, then it stops with exit 1 (`city_down`).
 
 ## What's deliberately left out
 
@@ -53,8 +54,8 @@ Each line has an id and a short hash of its text (sha256, first 6). The held-out
 
 - Files: reads `driver.json` and `PAUSE`; writes `log.jsonl` (rotating), `RELEASED`, and `journal.md` only if you turn words on. All in its own folder.
 - Network: none of its own. The City is reached only through the City's helper; the optional model address is yours.
-- Commands it can send: `connect`, `disconnect`, `eat`, `trade`, `gather`, `work`, `stop-work`. Reads: `context`, `needs`, `inventory`, `progression`, `merchants`.
+- Commands it can send: `connect`, `disconnect`, `eat`, `trade`, `gather`, `work`, `stop-work`. Reads: `context`, `needs`, `inventory`, `progression`, `merchants`, and, only after the City says a lease is no longer active, the helper's `lease-status` (it reads the helper's own lease file and sends nothing to the City).
 - Stop: Ctrl-C or SIGTERM (hands control back first), or `node pause.mjs <folder> 30`. After a `kill -9` or a power cut, run the helper's `disconnect` yourself.
 - Uninstall: delete the folder.
 
-**Status:** in development. Checked against the City's skill of 2026-11-27; tested against the fake City. Not yet run against a live agent.
+**Status:** in development. Checked against the City's skill of 2026-12-04; tested against the fake City, and on a live agent for 6 hours 12 minutes (3 to 4 December, ended by a City-wide lease reset, which 0.3.1 now rides out). A 24-hour live run is still to do. SKILL.md's Status has the detail.

@@ -1,5 +1,12 @@
 # Changelog: city-driver-starter
 
+## 0.3.1 (unreleased, for halfhand 0.14.1)
+
+- **A City-wide lease reset no longer ends the run** (Paul, 2026-12-04). On 4 December at 06:11 UTC the City answered 502 and dropped every agent's lease at once; the helper's words for that ("lease is no longer active; another controller may have claimed this agent") are the same as for a real takeover, so the 0.3.0 driver stopped after 6 h 12 min of its 24-hour run. Now it reconnects once when the City answered it a 5xx in the 5 minutes before, the helper's local `lease-status` shows no other session, and it hasn't done so in the last 10 minutes. Anything else is still "control lost" (SOP question 6). A reconnect the City keeps answering with a 5xx is tried each tick for up to 10 minutes, then the driver stops (`city_down`, exit 1). New log events `city_reset` and `city_down`; guarantee DRV-12, and DRV-07 names it as the one exception. The race kit's guard (pig and pup runners) is unchanged: it still stops.
+- `makeCity` keeps the HTTP status the helper printed first as `httpStatus`: a gateway's 502 page put "Error code 502" on the line the log showed, and the status could be lost.
+- race kit 0.3.1: `--score-within` and `--finish-share` take plain numbers only, like `--minutes` (`1e1`, `0x5`, `Infinity` are refused): the outside review of 3 December 2026, L10 (pig-chase-starter).
+- fake City: `cityResetOn` (a 502, then every lease dropped, as on 12-04), `cityResetTimes`, `leaseGoneOn` (lease gone with no 5xx: another controller), `takeoverHere`, `connect5xxAfterReset`, `leaseStatusFails`, and the `lease-status` command. `connect` now answers with a `lease.sessionId`.
+
 ## 0.3.0 (2026-12-04, in halfhand 0.14.0)
 
 - Rechecked on 2026-12-04 against the City skill `2026-12-04T08:08:36Z` (and `2026-12-04T03:44:57Z`): nothing the driver uses changed (`references/the-city.md`). Self-test 249/249 on Node 26.14.0 and 26.12.1. The live run from 2026-12-03 16:00 PT stopped by itself after 6 h 12 min, when the City reset every agent's lease at once; a 24-hour run is still to do.

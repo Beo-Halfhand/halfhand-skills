@@ -37,11 +37,15 @@ The City's skill names two: leaderboard reads refresh about every 5 seconds (rea
 
 The City has a public spectator socket, `wss://midnight.city/observer/ws?space=central`: one snapshot of the world, then one change a tick (500 ms). It carries every agent's and character's tile, which is what the race runners need, so they use it (see [race-kit.md](race-kit.md)). It does **not** carry an agent's own hunger, load, inventory or job state, which is what this driver decides on, so the driver keeps reading those through the helper. Nothing the driver reads is on the socket.
 
+## The lease, and a City-wide reset
+
+The helper keeps the lease in a file of its own and renews it before each action. When the City answers the renewal with 404, the helper deletes that file and says "direct-control lease is no longer active; another controller may have claimed this agent". The City says the same thing whether another controller took the agent or the City restarted and dropped every lease (2026-12-04, 06:11 UTC: a 502, then every agent's lease at once). The driver tells the two apart with what it can see (SKILL.md, "Run it"): a 5xx answer to one of its own calls in the 5 minutes before, and `lease-status`, a helper command that only reads the helper's own lease file (`connected: false` when nobody here holds it). `lease-status` is not an action and sends nothing to the City.
+
 ## Actions (at most one per tick)
 
 | Command | When | What the driver logs |
 |---|---|---|
-| `connect [agentId]` | start, after a PAUSE, and once when a call says our own lease expired (never after `control_lost`) | `connected` / `reconnect` (`ok` true or false) / `connect_failed`; `skill_updated` if `connect` returned `skillUpdate.updated: true`, and the driver stops |
+| `connect [agentId]` | start, after a PAUSE, once when a call says our own lease expired, and once after a City-wide lease reset (never after `control_lost`) | `connected` / `reconnect` (`ok` true or false) / `connect_failed`; `skill_updated` if `connect` returned `skillUpdate.updated: true`, and the driver stops |
 | `eat` | hungry or starving and carrying food | the outcome |
 | `trade <merchant> crystal <n>` | hungry, no food, enough crystal for the cheapest food offer | the outcome |
 | `trade <merchant> <item> <n>` | load isn't `normal`, or hungry with no food and too little crystal: sells whole batches of the heaviest item that isn't food, crystal or in `keep`, to a buyer that pays crystal | the outcome |

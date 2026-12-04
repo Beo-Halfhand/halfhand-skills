@@ -12,8 +12,10 @@ One JSON object per line, in the driver's folder. Every line has `t` (ISO time) 
 | `reconnect_unclear` | `held`, `note` | the reconnect after a lease ran out could not be read. The driver stops (exit 1) instead of treating it as "something else has the agent". `held: true`: the hand-back was not confirmed, so the final disconnect tries again and reports |
 | `time_limit` | `hours` | the driver reached `maxRunHours` and is stopping; it hands control back and exits 0 |
 | `lease_lost` | `error` | a call said OUR lease expired (or we weren't connected); one reconnect follows |
-| `reconnect` | `because`, `ok` | `ok: true`: the reconnect worked and the action was retried once |
-| `control_lost` | `error`, `note` | a call said control was lost, or the reconnect was refused: something else has the agent. The driver stops (exit 1), does not reconnect and does not disconnect |
+| `reconnect` | `because`, `ok`, sometimes `retried` | `ok: true`: the reconnect worked and the action was retried once. `because: "city_reset"`: after a City-wide lease reset (`retried: true` when it took more than one try) |
+| `city_reset` | `error`, `after5xx`, `secondsAfter5xx`, `note` | the City said our lease is no longer active, a few seconds or minutes after it answered this driver with a 5xx (`after5xx`, such as 502), and the helper's `lease-status` showed no other session: the driver reconnects once. See SKILL.md, "Run it" |
+| `city_down` | `minutes`, `note` | after a `city_reset`, the City kept answering the reconnect with a 5xx for that many minutes: the driver stops (exit 1). Nothing is held. Start it again when the City is back |
+| `control_lost` | `error`, `note` | a call said control was lost, or the reconnect was refused: something else has the agent. The driver stops (exit 1), does not reconnect and does not disconnect. When the City only said the lease "is no longer active" and it wasn't a City reset, a `note` just before says why (no 5xx before it, another session in the lease file, or a second loss within 10 minutes) |
 | `crashed` | `error` | an unexpected error ended the run; the driver still hands control back (a `disconnected` or `disconnect_failed` line follows) and exits 1 |
 | `released` | `retried` | a failed handback during a pause worked on a retry; `RELEASED` now says `released: true` |
 | `skill_updated` | `installedVersion` | the City's skill updated itself on `connect`; the driver stops (exit 3) so you can reread it |
@@ -32,7 +34,7 @@ One JSON object per line, in the driver's folder. Every line has `t` (ISO time) 
 | `config_changed` | `fields`, `needsRestart` | a good edit of `driver.json` was read at this tick; the names of the fields that changed (never their values). `needsRestart`: changed fields read at start only, which take effect when the driver starts again |
 | `config_error` / `config_ok` | `error`, `kept` | a bad edit of `driver.json` (the last good config is still in use) / the file is good again |
 | `journal` / `journal_rejected` / `journal_failed` | `why` or `error` | the optional model line landed / was refused by the check / the model didn't answer |
-| `stop` | `why` (`signal`, `skill`, `control`) | the driver exited |
+| `stop` | `why` (`signal`, `skill`, `control`, `time`, `unclear`, `city_down`) | the driver exited |
 | `block_start` | `block`, `index`, `of`, `mode`, `jobs`, `minutes`, `until`, sometimes `passed` | a schedule block began (at the start, when the last one's minutes ran out, or after an edit moved it on). `passed`: blocks that went by while the driver was paused |
 | `schedule_edit` | `block`, `minutes` | you edited the block it is in; it keeps its start time, so new minutes count from when the block began |
 | `schedule_changed` | `note` | the block it was in is no longer in the schedule; it starts again from the first block |

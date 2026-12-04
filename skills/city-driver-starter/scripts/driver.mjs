@@ -17,7 +17,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const DRIVER_VERSION = '0.3.0';
+export const DRIVER_VERSION = '0.3.1';
 /** The City direct-control skill version this release was checked against (read from the City's published bundle, 2026-11-29). */
 export const TESTED_SKILL_VERSION = '2026-11-27T20:32:10Z';
 /** What `context` says about the installed City skill, for a log line: the installed version, the City's newest, and ours. */
@@ -176,7 +176,9 @@ export function makeCity({ helper, cwd, timeoutMs = 120_000 }) {
         if (err?.killed && timeoutMs < 120_000) return resolve({ timedOut: true, error: `no answer within ${timeoutMs / 1000} s` });
         // `ambiguous`: we cannot tell what the helper did (it was killed on the time limit, overflowed, or printed junk). A connect that
         // comes back ambiguous may have taken control, so callers must try to hand it back.
-        if (err) return resolve({ error: errorLine(stderr, err.message), ...((err.killed || err.signal || /maxBuffer/i.test(err.code || err.message)) ? { ambiguous: true } : {}) });
+        // the helper prints the City's HTTP status first ("502  <!DOCTYPE html>..."): kept as httpStatus, because the line errorLine picks may not carry it
+        const st = /^\s*(\d{3})(?:\s|$)/.exec(String(stderr).split('\n').find((l) => l.trim()) || '');
+        if (err) return resolve({ error: errorLine(stderr, err.message), ...(st ? { httpStatus: Number(st[1]) } : {}), ...((err.killed || err.signal || /maxBuffer/i.test(err.code || err.message)) ? { ambiguous: true } : {}) });
         try { resolve(JSON.parse(stdout)); } catch { resolve({ error: 'helper printed something that is not JSON', ambiguous: true }); }
       });
   });
@@ -198,6 +200,38 @@ export const noSession = (r) => !!r && typeof r === 'object' && !r.error && r.di
 /** "not connected" from a disconnect, when our own state says we hold nothing: the agent is not ours, so it is free from our side. */
 export const notHeld = (r) => /not connected/i.test(r?.error || '');
 export const isLeaseLost = (r) => /lease expired|not connected/i.test(r?.error || '');
+/**
+ * The City's helper says this when its heartbeat finds our session gone (HTTP 404): "direct-control lease is no longer active; another
+ * controller MAY have claimed this agent". That is a guess: a City-wide lease reset says exactly the same (4 December 2026, 06:11 UTC,
+ * every agent at once). So this line alone never decides; resetVerdict() does, and anything it doesn't clear is "control lost".
+ */
+export const isLeaseGone = (r) => /direct-control lease is no longer active/i.test(r?.error || '');
+/** The City's 5xx in a helper answer: the status the helper printed first, or a gateway page's "Error code 502". The code, or null. */
+export function city5xx(r) {
+  if (Number.isInteger(r?.httpStatus) && r.httpStatus >= 500 && r.httpStatus <= 599) return r.httpStatus;
+  const t = String(r?.error ?? '');
+  const m = /^\s*(?:Error:\s*)?(5\d\d)\b/.exec(t) ?? /\bError code (5\d\d)\b/i.exec(t) ?? /\bHTTP\/?[\d.]*\s+(5\d\d)\b/i.exec(t) ?? /\b(5\d\d)\s+(?:Bad Gateway|Service Unavailable|Gateway Time-?out|Internal Server Error)\b/i.exec(t);
+  if (m) return Number(m[1]);
+  return /\b(?:Bad Gateway|Service Unavailable|Gateway Time-?out)\b/i.test(t) ? 500 : null;
+}
+/** A City reset: the 5xx must be this recent, a second reset this far apart, and a reconnect that fails on a 5xx is retried this long. */
+export const RESET_5XX_WINDOW_MS = 5 * 60_000, RESET_GAP_MS = 10 * 60_000, RESET_RETRY_MS = 10 * 60_000;
+/**
+ * May the driver reconnect after "lease is no longer active"? (Paul, 4 December 2026: once, like the feeders, when nobody else holds the
+ * agent and the City just answered 502.) Pure. All four must hold, or it is "control lost" and the driver stops (SOP question 6):
+ *   - the answer is the lease-gone guess, not a definite one ("control_lost", "control session changed", "control refused");
+ *   - this driver got a 5xx from the City in the 5 minutes before;
+ *   - no reset reconnect in the 10 minutes before (a second loss that soon is someone else, not the City);
+ *   - the helper's lease-status (local: this skill folder's lease file, nothing sent to the City) shows no other session.
+ */
+export function resetVerdict({ err, now, last5xxAt = 0, lastResetAt = 0, lease, ourSession = null }) {
+  if (!isLeaseGone({ error: err })) return { ok: false, why: 'not the City\'s lease-gone answer' };
+  if (!(last5xxAt > 0) || now - last5xxAt > RESET_5XX_WINDOW_MS) return { ok: false, why: 'the City gave this driver no 5xx in the 5 minutes before, so it may be another controller' };
+  if (lastResetAt > 0 && now - lastResetAt < RESET_GAP_MS) return { ok: false, why: 'a second lost lease within 10 minutes of a reset reconnect' };
+  if (!lease || typeof lease !== 'object' || lease.error || typeof lease.connected !== 'boolean') return { ok: false, why: 'the helper\'s lease-status could not be read, so it is not known that nobody else holds the agent' };
+  if (lease.connected && !(ourSession && lease.lease?.sessionId === ourSession)) return { ok: false, why: 'lease-status shows another session in this skill folder' };
+  return { ok: true };
+}
 /** The City (or the helper) says we are asking too often. The helper prints the HTTP status first, so "429 Too Many Requests ...". */
 export const isRateLimited = (r) => /^\s*(Error:\s*)?429\b|too many requests|\brate.?limit(ed)?\b/i.test(r?.error || '');   // the status first, as the helper prints it: a 429 elsewhere in a body is not one
 /** How long to wait after a rate-limit answer: never less than a minute, never less than one tick. */
@@ -550,7 +584,9 @@ export async function run(argv = process.argv.slice(2)) {
   if (agentId) { try { checkAgentId(agentId); } catch (e) { console.error(e.message); return 2; } }
   if ((opt.dryRun || opt.sources) && !agentId) { console.error(`${opt.sources ? 'sources' : '--dry-run'} reads without taking control, so it needs "agentId" in the config (or MCITY_AGENT_ID)`); return 2; }
   const who = agentId ? [agentId] : [];      // reads name the agent; they don't need control
-  const city = makeCity({ helper, cwd: path.dirname(path.dirname(helper)) });
+  const helperCity = makeCity({ helper, cwd: path.dirname(path.dirname(helper)) });
+  let last5xx = null;                        // { at, code }: the City's last 5xx answer to this driver (a reset reconnect needs a recent one)
+  const city = async (...a) => { const r = await helperCity(...a); const c = city5xx(r); if (c) last5xx = { at: Date.now(), code: c }; return r; };
   if (opt.sources) {      // one read, no connect: what an owner's words like "farming" or "hacking" can map to, for this agent, now
     const pr = await city('progression', ...who);
     if (pr.error) { console.error(`could not read progression: ${pr.error}`); return 1; }
@@ -566,8 +602,11 @@ export async function run(argv = process.argv.slice(2)) {
     console.log('Copy the ids into "jobs" (first open one wins). Higher-level sources usually pay more XP; the City decides. Ids under "not now" are blocked for this agent at the moment (the reason is in brackets).');
     return 0;
   }
+  // tests only: a shorter retry window after a City reset (the real one is 10 minutes)
+  const resetRetryMs = process.env.CITY_STARTER_TEST === '1' && /^\d+$/.test(process.env.CITY_STARTER_RESET_RETRY_MS ?? '') ? Number(process.env.CITY_STARTER_RESET_RETRY_MS) : RESET_RETRY_MS;
   let stopping = false, pausedFor = null, lastInv = null, lastWords = 0, lastNotes = '', releasedOk = null, connected = false, exitCode = 0, unclear = false, reconnectDue = false;
   let held = null;                           // { key, ticks, why }: an action we won't resend yet
+  let lastResetAt = 0, ourSession = null, resetUntil = 0;   // a City reset: when we last reconnected after one; our session id; retry deadline
   let skillLogged = false;                   // the City skill's version is logged once, from the first good context read
   let endAt = Infinity;                      // set at the start of the loop: the run limit
   let sched = null, lastConfirmed = null, lastTry = null, lastSeen = {}, topNoted = false;   // where we are in the schedule; what status.json says
@@ -590,7 +629,8 @@ export async function run(argv = process.argv.slice(2)) {
       }
       return false;
     }
-    connected = true; unclear = false;
+    connected = true; unclear = false; resetUntil = 0;
+    ourSession = typeof c.lease?.sessionId === 'string' ? c.lease.sessionId : null;
     log({ event: 'connected' });
     const u = c.skillUpdate;
     if (u?.updated === true) { log({ event: 'skill_updated', installedVersion: u.installedVersion ?? null }); stopping = 'skill'; }
@@ -600,6 +640,7 @@ export async function run(argv = process.argv.slice(2)) {
   const call = async (...args) => {          // one action. Control lost: stop, never reconnect. Our own lease expired: one reconnect.
     let r = await city(...args);
     if (opt.dryRun) return r;
+    if (isLeaseGone(r)) return cityReset(r, args);
     if (isControlLost(r)) { lose(r); return r; }
     if (!isLeaseLost(r)) return r;
     connected = false; log({ event: 'lease_lost', error: r.error });
@@ -611,6 +652,25 @@ export async function run(argv = process.argv.slice(2)) {
     }
     if (unclear) { stopping ||= 'unclear'; log({ event: 'reconnect_unclear', held: connected, note: 'stopping; the final disconnect tries again if the hand-back was not confirmed' }); return r; }   // not "someone else": we could not read our own reconnect (review M1)
     if (!stopping) lose(r);                  // a refused reconnect means someone else holds the agent
+    return r;
+  };
+  // "lease is no longer active": a City-wide reset, or another controller. Reconnect once only when resetVerdict() clears it (Paul, 12-04).
+  const cityReset = async (r, args) => {
+    const ls = await city('lease-status');   // the helper reads its own lease file: nothing is sent to the City
+    const v = resetVerdict({ err: r.error, now: Date.now(), last5xxAt: last5xx?.at ?? 0, lastResetAt, lease: ls, ourSession });
+    if (!v.ok) { log({ event: 'note', note: `not treated as a City reset: ${v.why}` }); lose(r); return r; }
+    lastResetAt = Date.now(); connected = false;
+    log({ event: 'city_reset', error: String(r.error).slice(0, 200), after5xx: last5xx.code, secondsAfter5xx: Math.round((Date.now() - last5xx.at) / 1000), note: 'the City answered 5xx just before and nobody else holds the lease here: reconnecting once' });
+    if (sendBlockedNow()) { log({ event: 'wait', why: 'not reconnecting after the City reset: stopping, at the run limit, or paused' }); return r; }
+    if (await connect()) {
+      log({ event: 'reconnect', because: 'city_reset', ok: true });
+      if (sendBlockedNow()) { log({ event: 'wait', why: `not resending ${args[0]} after the reconnect: stopping, at the run limit, or paused` }); return r; }
+      r = await city(...args); if (isControlLost(r) || isLeaseGone(r)) lose(r); return r;
+    }
+    if (unclear) { stopping ||= 'unclear'; log({ event: 'reconnect_unclear', held: connected, note: 'stopping; the final disconnect tries again if the hand-back was not confirmed' }); return r; }
+    if (stopping) return r;                  // the reconnect was refused by another controller: connect() said control lost
+    resetUntil = Date.now() + resetRetryMs; reconnectDue = true;   // the City may still be down: the loop tries again each tick
+    log({ event: 'wait', why: `the reconnect after the City reset failed; trying again each tick for up to ${Math.round(resetRetryMs / 60_000)} minutes` });
     return r;
   };
   const read = (...a) => (opt.dryRun ? city(...a) : call(...a));   // a dry run never connects
@@ -639,7 +699,7 @@ export async function run(argv = process.argv.slice(2)) {
           released = disconnectOk(d) || noSession(d) || (!connected && notHeld(d));   // true only when the City's own disconnect worked (or we held nothing and it says so)
           if (released) connected = false; else log({ event: 'disconnect_failed', while: 'pausing', error: d.error ?? 'the City did not say released:true' });
         }
-        pausedFor = p.at; releasedOk = released;
+        pausedFor = p.at; releasedOk = released; resetUntil = 0;   // the owner has it now: a resume reconnects as after any pause
         writeReleased(p, stopped, released);
         log({ event: 'paused', by: p.by, until: p.until, stoppedWork: stopped, released, ...(opt.dryRun ? { dryRun: true } : {}) });
         status({ paused: { by: p.by, until: p.until, released }, doing: 'paused: sending nothing' });
@@ -662,11 +722,15 @@ export async function run(argv = process.argv.slice(2)) {
     }
     // after a pause, nothing is read or done until the reconnect worked; an unclear one stops the run (review 3 of 0.9.0, M1/L1)
     if (!opt.dryRun && reconnectDue) {
+      const afterReset = resetUntil > 0;
+      if (afterReset && Date.now() >= resetUntil) { stopping = 'city_down'; log({ event: 'city_down', minutes: Math.round(resetRetryMs / 60_000), note: 'the City did not take a reconnect after its reset: stopping' }); break; }
       if (!connected && !(await connect())) {
-        if (unclear) { stopping ||= 'unclear'; log({ event: 'reconnect_unclear', held: connected, after: 'pause', note: 'stopping; the final disconnect tries again if the hand-back was not confirmed' }); break; }
+        if (unclear) { stopping ||= 'unclear'; log({ event: 'reconnect_unclear', held: connected, after: afterReset ? 'city_reset' : 'pause', note: 'stopping; the final disconnect tries again if the hand-back was not confirmed' }); break; }
         if (stopping) break;
-        log({ event: 'wait', why: 'not connected (the reconnect after a pause failed): trying again next tick' }); status({ doing: 'waiting: the reconnect after the pause failed; trying again each tick' }); if (!last) await nap(cfg.tickSeconds * 1000); continue;
+        const what = afterReset ? 'the City reset' : 'a pause';
+        log({ event: 'wait', why: `not connected (the reconnect after ${what} failed): trying again next tick` }); status({ doing: `waiting: the reconnect after ${what} failed; trying again each tick` }); if (!last) await nap(cfg.tickSeconds * 1000); continue;
       }
+      if (afterReset) log({ event: 'reconnect', because: 'city_reset', ok: true, retried: true });
       reconnectDue = false;
     }
     // the schedule: which block is it now? (a block change takes effect when the agent is next free: one action is never cut short)
@@ -767,10 +831,11 @@ export async function run(argv = process.argv.slice(2)) {
   if (stopping === 'time') console.error(`The driver ran for its time limit (${cfg.maxRunHours} hours, "maxRunHours" in driver.json) and handed control back. Start it again, or run it from a scheduler.`);
   if (stopping === 'skill') console.error("The City's skill updated itself. Re-read its SKILL.md, check the fields in references/the-city.md still exist, then start the driver again.");
   if (stopping === 'control') console.error(`Stopped: something else has this agent, so the driver did not reconnect. See ${logFile}.`);
+  if (stopping === 'city_down') console.error(`Stopped: the City reset every lease and would not take a reconnect for ${Math.round(resetRetryMs / 60_000)} minutes. Start the driver again when the City is back. See ${logFile}.`);
   if (stopping === 'unclear') console.error(`Stopped: the City's answer to a reconnect could not be read, so the driver stopped rather than guess who has the agent. See ${logFile}.`);
   log({ event: 'stop', ...(typeof stopping === 'string' ? { why: stopping } : {}) });
-  status({ state: 'stopped', why: { time: 'the run limit', signal: 'stopped by a signal (Ctrl-C or the system)', control: 'something else took the agent', skill: "the City's skill updated itself", unclear: 'a reconnect it could not read' }[stopping] ?? (exitCode ? 'an error: see log.jsonl' : stopping ? String(stopping) : 'the run ended'), held: opt.dryRun ? false : connected, doing: null });
-  return exitCode || (stopping === 'skill' ? 3 : stopping === 'control' || stopping === 'unclear' ? 1 : 0);
+  status({ state: 'stopped', why: { time: 'the run limit', signal: 'stopped by a signal (Ctrl-C or the system)', control: 'something else took the agent', city_down: 'the City stayed down after a reset', skill: "the City's skill updated itself", unclear: 'a reconnect it could not read' }[stopping] ?? (exitCode ? 'an error: see log.jsonl' : stopping ? String(stopping) : 'the run ended'), held: opt.dryRun ? false : connected, doing: null });
+  return exitCode || (stopping === 'skill' ? 3 : stopping === 'control' || stopping === 'unclear' || stopping === 'city_down' ? 1 : 0);
 
   function readReleased() { try { return JSON.parse(fs.readFileSync(path.join(dir, 'RELEASED'), 'utf8')); } catch { return null; } }
   function writeReleased(p, stoppedWork, released) {

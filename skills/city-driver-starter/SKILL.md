@@ -137,6 +137,8 @@ node driver.mjs --config driver.json             # Ctrl-C stops the driver and h
 
 It connects first. **Direct control is exclusive:** if your agent is already driven by something else (the City's hosted AI, another script, a second copy of this driver), they take control from each other. Run one driver per agent. If a call says control was lost (`control_lost`, `control session changed`), or a reconnect after your own lease expired is refused, the driver stops at once (exit 1, `control_lost` in the log), says so, and does not reconnect or disconnect: something else may be driving the agent, and reconnecting would fight it.
 
+**One exception: a City-wide lease reset.** Sometimes the City restarts and drops every agent's lease at once (it did on 2026-12-04 at 06:11 UTC). The helper then says "direct-control lease is no longer active; another controller *may* have claimed this agent", the same words it uses when another controller really did take the agent. The driver reconnects once only when all of these hold: the City answered it with a 5xx (such as 502) in the 5 minutes before; the helper's `lease-status`, which reads the helper's own lease file and sends nothing to the City, shows no other session; and it hasn't done this in the last 10 minutes. The log says `city_reset`, then `reconnect` with `because: "city_reset"`. If any of the three fails, it is "control lost" as above. If the City keeps answering the reconnect with a 5xx, the driver tries again each tick for up to 10 minutes, then stops (exit 1, `city_down`). What it can't see: another controller that takes the agent from a different computer in the same minute as a City 5xx. Then the driver takes the agent back once, and stops the next time it loses it.
+
 - When the City's skill updates itself on `connect`, the driver logs `skill_updated` and stops (exit 3): the rules or fields may have changed. Reread the City's `SKILL.md`, check [references/the-city.md](references/the-city.md), and start it again.
 - Every way out disconnects. The whole run is inside a `try/finally`: an error, Ctrl-C, SIGTERM or a normal end each ends in one disconnect attempt. If that disconnect fails, the driver exits 1 and tells you not to connect by hand until you've checked the City.
 - It has a run limit. The driver stops by itself after `maxRunHours` (default 24, at most 720), hands control back and exits 0 (`time_limit` in the log). Start it again, or run it from a scheduler. It is never "run for ever".
@@ -204,7 +206,7 @@ Moving to a tile (`move-tile`) is what the race starters add on top of this driv
 
 ## Safety rules
 
-- One controller per agent. Two drivers, or a driver plus another controller, take control from each other.
+- One controller per agent. Two drivers, or a driver plus another controller, take control from each other. The driver never fights: it stops when control is lost, and after a City-wide reset it reconnects at most once in 10 minutes (see "Run it").
 - The driver only ever sends `connect`, `disconnect`, `eat`, `trade`, `gather`, `work`, `stop-work`. It refuses anything else in code. Add a new action on purpose, with its own test, not by letting a model pick.
 - One action at a time. While the agent is in the middle of an action it sends nothing; a new action would replace the running one. A `pending` action isn't resent until the inventory changes or 3 ticks pass.
 - Never give a model the buttons. It writes words from facts. Code decides.
@@ -240,7 +242,7 @@ The helper's `released: true` is the server's own acknowledgement of the release
 
 ## Version and licence
 
-Version **0.3.0** (`node scripts/driver.mjs --version`). Apache-2.0: see [LICENSE](LICENSE). What changed: [CHANGELOG.md](CHANGELOG.md). Programs that build on this driver (pig-chase-starter, pup-patrol-starter) require a **0.3.x** `driver.mjs` and the `race-kit.mjs` next to it.
+Version **0.3.1** (`node scripts/driver.mjs --version`). Apache-2.0: see [LICENSE](LICENSE). What changed: [CHANGELOG.md](CHANGELOG.md). Programs that build on this driver (pig-chase-starter, pup-patrol-starter) require a **0.3.x** `driver.mjs` and the `race-kit.mjs` next to it.
 
 ## Status
 

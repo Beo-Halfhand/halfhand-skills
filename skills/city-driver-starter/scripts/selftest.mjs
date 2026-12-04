@@ -8,7 +8,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkSchedule, scheduleStep, statusLines, writeStatus, blockLabel, decide, checkLine, readPause, foodIds, loadConfig, errorLine, DRIVER_VERSION, pauseNames, makeLogger, strictNumber, parseCliNumber, checkAgentId, validTile, validSpace, createGuard, isControlLost, isLeaseLost, disconnectOk, noSession, notHeld, checkUrl } from './driver.mjs';
+import { checkSchedule, scheduleStep, statusLines, writeStatus, blockLabel, decide, checkLine, readPause, foodIds, loadConfig, errorLine, DRIVER_VERSION, pauseNames, makeLogger, strictNumber, parseCliNumber, checkAgentId, validTile, validSpace, createGuard, isControlLost, isLeaseLost, disconnectOk, noSession, notHeld, checkUrl, isLeaseGone, city5xx, resetVerdict, makeCity } from './driver.mjs';
 process.env.CITY_STARTER_TEST = '1';   // lets the children take the test-only flags (--fast, --crash-after)
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -127,6 +127,54 @@ check('journal: too long is rejected', !checkLine('x'.repeat(201), facts, []).ok
   check('control_lost: no reconnect, no retry, no disconnect, exit 1, and it says why', sent(r, 'connect').length === 1 && sent(r, 'gather').length === 1 && sent(r, 'disconnect').length === 0 && r.code === 1 && r.log.some((e) => e.event === 'control_lost') && /something else has this agent/.test(r.stderr), r.calls.join(' | ')); }
 { const r = await drive({ w: world({ expireOn: 'gather' }), args: ['--ticks', '3'] });
   check('lease: when our reconnect is granted the action is retried once and the run goes on', r.log.some((e) => e.event === 'reconnect' && e.ok === true) && sent(r, 'connect').length === 2 && r.code === 0); }
+// 0.3.1: a City-wide lease reset (4 December 2026, 06:11 UTC: a 502, then every lease dropped at once). Paul's rule: reconnect ONCE when the
+// City just answered 5xx and nobody else holds the lease here; anything else that says "lease is no longer active" is still control lost.
+{ const GONE = 'direct-control lease is no longer active; another controller may have claimed this agent. Pause the supervisor for that agent or connect to an unsupervised agent.';
+  const PAGE = '502  <!DOCTYPE html>\n<html lang="en-US">\n<head><title>city.example | 502: Bad gateway</title></head>\n<body>\n<span class="code-label">Error code 502</span>\n</body>\n</html>';
+  check('reset: the lease-gone line is told apart from a definite takeover', isLeaseGone({ error: GONE }) && !isLeaseGone({ error: 'control_lost: another controller took this agent' }) && !isLeaseGone({ error: 'control session changed' }) && !isLeaseGone({ error: 'direct-control lease expired' }));
+  check('reset: a 5xx is read from the status the helper printed, a gateway page, "HTTP 503", "504 Gateway Timeout"; a 4xx or a plain error is not one',
+    city5xx({ httpStatus: 502, error: '<span class="code-label">Error code 502</span>' }) === 502 && city5xx({ error: '<span class="code-label">Error code 502</span>' }) === 502 && city5xx({ error: 'HTTP 503 Service Unavailable' }) === 503
+    && city5xx({ error: '504 Gateway Timeout' }) === 504 && city5xx({ error: '429 Too Many Requests' }) === null && city5xx({ httpStatus: 404, error: GONE }) === null && city5xx({ error: 'agent must be idle' }) === null && city5xx(null) === null);
+  check('reset: errorLine keeps the gateway page\'s line, as the 12-04 log showed it', errorLine(PAGE, 'x') === '<span class="code-label">Error code 502</span>', errorLine(PAGE, 'x'));
+  const n = 50_000_000, free = { connected: false, lease: null };
+  const v = (o) => resetVerdict({ err: GONE, now: n, last5xxAt: n - 62_000, lastResetAt: 0, lease: free, ourSession: 's-1', ...o });
+  check('reset verdict: lease gone 62 s after a 502, nobody in the lease file, no earlier reset: reconnect', v({}).ok === true);
+  check('reset verdict: no 5xx at all, or one more than 5 minutes old: control lost', v({ last5xxAt: 0 }).ok === false && v({ last5xxAt: n - 5 * 60_000 - 1 }).ok === false && v({ last5xxAt: n - 5 * 60_000 }).ok === true);
+  check('reset verdict: a second loss within 10 minutes of a reset reconnect: control lost', v({ lastResetAt: n - 9 * 60_000 }).ok === false && v({ lastResetAt: n - 10 * 60_000 }).ok === true);
+  check('reset verdict: lease-status shows another session, or cannot be read: control lost; our own session is not someone else',
+    v({ lease: { connected: true, lease: { sessionId: 's-other' } } }).ok === false && v({ lease: { error: 'x' } }).ok === false && v({ lease: null }).ok === false && v({ lease: {} }).ok === false
+    && v({ lease: { connected: true, lease: { sessionId: 's-1' } } }).ok === true && v({ ourSession: null, lease: { connected: true, lease: null } }).ok === false);
+  check('reset verdict: a definite takeover line is never a reset, even right after a 502', v({ err: 'control_lost: another controller took this agent' }).ok === false && v({ err: 'control session changed' }).ok === false);
+  { const d = tmp('httpst-'), h = path.join(d, 'h.mjs'); fs.writeFileSync(h, `process.stderr.write(${JSON.stringify(PAGE + '\n')}); process.exitCode = 1;\n`);
+    const r = await makeCity({ helper: h, cwd: d })('context');
+    check('reset: the helper\'s HTTP status is kept as httpStatus when the error line does not carry it', r.httpStatus === 502 && /Error code 502/.test(r.error) && city5xx(r) === 502, JSON.stringify(r)); }
+  { const S = { calls: [] }; const g = createGuard({ dir: tmp('guardgone-'), runner: 'chase', city: async (...a) => { S.calls.push(a[0]); return a[0] === 'move-tile' ? { error: GONE } : { connected: true, released: true }; }, log: () => {}, agentId: 'a' });
+    await g.connect(); await g.act('move-tile', 1, 2);
+    check('reset: the race kit\'s guard (pig and pup runners) still stops on lease gone: the reset rule is the driver\'s only', g.stop === 'control' && S.calls.filter((c) => c === 'connect').length === 1); } }
+{ const r = await drive({ w: world({ cityResetOn: 'context' }), args: ['--ticks', '5'] });
+  const rs = r.log.find((e) => e.event === 'city_reset');
+  check('reset (fake City drops every lease after a 502, as on 12-04): one reconnect, the action is resent, the run goes on, exit 0',
+    r.code === 0 && rs?.after5xx === 502 && r.log.some((e) => e.event === 'reconnect' && e.because === 'city_reset' && e.ok === true) && !r.log.some((e) => e.event === 'control_lost') && sent(r, 'connect').length === 2 && sent(r, 'lease-status').length === 1 && acts(r).filter((e) => e.result === 'confirmed').length >= 2, r.calls.join(' | '));
+  check('reset: the 502 is logged as the read that failed, and the lease-gone action as the reset', r.log.some((e) => e.event === 'read_failed' && /Error code 502/.test(e.error)) && /no longer active/.test(rs?.error ?? '')); }
+{ const r = await drive({ w: world({ leaseGoneOn: 'gather' }), args: ['--ticks', '5'] });
+  check('reset: lease gone with NO 5xx before it is another controller: stop, no reconnect, no disconnect, exit 1, and it says why',
+    r.code === 1 && r.log.some((e) => e.event === 'control_lost') && r.log.some((e) => e.event === 'note' && /no 5xx/.test(e.note)) && sent(r, 'connect').length === 1 && sent(r, 'disconnect').length === 0 && !r.log.some((e) => e.event === 'city_reset') && /something else has this agent/.test(r.stderr), r.calls.join(' | ')); }
+{ const r = await drive({ w: world({ cityResetOn: 'context', cityResetTimes: 2 }), args: ['--ticks', '10'] });
+  check('reset: a second reset within 10 minutes is not reconnected: stop as control lost after exactly one reset reconnect',
+    r.code === 1 && r.log.filter((e) => e.event === 'city_reset').length === 1 && r.log.some((e) => e.event === 'note' && /second lost lease/.test(e.note)) && r.log.some((e) => e.event === 'control_lost') && sent(r, 'connect').length === 2, r.calls.join(' | ')); }
+{ const r = await drive({ w: world({ cityResetOn: 'context', takeoverHere: true }), args: ['--ticks', '5'] });
+  check('reset: after a 502, a lease file holding another session means someone here took it: stop, no reconnect',
+    r.code === 1 && r.log.some((e) => e.event === 'note' && /another session/.test(e.note)) && r.log.some((e) => e.event === 'control_lost') && sent(r, 'connect').length === 1, r.calls.join(' | ')); }
+{ const r = await drive({ w: world({ cityResetOn: 'context', leaseStatusFails: true }), args: ['--ticks', '5'] });
+  check('reset: when lease-status cannot be read, nobody-else is not known: stop, no reconnect', r.code === 1 && r.log.some((e) => e.event === 'control_lost') && sent(r, 'connect').length === 1); }
+{ const r = await drive({ w: world({ cityResetOn: 'context', loseControlOn: 'gather' }), args: ['--ticks', '5'] });
+  check('reset: a definite "control_lost" right after a 502 still stops at once', r.code === 1 && r.log.some((e) => e.event === 'control_lost') && !r.log.some((e) => e.event === 'city_reset') && sent(r, 'connect').length === 1); }
+{ const r = await drive({ w: world({ cityResetOn: 'context', connect5xxAfterReset: 2 }), args: ['--ticks', '8'] });
+  check('reset: the City still 502 on the reconnect: tried again each tick, connected on the third try, run goes on, exit 0',
+    r.code === 0 && sent(r, 'connect').length === 4 && r.log.some((e) => e.event === 'reconnect' && e.because === 'city_reset' && e.retried === true) && r.log.some((e) => e.event === 'wait' && /reconnect after the City reset failed/.test(e.why)) && !r.log.some((e) => e.event === 'control_lost'), r.calls.join(' | ')); }
+{ const r = await drive({ w: world({ cityResetOn: 'context', connect5xxAfterReset: 999 }), args: ['--ticks', '60'], env: { CITY_STARTER_RESET_RETRY_MS: '400' } });
+  check('reset: the City down past the retry window: stop as city_down, exit 1, no disconnect (nothing held), and it says so',
+    r.code === 1 && r.log.some((e) => e.event === 'city_down') && r.log.at(-1)?.why === 'city_down' && sent(r, 'disconnect').length === 0 && /would not take a reconnect/.test(r.stderr) && JSON.parse(r.read('status.json')).held === false, `${r.code} ${r.stderr.slice(0, 120)}`); }
 // finding 3: every exit disconnects. The old driver threw out of the loop and left the agent connected.
 { const r = await drive({ w: world(), args: ['--ticks', '5', '--crash-after', '1'] });
   check('crash: an exception still ends with one disconnect, a log line and exit 1', r.code === 1 && r.calls.at(-1) === 'disconnect' && r.world.connected === false && r.log.some((e) => e.event === 'crashed') && r.log.some((e) => e.event === 'disconnected') && /crashed/.test(r.stderr)); }

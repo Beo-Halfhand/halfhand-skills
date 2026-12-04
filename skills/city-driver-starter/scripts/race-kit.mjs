@@ -16,7 +16,7 @@ import https from 'node:https';
 import path from 'node:path';
 import * as driver from './driver.mjs';
 
-export const RACE_KIT_VERSION = '0.3.0';
+export const RACE_KIT_VERSION = '0.3.1';
 export { driver };
 export const CITY_SOCKET_URL = 'wss://midnight.city/observer/ws?space=central';
 export const CITY_SNAPSHOT_URL = 'https://midnight.city/observer/api/spectator/bootstrap?space=central';
@@ -324,8 +324,9 @@ export function parseArgs(argv, { config, extraCommands = [], usage }) {
     else if (a === '--out') { opt.replay.out = argv[++i]; if (!opt.replay.out) return { error: `--out needs a file\n${usage}` }; }
     else if (a === '--lap') { opt.replay.lap = argv[++i]; if (!opt.replay.lap) return { error: `--lap needs a file\n${usage}` }; }
     else if (a === '--map') { opt.replay.map = argv[++i]; if (!opt.replay.map) return { error: `--map needs a file\n${usage}` }; }
-    else if (a === '--score-within') { const v = Number(argv[++i]); if (!(v > 0 && v < 1000)) return { error: `--score-within needs a number of tiles (from the race's rules page)\n${usage}` }; opt.replay.scoreWithin = v; }
-    else if (a === '--finish-share') { const v = Number(argv[++i]); if (!(v > 0 && v <= 1)) return { error: `--finish-share needs a share between 0 and 1, like 0.7 (from the race's rules page)\n${usage}` }; opt.replay.finishShare = v; }
+    // plain numbers only, as for --minutes: "1e1", "0x5", "Infinity" are refused (outside review of 3 December 2026, L10)
+    else if (a === '--score-within') { let v; try { v = num(a, argv[++i], { min: 0, max: 999, exclusiveMin: true }); } catch { return { error: `--score-within needs a plain number of tiles, like 17 (from the race's rules page)\n${usage}` }; } opt.replay.scoreWithin = v; }
+    else if (a === '--finish-share') { let v; try { v = num(a, argv[++i], { min: 0, max: 1, exclusiveMin: true }); } catch { return { error: `--finish-share needs a share between 0 and 1, like 0.7 (from the race's rules page)\n${usage}` }; } opt.replay.finishShare = v; }
     else if (a === 'check' || extraCommands.includes(a)) opt.cmd = a;
     else return { error: `unknown option ${a}\n${usage}` };
   }
