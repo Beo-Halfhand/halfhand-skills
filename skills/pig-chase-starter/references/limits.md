@@ -36,6 +36,14 @@
 - Also stale or missing: the version (0.3.0 in SKILL.md; fixed), `--watch` writing to the chase's own log, the socket's half-hourly restart, and "most moves" for `not_awaited` (it saw 42 %).
 It did not enter an official race (we never enter our own agents in one), so "enters" was a practice run.
 
+**The second cold handoff (4 December, 21:36 to 22:49 UTC, on the final 0.3.1 docs).** Same setup, a new fresh agent. Garr got in, the run finished, and the practice board posted it: 779 checkpoints, average distance **2.85**, qualifying (`eligible: true`). 587 moves, none refused; the runner's logged gap averaged 2.60. Where it stopped or guessed:
+- `check` failed: Garr was inside a building, where `travelDistricts` is empty. Step 4 named only `travel-district`. It found `exit-building` in the City skill and wrote its own loop to wait for arrival. Step 4 now covers both.
+- Where to read the posted score: the docs said `chase.mjs results` reads practice runs; it doesn't. It used `curl`. The docs now say so.
+- Also stale: the 0.3.0 pin line in `with-the-starter.md`, "the real City socket: not yet read" in this file, and "many" moves `not_awaited` (it saw 49 %). All fixed.
+- Outside the skill: at 22:38:21 UTC Node was upgraded on the machine under the running runner. From then on it could not start the City's helper (`spawn … ENOENT`), the board closed the run, and the final disconnect failed. The lease had lapsed by then; Garr's own driver took it back at 23:00. city-driver-starter's troubleshooting now has a row for it.
+
+Neither run was clean, so the skill stays in development. Both are in `built-against.json`.
+
 Three runs, two agents each (runs 2 to 4; every window inside 17 on every sample). Run 2 showed live moves start about 2.5 s after they are sent, not 1 s, so the agent rode three tiles further back than set; run 3 set 2.5 and landed where the replays say. Run 4 is this release as published, with moves that stop waiting for an answer after 9 seconds, on a config holding only `skillDir` and `agentId`. Run 5 (one agent, 4 December) is the same release on the City's skill of that morning, from a folder with no `pig-lap.json`: until it learned the loop (about 2 minutes) it aimed past the pig in a straight line, and the City refused 10 of those 13 moves as `unreachable destination`; after that, none was refused. (An earlier version that waited for the City's answer to each move before going on, run 1, trailed by about 16 and finished no window.)
 
 **Official.** None yet.
@@ -55,6 +63,6 @@ A replay is a model. It assumes your agent walks one tile a City tick on the sho
 
 - Against an invented race, an invented City helper and an invented City socket, with no network: `scripts/selftest.mjs` (the socket, a refused socket, a resync after a missed change, a quiet socket, watch only, a dry run that loops, replay), including a pause of its own, a failed handback, a crash and SIGTERM, lost control, an agent the feed leaves out, a stale feed, bad coordinates and numbers, a missing dependency, and `--dry-run` sending nothing.
 - Read only against the race's real public feed and results (2026-11-29): the field shapes in [the-race.md](the-race.md).
-- The real City socket: not yet read by this release; its protocol is the one the City's own page uses. A dry run against the live City is the next check.
+- The real City socket: read in every live run on 4 December (runs 5 and 6 and both cold handoffs), with the race feed covering its half-hourly restarts.
 - In replays of recorded races, as above.
 - Not yet: a real agent in a real race.

@@ -24,5 +24,19 @@
   ],
   "notMeasured": [
     "an official race"
+  ],
+  "freshAgentRun": {
+    "date": "2026-12-04",
+    "result": "not clean",
+    "where": "macOS arm64, Node 26.12.1 (upgraded to 26.14.0 during the run)",
+    "task": "practice run of our own agent with only this skill: get in, finish, read the practice board's posted score. Got in, finished, posted 2.85 over 779 checkpoints; stopped at check (agent inside a building) and had to find where the score was posted"
+  },
+  "earlierRuns": [
+    {
+      "date": "2026-12-04",
+      "result": "not clean",
+      "where": "macOS arm64, Node 26.12.1",
+      "task": "practice run of our own agent with only this skill: got in, finished, posted 3.42 over 540 checkpoints; stopped at check (another district, travel needs connect) and guessed the scoring and the paddock"
+    }
   ]
 }

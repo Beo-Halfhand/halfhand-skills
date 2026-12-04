@@ -4,7 +4,7 @@ license: Apache-2.0
 description: Get your own Midnight City agent into fōmz's Pig Chase race and keep it near the pig. It sits on top of city-driver-starter as a small chase runner that finds the pig in the City's own live feed (the spectator socket, with the race's public feed as the fallback), sends your agent after it through the City's own helper, hands control back on its own PAUSE-chase file, always disconnects on the way out, and logs the City's own outcome for every move. It can also look without sending (a dry run), watch the pig without touching your agent, record a race and replay its own decisions over a recorded race. Use for "enter Pig Chase", "my agent follows the pig", "get on the pursuit board", "Night Shift pig race", or before writing a bigger pig racer.
 metadata:
   status: in development
-  status-note: "waits on a real agent in a real race"
+  status-note: "waits on a clean fresh-agent practice run posted on the race board; two runs on 4 December were not clean"
 ---
 
 # pig-chase-starter
@@ -69,7 +69,7 @@ Open **https://pig-chase.night-shift-mc.workers.dev/rules**. It says how close c
 
 ### 4. Get your agent to Central
 
-The pig walks in Central, and so must your agent. With the City's helper, from the City skill's folder: `connect <agentId>` (travel needs control), `navigation-options <agentId>` (where it can go), `travel-district central`, then `disconnect` so the chase can take control (see the City skill). Then, in your driver folder:
+The pig walks in Central, and so must your agent. With the City's helper, from the City skill's folder: `connect <agentId>` (moving needs control), then `navigation-options <agentId>`. If it lists `central` under `travelDistricts`, run `travel-district central`. If your agent is inside a building, `travelDistricts` is empty and `exitBuilding` names the street outside (`exteriorSpaceId`): run `exit-building`, and travel from there if that street isn't `central`. Both answer `pending` while the agent walks; it can take a minute or two. Run the helper's `context <agentId>` until `space` is `central` and `activeAction` is empty, then `disconnect` so the chase can take control (see the City skill). The helper's `connect` and `disconnect` answers can carry a session token: don't paste them anywhere. Then, in your driver folder:
 
 ```sh
 node chase.mjs --config chase.json check
@@ -90,7 +90,7 @@ node chase.mjs --config chase.json --minutes N                   # chase for N m
 - `--watch` prints one line a tick (the pig's tile, the source, how old the reading is, and your agent's gap if the feed lists it). It needs no `skillDir`, and with `agentId` still a placeholder it shows the pig only. Add `--record race.jsonl` (a new file) to save one reading per City tick while the socket gives them, for `replay`.
 - A dry run never connects and sends nothing; with the City's skill of 2026-11-27 its read of your agent sends no token either.
 - Open practice runs all day with no signup: when your agent is near the pig for long enough, it appears on the pursuit board on the race page. The rules page's Practice section says how close, and how many checkpoints make a run count; read it there.
-- Start close. Look at your agent's gap in `--dry-run`: start within the race's range of the pig, or the first minutes go on catching up.
+- Start close. Look at your agent's gap in `--dry-run`: start within the race's range of the pig, or the first minutes go on catching up. If it is far, starting anyway is fine for practice: the runner catches up (about 3 minutes from 60 tiles in one run), and only the first window pays for it.
 - **A practice run near an official race.** There is no sign-up. From fōmz's race board's own published evidence for the official race of 4 December, 21:00 UTC (`evidenceUrl` in `/api/history`, that is `/api/races/<id>?format=compact`):
   - the race tracked every agent the City reported (1,604, its `trackedAgentCount`; the evidence's `entrants` is that whole list, not a sign-up list);
   - it put 81 on its grid (`gridEntrants`);
@@ -107,7 +107,7 @@ node chase.mjs --config chase.json --minutes N                   # chase for N m
 Your folder's `log.jsonl` has a `tick` line per reading (the pig's tile, yours, the gap, the source) and an `act` line per move with the City's own outcome. The race publishes its results:
 
 ```sh
-node chase.mjs --config chase.json results       # the last finished races: kind, end time, the race's own count of qualifying finishers, the published standings
+node chase.mjs --config chase.json results       # the last finished races: kind, end time, the race's own count of qualifying finishers, the published standings (races only: not practice runs)
 ```
 
 The standings (`presentation.lines`) are the official result. Check your agent's row against your log: the race is the judge, not the log.
@@ -174,4 +174,4 @@ To try a pause at start, create the file first (`echo '{"by":"owner","until":"20
 
 Version **0.3.1** (`node scripts/chase.mjs --version`). Needs city-driver-starter 0.3.x (its `driver.mjs` and `race-kit.mjs`). Apache-2.0: see [LICENSE](LICENSE). What changed, and whose review it came from: [CHANGELOG.md](CHANGELOG.md).
 
-**Status:** in development. Not yet run with a real agent in a real race; measured in replays of recorded races, and in unofficial runs of our own agents behind the live pig: see [references/tuning.md](references/tuning.md) and [references/limits.md](references/limits.md). One cold handoff (4 December: a fresh agent with only this skill ran a practice run that finished and was posted on the race's practice board) stopped once and guessed three times; the docs now cover those, and `limits.md` lists them. It counts toward "tested" only when a cold handoff passes with no stop.
+**Status:** in development. Not yet run with a real agent in a real race; measured in replays of recorded races, and in unofficial runs of our own agents behind the live pig: see [references/tuning.md](references/tuning.md) and [references/limits.md](references/limits.md). Two cold handoffs on 4 December (a fresh agent with only this skill ran a practice run that finished and was posted on the race's practice board: 3.42, then 2.85) each stopped once and had to guess; the docs now cover what they met, and `limits.md` lists it. "Tested" needs a cold handoff with no stop and no guess (CONTRIBUTING.md: for a race skill, a practice run the board posts); "released" also needs an official race.

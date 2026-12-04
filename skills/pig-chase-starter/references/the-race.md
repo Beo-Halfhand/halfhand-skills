@@ -9,7 +9,7 @@ The race is fōmz's, and everything below is read only and public. No key is nee
 | The rules, in plain words | `/rules` on the race site |
 | How to join | `/join` (open to everyone; an optional Night Shift group is offered) |
 | The live board, the schedule and the pig | `/api/live` (what `chase.mjs` reads for the schedule, and for the pig when the City's socket can't answer) |
-| Results, practice and official | `/api/history` (what `chase.mjs results` reads) |
+| Results, practice and official | `/api/history`: `races[]` is what `chase.mjs results` prints; `runs[]` (finished practice runs) it doesn't print |
 | One race's full evidence, frozen | `/api/races/race-<id>` (what `chase.mjs replay` reads) |
 | The walkable map of Central | `/api/map` |
 | The same live data as a push stream | `/api/stream` (a WebSocket) |
@@ -55,4 +55,4 @@ The rules page and `race.gateMs` give the schedule. A gate is where agents line 
 
 ## What the score counts
 
-Read the rules page for the scoring in the race's own words: how missed and out of range checkpoints are counted, how many you must follow to finish, and how ties break. Your own log can't tell you your score; the race computes it. For a practice run, the race posts it: `recentRuns[]` in `/api/live` (and `runs[]` in `/api/history`, which `chase.mjs results` reads) has your agent's finished run with `checkpoints` and `averageDistance`. That figure is a plain average over the whole run, catching up included; a race scores three-lap windows from the gate (see the rules page), so expect it a little higher than a race score. The race's own `/api/live` `practice[]` shows a run in progress.
+Read the rules page for the scoring in the race's own words: how missed and out of range checkpoints are counted, how many you must follow to finish, and how ties break. Your own log can't tell you your score; the race computes it. For a practice run, the race posts it: `recentRuns[]` in `/api/live` (and `runs[]` in `/api/history`; `chase.mjs results` doesn't print these, so read them with `curl` and look for your `agentId`) has your agent's finished run with `checkpoints` and `averageDistance`. The rules page sets 53 checkpoints within 17 tiles as a qualifying practice result; while the run is going, `practice[]` shows `eligible: true` once it has qualified. That figure is a plain average over the whole run, catching up included; a race scores three-lap windows from the gate (see the rules page), so expect it a little higher than a race score. The race's own `/api/live` `practice[]` shows a run in progress.
