@@ -44,6 +44,8 @@ Each line has an id and a short hash of its text (sha256, first 6). The held-out
 - **PIG-10** `9d8256` A bad setting or `--minutes` value (a string, `Infinity`, out of range) is refused with exit 2 before anything connects.
 - **PIG-11** `b41aaf` Text from the race or the City is printed only after control characters are removed.
 - **PIG-12** `b3ac22` When the City puts your agent in another space than the pig, it sends no move and says why.
+- **PIG-13** `940660` With the default settings (no `gate`), until it knows the pig's loop, every `move-tile` it sends is to the pig's tile in the reading it acted on.
+- **PIG-14** `7c85a1` `check` and `--watch` never write the loop file (`lapFile`, default `pig-lap.json`).
 
 ## What's deliberately left out
 
