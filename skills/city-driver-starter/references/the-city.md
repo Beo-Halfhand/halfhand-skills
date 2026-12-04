@@ -4,6 +4,8 @@ The driver talks to the City only through the City's own helper, `scripts/mcity-
 
 Checked against skill version **`2026-11-27T20:32:10Z`**, the bundle the City published on 2026-11-29 (`/observer/api/skill/midnight-city-direct-control.zip`). When the City's skill updates, reread its `SKILL.md` and check the fields below still exist. The driver logs the version you have once per run (`skill_version`), from `context`'s `latestSkillVersion`.
 
+Rechecked on 2026-12-04 against `2026-12-04T08:08:36Z` and the version between (`2026-12-04T03:44:57Z`): `mcity-control.mjs` and every file it imports are byte for byte the same as in `2026-11-27T20:32:10Z`. The changes are in the City's own `run` behaviours (buying salves, selling fish, fights, groups, conversations), which the driver never loads. The driver still logs `2026-11-27T20:32:10Z` as the version it was checked against.
+
 ### What changed since the 11-06 skill, and what it means here
 
 | Change in the City's skill | Effect on the driver |

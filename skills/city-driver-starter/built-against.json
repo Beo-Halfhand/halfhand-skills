@@ -2,17 +2,17 @@
   "_what": "What this skill was last measured on. tools/freshness.mjs compares it with what is current; update it after every measured run.",
   "skill": "city-driver-starter",
   "version": "0.3.0",
-  "measured": "2026-12-03",
+  "measured": "2026-12-04",
   "platform": "macOS arm64 (Darwin 27.2)",
   "runtime": {
-    "node": "26.12.1"
+    "node": "26.14.0"
   },
   "npm": {},
   "mcp": {},
   "github": {},
   "city": {
-    "skill": "2026-11-27T20:32:10Z",
-    "note": "command names and fields read from that version of the City skill; the self-test runs against a fake City; a live agent ran on it from 2026-12-03 16:00 PT (a 24-hour soak, with a pause and hand-back)"
+    "skill": "2026-12-04T08:08:36Z",
+    "note": "command names and fields read from the City skill of 2026-11-27T20:32:10Z; rechecked on 2026-12-04 against 2026-12-04T03:44:57Z and 2026-12-04T08:08:36Z: the helper (mcity-control.mjs) and every file it imports are byte-identical, and only the City's run behaviours changed (none loaded by the driver). The self-test runs against a fake City, 249/249 on Node 26.14.0 and on 26.12.1; on 2026-12-04 a dry run (reads only, sends nothing) read a live agent on the 2026-12-04T08:08:36Z skill with Node 26.14.0. A live agent ran on it from 2026-12-03 16:00 PT for 6 h 12 min (the 11-27 skill), until the City reset every lease at 06:11 UTC on 12-04 and the driver stopped as designed"
   },
   "other": {},
   "tests": [
@@ -23,6 +23,6 @@
     }
   ],
   "notMeasured": [
-    "the end of that 24-hour soak (due 2026-12-04 16:00 PT)"
+    "a 24-hour run on a live agent (the 2026-12-03 run stopped at 6 h 12 min on a City-wide lease reset)"
   ]
 }

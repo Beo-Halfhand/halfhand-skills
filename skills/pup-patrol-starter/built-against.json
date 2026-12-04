@@ -2,17 +2,17 @@
   "_what": "What this skill was last measured on. tools/freshness.mjs compares it with what is current; update it after every measured run.",
   "skill": "pup-patrol-starter",
   "version": "0.3.0",
-  "measured": "2026-12-03",
+  "measured": "2026-12-04",
   "platform": "macOS arm64 (Darwin 27.2)",
   "runtime": {
-    "node": "26.12.1"
+    "node": "26.14.0"
   },
   "npm": {},
   "mcp": {},
   "github": {},
   "city": {
-    "skill": "2026-11-27T20:32:10Z",
-    "note": "command names and fields read from that version of the City skill; the self-test runs against a fake City; seven unofficial live runs with two of our own agents on 2026-12-03 (limits.md)"
+    "skill": "2026-12-04T08:08:36Z",
+    "note": "command names and fields read from the City skill of 2026-11-27T20:32:10Z; rechecked on 2026-12-04 against 2026-12-04T03:44:57Z and 2026-12-04T08:08:36Z: the helper (mcity-control.mjs) and every file it imports are byte-identical, and the race kit it shares with the pig starter ran live on the 2026-12-04T08:08:36Z skill (pig run 5). The self-test runs against a fake City, 250/250 on Node 26.14.0 and on 26.12.1; on 2026-12-04 a --watch (sends nothing) found the dog on the City's socket with Node 26.14.0. Seven unofficial live runs with two of our own agents on 2026-12-03 (limits.md); no pup run on the 12-04 skill"
   },
   "other": {},
   "tests": [

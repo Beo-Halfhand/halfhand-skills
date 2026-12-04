@@ -1,7 +1,8 @@
 # Changelog: city-driver-starter
 
-## 0.3.0 (2026-11-29, not released yet)
+## 0.3.0 (2026-12-04, in halfhand 0.14.0)
 
+- Rechecked on 2026-12-04 against the City skill `2026-12-04T08:08:36Z` (and `2026-12-04T03:44:57Z`): nothing the driver uses changed (`references/the-city.md`). Self-test 249/249 on Node 26.14.0 and 26.12.1. The live run from 2026-12-03 16:00 PT stopped by itself after 6 h 12 min, when the City reset every agent's lease at once; a 24-hour run is still to do.
 **Added 2026-12-03 (Paul's asks for a new self-hoster's AI):**
 
 - **`schedule`**: a list of blocks (`name`, `mode`, `jobs`, `minutes`) that loops, such as farming 40 minutes then hacking 20. It is reread every tick like the other fields, and the driver finds the block it is in by name, so "change hacking to 30 minutes" is one edit and keeps that block's start time. A block change waits for the action in hand; a gather block takes over from profession work. New log lines `block_start`, `schedule_edit`, `schedule_changed`, `schedule_off`. Configs without `schedule` run as before.

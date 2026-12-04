@@ -1,8 +1,9 @@
 # Changelog: pig-chase-starter
 
 
-## 0.3.0 (2026-11-29, not released yet)
+## 0.3.0 (2026-12-04, in halfhand 0.14.0)
 
+- Rechecked on 2026-12-04 against the City skill `2026-12-04T08:08:36Z`: nothing the runner uses changed. Self-test 197/197 on Node 26.14.0 and 26.12.1. Live run 5 (one agent, defaults, new skill, Node 26.14.0): mean 2.45 over 8 windows after the loop was learned, all finished (limits.md).
 **Credit: fōmz's notes on the race's API (2026-11-28), and the outside reviews and held-out test writers listed at the end of this entry.**
 
 - **Rides the pig's loop.** The runner learns the pig's loop from the City's socket in the first lap it sees (kept in `lapFile`, default `pig-lap.json`; `chase.mjs lap race.json` builds it from a recorded race) and aims along it, where the pig will be when the move starts, instead of just past the pig in a straight line. In replays of 12 recorded races it finishes all 12 at the default, median adjusted score 2.84 on the socket and 3.46 on the race feed (the earlier aim in a straight line scored 8.1 to 9.5 and about 12.6). Scores at three settings: references/tuning.md.

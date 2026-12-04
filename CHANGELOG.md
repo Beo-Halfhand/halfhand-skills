@@ -2,6 +2,22 @@
 
 What changed in each release of the `halfhand` plugin and its skills. Versions follow the plugin version in `.claude-plugin/plugin.json`. Releases are tagged from `v0.7.0` on.
 
+## 0.14.0 (2026-12-04)
+
+The three City starters move to 0.3.0. All three stay **in development**: the race starters have run on our own agents in unofficial live runs, and the driver ran 6 hours on a live agent before the City reset every agent's lease (it stops when control goes, as it should). Each skill's own CHANGELOG has the detail.
+
+### Changed
+
+- **city-driver-starter 0.3.0.** A schedule of timed blocks that loops (farming 30 minutes, then hacking 30, say), edited by name while it runs. A `status` command that says what the agent is doing and why, and a `sources` command for what it reads. "Owner says" examples that turn a plain request into an edit of `driver.json`, a "what it doesn't do" section, and `config_changed` in the log, with field names only. Three edits by fresh AIs given only the folder and a plain owner request passed. The race kit that both race starters run on reads the City's socket and sends moves without waiting for their answers.
+- **pig-chase-starter 0.3.0.** It learns the pig's loop and rides it a set gap behind. `followGapTiles` is the one setting, default 3. In four unofficial live runs of our own agents the defaults scored 2.94 to 3.36 (mean 3.09 over 8 windows, all finished), and a fifth run on 4 December scored a mean of 2.45.
+- **pup-patrol-starter 0.3.0.** It plans a route along the dog's lap that keeps out of the dog's sight. `followDistance` is the one setting, default the lost distance less 3 (9 under the game's rules v4.2). In replays of 14 official runs, scored by the game's own judge, it finishes all 13 complete runs, median meanTail 3.40. **Live it doesn't finish yet**: in seven unofficial runs of our own agents, 2 of 14 finished, both on a build since dropped, and 0 of 2 on this release. `limits.md` lists every run.
+- **Rechecked on 4 December** against the City skill published that morning (`2026-12-04T08:08:36Z`, and `2026-12-04T03:44:57Z` before it). The City's helper and every file it loads are unchanged; the changes are in the City's own `run` behaviours, which the starters don't use. All three self-tests pass on Node 26.14.0 and 26.12.1. One unofficial live pig run at the defaults on the new skill scored a mean of 2.45 over 8 windows after it learned the loop, all finished.
+- **An outside review** of the three (1 High, 4 Medium, 13 Low). The High: a log that could not be written could end a race runner with the agent still held. Now it stops the run and hands control back. Fixed: the High, the four Mediums and ten Lows. Open: three Lows, all about the pig runner's own files and flags (its lap file and two command-line flags), for the next release.
+
+### Not released, and why
+
+- All three starters stay in development. The driver waits on a 24-hour run on a live agent (the first stopped at 6 h 12 min, when the City reset every lease at 06:11 UTC on 4 December), the pig starter on an official race, the pup starter on a live run that finishes.
+
 ## 0.13.2 (2026-12-01)
 
 **dust-wallet** now refuses to guess the network. In 0.13.1 a Preview `.env` without its `MIDNIGHT_NETWORK` line made `init` write a Preprod address. Two fixes from Midnight's docs come with it: Preview's relaunch date (release notes) and a second Preview faucet (Networks and environments).

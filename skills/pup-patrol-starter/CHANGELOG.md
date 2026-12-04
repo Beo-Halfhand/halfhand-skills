@@ -1,8 +1,9 @@
 # Changelog: pup-patrol-starter
 
 
-## 0.3.0 (2026-11-29, not released yet)
+## 0.3.0 (2026-12-04, in halfhand 0.14.0)
 
+- Rechecked on 2026-12-04 against the City skill `2026-12-04T08:08:36Z`: nothing the runner or the race kit uses changed. Self-test 250/250 on Node 26.14.0 and 26.12.1. No pup run on the new skill; the race kit it shares ran live in the pig starter's run 5.
 - **A hiding route.** At the start the runner plans, for every step of the dog's published lap, a tile the dog can't see (its ring, its view in front, walls), as near `followDistance` as the map allows and one tile from the last, and walks it beside the dog. In replays of the 14 official runs we hold (2026-11-20 to 2026-12-03), scored by the game's own judge, it finishes all 13 complete runs at the default; the earlier aim was caught in all 14, at the first turnaround. Scores at three settings, socket and polling: references/tuning.md.
 - **`followDistance`** (default `null`: the rules file's `lostDistance` less 3, so 9 under v4.2; at the lost distance itself two live agents fell behind and were lost): the one setting to tune; nearer scores lower (better). `moveDelaySeconds` (default 1.5, from live runs on 2026-12-03): how long a move takes to start. `tickSeconds` now defaults to 3 (from 2 up).
 - A move goes out without waiting for the City's answer (at most 4 in flight); the answer is logged when it comes, so the runner keeps pace with the dog.
