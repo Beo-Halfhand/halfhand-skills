@@ -21,9 +21,9 @@
 // A look-alike there could answer "met" whenever it liked. Read the goal deployment's first state and verifier keys, and its
 // maintenance authority, before funding: see references/match.md, "What it cannot check".
 //
-// Compile with the Compact compiler 0.36.1 (no keys needed for this one; the goal deployment it calls needs them):
-//   compact compile +0.36.1 --skip-zk example/match.compact example/managed/match
-pragma language_version 0.28;
+// Compile with the Compact compiler 0.37.0 (no keys needed for this one; the goal deployment it calls needs them):
+//   compact compile +0.37.0 --skip-zk example/match.compact example/managed/match
+pragma language_version >= 0.28;
 
 import CompactStandardLibrary;
 

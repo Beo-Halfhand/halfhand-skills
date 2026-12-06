@@ -1,6 +1,6 @@
 ---
 name: sealed-count-proof
-description: Design, build or review a Midnight (Compact) contract where several parties each seal private values on chain and later prove, without showing them, a count (how many match a public question) or whether a sum of sealed amounts reached a goal, with one yes or no public and a named auditor making the proof. Uses the public hall-cage dice proof as the worked example and ships two small example contracts with a test kit for Compact 0.36.1. Covers the seal (domain tag, random nonce, slot, round, contract address), fair randomness nobody can grind, the proof circuit, adding counts with Counters, silence and time windows, what each proof gives away, and testing at three levels (the contract's own refusals, a cheat's client through the circuit checker, a changed circuit against the real one), plus a privacy scan, a plain-JavaScript mirror and a mutant sweep. Use it for sealed hands, dice, ballots, bids, inventories or savings goals where a count or total must be trusted unseen. No chain, no keys.
+description: Design, build or review a Midnight (Compact) contract where several parties each seal private values on chain and later prove, without showing them, a count (how many match a public question) or whether a sum of sealed amounts reached a goal, with one yes or no public and a named auditor making the proof. Uses the public hall-cage dice proof as the worked example and ships two small example contracts with a test kit for Compact 0.37.0. Covers the seal (domain tag, random nonce, slot, round, contract address), fair randomness nobody can grind, the proof circuit, adding counts with Counters, silence and time windows, what each proof gives away, and testing at three levels (the contract's own refusals, a cheat's client through the circuit checker, a changed circuit against the real one), plus a privacy scan, a plain-JavaScript mirror and a mutant sweep. Use it for sealed hands, dice, ballots, bids, inventories or savings goals where a count or total must be trusted unseen. No chain, no keys.
 metadata:
   status: released
   status-date: "2026-11-30"
@@ -10,13 +10,13 @@ metadata:
 
 **What it is.** Each party seals some private values on chain (a hand of dice, a ballot, a bid, a stock count). Later, a public question is asked ("how many 4s?", "how many yes?"), and each party answers with a zero-knowledge proof that says: *this count comes from the values I sealed*. Only the count goes on chain. The chain adds the counts and states the result, so nobody's word decides it, the operator's included.
 
-The worked example is the dice proof in [hall-cage](https://github.com/Beo-Halfhand/hall-cage) (Apache-2.0): `contracts/dice-proof.compact` (8 circuits) and `test/dice-proof.test.mjs` (72 tests), read at the pinned commit **`e5ce2d1`**. It runs Cup & Claim, a bluffing dice game, on Midnight Preprod. This skill explains it and links to it; it doesn't copy it. The code at the pin is an older build (Compact 0.31.1, compact-runtime 0.16.0). The kit that ships here runs on the current compiler, 0.36.1 with compact-runtime 0.21.0.
+The worked example is the dice proof in [hall-cage](https://github.com/Beo-Halfhand/hall-cage) (Apache-2.0): `contracts/dice-proof.compact` (8 circuits) and `test/dice-proof.test.mjs` (72 tests), read at the pinned commit **`e5ce2d1`**. It runs Cup & Claim, a bluffing dice game, on Midnight Preprod. This skill explains it and links to it; it doesn't copy it. The code at the pin is an older build (Compact 0.31.1, compact-runtime 0.16.0). The kit that ships here runs on the current compiler, 0.37.0 with compact-runtime 0.22.0.
 
 | You get | Where |
 |---|---|
 | The pattern, piece by piece, each with the lines in the dice proof that do it | [references/pattern.md](references/pattern.md) |
 | Testing it: the three levels of "refused", the privacy scan, the plain-JavaScript mirror, stale builds, the mutant sweep | [references/tests.md](references/tests.md) |
-| A small generic contract (`tally`) and a test kit for **your** contract, on Compact 0.36.1: 77 tests and two mutant sweeps that pass | [`scripts/kit/`](scripts/kit/), [references/kit.md](references/kit.md) |
+| A small generic contract (`tally`) and a test kit for **your** contract, on Compact 0.37.0: 77 tests and two mutant sweeps that pass | [`scripts/kit/`](scripts/kit/), [references/kit.md](references/kit.md) |
 | A second kind of proof: did a group's sealed amounts reach a goal? One yes or no goes public, the amounts never do, and a named auditor makes the proof. Example contract `goal`, with its tests and sweep | [references/goal.md](references/goal.md), [`scripts/kit/example/goal.compact`](scripts/kit/example/goal.compact) |
 | What the proof does **not** settle: what stays trusted | [references/limits.md](references/limits.md) |
 | A map of the dice proof's files at the pin, and the words used in them | [references/hall-cage.md](references/hall-cage.md) |
@@ -80,7 +80,7 @@ assert(disclose(countOf(h.values, target) == n), "not this slot's count");   // 
 answers.insert(s, n);                                              // only the count goes on chain
 ```
 
-Prove the claimed count equals the computed one, rather than computing a count and publishing it, so the public input is the claim and the circuit is the check. Optionally add a "show" circuit with the same seal check that puts the values on chain (the dice proof's `showCup`). Keep the counting arithmetic in **pure** circuits so anyone can run it off chain. hall-cage wraps each witness-derived comparison in `disclose()` to mark the one bit the assert reveals; Compact 0.36.1 also accepts it without, as 0.31.1 did (checked), so treat it as documentation, not a compiler requirement: the compiler won't stop a leak through an assert, the privacy scan has to.
+Prove the claimed count equals the computed one, rather than computing a count and publishing it, so the public input is the claim and the circuit is the check. Optionally add a "show" circuit with the same seal check that puts the values on chain (the dice proof's `showCup`). Keep the counting arithmetic in **pure** circuits so anyone can run it off chain. hall-cage wraps each witness-derived comparison in `disclose()` to mark the one bit the assert reveals; Compact 0.37.0 also accepts it without, as 0.36.1 and 0.31.1 did (checked), so treat it as documentation, not a compiler requirement: the compiler won't stop a leak through an assert, the privacy scan has to.
 
 ### 5. Add on chain, with no one's word
 
@@ -112,7 +112,7 @@ A proof of a count proves that count, and nothing about the page that made the s
 
 ### 9. (Optional) Run the dice proof's own tests
 
-No chain and no keys; the network is used only for the GitHub clone and npm. Needs git, Node 22+, pnpm 10 and the Compact compiler **0.31.1 as your default** while it runs (`compact update 0.31.1`): the pinned build is older than the kit. Switch back after to the default you had, or, if you had none (the quick start sets none), to 0.36.1; the kit calls `+0.36.1` by name, so it doesn't depend on it. pnpm 10: `corepack enable` (as root where Node lives in a system folder), then `corepack use pnpm@10` in your work folder, which writes a `package.json`, `pnpm-lock.yaml` and `node_modules` there; corepack's own default is a newer major, which the script refuses. From your own work folder:
+No chain and no keys; the network is used only for the GitHub clone and npm. Needs git, Node 22+, pnpm 10 and the Compact compiler **0.31.1 as your default** while it runs (`compact update 0.31.1`): the pinned build is older than the kit. Switch back after to the default you had, or, if you had none (the quick start sets none), to 0.37.0; the kit calls `+0.37.0` by name, so it doesn't depend on it. pnpm 10: `corepack enable` (as root where Node lives in a system folder), then `corepack use pnpm@10` in your work folder, which writes a `package.json`, `pnpm-lock.yaml` and `node_modules` there; corepack's own default is a newer major, which the script refuses. From your own work folder:
 
 ```sh
 node <this skill>/scripts/run-dice-tests.mjs hall-cage-e5ce2d1              # clone, compile, 72 tests: about 30 s
@@ -127,7 +127,7 @@ It ends with `PASS: ...` and exit 0, or `FAILED: ...` with the reason. A skipped
 - **Link the pinned commit, not `main`.** Line numbers and test names are for `e5ce2d1`.
 - **Never ship a seal without a random nonce or seed**, and never let the operator choose a party's seed. Generate it on the party's own device.
 - **Don't claim a refusal you only tested at level 1.** Say which level each test reaches, and for level 3 whether the checker refused or crashed.
-- **Check Compact facts by compiling and running them**, on the compiler you use. What this skill says about the compiler and the runtime was checked that way for 0.36.1 and 0.21.0; both change between versions. For what the Midnight docs say, ask the Kapa MCP server (`https://midnight.mcp.kapa.ai`); for whether Compact code does what you think, Midnight Expert's `/midnight-verify:verify` compiles and runs it.
+- **Check Compact facts by compiling and running them**, on the compiler you use. What this skill says about the compiler and the runtime was checked that way for 0.37.0 and 0.22.0 (and before that for 0.36.1 and 0.21.0); both change between versions. For what the Midnight docs say, ask the Kapa MCP server (`https://midnight.mcp.kapa.ai`); for whether Compact code does what you think, Midnight Expert's `/midnight-verify:verify` compiles and runs it.
 - **Don't publish secrets in tests or logs**: the kit's privacy scan prints nothing it finds.
 
 ## What to report

@@ -3,9 +3,9 @@
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
-  "description": "The race harness and its examples: a simulated chain (sim.mjs) for code compiled by the Compact compiler 0.36.1, which needs compact-runtime 0.21.0, and a mutant sweep (mutants.mjs). See references/race-harness.md.",
+  "description": "The race harness and its examples: a simulated chain (sim.mjs) for code compiled by the Compact compiler 0.37.0, which needs compact-runtime 0.22.0, and a mutant sweep (mutants.mjs). See references/race-harness.md.",
   "scripts": {
-    "compile:example": "compact compile +0.36.1 --skip-zk example/pot.compact example/managed/pot && compact compile +0.36.1 --skip-zk example/allowance.compact example/managed/allowance && compact compile +0.36.1 --skip-zk example/match.compact example/managed/match && compact compile +0.36.1 example/goal.compact example/managed/goal-keys && compact compile +0.36.1 example/sim/bank.compact example/managed/bank-keys && compact compile +0.36.1 --skip-zk example/sim/twice.compact example/managed/twice",
+    "compile:example": "compact compile +0.37.0 --skip-zk example/pot.compact example/managed/pot && compact compile +0.37.0 --skip-zk example/allowance.compact example/managed/allowance && compact compile +0.37.0 --skip-zk example/match.compact example/managed/match && compact compile +0.37.0 example/goal.compact example/managed/goal-keys && compact compile +0.37.0 example/sim/bank.compact example/managed/bank-keys && compact compile +0.37.0 --skip-zk example/sim/twice.compact example/managed/twice",
     "test": "node --test --test-reporter=spec example/*.test.mjs",
     "test:sim": "node --test --test-reporter=spec example/sim/*.test.mjs",
     "test:held-out": "node --test --test-reporter=spec ../../held-out/*.test.mjs",
@@ -14,6 +14,6 @@
     "sweep:example": "npm run -s sweep:allowance && npm run -s sweep:match"
   },
   "dependencies": {
-    "@midnight-ntwrk/compact-runtime": "0.21.0"
+    "@midnight-ntwrk/compact-runtime": "0.22.0"
   }
 }

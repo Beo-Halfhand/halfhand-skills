@@ -26,7 +26,7 @@ Each line has an id and a short hash of its text. Tests name the ids they cover 
 - **CC-11** `09594a` match: a refund needs not met or unproven or, once lapseAt has passed, a round that has not started when the refund lands; a met verdict always wins over a refund, and once backstopAt has passed, backstop() pays the sponsor whatever the verdict if nobody has released the pot.
 - **CC-12** `88a35b` match: once backstopAt has passed, anyone can pay the sponsor back without the goal deployment answering.
 - **CC-13** `ec6213` match: a pot written into the first state with no money behind it takes nothing in, and nothing pays out twice or from an empty pot.
-- **CC-14** `7afd5c` The quick start below runs on Compact 0.36.1 with compact-runtime 0.21.0 and Node 22 or newer, and npm test passes.
+- **CC-14** `045ed6` The quick start below runs on Compact 0.37.0 with compact-runtime 0.22.0 and Node 22 or newer, and npm test passes.
 
 ## What it doesn't
 
@@ -44,11 +44,11 @@ You need Node 22 or newer, git, and, for Midnight's installer, `curl` and `xz` (
 # The Compact tool, if you don't have it yet (Midnight's installer):
 curl --proto '=https' --tlsv1.2 -LsSf https://github.com/midnightntwrk/compact/releases/latest/download/compact-installer.sh | sh
 # The compiler these examples are built for. Your default compiler stays as it is:
-compact update --no-set-default 0.36.1
+compact update --no-set-default 0.37.0
 
 git clone https://github.com/Beo-Halfhand/halfhand-skills
 cd halfhand-skills/skills/capped-cage/scripts/harness
-npm ci --ignore-scripts          # compact-runtime 0.21.0, from the lockfile
+npm ci --ignore-scripts          # compact-runtime 0.22.0, from the lockfile
 npm run compile:example          # six contracts; goal and the simulator's bank with keys, which fetches proving parameters the first time
 npm test                         # 54 tests: pot 6, allowance 30, match 18
 ```

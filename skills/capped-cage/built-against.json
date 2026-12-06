@@ -8,7 +8,7 @@
     "node": "26.12.1"
   },
   "npm": {
-    "@midnight-ntwrk/compact-runtime": "0.21.0"
+    "@midnight-ntwrk/compact-runtime": "0.22.0"
   },
   "mcp": {},
   "github": {},
@@ -17,8 +17,9 @@
   },
   "city": null,
   "other": {
-    "compact compiler": "0.36.1 (the examples); 0.31.1 (hall-cage at the pinned commit)",
-    "compact tool": "0.5.3"
+    "compact compiler": "0.37.0 (the examples); 0.31.1 (hall-cage at the pinned commit)",
+    "compact tool": "0.5.3",
+    "compact language": "0.29.0"
   },
   "tests": [
     {

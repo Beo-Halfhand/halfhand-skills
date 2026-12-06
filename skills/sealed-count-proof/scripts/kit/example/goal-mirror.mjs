@@ -1,7 +1,7 @@
 // The goal example's hashes in plain JavaScript, with nothing from the Midnight packages. A member's page computes a seal with this, and
 // an auditor checks an opening it was handed against the seal on chain. It has to match goal.compact to the bit; goal.test.mjs holds
 // the two together.
-// What the test shows for the Compact compiler 0.36.1: persistentHash is SHA-256 of the fields in order. Bytes<32> as they are; a
+// What the test shows for the Compact compiler 0.37.0 (and 0.36.1 before it): persistentHash is SHA-256 of the fields in order. Bytes<32> as they are; a
 // Uint<64> as 8 bytes, lowest byte first; a Uint<8> as one byte.
 import { createHash } from 'node:crypto';
 

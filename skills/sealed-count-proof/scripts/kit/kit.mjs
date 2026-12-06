@@ -114,7 +114,7 @@ export const privatePart = (built) => scan(built.proofData.privateTranscriptOutp
 
 /**
  * Does `text` (from scan, publicPart or privatePart) contain `secret`? Searches the secret's hex without its trailing zero bytes:
- * with compact-runtime 0.21.0 (and 0.16.0 before it), a Bytes<32> ending in 0x00 shows up in the built proof data without those zeros, so a search for
+ * with compact-runtime 0.22.0 (and 0.21.0 and 0.16.0 before it), a Bytes<32> ending in 0x00 shows up in the built proof data without those zeros, so a search for
  * the full hex misses it about 1 time in 256 (and could miss a real leak). Refuses a secret with fewer than 16 non-zero-tail bytes.
  */
 export function hasBytes(text, secret) {

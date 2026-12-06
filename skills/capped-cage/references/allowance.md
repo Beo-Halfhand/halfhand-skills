@@ -1,6 +1,6 @@
 # The allowance example: a capped operator, with two switches
 
-[`scripts/harness/example/allowance.compact`](../scripts/harness/example/allowance.compact) is a small cage of our own (not hall-cage's): an owner deposits, and one operator (an agent, a bot, a service) may spend from that balance under a permit the owner writes. It is the shape to copy when you want "my agent may spend up to X a day from this, and I can stop it at any time". It runs in the simulator on Compact 0.36.1. It is not audited and has never been on a chain.
+[`scripts/harness/example/allowance.compact`](../scripts/harness/example/allowance.compact) is a small cage of our own (not hall-cage's): an owner deposits, and one operator (an agent, a bot, a service) may spend from that balance under a permit the owner writes. It is the shape to copy when you want "my agent may spend up to X a day from this, and I can stop it at any time". It runs in the simulator on Compact 0.37.0. It is not audited and has never been on a chain.
 
 ## The circuits
 

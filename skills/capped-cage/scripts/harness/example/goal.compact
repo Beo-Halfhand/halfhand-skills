@@ -29,7 +29,7 @@
 // circuit can tell is a seal planted at a slot from one its member made. That takes reading the deployment's first state,
 // which is public: see references/goal.md, "The deployment is not proven".
 
-pragma language_version 0.28;
+pragma language_version >= 0.28;
 
 import CompactStandardLibrary;
 

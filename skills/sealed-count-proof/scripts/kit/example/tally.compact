@@ -15,7 +15,7 @@
 // open to anyone and sealing comes before the first proven step, a starting state with seals planted in it can't be told from
 // honest ones: read a deployment's state before you seal in it.
 
-pragma language_version 0.28;
+pragma language_version >= 0.28;
 
 import CompactStandardLibrary;
 

@@ -1,6 +1,6 @@
 // The tally arithmetic in plain JavaScript, with nothing from the Midnight packages. A client, a page or a checker can compute seals and
 // counts with this. It has to match tally.compact to the bit, and tally.test.mjs holds the two together.
-// What the test shows for the Compact compiler 0.36.1 (and 0.31.1 before it): persistentHash is SHA-256 of the fields in order. Bytes<N> as they are; Uint<8> as one byte;
+// What the test shows for the Compact compiler 0.37.0 (and 0.36.1 and 0.31.1 before it): persistentHash is SHA-256 of the fields in order. Bytes<N> as they are; Uint<8> as one byte;
 // a Vector as its elements one after another. hall-cage shows a Uint<32> is 4 bytes little-endian. Check your own types the same way.
 import { createHash } from 'node:crypto';
 

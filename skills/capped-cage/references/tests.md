@@ -44,7 +44,7 @@ pnpm may print "Ignored build scripts: ..." for native modules. That's fine: the
 
 | Message | Do |
 |---|---|
-| `FAILED: the default Compact compiler is X; the pinned builds need 0.31.1` | `compact update 0.31.1`; switch back after with `compact update <the version you had>`. If you had none (the quick start sets none), `compact update 0.36.1` is a safe default: the examples call `+0.36.1` by name either way |
+| `FAILED: the default Compact compiler is X; the pinned builds need 0.31.1` | `compact update 0.31.1`; switch back after with `compact update <the version you had>`. If you had none (the quick start sets none), `compact update 0.37.0` is a safe default: the examples call `+0.37.0` by name either way |
 | `FAILED: pnpm not found` | `corepack enable` (ships with Node) |
 | `FAILED: <folder> is not empty and not a clone` | use a new folder |
 | `FAILED: the clone has local changes` | use a new folder; don't edit the pinned clone |

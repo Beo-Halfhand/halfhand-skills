@@ -49,7 +49,7 @@ hall-cage's level-2 and level-3 tests, at [T L987–L1120](https://github.com/Be
 
 The scan can only look for things that are unlikely to appear by chance: a 32-byte nonce or seed, not a small value like a die. Small values are hidden by the nonce in the seal, not by the scan.
 
-**Trailing zero bytes.** With compact-runtime 0.21.0 (and 0.16.0 before it), a `Bytes<32>` that ends in `0x00` appears in the built proof data without its trailing zeros. A search for the full hex then misses it: about 1 run in 256 for a random secret, which fails the "the scan works" check, and in the public part it could hide a real leak. Search with the kit's `hasBytes(text, secret)`, which drops the trailing zeros from the needle. The kit's test `the scan still finds a secret that ends in zero bytes` pins this. hall-cage's privacy test (T L875) searches the full hex the same way, so it likely has the same 1-in-256 flake; that hasn't been reproduced there.
+**Trailing zero bytes.** With compact-runtime 0.22.0 (and 0.21.0 and 0.16.0 before it), a `Bytes<32>` that ends in `0x00` appears in the built proof data without its trailing zeros. A search for the full hex then misses it: about 1 run in 256 for a random secret, which fails the "the scan works" check, and in the public part it could hide a real leak. Search with the kit's `hasBytes(text, secret)`, which drops the trailing zeros from the needle. The kit's test `the scan still finds a secret that ends in zero bytes` pins this. hall-cage's privacy test (T L875) searches the full hex the same way, so it likely has the same 1-in-256 flake; that hasn't been reproduced there.
 
 ## Expected results
 
@@ -70,11 +70,11 @@ The tally sweep has no equivalent mutant left. `answer before the question` was 
 
 | Message | Cause | Fix |
 |---|---|---|
-| `the default Compact compiler is X; the pinned build needs 0.31.1` (the hall-cage runner) | another compiler is the default | `compact update 0.31.1`. The kit doesn't mind: it asks for `+0.36.1` by name |
-| `compact compile +0.36.1` fails with a missing version (the kit) | compiler 0.36.1 isn't installed | `compact update 0.36.1 --no-set-default` |
+| `the default Compact compiler is X; the pinned build needs 0.31.1` (the hall-cage runner) | another compiler is the default | `compact update 0.31.1`. The kit doesn't mind: it asks for `+0.37.0` by name |
+| `compact compile +0.37.0` fails with a missing version (the kit) | compiler 0.37.0 isn't installed | `compact update 0.37.0 --no-set-default` |
 | `pnpm X: the lockfile at the pin is pnpm 10's` | pnpm 9, 11 or 12 (corepack's own default is a newer major) | `corepack use pnpm@10` in your work folder (it writes a `package.json`, `pnpm-lock.yaml` and `node_modules` there); `corepack enable` first, as root where Node lives in a system folder |
-| `Cannot find package '@midnight-ntwrk/compact-runtime'` from a `contract/index.js` | the build is in a folder where Node can't find the runtime | compile into a folder under the kit (or your project) that has `node_modules` with compact-runtime 0.21.0. `compileChanged` and `mutants.mjs` already build under `<kit>/managed/`, wherever the source is |
-| `checkRuntimeVersion` error on import | compiler and runtime don't match | Compact 0.36.1 output checks for compact-runtime 0.21.0 (0.31.1 output for 0.16.0); another compiler needs the version its output names |
+| `Cannot find package '@midnight-ntwrk/compact-runtime'` from a `contract/index.js` | the build is in a folder where Node can't find the runtime | compile into a folder under the kit (or your project) that has `node_modules` with compact-runtime 0.22.0. `compileChanged` and `mutants.mjs` already build under `<kit>/managed/`, wherever the source is |
+| `checkRuntimeVersion` error on import | compiler and runtime don't match | Compact 0.37.0 output checks for compact-runtime 0.22.0 (0.36.1 output for 0.21.0, 0.31.1 output for 0.16.0); another compiler needs the version its output names |
 | `land` returns false and `w.lastLandError` says `ran out of gas budget` | what landed since the build makes this call cost more than it declared (a map that grew, a value that got longer, something it would delete already gone). The chain refuses it the same way | rebuild on the state now and land that. To see whether the reads alone would still apply, `land(tx, { wide: true })`; say so in the test if you rely on it |
 | every `land` returns false, even for a transaction built a moment ago | a replay of your own that declares more deleted bytes than the transaction deletes, or uses the runtime's running total (`context.gasCosts`, several times the real bytes) as the budget | use the kit's `sim.mjs` unchanged: it measures each transcript once and declares what the ledger would |
 | `already landed` in `w.lastLandError` | the transaction (or a `call()` result) was landed before | the chain refuses a repeat too; build a new one |

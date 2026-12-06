@@ -36,9 +36,9 @@ Every attack test asserts both halves: the attack failed **and** the honest tran
 
 ## What the replay needs
 
-hall-cage's harness at the pin is written for compact-runtime 0.16.0 (Compact 0.31.1 output). The template in this skill does the same job on the current pair, Compact 0.36.1 and compact-runtime 0.21.0, and the runtime changed in between. Both, side by side:
+hall-cage's harness at the pin is written for compact-runtime 0.16.0 (Compact 0.31.1 output). The template in this skill does the same job on the current pair, Compact 0.37.0 and compact-runtime 0.22.0, and the runtime changed in between (from 0.16.0 to 0.21.0; the template ran unchanged on 0.22.0). Both, side by side:
 
-| Step | At the pin (runtime 0.16.0) | The template (runtime 0.21.0, [`sim.mjs`](../scripts/harness/sim.mjs)) |
+| Step | At the pin (runtime 0.16.0) | The template (runtime 0.21.0 and 0.22.0, [`sim.mjs`](../scripts/harness/sim.mjs)) |
 |---|---|---|
 | Starting state | `contract.initialState(createConstructorContext(...))`, at once | the same call, **awaited** |
 | The context a `build` runs in | `createCircuitContext(address, coinPublicKey, state, privateState, ..., blockTimeSeconds)` | `createCircuitContext({ circuitId, contractAddress, coinPublicKeyOrZswapState, contractState, privateState, time })` |
@@ -80,14 +80,14 @@ The worlds share one block clock. A built transaction's `trace` holds every call
 
 ```sh
 cp -R <this skill>/scripts/harness my-cage-tests && cd my-cage-tests
-npm ci --ignore-scripts          # compact-runtime 0.21.0, from the lockfile, for Compact 0.36.1 output
-npm run compile:example          # compact compile +0.36.1: pot, allowance, match and sim/twice with --skip-zk; goal and sim/bank with keys (about 6 s)
+npm ci --ignore-scripts          # compact-runtime 0.22.0, from the lockfile, for Compact 0.37.0 output
+npm run compile:example          # compact compile +0.37.0: pot, allowance, match and sim/twice with --skip-zk; goal and sim/bank with keys (about 6 s)
 npm test                         # 54 tests (pot 6, allowance 30, match 18), about 4 s
 npm run test:sim                 # 3 tests of the simulator itself: two calls to one callee in one transaction
 npm run sweep:example            # the mutant sweeps for allowance (52) and match (28): about 5 min
 ```
 
-Needs Node 22+ and the Compact compiler 0.36.1 installed (`compact update 0.36.1 --no-set-default` leaves your default compiler alone; the scripts ask for `+0.36.1` by name).
+Needs Node 22+ and the Compact compiler 0.37.0 installed (`compact update 0.37.0 --no-set-default` leaves your default compiler alone; the scripts ask for `+0.37.0` by name).
 
 Checked 29 November 2026 with Compact 0.36.1 and compact-runtime 0.21.0, on Node 26 (macOS arm64) and Node 22 (Linux, in a container: 22.23.5, arm64 and x86_64, a clean install from the README's quick start): 54 of 54 pass (and the simulator's own 3), and both sweeps catch every mutant except one marked equivalent with the reason. The examples are [`pot`](../scripts/harness/example/pot.compact) (the smallest: I1 and the races), [`allowance`](../scripts/harness/example/allowance.compact) (an operator spending under a cap, with the two switches: [allowance.md](allowance.md)) and [`match`](../scripts/harness/example/match.compact) (a pot that pays out on a sealed-count verdict: [match.md](match.md)).
 
@@ -101,7 +101,7 @@ For your contract: compile it with `--skip-zk` into a folder, then `await makeWo
 - **The sweep**: `node mutants.mjs <contract> <mutations.json> <test file>` changes one rule at a time and requires a test to fail for each (step 4 of the skill). The test file reads its build from `process.env.BUILD`. A run that says nothing (a timeout, a crash, only a test's own time limit hit) is never a verdict: it is run again, up to 3 times, and a mutant with no conclusive run ends the sweep with exit 3 (inconclusive), not as caught. The rules are at the top of `mutants.mjs`.
 - `harness.mjs` is a thin front for `sim.mjs`, the simulated chain. The same `sim.mjs` and `mutants.mjs`, byte for byte, ship in the [sealed-count-proof](https://github.com/Beo-Halfhand/halfhand-skills/tree/main/skills/sealed-count-proof) skill's kit, which adds a circuit checker on top.
 
-**Compiler and runtime go together.** The generated `contract/index.js` checks the compact-runtime version it was built for and refuses another. Compact 0.36.1 output needs compact-runtime 0.21.0; 0.31.1 output needs 0.16.0 (hall-cage pins it in `contracts/package.json` for this reason). `sim.mjs` is written for 0.21.0. With another compiler, set `@midnight-ntwrk/compact-runtime` in `package.json` to the version your output names when it refuses, and re-check the example tests and `npm run test:sim` before you trust anything else.
+**Compiler and runtime go together.** The generated `contract/index.js` checks the compact-runtime version it was built for and refuses another. Compact 0.37.0 output needs compact-runtime 0.22.0; 0.36.1 output needs 0.21.0; 0.31.1 output needs 0.16.0 (hall-cage pins it in `contracts/package.json` for this reason). `sim.mjs` was written for 0.21.0 and runs unchanged on 0.22.0. With another compiler, set `@midnight-ntwrk/compact-runtime` in `package.json` to the version your output names when it refuses, and re-check the example tests and `npm run test:sim` before you trust anything else.
 
 ## Limits of the simulator
 

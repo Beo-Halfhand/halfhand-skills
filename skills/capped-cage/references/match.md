@@ -1,6 +1,6 @@
 # The match example: money that moves on a sealed-count verdict
 
-Both this skill and sealed-count-proof name the same gap: a proof says something about sealed values, and nothing makes the money follow it unless the contract holding the money reads the proof's result. On Compact 0.31.1 that meant one contract for both, because cross-contract calls didn't compile. On ledger 9 (Compact 0.36.1) a contract can call another, and [`scripts/harness/example/match.compact`](../scripts/harness/example/match.compact) does.
+Both this skill and sealed-count-proof name the same gap: a proof says something about sealed values, and nothing makes the money follow it unless the contract holding the money reads the proof's result. On Compact 0.31.1 that meant one contract for both, because cross-contract calls didn't compile. On ledger 9 (Compact 0.36.1, and 0.37.0 now) a contract can call another, and [`scripts/harness/example/match.compact`](../scripts/harness/example/match.compact) does.
 
 **The story.** A sponsor promises to match a savings group's money if the group reaches its goal. The group's amounts stay sealed in a sealed-count-proof goal deployment ([`example/goal.compact`](../scripts/harness/example/goal.compact), the same file as that skill's), where a named auditor proves "met" or "not met". The match contract holds the sponsor's money and pays it to the group's address only if that deployment says "met". It is not audited and has never been on a chain.
 

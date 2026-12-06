@@ -8,7 +8,7 @@
 //   w.land(tx);                                          // true if the chain would still apply it now
 //   await refused(() => w.build(eve, 'withdraw', 1n), /no payout address/);
 //
-// The simulated chain itself is sim.mjs, next to this file: for the Compact compiler 0.36.1 and compact-runtime 0.21.0, where
+// The simulated chain itself is sim.mjs, next to this file: for the Compact compiler 0.37.0 and compact-runtime 0.22.0, where
 // every circuit is async (await build, call and refused). A caller ("who") is the private state your witnesses read,
 // e.g. { sk: Uint8Array(32) }. sim.mjs also runs cross-contract calls (makeWorld's `calls`, see example/match.test.mjs) and
 // lands each call with the budget the ledger would have declared for it when built. compileChanged compiles a changed source,

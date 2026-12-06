@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // allowance.compact: an owner's balance that one operator (an agent, a bot, a service) may spend from, under a permit the
-// owner writes. An example for the capped-cage skill, not a product. Compile with the Compact compiler 0.36.1:
-//   compact compile +0.36.1 --skip-zk example/allowance.compact example/managed/allowance
+// owner writes. An example for the capped-cage skill, not a product. Compile with the Compact compiler 0.37.0:
+//   compact compile +0.37.0 --skip-zk example/allowance.compact example/managed/allowance
 //
 // Two switches, fixed at deployment:
 //
@@ -24,7 +24,7 @@
 // (withdraw, revoke) check nothing about the deployment, so a deployment no one should have made still lets its owners out.
 // Entries planted in the first state (balances, permits, payout addresses) are refused by every circuit that moves money:
 // each needs the mark its id's first deposit writes, which names this deployment's address (see `born`).
-pragma language_version 0.28;
+pragma language_version >= 0.28;
 
 import CompactStandardLibrary;
 

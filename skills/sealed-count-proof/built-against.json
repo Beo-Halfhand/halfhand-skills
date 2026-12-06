@@ -8,7 +8,7 @@
     "node": "26.12.1"
   },
   "npm": {
-    "@midnight-ntwrk/compact-runtime": "0.21.0",
+    "@midnight-ntwrk/compact-runtime": "0.22.0",
     "@midnightntwrk/zkir-v3": "3.2.1"
   },
   "mcp": {},
@@ -18,8 +18,9 @@
   },
   "city": null,
   "other": {
-    "compact compiler": "0.36.1 (the kit); 0.31.1 (hall-cage's dice proof at the pinned commit)",
-    "compact tool": "0.5.3"
+    "compact compiler": "0.37.0 (the kit); 0.31.1 (hall-cage's dice proof at the pinned commit)",
+    "compact tool": "0.5.3",
+    "compact language": "0.29.0"
   },
   "tests": [
     {

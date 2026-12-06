@@ -25,7 +25,7 @@ Each line has an id and a short hash of its text. Tests name the ids they cover 
 - **SCP-09** `81c5fe` goal: one bit goes public: rounds with different amounts look the same to the chain apart from the seals, and which slots a met proof used stays private.
 - **SCP-10** `d9a815` goal: a deployment out of bounds, or a first state that says done with no result or holds a result before done, gives no result and no verdict, and a first state that already holds seals or a count cannot start; a first state planted as done and met still reads as met, so a contract that pays on the verdict must check the deployment itself.
 - **SCP-11** `173e8b` goal: outcome() gives anyone, contracts included, the result, the goal and whether the round has started, and changes nothing.
-- **SCP-12** `ae5309` The quick start below runs on Compact 0.36.1 with compact-runtime 0.21.0 and zkir-v3 3.2.1 and Node 22 or newer, and npm test passes.
+- **SCP-12** `8931dd` The quick start below runs on Compact 0.37.0 with compact-runtime 0.22.0 and zkir-v3 3.2.1 and Node 22 or newer, and npm test passes.
 
 ## What it doesn't
 
@@ -43,11 +43,11 @@ You need Node 22 or newer, git, and, for Midnight's installer, `curl` and `xz` (
 # The Compact tool, if you don't have it yet (Midnight's installer):
 curl --proto '=https' --tlsv1.2 -LsSf https://github.com/midnightntwrk/compact/releases/latest/download/compact-installer.sh | sh
 # The compiler these examples are built for. Your default compiler stays as it is:
-compact update --no-set-default 0.36.1
+compact update --no-set-default 0.37.0
 
 git clone https://github.com/Beo-Halfhand/halfhand-skills
 cd halfhand-skills/skills/sealed-count-proof/scripts/kit
-npm ci --ignore-scripts          # compact-runtime 0.21.0 and zkir-v3 3.2.1, from the lockfile
+npm ci --ignore-scripts          # compact-runtime 0.22.0 and zkir-v3 3.2.1, from the lockfile
 npm run compile:example          # both contracts, about 2 s
 npm test                         # 77 tests: tally 33, goal 44, about 15 s
 ```

@@ -1,6 +1,6 @@
 // sim.mjs: a simulated chain for compiled Compact contracts. No chain, no proofs, no keys of anyone's.
 //
-// For code compiled by the Compact compiler 0.36.1, which needs compact-runtime 0.21.0. The compiler and the runtime go
+// For code compiled by the Compact compiler 0.37.0, which needs compact-runtime 0.22.0. The compiler and the runtime go
 // together: the compiled contract/index.js names the runtime it was built for and refuses another.
 //
 // The same file, byte for byte, ships in two halfhand skills: capped-cage (scripts/harness/sim.mjs) and sealed-count-proof
@@ -31,7 +31,7 @@ import {
 } from '@midnight-ntwrk/compact-runtime';
 
 /** The compiler this layer was checked with. Scripts pass it as `compact compile +<COMPILER> …`, so your default compiler doesn't matter. */
-export const COMPILER = '0.36.1';
+export const COMPILER = '0.37.0';
 
 const COIN = '00'.repeat(32); // a coin public key; the simulator doesn't check it
 const PARENT = '00'.repeat(32); // the block a transaction is built on. One simulated chain has one; it pins where a callee's state is read
