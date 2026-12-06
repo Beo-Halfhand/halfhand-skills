@@ -2,6 +2,43 @@
 
 What changed in each release of the `halfhand` plugin and its skills. Versions follow the plugin version in `.claude-plugin/plugin.json`. Releases are tagged from `v0.7.0` on.
 
+## 0.15.0 (2026-12-06)
+
+The two Compact kits move to **Compact 0.37.0** (language 0.29) and **compact-runtime 0.22.0**, the versions Midnight's compatibility matrix has listed for Mainnet, Preview and Preprod since 4 December. **capped-cage** and **sealed-count-proof** stay **released**. Their tests, sweeps and held-out tests give the same counts on the new pair as on 0.36.1, and six fresh-agent cold starts on 0.37.0 (three per kit) did every step of each kit's task. Each found doc gaps, all fixed, so the status dates stay at 30 November, the last run that found nothing. No other skill changed what it does.
+
+### Changed
+
+- **capped-cage, sealed-count-proof: Compact 0.37.0 and compact-runtime 0.22.0.** The kits compile with `+0.37.0` and pin compact-runtime 0.22.0 in their lockfiles. 0.37.0's output refuses runtime 0.21.0, and 0.36.1's output refuses 0.22.0. `sim.mjs` runs unchanged on the new runtime: only its `COMPILER` line and header changed, still byte for byte the same in both kits. `@midnightntwrk/zkir-v3` stays 3.2.1, still the latest, and checks 0.37.0's circuits.
+- **The eight example contracts say `pragma language_version >= 0.28 && <= 0.29;`.** They said `0.28;` exactly, which 0.37.0 (language 0.29) refuses. The range keeps them compiling on 0.36.1 too, and a copy compiled later by a newer default compiler stops instead of compiling unchecked (the outside review's L1; an open `>= 0.28` was the first try).
+- **The quick starts install 0.37.0** (`compact update --no-set-default 0.37.0`). The kits still never touch your default compiler. hall-cage's own tests at the pinned commit still need 0.31.1 as the default: that build is what's deployed, and it didn't move.
+- **CI downloads Compact 0.37.0**, each file still checked against a sha256 written in `tools/ci-compact.sh` before anything is unpacked. The new sums come from the official `compactc-v0.37.0` release assets and match GitHub's own digests. The script ran in `node:22-slim` on arm64 and x86_64 and accepted both. The Compact tool stays 0.5.3, still the latest.
+- **Docs.** Every line that names the kits' compiler or runtime says 0.37.0 / 0.22.0. Claims about how the compiler and runtime behave were checked again on 0.37.0 before the wording moved: an `assert` on a witness value still compiles without `disclose()`; a ledger read or write inside a branch on a witness value is still refused; `Bytes<32>` values that end in zero bytes still lose those bytes in the built proof data; Counter steps still take a `Uint<16>`. Lines that record a past run on 0.36.1 (the goal round on Preview on 28 November) stay as they were.
+- **The simulator keeps contract addresses in lowercase** (`sim.mjs`, both kits, still the same file). compact-runtime 0.22.0 keys every contract by its canonical address, so a world made with an address in capitals now works, called or calling, and an address that isn't one is refused when the world is made. New test `example/sim/address.test.mjs` (capped-cage, `npm run test:sim`: 5 tests, up from 3); both its cases failed before the change. Every world the shipped tests make already used lowercase addresses (the outside review's N1).
+- **What fresh agents found** in six cold starts on 0.37.0 (three per kit, each in a `node:22-slim` container with only the skill's folder), all fixed: timings that were too low; the SKILL Status lines and run records still on 0.36.1; capped-cage's SKILL counts goal's copy, `limits.md` says its Compact 0.23 line is about hall-cage, `race-harness.md` says what `spawnSync compact ENOENT` means, that a `match` sweep can leave `.broken-goal-*` folders, that a new ledger field can move the KNOWN budget races, and how addresses are kept; `allowance.md` has a per-permit limit under "Changing it". sealed-count-proof's `kit.md` says `test:sweep` needs an init in a container (2 of 28 fail on zombie runners without one; `tini -s` in a running one), where the examples build, and what to change for another hand size; `goal.md`'s "More members" lists every place a member is written out. Both READMEs name `npm run test:held-out`, and the quick starts say the installer puts `compact` on the PATH of new login shells. The last round found less: pinning keys for a budget race also needs the world's address pinned (now said), sealed-count-proof's README names `test:sweep` and its init, a new hand value needs a default that changes a count, and a few timings needed widening for busy hosts.
+- **Review fixes to the docs and one test.** `race-harness.md` no longer says two worlds at one address are one deployment: each `makeWorld` is its own deployment. The sealed-count-proof rows say the Debian runs covered the tests and the tally sweep, while the goal sweep ran on macOS. The address test's bad-address case now names its refusal, so a missing build no longer passes it.
+- **dust-wallet**: no code change. Wallet SDK 2.0.1 and ledger-v9 1.0.2 are still the latest of each, and the matrix lists wallet SDK 2.0.1 next to Midnight.js 6.0.0. SKILL.md says so.
+- **ground-fault**: its record names Compact 0.37.0 (language 0.29). The one compiler fact its rules use (a Counter step takes a `Uint<16>`) was compiled again on 0.37.0.
+
+### Measured
+
+- **capped-cage**: 54 tests, the simulator's own 5, held-out 38, sweeps 80 (allowance 51 caught and 1 equivalent, match 28). **sealed-count-proof**: 77 tests, held-out 44, the sweep's own tests 28, sweeps 156 (tally 29, goal 123 caught and 4 equivalent, 2463 s). On macOS arm64 (Node 26.14.0), and in a rehearsal of the whole CI workflow in a `node:22-bookworm` container. Fresh agents got the same counts in `node:22-slim` on Node 22.23.5: both capped-cage sweeps, the tally sweep and the sweep tests (those under an init).
+- **ground-fault**: self-test 284, mutants 99, held-out 384.
+- hall-cage's own tests at the pinned commit (Compact 0.31.1) weren't rerun: that build didn't change.
+
+### Outside review
+
+Two passes by an outside reviewer (finecomb, a fresh agent).
+- **The move:** 0 High and 1 Medium. The Medium is that the commits that change held-out tests and the CI pin need their `Reviewed-by-spec:` lines, which are added at release. Also 1 Low, the open pragma (fixed), and 4 Notes: canonical addresses (fixed), the run records and this entry (done), and one uncommitted file (committed on its own).
+- **The fixes:** 0 High and 0 Medium. 2 Low and 3 of the 4 Notes are fixed. The fourth Note is that whether `<= 0.29` admits a later 0.29.x language can't be tested until such a compiler exists.
+
+The held-out changes were written by a spec-only reviewer from the READMEs, not the code.
+
+### Not released, and why
+
+- **dust-wallet**: waits on a run on Preprod with a person for the faucet.
+- **The three City starters**: unchanged here, still in development.
+- **nightgate-anchor**: unchanged in this release. Moving it to Midnight.js 6 waits on an MJS 6 `nightgate-tx` from NIGHTGATE.
+
 ## 0.14.1 (2026-12-04)
 
 Paul's calls of 4 December, an outside review, and the first two cold handoffs. city-driver-starter and pig-chase-starter move to 0.3.1; pup-patrol-starter stays 0.3.0 with new notes. All three stay **in development**. Each skill's own CHANGELOG has the detail.
