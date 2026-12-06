@@ -43,6 +43,7 @@ You need Node 22 or newer, git, and, for Midnight's installer, `curl` and `xz` (
 ```sh
 # The Compact tool, if you don't have it yet (Midnight's installer):
 curl --proto '=https' --tlsv1.2 -LsSf https://github.com/midnightntwrk/compact/releases/latest/download/compact-installer.sh | sh
+# It puts compact in ~/.local/bin for new login shells: open one, or add that folder to PATH in this one.
 # The compiler these examples are built for. Your default compiler stays as it is:
 compact update --no-set-default 0.37.0
 
@@ -53,7 +54,7 @@ npm run compile:example          # six contracts; goal and the simulator's bank 
 npm test                         # 54 tests: pot 6, allowance 30, match 18
 ```
 
-Optional: `npm run sweep:example` runs both mutant sweeps (80 mutants, about 5 to 8 minutes; a sweep can leave `example/managed/.broken-goal-*` folders, which are safe to delete). `npm run test:held-out` runs 38 tests a reviewer wrote from this README alone (about a minute).
+Optional: `npm run sweep:example` runs both mutant sweeps (80 mutants, about 5 to 9 minutes; a sweep can leave `example/managed/.broken-goal-*` folders, which are safe to delete). `npm run test:held-out` runs 38 tests a reviewer wrote from this README alone (about a minute).
 
 ## The example to copy: an agent's allowance
 

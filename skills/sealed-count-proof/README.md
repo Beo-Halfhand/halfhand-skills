@@ -42,6 +42,7 @@ You need Node 22 or newer, git, and, for Midnight's installer, `curl` and `xz` (
 ```sh
 # The Compact tool, if you don't have it yet (Midnight's installer):
 curl --proto '=https' --tlsv1.2 -LsSf https://github.com/midnightntwrk/compact/releases/latest/download/compact-installer.sh | sh
+# It puts compact in ~/.local/bin for new login shells: open one, or add that folder to PATH in this one.
 # The compiler these examples are built for. Your default compiler stays as it is:
 compact update --no-set-default 0.37.0
 
@@ -49,10 +50,10 @@ git clone https://github.com/Beo-Halfhand/halfhand-skills
 cd halfhand-skills/skills/sealed-count-proof/scripts/kit
 npm ci --ignore-scripts          # compact-runtime 0.22.0 and zkir-v3 3.2.1, from the lockfile
 npm run compile:example          # both contracts, about 2 s
-npm test                         # 77 tests: tally 33, goal 44, 15 to 35 s
+npm test                         # 77 tests: tally 33, goal 44, 15 to 40 s
 ```
 
-Optional: `npm run test:held-out` runs 44 tests a reviewer wrote from this README alone (about 40 s). `npm run sweep:tally` (29 mutants, about 1.5 to 2 min). `npm run sweep:goal` takes about 40 minutes (127 mutants, 2463 s measured on 6 December, on a machine running other jobs).
+Optional: `npm run test:held-out` runs 44 tests a reviewer wrote from this README alone (40 to 50 s). `npm run test:sweep` tests the sweep itself (28 tests; in a container it needs an init: see [references/kit.md](references/kit.md)). `npm run sweep:tally` (29 mutants, about 1.5 to 2.5 min). `npm run sweep:goal` takes about 40 minutes (127 mutants, 2463 s measured on 6 December, on a machine running other jobs).
 
 ## The example to copy: a savings goal
 
@@ -68,7 +69,7 @@ To use it: copy `scripts/kit/` into your project, change the contract, and keep 
 
 ## Runs on the current stack
 
-Measured on 6 December 2026: Compact compiler 0.37.0 (language 0.29), compact-runtime 0.22.0, `@midnightntwrk/zkir-v3` 3.2.1, Compact tool 0.5.3 (the matrix lists 0.5.1), on Node 26.14.0 (macOS arm64) and Node 22.23.5 (Debian 12 arm64, in a node:22-slim container, by a fresh agent following the quick start below). The compiler and runtime are the versions Midnight's compatibility matrix has listed for Mainnet, Preview and Preprod since 4 December (it doesn't list zkir-v3). 77 tests pass and both sweeps catch every mutant (156 in all, four marked equivalent with the reason). CI runs the tests and both sweeps. On 0.36.1 and compact-runtime 0.21.0 (29 and 30 November, also on x86_64) the counts were the same. hall-cage's dice tests at the pinned commit are an older build (compiler 0.31.1) and run with that compiler.
+Measured on 6 December 2026: Compact compiler 0.37.0 (language 0.29), compact-runtime 0.22.0, `@midnightntwrk/zkir-v3` 3.2.1, Compact tool 0.5.3 (the matrix lists 0.5.1), on Node 26.14.0 (macOS arm64) and Node 22.23.5 (Debian 12 arm64, in a node:22-slim container, by fresh agents following the quick start below: the tests and the tally sweep; the goal sweep ran on macOS). The compiler and runtime are the versions Midnight's compatibility matrix has listed for Mainnet, Preview and Preprod since 4 December (it doesn't list zkir-v3). 77 tests pass and both sweeps catch every mutant (156 in all, four marked equivalent with the reason). CI runs the tests and both sweeps. On 0.36.1 and compact-runtime 0.21.0 (29 and 30 November, also on x86_64) the counts were the same. hall-cage's dice tests at the pinned commit are an older build (compiler 0.31.1) and run with that compiler.
 
 ## Files
 
