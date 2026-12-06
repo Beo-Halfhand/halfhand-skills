@@ -85,7 +85,7 @@ jobs:
           node selftest.mjs
       - name: pup-patrol-starter self-test (fake game and City; needs city-driver-starter 0.3.x, fails without it)
         run: node skills/pup-patrol-starter/scripts/selftest.mjs
-      - name: Compact compiler 0.36.1 (fixed versions, each checked against its sha256)
+      - name: Compact compiler 0.37.0 (fixed versions, each checked against its sha256)
         run: |
           bash tools/ci-compact.sh "$RUNNER_TEMP/compact"
           echo "$RUNNER_TEMP/compact/bin" >> "$GITHUB_PATH"

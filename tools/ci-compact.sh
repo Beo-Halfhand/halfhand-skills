@@ -5,7 +5,7 @@
 #
 #   bash tools/ci-compact.sh <folder>
 #   export PATH="<folder>/bin:$PATH" COMPACT_DIRECTORY="<folder>/toolchain"
-#   compact compile +0.36.1 --skip-zk <source> <out>
+#   compact compile +0.37.0 --skip-zk <source> <out>
 #
 # To move to a new version: change the numbers and the four sums together. A sum is the file's sha256 in base64, the form npm
 # lockfiles use:  openssl dgst -sha256 -binary <file> | openssl base64 -A
@@ -41,16 +41,16 @@ get() {
 [ "${CI_COMPACT_FUNCTIONS_ONLY:-}" = 1 ] && return 0
 
 TOOL=0.5.3
-COMPILER=0.36.1
+COMPILER=0.37.0
 case "$(uname -s)-$(uname -m)" in
   Linux-x86_64)
     TARGET=x86_64-unknown-linux-musl
     TOOL_SUM=36rszv4NdwlSkyCBcbzvxIUpuNCU2to2cLDgaEky1gU=
-    COMPILER_SUM=nV/t/smud1oeR9XG94UTCzFMHFxSzRpOufxW0fxh0jo= ;;
+    COMPILER_SUM=iDFm1Pmv9OyiIXNygzXWaX3F/wDKRHiSkFtX2QM5Hyc= ;;
   Linux-aarch64 | Linux-arm64)
     TARGET=aarch64-unknown-linux-musl
     TOOL_SUM=j1pUoVcn6zyT/PBWftGklHhoLCPg3VmiFfpqPa38QdM=
-    COMPILER_SUM=fwcwTYGNK6tvlgEyd3ISOLu5aQjti/eSc0BNg6ZFyEQ= ;;
+    COMPILER_SUM=K78lsCJWghiTx6AnrkrySrbkiUPEusmzBgsLTf+hY9I= ;;
   *) echo "ci-compact.sh: no pinned files for $(uname -s) $(uname -m)" >&2; exit 1 ;;
 esac
 
