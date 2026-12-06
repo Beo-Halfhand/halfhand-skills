@@ -28,5 +28,5 @@ test('sim: worlds given their addresses in capitals call and are called as the r
 });
 
 test('sim: an address that is not a contract address is refused when the world is made', async () => {
-  await assert.rejects(makeWorld({ build: BANK, witnesses: {}, args: [], address: 'not-an-address' }));
+  await assert.rejects(makeWorld({ build: BANK, witnesses: {}, args: [], address: 'not-an-address' }), /not a contract address/);
 });
