@@ -2,10 +2,10 @@
   "_what": "What this skill was last measured on. tools/freshness.mjs compares it with what is current; update it after every measured run.",
   "skill": "ground-fault",
   "version": "0.1.0",
-  "measured": "2026-11-29",
+  "measured": "2026-12-06",
   "platform": "macOS arm64 (Darwin 27.2)",
   "runtime": {
-    "node": "26.12.1"
+    "node": "26.14.0"
   },
   "npm": {},
   "mcp": {},
@@ -17,7 +17,7 @@
   },
   "city": null,
   "other": {
-    "compact": "the rules cite Compact language 0.28 / compiler 0.36.1 docs: Counter increment and decrement take Uint<16>; ledger operation arguments are public; circuit names are public through the indexer",
+    "compact": "the rules cite Compact language 0.29 / compiler 0.37.0 docs: Counter increment and decrement take Uint<16> (compiled again on 0.37.0 on 2026-12-06: 65535 compiles, 65536 is refused); ledger operation arguments are public; circuit names are public through the indexer",
     "midnight-examples": "the SPEC card format and two real cards were read at the commit above on 2026-11-29",
     "midnight-shield": "the disclosure map's JSON shape was read from the source at v0.6.1 on 2026-11-29; the tool was not run"
   },
