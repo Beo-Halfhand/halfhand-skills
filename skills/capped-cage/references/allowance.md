@@ -68,6 +68,7 @@ As in sealed-count-proof's goal example, the chain doesn't run the constructor, 
 - **Payees fixed at deployment**: a `Set<Bytes<32>>` of allowed payee addresses, checked in `spend`.
 - **A floor**: the operator may never take the balance below a figure the owner sets (hall-cage's `floor`).
 - **Shielded money**: not covered. Everything here, balances and payments included, is public ledger state.
+- **A limit per permit** ("never more than 5,000 in one permit, whatever the cap"): a running total per permit, set to 0 by `grant`, checked and added to in `spend`. One more map changes more than the rules: re-check the KNOWN budget races (which map sizes overrun moves; see [race-harness.md](race-harness.md)), add the new map to what the planted-state test plants, and make sure every `from` in `allowance-mutations.json` still matches once, or the sweep calls that mutant broken.
 
 ## Who can change it after deployment (I6)
 

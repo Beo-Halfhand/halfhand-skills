@@ -2,10 +2,10 @@
   "_what": "What this skill was last measured on. tools/freshness.mjs compares it with what is current; update it after every measured run.",
   "skill": "capped-cage",
   "version": "0.1.0",
-  "measured": "2026-11-30",
+  "measured": "2026-12-06",
   "platform": "macOS arm64 (the sweeps, tests and hall-cage run below); Debian 12 arm64 in a node:22-slim container (the fresh-agent runs)",
   "runtime": {
-    "node": "26.12.1"
+    "node": "26.14.0"
   },
   "npm": {
     "@midnight-ntwrk/compact-runtime": "0.22.0"
@@ -23,14 +23,14 @@
   },
   "tests": [
     {
-      "run": "npm test, the examples (pot, allowance, match) on Compact 0.36.1",
+      "run": "npm test, the examples (pot, allowance, match) on Compact 0.37.0",
       "passed": 54,
       "total": 54
     },
     {
       "run": "npm run test:sim",
-      "passed": 3,
-      "total": 3
+      "passed": 5,
+      "total": 5
     },
     {
       "run": "npm run test:held-out",
@@ -43,7 +43,7 @@
       "total": 80
     },
     {
-      "run": "run-cage-tests.mjs: hall-cage e5ce2d1's own tests on Compact 0.31.1, install with --ignore-scripts",
+      "run": "run-cage-tests.mjs: hall-cage e5ce2d1's own tests on Compact 0.31.1, install with --ignore-scripts (30 November; the pinned build didn't change, not rerun)",
       "passed": 381,
       "total": 381
     }
@@ -61,6 +61,20 @@
     "found": "Clean: quick start (curl, xz-utils, git as root; tool 0.5.3; 0.36.1 without a default), 54/54, test:sim 3/3, held-out 38/38, sweeps 52 (51 caught, 1 equivalent) and 28/28; its own attack test (an operator holding a whole-cap spend while the owner revokes and re-grants lower; the held spend is refused as a stale read, and lands in the control without a revoke) with 3 of 3 own mutants caught; step 6 381/381 and 110/110, switched back to 0.36.1. Notes, for a later release: invariants.md's I1 rule reads as failing the example's spend, which allowance.md and CC-04 call by design; SKILL.md says three example contracts where the README counts four with goal.compact; corepack's download prompt was not tried without COREPACK_ENABLE_DOWNLOAD_PROMPT=0; timings longer on a loaded host. After this run one comment line changed: pot.test.mjs's first line said node --test example/, which fails on Node 22 (found by sealed-count-proof's run of the same line in tally.test.mjs); it now says npm test. The run did not use that line."
   },
   "earlierRuns": [
+    {
+      "date": "2026-12-06",
+      "result": "not clean",
+      "where": "Debian 12 container (node:22-slim, arm64), Node 22.23.5, npm 10.9.9, a fresh agent given only this folder (the text of f618c84)",
+      "task": "Compact 0.37.0: follow the quick start, run the tests and the sweep, then change the allowance example as an owner asks, in a copy, with a test shown to have teeth (a per-permit limit of 5,000)",
+      "found": "Every step passed: 54/54, sim 5/5, held-out 38/38, sweeps 51+1 equivalent and 28/28; a per-permit limit with 4 tests and 6 own mutants caught. Not clean: SKILL Status and this record still named 0.36.1; race-harness.md said 3 simulator tests and about 5 min; nothing warned that a new ledger field moves the KNOWN budget races, the planted-state test and mutation from-strings (its change moved the stranger race from 0 to 8 other owners); address case was documented only in sim.mjs. All fixed in the next commit."
+    },
+    {
+      "date": "2026-12-06",
+      "result": "not clean",
+      "where": "Debian 12 container (node:22-slim, arm64), Node 22.23.5, npm 10.9.9, a fresh agent given only this folder (the text of 2b28d5d)",
+      "task": "Compact 0.37.0: follow the quick start, run the tests and the sweep, then change the allowance example as an owner asks, in a copy, with a test shown to have teeth (a 12-hour cap window)",
+      "found": "Every step passed: 54/54, sweeps 51+1 equivalent and 28/28; the 12-hour window with 4 tests that fail on every wrong value tried, and 9 of 10 own mutants caught plus 1 marked equivalent. Not clean: the measured lines still named 0.36.1; timings too low (sweep 7.6 min against about 5); SKILL counted three contracts where the README counts four; a match sweep leaves .broken-goal-* folders; spawnSync compact ENOENT reads as a compile failure; limits.md named Compact 0.23 without saying it is hall-cage. Fixed in f618c84."
+    },
     {
       "date": "2026-11-30",
       "result": "not clean",

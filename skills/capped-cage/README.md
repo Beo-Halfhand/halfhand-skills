@@ -53,7 +53,7 @@ npm run compile:example          # six contracts; goal and the simulator's bank 
 npm test                         # 54 tests: pot 6, allowance 30, match 18
 ```
 
-Optional: `npm run sweep:example` runs both mutant sweeps (80 mutants, about 5 to 8 minutes).
+Optional: `npm run sweep:example` runs both mutant sweeps (80 mutants, about 5 to 8 minutes; a sweep can leave `example/managed/.broken-goal-*` folders, which are safe to delete). `npm run test:held-out` runs 38 tests a reviewer wrote from this README alone (about a minute).
 
 ## The example to copy: an agent's allowance
 

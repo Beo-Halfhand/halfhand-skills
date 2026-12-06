@@ -52,7 +52,7 @@ npm run compile:example          # both contracts, about 2 s
 npm test                         # 77 tests: tally 33, goal 44, 15 to 35 s
 ```
 
-Optional: `npm run sweep:tally` (29 mutants, about 1.5 to 2 min). `npm run sweep:goal` takes about 40 minutes (127 mutants, 2463 s measured on 6 December, on a machine running other jobs).
+Optional: `npm run test:held-out` runs 44 tests a reviewer wrote from this README alone (about 40 s). `npm run sweep:tally` (29 mutants, about 1.5 to 2 min). `npm run sweep:goal` takes about 40 minutes (127 mutants, 2463 s measured on 6 December, on a machine running other jobs).
 
 ## The example to copy: a savings goal
 
