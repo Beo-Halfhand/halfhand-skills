@@ -154,13 +154,13 @@ test('CC-03@0889d4 a contract built without keys cannot be called: makeWorld ref
   assert.equal(m.holdings(), 10n);
 });
 
-// covers: CC-14@7afd5c
-test('CC-14@7afd5c the stack: compiler 0.36.1 output, compact-runtime 0.21.0, Node 22 or newer, and npm test passes', async () => {
+// covers: CC-14@045ed6
+test('CC-14@045ed6 the stack: compiler 0.37.0 output, compact-runtime 0.22.0, Node 22 or newer, and npm test passes', async () => {
   const H = await import('../scripts/harness/harness.mjs');
-  assert.equal(H.COMPILER, '0.36.1', 'the harness names Compact 0.36.1');
+  assert.equal(H.COMPILER, '0.37.0', 'the harness names Compact 0.37.0');
   const ls = spawnSync('npm', ['ls', '@midnight-ntwrk/compact-runtime', '--json'], { cwd: HARNESS_DIR, encoding: 'utf8' });
   const dep = JSON.parse(ls.stdout).dependencies['@midnight-ntwrk/compact-runtime'];
-  assert.equal(dep.version, '0.21.0');
+  assert.equal(dep.version, '0.22.0');
   const major = Number(process.versions.node.split('.')[0]);
   assert.ok(major >= 22, `Node ${process.versions.node} is 22 or newer (Node 22 itself is not tested on this machine)`);
   const run = spawnSync('npm', ['test'], { cwd: HARNESS_DIR, encoding: 'utf8', timeout: 300000, env: Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('NODE_TEST'))) });
