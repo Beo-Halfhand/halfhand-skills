@@ -1,6 +1,6 @@
 // A test fixture for the simulator, not an example: a callee that holds tokens, pays out, and answers a balance check.
 // twice.compact calls it twice in one transaction (sim/sim.test.mjs). Compiled with keys, as every callee must be.
-pragma language_version >= 0.28;
+pragma language_version >= 0.28 && <= 0.29;
 import CompactStandardLibrary;
 export ledger n: Counter;
 export circuit fund(a: Uint<64>): [] { receiveUnshielded(nativeToken(), disclose(a) as Uint<128>); n.increment(1); }

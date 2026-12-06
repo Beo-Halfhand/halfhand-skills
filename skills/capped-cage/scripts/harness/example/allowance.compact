@@ -24,7 +24,7 @@
 // (withdraw, revoke) check nothing about the deployment, so a deployment no one should have made still lets its owners out.
 // Entries planted in the first state (balances, permits, payout addresses) are refused by every circuit that moves money:
 // each needs the mark its id's first deposit writes, which names this deployment's address (see `born`).
-pragma language_version >= 0.28;
+pragma language_version >= 0.28 && <= 0.29;
 
 import CompactStandardLibrary;
 

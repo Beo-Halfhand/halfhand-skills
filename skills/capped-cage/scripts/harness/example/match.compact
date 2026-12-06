@@ -23,7 +23,7 @@
 //
 // Compile with the Compact compiler 0.37.0 (no keys needed for this one; the goal deployment it calls needs them):
 //   compact compile +0.37.0 --skip-zk example/match.compact example/managed/match
-pragma language_version >= 0.28;
+pragma language_version >= 0.28 && <= 0.29;
 
 import CompactStandardLibrary;
 

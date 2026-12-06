@@ -26,8 +26,8 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
-  createConstructorContext, createCircuitContext, createInitialQueryContext, sampleContractAddress, CostModel,
-  ContractOperation, ContractState,
+  createConstructorContext, createCircuitContext, createInitialQueryContext, sampleContractAddress, canonicalContractAddress,
+  CostModel, ContractOperation, ContractState,
 } from '@midnight-ntwrk/compact-runtime';
 
 /** The compiler this layer was checked with. Scripts pass it as `compact compile +<COMPILER> …`, so your default compiler doesn't matter. */
@@ -98,13 +98,16 @@ export const loadBuild = (build) => import(pathToFileURL(path.resolve(build, 'co
  * @param {object} o.witnesses     your witness functions, as the compiled Contract expects them
  * @param {Array}  [o.args]        constructor arguments, in order
  * @param {object} [o.deployer]    private state for the constructor (default {})
- * @param {string} [o.address]     contract address, hex (default: a sample). Two worlds with two addresses = two deployments
+ * @param {string} [o.address]     contract address, hex (default: a sample). Two worlds with two addresses = two deployments.
+ *                                 Kept in lowercase, as the runtime keys contracts (canonicalContractAddress); anything that
+ *                                 isn't a contract address is refused here
  * @param {bigint} [o.time]        starting block time in seconds (default 1_900_000_000n). Ignored with `calls`: the clock is theirs
  * @param {Array}  [o.calls]       other worlds this contract calls (cross-contract calls). They must share one clock, and this
  *                                 world joins it. Each must be a build compiled with keys (without --skip-zk): the runtime checks
  *                                 that the code it runs is the code deployed there, by verifier key, as the chain would
  */
 export async function makeWorld({ build, witnesses, args = [], deployer = {}, address = sampleContractAddress(), time = 1_900_000_000n, calls = [] }) {
+  address = canonicalContractAddress(address);   // runtime 0.22.0 spells every address this way in traces and lookups
   const mod = typeof build === 'string' ? await loadBuild(build) : build;
   const contract = new mod.Contract(witnesses);
   const init = await contract.initialState(createConstructorContext(deployer, COIN), ...args);

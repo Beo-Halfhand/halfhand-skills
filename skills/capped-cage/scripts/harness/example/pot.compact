@@ -2,7 +2,7 @@
 // pot.compact: the smallest example for the race harness. Not a cage: no operator, no seats. It shows I1 (one
 // deposit binds the payout address) and the race tests that go with it. Compile with the Compact compiler 0.37.0:
 //   compact compile +0.37.0 --skip-zk example/pot.compact example/managed/pot
-pragma language_version >= 0.28;
+pragma language_version >= 0.28 && <= 0.29;
 
 import CompactStandardLibrary;
 
