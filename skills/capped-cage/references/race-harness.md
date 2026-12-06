@@ -81,15 +81,15 @@ The worlds share one block clock. A built transaction's `trace` holds every call
 ```sh
 cp -R <this skill>/scripts/harness my-cage-tests && cd my-cage-tests
 npm ci --ignore-scripts          # compact-runtime 0.22.0, from the lockfile, for Compact 0.37.0 output
-npm run compile:example          # compact compile +0.37.0: pot, allowance, match and sim/twice with --skip-zk; goal and sim/bank with keys (about 6 s)
-npm test                         # 54 tests (pot 6, allowance 30, match 18), about 4 s
+npm run compile:example          # compact compile +0.37.0: pot, allowance, match and sim/twice with --skip-zk; goal and sim/bank with keys (6 to 20 s)
+npm test                         # 54 tests (pot 6, allowance 30, match 18), 4 to 8 s
 npm run test:sim                 # 3 tests of the simulator itself: two calls to one callee in one transaction
 npm run sweep:example            # the mutant sweeps for allowance (52) and match (28): about 5 min
 ```
 
-Needs Node 22+ and the Compact compiler 0.37.0 installed (`compact update 0.37.0 --no-set-default` leaves your default compiler alone; the scripts ask for `+0.37.0` by name).
+Needs Node 22+ and the Compact compiler 0.37.0 installed (`compact update 0.37.0 --no-set-default` leaves your default compiler alone; the scripts ask for `+0.37.0` by name). If a script says `spawnSync compact ENOENT` (for the sweep: "the unchanged contract doesn't compile"), `compact` isn't on your PATH: the installer adds it for new login shells, so open one or run `source $HOME/.local/bin/env`. A sweep of `match` can leave `example/managed/.broken-goal-<pid>` folders behind (a mutant that fails the test before it cleans up); delete them before you copy the folder.
 
-Checked 29 November 2026 with Compact 0.36.1 and compact-runtime 0.21.0, on Node 26 (macOS arm64) and Node 22 (Linux, in a container: 22.23.5, arm64 and x86_64, a clean install from the README's quick start): 54 of 54 pass (and the simulator's own 3), and both sweeps catch every mutant except one marked equivalent with the reason. The examples are [`pot`](../scripts/harness/example/pot.compact) (the smallest: I1 and the races), [`allowance`](../scripts/harness/example/allowance.compact) (an operator spending under a cap, with the two switches: [allowance.md](allowance.md)) and [`match`](../scripts/harness/example/match.compact) (a pot that pays out on a sealed-count verdict: [match.md](match.md)).
+Checked 6 December 2026 with Compact 0.37.0 and compact-runtime 0.22.0, on Node 26 (macOS arm64) and Node 22 (Linux, in a container: 22.23.5 arm64, a clean install from the README's quick start): 54 of 54 pass (and the simulator's own 5), and both sweeps catch every mutant except one marked equivalent with the reason. On 29 November the same held on 0.36.1 and 0.21.0, on arm64 and x86_64. The examples are [`pot`](../scripts/harness/example/pot.compact) (the smallest: I1 and the races), [`allowance`](../scripts/harness/example/allowance.compact) (an operator spending under a cap, with the two switches: [allowance.md](allowance.md)) and [`match`](../scripts/harness/example/match.compact) (a pot that pays out on a sealed-count verdict: [match.md](match.md)).
 
 The first compile with keys fetches the proving parameters it needs from Midnight's server into `~/.cache/midnight/zk-params` (the compiler's key generator checks each file against a hash it carries).
 

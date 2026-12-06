@@ -6,12 +6,12 @@
 cd kit
 npm ci --ignore-scripts         # compact-runtime 0.22.0 and zkir-v3 3.2.1, from the lockfile, for Compact 0.37.0 output
 npm run compile:example         # compact compile +0.37.0 --skip-zk, for both examples (tally and goal)
-npm test                        # 77 tests (33 for tally, 44 for goal), about 15 s
-npm run test:sweep              # 28 tests of the sweep's rule for runs that say nothing (a fake compiler, no chain), about 100 s
-npm run sweep:example           # 29 mutants for tally, then 127 for goal: about 1.5 min and about 40 min (92 s and 2402 s measured 30 November, on a busy machine; slower when other jobs share it)
+npm test                        # 77 tests (33 for tally, 44 for goal), 15 to 35 s
+npm run test:sweep              # 28 tests of the sweep's rule for runs that say nothing (a fake compiler, no chain), 80 to 100 s
+npm run sweep:example           # 29 mutants for tally, then 127 for goal: about 1.5 to 2 min and about 40 min (86 s and 2463 s measured 6 December, on a busy machine; slower when other jobs share it)
 ```
 
-Needs Node 22+ and the Compact compiler 0.37.0 installed (`compact update --no-set-default 0.37.0` leaves your default compiler alone; the scripts ask for `+0.37.0` by name). No network after the install, no keys, no proof server.
+Needs Node 22+ and the Compact compiler 0.37.0 installed (`compact update --no-set-default 0.37.0` leaves your default compiler alone; the scripts ask for `+0.37.0` by name). No network after the install, no keys, no proof server. In a container, start it with an init (`docker run --init`, or `tini`): `test:sweep` kills test runners on purpose, and with no init to reap them they stay as zombies, so two of its tests fail with "test process N is still running" (28 of 28 pass under `tini`).
 
 ## What's in it
 

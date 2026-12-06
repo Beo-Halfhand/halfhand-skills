@@ -53,7 +53,7 @@ npm run compile:example          # six contracts; goal and the simulator's bank 
 npm test                         # 54 tests: pot 6, allowance 30, match 18
 ```
 
-Optional: `npm run sweep:example` runs both mutant sweeps (80 mutants, about 5 minutes).
+Optional: `npm run sweep:example` runs both mutant sweeps (80 mutants, about 5 to 8 minutes).
 
 ## The example to copy: an agent's allowance
 
@@ -70,7 +70,7 @@ To use it: copy `scripts/harness/` into your project, change the contract, and k
 
 ## Runs on the current stack
 
-Measured on 30 November 2026 (first on 29 November): Compact compiler 0.36.1 (language 0.28), compact-runtime 0.21.0, Compact tool 0.5.3 (the matrix lists 0.5.1), on Node 26.12.1 (macOS arm64) and Node 22.23.5 (Debian 12 arm64, in a node:22-slim container, by fresh agents following the quick start below; on 29 November also x86_64). The compiler and runtime are the versions Midnight's compatibility matrix lists for Mainnet, Preview and Preprod. 54 tests pass (and 3 of the simulator itself, `npm run test:sim`), and both sweeps catch every mutant except one marked equivalent with the reason. CI runs the tests. hall-cage's own tests at the pinned commit are an older build (compiler 0.31.1) and run with that compiler.
+Measured on 6 December 2026: Compact compiler 0.37.0 (language 0.29), compact-runtime 0.22.0, Compact tool 0.5.3 (the matrix lists 0.5.1), on Node 26.14.0 (macOS arm64) and Node 22.23.5 (Debian 12 arm64, in a node:22-slim container, by a fresh agent following the quick start below). The compiler and runtime are the versions Midnight's compatibility matrix has listed for Mainnet, Preview and Preprod since 4 December. 54 tests pass (and 5 of the simulator itself, `npm run test:sim`), and both sweeps catch every mutant except one marked equivalent with the reason. CI runs the tests and the sweeps. On 0.36.1 and compact-runtime 0.21.0 (29 and 30 November, also on x86_64) the counts were the same, with 3 simulator tests. hall-cage's own tests at the pinned commit are an older build (compiler 0.31.1) and run with that compiler.
 
 ## Files
 
