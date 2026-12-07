@@ -54,6 +54,8 @@ Status means: **in development** (being written or fixed; the cell says what it 
 
 **Any other agent:** copy the skill's folder from `skills/` to wherever your agent reads skills or instructions, or point it at the folder's `SKILL.md`.
 
+**A fixed release:** both ways install `main`, the newest work. To stay on one release, clone its tag (`git clone --depth 1 --branch v0.15.1 https://github.com/Beo-Halfhand/halfhand-skills`, or any tag on the [releases page](https://github.com/Beo-Halfhand/halfhand-skills/releases)), then run `/plugin marketplace add ./halfhand-skills` in Claude Code, or copy from its `skills/` folder.
+
 ## Checks
 
 `node tools/freshness.mjs` lists the skills built against something that has moved on (see above); `--offline` checks only that each record reads and matches its `package.json`. `node tools/check.mjs` lints every `SKILL.md` (frontmatter, name matches folder, links resolve), holds the Status column above to each skill's own `SKILL.md`, and checks the tree for secrets and setup details with the [prepublish-leak-check](skills/prepublish-leak-check/) rules. CI runs it with gitleaks on every branch push and pull request.
