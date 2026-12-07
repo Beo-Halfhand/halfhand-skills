@@ -2,6 +2,27 @@
 
 What changed in each release of the `halfhand` plugin and its skills. Versions follow the plugin version in `.claude-plugin/plugin.json`. Releases are tagged from `v0.7.0` on.
 
+## 0.15.1 (2026-12-07)
+
+**prepublish-leak-check** catches more of what an outside review found in a public repo on 7 December, and the docs catch up with what CI already runs. No skill changes status. No contract, kit or pinned package changed.
+
+### Changed
+
+- **prepublish-leak-check: three new kinds of finding.** A path built in code from the home folder (`homedir()`, `os.homedir()`, `process.env.HOME`, `Path.home()`, `expanduser("~/…")` joined with a literal), which never contains `/Users/`; dot-folders and the standard macOS `Library` folders are skipped. A path to another project's `.env` (`../<repo>/.env`). And the sync service's name on its own now counts as a synced folder.
+- **prepublish-leak-check: a folder git ignores is never "clean".** `--served` reads every file of a built folder such as `dist/`, ignored or not. Without it, a folder git ignores, or mostly ignores (`dist/*` with one file kept), stops with exit 2 and names `--served`, instead of reporting "clean" over zero or one files. The self-test goes from 138 to 152 checks (151 on Linux); the new checks were shown failing on 0.15.0's scanner first.
+- **Public text uses the public name, Beo.** CHANGELOGs, CONTRIBUTING, limits notes and code comments in the race starters named the owner's first name. Commit subjects already on main keep their wording.
+- **Records and counts that had drifted from CI:**
+  - dust-wallet: the self-test has been 34 checks since 1 December. Its record, the README row, the folder README and SKILL.md said 18. Re-measured 34/34 (Node 22.23.5 in `node:22-bookworm`, and Node 26.14.0 on macOS). The first sync on Preview was not rerun; the record says it ran on 30 November, before the network check.
+  - mirrored-workspace: the README said 56 self-test checks. SKILL.md and the record say 60, which is what it runs.
+  - prepublish-leak-check: re-measured for this release, 152 on macOS and 151 on Linux.
+- **pup-patrol-starter names city-driver-starter 0.3.1**, the version the repo carries since 0.14.1, in step 1, its clone line and `with-the-starter.md`. It still takes any 0.3.x.
+- **nightgate-anchor: "the latest" is dated.** nightgate-mcp 0.25.0 (4 December) and nightgate-tx 0.27.1 (6 December) are out and not run; both still build on Midnight.js 5.0.3. The pin stays 0.24.1 / 0.26.1 until an anchor and verify pass on the new pair.
+- **README: installing a fixed release.** Both install ways track `main`. To stay on one release, clone its tag and add the clone as a local marketplace, or copy from its `skills/` folder.
+
+### Not released, and why
+
+- Unchanged from 0.15.0: dust-wallet waits on a run on Preprod; the three City starters stay in development; nightgate-anchor waits on a fresh-agent run with an access key.
+
 ## 0.15.0 (2026-12-06)
 
 The two Compact kits move to **Compact 0.37.0** (language 0.29) and **compact-runtime 0.22.0**, the versions Midnight's compatibility matrix has listed for Mainnet, Preview and Preprod since 4 December. **capped-cage** and **sealed-count-proof** stay **released**. Their tests, sweeps and held-out tests give the same counts on the new pair as on 0.36.1, and six fresh-agent cold starts on 0.37.0 (three per kit) did every step of each kit's task. Each found doc gaps, all fixed, so the status dates stay at 30 November, the last run that found nothing. No other skill changed what it does.
