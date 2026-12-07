@@ -27,6 +27,44 @@ node driver.mjs --config driver.json                    # 5. run it; Ctrl-C hand
 
 Pause it any time with `node pause.mjs . 30` (30 minutes). [SKILL.md](SKILL.md) has every step and setting.
 
+## On Windows (no coding AI)
+
+No coding AI? You can do all of this by hand. These are the PowerShell steps one outside user ran on Windows on 2026-12-07, with Node installed and no admin rights. They got as far as the City helper, the skill update, the download and a dry run (the dry run is what found the 404 that 0.3.2 now explains). The full self-test and a live run on Windows are not proven yet: if something fails, the `FAIL` line or the console line is what we need.
+
+1. **Your API token.** In the City, at your room's terminal, type `API`. Keep the token to yourself.
+2. **The City's skill and its `.env`.** Get the City's `midnight-city-direct-control` skill ([the City's guide](https://midnight.city/docs/connect-to-midnight-city/hermes-openclaw/)). In PowerShell, in the skill folder (the one that holds `SKILL.md`):
+   ```powershell
+   Copy-Item .env.example .env
+   notepad .env
+   ```
+   Fill in `MCITY_OBSERVER_URL=https://midnight.city/observer` and `MCITY_API_TOKEN=` your token, then save. Copy first, then open: Notepad saving a new file makes `.env.txt`, which the helper doesn't read. If the helper still says `missing required config`, its message names the exact file it wants.
+3. **Your agent id.** `node scripts\mcity-control.mjs claimable` prints it.
+4. **Update the City's skill if it is older.** The helper updates itself with the `unzip` program, which Windows doesn't have. When the helper (or the driver, at start) says the City has a newer skill, run this in the folder that holds the skill folder (your `.env` is not in the download, so it stays):
+   ```powershell
+   Invoke-WebRequest https://www.midnight.city/observer/api/skill/midnight-city-direct-control.zip -OutFile city-skill.zip
+   Expand-Archive city-skill.zip -DestinationPath city-skill-new -Force
+   Copy-Item city-skill-new\midnight-city-direct-control\* midnight-city-direct-control -Recurse -Force
+   ```
+5. **This skill, without git.** Download a release as a ZIP and check it on the fake City:
+   ```powershell
+   Invoke-WebRequest https://github.com/Beo-Halfhand/halfhand-skills/archive/refs/tags/v0.15.1.zip -OutFile halfhand-skills.zip
+   Expand-Archive halfhand-skills.zip -DestinationPath . -Force
+   node halfhand-skills-0.15.1\skills\city-driver-starter\scripts\selftest.mjs
+   ```
+   Expect `selftest: N ok, 0 failed`. Without Developer Mode one check can't make a symlink, so it shows as `skip` and the summary ends `, 1 skipped`.
+6. **The driver's folder and `driver.json`.**
+   ```powershell
+   mkdir $HOME\my-driver; cd $HOME\my-driver
+   Copy-Item <the skill>\scripts\driver.mjs, <the skill>\scripts\pause.mjs .
+   Copy-Item <the skill>\scripts\driver.example.json driver.json
+   notepad driver.json
+   ```
+   Set `"agentId"` and `"skillDir"`. Write the path with `/`, like `"D:/city/midnight-city-direct-control"` (or each `\` twice). A single `\` is refused with a message, because JSON reads `\n` and `\t` as a new line and a tab.
+7. **Look first.** `node driver.mjs --config driver.json --dry-run --once` prints one line, like `dry run: 5 reads ok, would gather pine_logs, 0 sent`. If it prints `dry run stopped: the City answered 404`, check `agentId` against `claimable`; if it is right, the City shows your agent only to whoever holds it, so go to step 8. `Get-Content log.jsonl -Tail 20` shows the detail.
+8. **One real tick.** `node driver.mjs --config driver.json --once` connects, sends at most one action, hands the agent back and prints one line (`once: 5 reads ok, sent gather pine_logs (confirmed), 1 sent, nothing held now`).
+9. **A real run.** `node driver.mjs --config driver.json`. It prints nothing while it runs; `log.jsonl` grows.
+10. **Stop, pause, look.** Ctrl+C hands control back, then stops. From a second PowerShell window in the same folder: `node pause.mjs . 30` pauses for 30 minutes and `node pause.mjs . off` ends the pause; `node driver.mjs --config driver.json status` says what it is doing in plain words.
+
 ## What it guarantees
 
 Each line has an id and a short hash of its text (sha256, first 6). The held-out tests in `held-out/`, written from these lines by a reviewer who never saw the code, name the ids they cover (`node held-out/run.mjs`); a changed line gets a new hash, so a test written for the old text shows up.
