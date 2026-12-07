@@ -245,3 +245,171 @@ t(['start-path'], 'started through a symlinked folder, driver.mjs answers --vers
     assert(sent.length === 0, `the dry run sent: ${brief(sent)}`);
   } finally { fs.unlinkSync(link); }
 });
+
+// ---------- DRV-14 ----------
+// Written from README DRV-14 (hash 3f4e59), README "On Windows" step 7, SKILL.md
+// step 4, CHANGELOG 0.3.2 (W8), references/troubleshooting.md (the `dry run
+// stopped:` row) and references/fake-city.md (`readNeedsConnect`). A 404, or an
+// answer that the read needs control ("not connected"), to a read of the agent in
+// a dry run or `sources`: exit 1, one stderr line starting `dry run stopped:` /
+// `sources stopped:` that names the read and says what to check, no connect, no
+// action, and no read started after the failing answer came back.
+const BARE_404 = '404 '; // the helper's 404 with no body: "404 " and a newline (wrap-helper adds the newline)
+// The brief's wording for a read that needs control. The skill's docs say only `not connected`.
+const NOT_CONNECTED = 'not connected; run connect agent-test-1 first';
+const PAGE_502 = ['502  <!DOCTYPE html>', '<html lang="en-US">', '<head><title>midnight.city | 502: Bad gateway</title></head>', '<body><span class="code-label">Error code 502</span></body>', '</html>'].join('\n');
+const DRY = ['--config', 'driver.json', '--dry-run'];
+const SOURCES = ['--config', 'driver.json', 'sources'];
+const stopLines = (err, prefix) => err.split(/\r?\n/).filter((l) => l.startsWith(prefix));
+const anyStopLine = (err) => [...stopLines(err, 'dry run stopped:'), ...stopLines(err, 'sources stopped:')];
+
+// What DRV-14 promises, for one run that got `answer` to `read`.
+//  why '404': the line says the City answered 404 (README step 7 quotes `dry run
+//    stopped: the City answered 404`) and says to check the id against `claimable`
+//    (README step 7, troubleshooting.md, CHANGELOG 0.3.2).
+//  why 'control': the docs give no wording; the line must say what to check, taken
+//    as naming `claimable` or the City skill's `SKILL.md` (CHANGELOG 0.3.2,
+//    troubleshooting.md `read_failed` hint row, the-city.md).
+function assertStopped(dir, r, { prefix, read, why }) {
+  const calls = callsOf(dir);
+  const failed = calls.find((c) => c.cmd === read && c.code !== 0);
+  assert(failed, `the failing ${read} was never served (exit ${r.code}): ${brief(calls)}`);
+  assert(r.signal == null, `killed after the timeout: it did not stop by itself. stderr: ${JSON.stringify(r.err.slice(0, 300))}`);
+  assert(r.code === 1, `exit ${r.code}, want 1. stderr: ${JSON.stringify(r.err.slice(0, 300))}`);
+  const lines = stopLines(r.err, prefix);
+  assert(lines.length === 1, `want one stderr line starting "${prefix}", got ${lines.length}. stderr: ${JSON.stringify(r.err.slice(0, 400))}`);
+  const line = lines[0];
+  assert(new RegExp(`\\b${read}\\b`).test(line), `the line does not name the read "${read}": ${JSON.stringify(line)}`);
+  if (why === '404') {
+    if (prefix === 'dry run stopped:') assert(line.startsWith('dry run stopped: the City answered 404'), `README step 7 says it prints "dry run stopped: the City answered 404": ${JSON.stringify(line)}`);
+    else assert(/\b404\b/.test(line), `the line does not say 404: ${JSON.stringify(line)}`);
+    assert(line.includes('claimable'), `the line does not say to check the id against claimable: ${JSON.stringify(line)}`);
+  } else {
+    assert(line.includes('claimable') || line.includes('SKILL.md'), `the line does not say what to check (claimable, or the City skill's SKILL.md): ${JSON.stringify(line)}`);
+  }
+  const sent = calls.filter((c) => !READS.includes(c.cmd));
+  assert(sent.length === 0, `sent besides reads (never connect to find out): ${brief(sent)}`);
+  const after = calls.filter((c) => c.t > failed.end);
+  assert(after.length === 0, `reads after the failing ${read} answer (it should stop at once): ${brief(after)}`);
+}
+
+// covers: DRV-14@3f4e59
+t(['DRV-14'], 'dry run --once: context answered with the helper\'s bare 404 ("404 " and a newline): exit 1, "dry run stopped: the City answered 404" naming context and claimable, no connect', async () => {
+  const dir = setup({ rules: { fail: { context: { stderr: BARE_404 } } } });
+  const r = await run(dir, [...DRY, '--once'], { test: false, timeoutMs: 30000 });
+  assertStopped(dir, r, { prefix: 'dry run stopped:', read: 'context', why: '404' });
+});
+// covers: DRV-14@3f4e59
+t(['DRV-14'], 'dry run --ticks 5 at a real 5 s tick: a bare 404 on the first context stops it at once (within one tick), one read in all', async () => {
+  const dir = setup({ rules: { fail: { context: { stderr: BARE_404 } } } });
+  const r = await run(dir, [...DRY, '--ticks', '5'], { test: false, timeoutMs: 60000 });
+  assertStopped(dir, r, { prefix: 'dry run stopped:', read: 'context', why: '404' });
+  assert(callsOf(dir).length === 1, `want only the one context read, got: ${brief(callsOf(dir))}`);
+  assert(r.ms < 5000, `took ${(r.ms / 1000).toFixed(1)} s; at once means before the next 5 s tick`);
+});
+// covers: DRV-14@3f4e59
+t(['DRV-14'], 'dry run --ticks 5 against the fake City\'s own readNeedsConnect (reads by id answer "404 " until a connect): stops on context, never connects', async () => {
+  const dir = setup({ w: world({ readNeedsConnect: true }) });
+  const r = await run(dir, [...DRY, '--ticks', '5', '--fast'], { timeoutMs: 30000 });
+  assertStopped(dir, r, { prefix: 'dry run stopped:', read: 'context', why: '404' });
+});
+// covers: DRV-14@3f4e59
+t(['DRV-14'], 'dry run --ticks 5: context reads fine, then needs answers the bare 404: stops on needs, the line names needs, no read after', async () => {
+  const dir = setup({ rules: { fail: { needs: { stderr: BARE_404 } } } });
+  const r = await run(dir, [...DRY, '--ticks', '5', '--fast'], { timeoutMs: 30000 });
+  assert(callsOf(dir).some((c) => c.cmd === 'context' && c.code === 0), 'no good context read before needs; scenario did not run');
+  assertStopped(dir, r, { prefix: 'dry run stopped:', read: 'needs', why: '404' });
+});
+// covers: DRV-14@3f4e59
+t(['DRV-14'], 'dry run --ticks 5: the first tick reads fine, inventory answers the bare 404 on the second tick: stops there, no read after', async () => {
+  const dir = setup({ rules: { fail: { inventory: { skip: 1, stderr: BARE_404 } } } });
+  const r = await run(dir, [...DRY, '--ticks', '5', '--fast'], { timeoutMs: 30000 });
+  assert(callsOf(dir).some((c) => c.cmd === 'inventory' && c.code === 0), 'no good inventory read before the 404; scenario did not run');
+  assertStopped(dir, r, { prefix: 'dry run stopped:', read: 'inventory', why: '404' });
+});
+// covers: DRV-14@3f4e59
+t(['DRV-14'], 'dry run --ticks 5 on an idle gatherer: progression answers the bare 404: stops on progression, no read after', async () => {
+  const dir = setup({ rules: { fail: { progression: { stderr: BARE_404 } } } });
+  const r = await run(dir, [...DRY, '--ticks', '5', '--fast'], { timeoutMs: 30000 });
+  assertStopped(dir, r, { prefix: 'dry run stopped:', read: 'progression', why: '404' });
+});
+// covers: DRV-14@3f4e59
+t(['DRV-14'], `dry run --ticks 5: context answers "${NOT_CONNECTED}": exit 1, "dry run stopped:" naming context and what to check, no connect`, async () => {
+  const dir = setup({ rules: { fail: { context: { stderr: NOT_CONNECTED } } } });
+  const r = await run(dir, [...DRY, '--ticks', '5', '--fast'], { timeoutMs: 30000 });
+  assertStopped(dir, r, { prefix: 'dry run stopped:', read: 'context', why: 'control' });
+});
+// covers: DRV-14@3f4e59
+t(['DRV-14'], `dry run --ticks 5: needs answers "${NOT_CONNECTED}" on the second tick: stops there, names needs, no connect, no read after`, async () => {
+  const dir = setup({ rules: { fail: { needs: { skip: 1, stderr: NOT_CONNECTED } } } });
+  const r = await run(dir, [...DRY, '--ticks', '5', '--fast'], { timeoutMs: 30000 });
+  assert(callsOf(dir).some((c) => c.cmd === 'needs' && c.code === 0), 'no good needs read before the refusal; scenario did not run');
+  assertStopped(dir, r, { prefix: 'dry run stopped:', read: 'needs', why: 'control' });
+});
+// covers: DRV-14@3f4e59
+t(['DRV-14'], 'sources: progression answers the bare 404: exit 1, "sources stopped:" naming progression, 404 and claimable, no connect', async () => {
+  const dir = setup({ rules: { fail: { progression: { stderr: BARE_404 } } } });
+  const r = await run(dir, SOURCES, { test: false, timeoutMs: 30000 });
+  assertStopped(dir, r, { prefix: 'sources stopped:', read: 'progression', why: '404' });
+});
+// covers: DRV-14@3f4e59
+t(['DRV-14'], 'sources against the fake City\'s own readNeedsConnect: stops on progression with "sources stopped:", never connects', async () => {
+  const dir = setup({ w: world({ readNeedsConnect: true }) });
+  const r = await run(dir, SOURCES, { test: false, timeoutMs: 30000 });
+  assertStopped(dir, r, { prefix: 'sources stopped:', read: 'progression', why: '404' });
+});
+// covers: DRV-14@3f4e59
+t(['DRV-14'], `sources: progression answers "${NOT_CONNECTED}": exit 1, "sources stopped:" naming progression and what to check, no connect`, async () => {
+  const dir = setup({ rules: { fail: { progression: { stderr: NOT_CONNECTED } } } });
+  const r = await run(dir, SOURCES, { test: false, timeoutMs: 30000 });
+  assertStopped(dir, r, { prefix: 'sources stopped:', read: 'progression', why: 'control' });
+});
+
+// Controls: these answers are not DRV-14's stop (CHANGELOG 0.3.2: "A 429 or a 5xx still waits and reads again").
+for (const [label, rules] of [
+  ['context answers "429 Too Many Requests"', { fail: { context: { times: 1, stderr: '429 Too Many Requests' } } }],
+  ['context answers the gateway\'s 502 page', { fail: { context: { times: 1, stderr: PAGE_502 } } }],
+  ['needs answers "503 Service Unavailable"', { fail: { needs: { times: 1, stderr: '503 Service Unavailable' } } }],
+]) {
+  // covers: DRV-14@3f4e59
+  t(['DRV-14'], `control: in a dry run, ${label} once: no "dry run stopped:" line, it reads again, exit 0, never connects`, async () => {
+    const dir = setup({ rules });
+    const r = await run(dir, [...DRY, '--ticks', '3', '--fast'], { timeoutMs: 110000 });
+    const calls = callsOf(dir);
+    const failed = calls.find((c) => c.code !== 0);
+    assert(failed, `the failing answer was never served (exit ${r.code}): ${brief(calls)}`);
+    assert(anyStopLine(r.err).length === 0, `stopped as DRV-14 for a ${failed.cmd} answer that is not a 404 or "not connected": ${JSON.stringify(anyStopLine(r.err))}`);
+    assert(calls.some((c) => c.t > failed.end && READS.includes(c.cmd)), `no read after the failed ${failed.cmd} (exit ${r.code}): ${brief(calls)}`);
+    assert(r.signal == null && r.code === 0, `exit ${r.code} (signal ${r.signal}). stderr: ${JSON.stringify(r.err.slice(0, 300))}`);
+    const sent = calls.filter((c) => !READS.includes(c.cmd));
+    assert(sent.length === 0, `dry run sent: ${brief(sent)}`);
+  });
+}
+// covers: DRV-14@3f4e59
+t(['DRV-14'], 'control: a live --once against the fake City\'s readNeedsConnect connects, reads, hands back, exit 0, no "stopped:" line', async () => {
+  const dir = setup({ w: world({ readNeedsConnect: true }) });
+  const r = await run(dir, ['--config', 'driver.json', '--once'], { test: false, timeoutMs: 60000 });
+  const calls = callsOf(dir);
+  assert(anyStopLine(r.err).length === 0, `a live --once printed a DRV-14 stop: ${JSON.stringify(anyStopLine(r.err))}`);
+  assert(r.code === 0, `exit ${r.code}. stderr: ${JSON.stringify(r.err.slice(0, 300))}`);
+  const conn = calls.findIndex((c) => c.cmd === 'connect' && c.code === 0);
+  assert(conn >= 0, `never connected: ${brief(calls)}`);
+  assert(calls.some((c, i) => i > conn && c.cmd === 'context' && c.code === 0), `no good context read after the connect: ${brief(calls)}`);
+  const disc = calls.filter((c) => c.cmd === 'disconnect');
+  assert(disc.length === 1 && calls[calls.length - 1].cmd === 'disconnect', `want one disconnect, last: ${brief(calls)}`);
+  assert(/^once:/m.test(r.out), `no "once:" console line: ${JSON.stringify(r.out.slice(0, 300))}`);
+});
+// covers: DRV-14@3f4e59
+t(['DRV-14'], 'control: a live --once whose context answers the bare 404 is not DRV-14\'s stop: no "stopped:" line, it had connected and hands back once', async () => {
+  const dir = setup({ rules: { fail: { context: { stderr: BARE_404 } } } });
+  const r = await run(dir, ['--config', 'driver.json', '--once'], { test: false, timeoutMs: 60000 });
+  const calls = callsOf(dir);
+  assert(calls.some((c) => c.cmd === 'context' && c.code !== 0), `the 404 was never served (exit ${r.code}): ${brief(calls)}`);
+  assert(anyStopLine(r.err).length === 0, `a live --once printed a DRV-14 stop: ${JSON.stringify(anyStopLine(r.err))}`);
+  const conn = calls.findIndex((c) => c.cmd === 'connect' && c.code === 0);
+  assert(conn >= 0, `never connected: ${brief(calls)}`);
+  const disc = calls.filter((c) => c.cmd === 'disconnect');
+  assert(disc.length === 1, `want one disconnect (DRV-04), got ${disc.length}: ${brief(calls)}`);
+  const bad = calls.filter((c) => !READS.includes(c.cmd) && !ACTIONS.includes(c.cmd));
+  assert(bad.length === 0, `sent outside the list: ${brief(bad)}`);
+});
