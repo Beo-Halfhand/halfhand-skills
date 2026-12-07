@@ -8,13 +8,13 @@ From this folder:
 
 ```sh
 bash scripts/try.sh            # its own tmux server: two tabs, snapshots updating, a fake id masked; nothing installed
-bash scripts/selftest.sh       # selftest: 56 ok, 0 failed, 0 skipped on macOS; 55 ok and 1 skipped on Linux without plutil or xmllint (one more with systemd-analyze)
+bash scripts/selftest.sh       # selftest: 60 ok, 0 failed, 0 skipped on macOS; 59 ok and 1 skipped on Linux without plutil or xmllint (one more skip for each of bash and zsh that is missing; one more ok with systemd-analyze)
 bash scripts/install.sh --dry-run   # what a real install would add (mw, tmux hooks, the snapper), without doing it
 ```
 
 A real install adds a LaunchAgent or a systemd timer and lines in `~/.tmux.conf`; `install.sh --uninstall` takes them out again.
 
-**Runs on:** tmux 3.8, Node 26.12.1, macOS arm64, measured 2026-11-29 (self-test 56/56). Also tested on tmux 3.3a, Node 22, Debian 12 (fresh-agent test). Its record: [`built-against.json`](built-against.json).
+**Runs on:** tmux 3.8, Node 26.12.1, macOS arm64, measured 2026-11-30 (self-test 60/60). Also tested on tmux 3.3a, Node 22, Debian 12 (fresh-agent test). Its record: [`built-against.json`](built-against.json).
 
 | File | For |
 |---|---|
@@ -23,7 +23,7 @@ A real install adds a LaunchAgent or a systemd timer and lines in `~/.tmux.conf`
 | `../safe-logs/scripts/mask-pipe.mjs` | The masker (the safe-logs skill): strips escape codes, masks key-shaped text, writes logs with rotation |
 | `scripts/install.sh` | Installs `mw`, the tmux hooks and the snapper (launchd or systemd). `--dry-run`, `--uninstall` |
 | `scripts/try.sh` | One-command demo on its own tmux server: two tabs, snapshots updating, a fake id masked |
-| `scripts/selftest.sh` | 56 checks: masker, logger, fail-closed, hooks and snapshots, `mw new` with no terminal, doctor, installer (with and without systemd) |
+| `scripts/selftest.sh` | 60 checks on macOS: masker, logger, fail-closed, hooks and snapshots, `mw new` with no terminal, doctor, installer (with and without systemd) |
 | `templates/tmux.conf` | The logging hooks and window settings |
 | `templates/launchd-snap.xml` | The macOS LaunchAgent (install.sh fills it in) |
 | `templates/mirrored-workspace-snap.service`, `.timer` | The Linux systemd user units |
