@@ -41,7 +41,7 @@ The held-out changes were written by a spec-only reviewer from the READMEs, not 
 
 ## 0.14.1 (2026-12-04)
 
-Paul's calls of 4 December, an outside review, and the first two cold handoffs. city-driver-starter and pig-chase-starter move to 0.3.1; pup-patrol-starter stays 0.3.0 with new notes. All three stay **in development**. Each skill's own CHANGELOG has the detail.
+Beo's calls of 4 December, an outside review, and the first two cold handoffs. city-driver-starter and pig-chase-starter move to 0.3.1; pup-patrol-starter stays 0.3.0 with new notes. All three stay **in development**. Each skill's own CHANGELOG has the detail.
 
 ### Changed
 
@@ -53,16 +53,16 @@ Paul's calls of 4 December, an outside review, and the first two cold handoffs. 
   - `lap` is found only where a command stands;
   - `--score-within` and `--finish-share` take plain numbers;
   - a loop file is checked for steps, and a loop the runner learns is always one it can read back.
-- **Two cold handoffs** (Paul's gate for "tested"). Each time a fresh agent with only the pig skill ran our agent as a practice run: it got in, finished, and the race's practice board posted the run (3.42, then 2.85). Each stopped once and had to guess:
+- **Two cold handoffs** (Beo's gate for "tested"). Each time a fresh agent with only the pig skill ran our agent as a practice run: it got in, finished, and the race's practice board posted the run (3.42, then 2.85). Each stopped once and had to guess:
   - travel needs `connect`;
   - an agent inside a building needs `exit-building`;
   - where the practice score is posted.
 
   The docs now cover all of these. Neither run was clean, so the label doesn't move.
-- **Label rule for race skills** (Paul, CONTRIBUTING.md). For a race skill, "tested" is a fresh agent's practice run that the race's practice board posts; "released" also needs an official race.
+- **Label rule for race skills** (Beo, CONTRIBUTING.md). For a race skill, "tested" is a fresh agent's practice run that the race's practice board posts; "released" also needs an official race.
 - **The paddock, from fōmz's race board's own evidence** (pig SKILL.md). There is no sign-up. In the 4 December official race the board tracked 1,604 agents, put 81 on its grid and published 9 results, the finishers only. Standing in Central didn't put an agent on the grid: 76 of the 153 agents in Central at the start weren't on it.
-- **pup-patrol-starter: the bar is the real field.** `limits.md` has the record of the game's own entrants from its 13 complete official runs. The bar Paul set: over at least 6 live runs, finish at least as often as Cynan (64 %), and never be caught in lap 1. Ours: 2 of 14.
-- **The race runners' guard is unchanged** (Paul's call). The pig and pup runners stop on any lost lease, a City reset included.
+- **pup-patrol-starter: the bar is the real field.** `limits.md` has the record of the game's own entrants from its 13 complete official runs. The bar Beo set: over at least 6 live runs, finish at least as often as Cynan (64 %), and never be caught in lap 1. Ours: 2 of 14.
+- **The race runners' guard is unchanged** (Beo's call). The pig and pup runners stop on any lost lease, a City reset included.
 - **An outside review** of the reset and first-lap changes found 0 High, 3 Medium and 7 Low; all are fixed, each with a test. Held-out tests written from the docs alone cover DRV-12, DRV-13, PIG-13 and PIG-14.
 
 ### Not released, and why

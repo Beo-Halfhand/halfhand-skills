@@ -127,7 +127,7 @@ check('journal: too long is rejected', !checkLine('x'.repeat(201), facts, []).ok
   check('control_lost: no reconnect, no retry, no disconnect, exit 1, and it says why', sent(r, 'connect').length === 1 && sent(r, 'gather').length === 1 && sent(r, 'disconnect').length === 0 && r.code === 1 && r.log.some((e) => e.event === 'control_lost') && /something else has this agent/.test(r.stderr), r.calls.join(' | ')); }
 { const r = await drive({ w: world({ expireOn: 'gather' }), args: ['--ticks', '3'] });
   check('lease: when our reconnect is granted the action is retried once and the run goes on', r.log.some((e) => e.event === 'reconnect' && e.ok === true) && sent(r, 'connect').length === 2 && r.code === 0); }
-// 0.3.1: a City-wide lease reset (4 December 2026, 06:11 UTC: a 502, then every lease dropped at once). Paul's rule: reconnect ONCE when the
+// 0.3.1: a City-wide lease reset (4 December 2026, 06:11 UTC: a 502, then every lease dropped at once). Beo's rule: reconnect ONCE when the
 // City just answered 5xx and nobody else holds the lease here; anything else that says "lease is no longer active" is still control lost.
 { const GONE = 'direct-control lease is no longer active; another controller may have claimed this agent. Pause the supervisor for that agent or connect to an unsupervised agent.';
   const PAGE = '502  <!DOCTYPE html>\n<html lang="en-US">\n<head><title>city.example | 502: Bad gateway</title></head>\n<body>\n<span class="code-label">Error code 502</span>\n</body>\n</html>';
@@ -175,7 +175,7 @@ check('journal: too long is rejected', !checkLine('x'.repeat(201), facts, []).ok
 { const r = await drive({ w: world({ cityResetOn: 'context', connect5xxAfterReset: 999 }), args: ['--ticks', '60'], env: { CITY_STARTER_RESET_RETRY_MS: '400' } });
   check('reset: the City down past the retry window: stop as city_down, exit 1, no disconnect (nothing held), and it says so',
     r.code === 1 && r.log.some((e) => e.event === 'city_down') && r.log.at(-1)?.why === 'city_down' && sent(r, 'disconnect').length === 0 && /would not take a reconnect/.test(r.stderr) && JSON.parse(r.read('status.json')).held === false, `${r.code} ${r.stderr.slice(0, 120)}`); }
-// every takeback is loud (Paul, 12-04 13:22): log.jsonl, stderr, and the owner's own takebackLog file
+// every takeback is loud (Beo, 12-04 13:22): log.jsonl, stderr, and the owner's own takebackLog file
 { const r = await drive({ w: world({ cityResetOn: 'context' }), cfg: { takebackLog: 'takebacks.md' }, args: ['--ticks', '4'] });
   const rs = r.log.find((e) => e.event === 'city_reset'), tb = r.read('takebacks.md');
   check('takeback is loud: city_reset says takeback, the call that got the 5xx, how long before, and what lease-status showed',
@@ -669,7 +669,7 @@ for (const d of TEMPS) fs.rmSync(d, { recursive: true, force: true });
   check('kit ws: a stray continuation frame is refused, not delivered (driver review L3)', got.length === 1 && got[0] === 'one' && /continuation/.test(why), `${JSON.stringify(got)} ${why}`);
   raw.close(); }
 
-// ---- 0.3 (Paul, 12-03): a schedule of blocks that loops, live edits, a status command ----
+// ---- 0.3 (Beo, 12-03): a schedule of blocks that loops, live edits, a status command ----
 { const sch = checkSchedule([{ name: 'farming', mode: 'gather', jobs: ['pine_logs'], minutes: 40 }, { name: 'hacking', jobs: ['crypto_terminal'], minutes: 20 }]);
   check('schedule: a block with no mode gathers', sch[1].mode === 'gather');
   const t0 = Date.parse('2026-12-03T16:00:00Z'), m = 60_000;

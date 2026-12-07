@@ -508,7 +508,7 @@ const src = fs.readFileSync(path.join(here, 'chase.mjs'), 'utf8').replace(/\/\/.
   ok(r.code === 0 && na.length >= 1 && !L.some((e) => e.event === 'backoff') && L.filter((e) => e.event === 'sent').length >= 3, `a move unanswered for 9 s is logged not_awaited, not as a failure, and moves keep going out (${na.length} not_awaited)`, JSON.stringify(L.map((e) => e.event + (e.result ? ':' + e.result : ''))).slice(0, 400));
   ok(L.at(-1)?.event === 'stop' && L.some((e) => e.event === 'disconnected'), 'and that run still ends with one hand-back'); }
 ok(!/\b(17|27|62|61|777)\b/.test(src), 'chase.mjs holds none of the race\'s published numbers');
-// =============== 0.3.1 (Paul, 2026-12-04): until the loop is known, aim at the pig's own tile; the 3 December review's L9 to L11 ===============
+// =============== 0.3.1 (Beo, 2026-12-04): until the loop is known, aim at the pig's own tile; the 3 December review's L9 to L11 ===============
 { const d0 = fs.mkdtempSync(path.join(os.tmpdir(), 'pig031-')), cf = path.join(d0, 'chase.json');
   fs.writeFileSync(cf, JSON.stringify({ skillDir: d0, agentId: 'a1' }));
   const c0 = loadConfig(cf, null, () => {});

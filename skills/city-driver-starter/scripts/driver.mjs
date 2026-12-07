@@ -219,7 +219,7 @@ export function city5xx(r) {
 /** A City reset: the 5xx must be this recent, a second reset this far apart, and a reconnect that fails on a 5xx is retried this long. */
 export const RESET_5XX_WINDOW_MS = 5 * 60_000, RESET_GAP_MS = 10 * 60_000, RESET_RETRY_MS = 10 * 60_000;
 /**
- * May the driver reconnect after "lease is no longer active"? (Paul, 4 December 2026: once, like the feeders, when nobody else holds the
+ * May the driver reconnect after "lease is no longer active"? (Beo, 4 December 2026: once, like the feeders, when nobody else holds the
  * agent and the City just answered 502.) Pure. All four must hold, or it is "control lost" and the driver stops (SOP question 6):
  *   - the answer is the lease-gone guess, not a definite one ("control_lost", "control session changed", "control refused");
  *   - this driver got a 5xx from the City in the 5 minutes before;
@@ -625,7 +625,7 @@ export async function run(argv = process.argv.slice(2)) {
     stopping = 'control'; connected = false; log({ event: 'control_lost', error: String(r?.error || '').slice(0, 200), note: 'not reconnecting: something else may be driving this agent', ...(tookBack ? { afterTakeback: true } : {}) });
     if (tookBack) loud(`STOPPED: ${who[0] ?? 'the agent'} was lost again ${Math.round((Date.now() - lastResetAt) / 60_000)} min after the last takeback (${plainText(r?.error, 120)}). The driver stops here: check who has the agent, then restart your driver yourself.`);
   };
-  // every takeback is loud (Paul, 12-04): log.jsonl, stderr, and one line in the owner's own file if "takebackLog" is set
+  // every takeback is loud (Beo, 12-04): log.jsonl, stderr, and one line in the owner's own file if "takebackLog" is set
   const tbFile = typeof cfg.takebackLog === 'string' && cfg.takebackLog.trim() ? path.resolve(dir, home(cfg.takebackLog.trim())) : null;
   let tookBack = false;                      // a takeback happened in this run: a later loss tells the owner to restart the driver
   const plainText = (v, n) => String(v ?? '').replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
@@ -672,7 +672,7 @@ export async function run(argv = process.argv.slice(2)) {
     if (!stopping) lose(r);                  // a refused reconnect means someone else holds the agent
     return r;
   };
-  // "lease is no longer active": a City-wide reset, or another controller. Reconnect once only when resetVerdict() clears it (Paul, 12-04).
+  // "lease is no longer active": a City-wide reset, or another controller. Reconnect once only when resetVerdict() clears it (Beo, 12-04).
   const cityReset = async (r, args) => {
     const ls = await city('lease-status');   // the helper reads its own lease file: nothing is sent to the City
     const v = resetVerdict({ err: r.error, now: Date.now(), last5xxAt: last5xx?.at ?? 0, lastResetAt, lease: ls, ourSession });
