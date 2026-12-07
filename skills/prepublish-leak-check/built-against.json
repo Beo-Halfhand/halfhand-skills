@@ -2,10 +2,10 @@
   "_what": "What this skill was last measured on. tools/freshness.mjs compares it with what is current; update it after every measured run.",
   "skill": "prepublish-leak-check",
   "version": null,
-  "measured": "2026-11-29",
-  "platform": "macOS arm64 (Darwin 27.2)",
+  "measured": "2026-12-07",
+  "platform": "macOS arm64 (Darwin 27.2); also Debian 12 in node:22-bookworm (Node 22.23.5, git 2.39.5) as a normal user, 151/151 on 2026-12-07: one check needs a case-insensitive disk (a root user also skips the unreadable-file check, 150)",
   "runtime": {
-    "node": "26.12.1"
+    "node": "26.14.0"
   },
   "npm": {},
   "mcp": {},
@@ -19,8 +19,8 @@
   "tests": [
     {
       "run": "node scripts/selftest.mjs",
-      "passed": 138,
-      "total": 138
+      "passed": 152,
+      "total": 152
     }
   ],
   "notMeasured": [],

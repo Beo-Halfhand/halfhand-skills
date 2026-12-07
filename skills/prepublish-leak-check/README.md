@@ -16,7 +16,7 @@ gitleaks git ~/my-project --redact --no-banner  # the other half: hundreds of kn
 
 Exit 0 is clean, 1 is findings, 2 a usage error. Read every finding: most are harmless, a few are not. On a release branch (`release/…`) or a version tag the check turns strict by itself.
 
-**Runs on:** Node 26.12.1, gitleaks 8.30.1, macOS arm64, measured 2026-11-29 (self-test 138/138). Its record: [`built-against.json`](built-against.json).
+**Runs on:** Node 26.14.0, gitleaks 8.30.1, macOS arm64, measured 2026-12-07 (self-test 152/152); Node 22.23.5, Debian 12 as a normal user, 151/151. Its record: [`built-against.json`](built-against.json).
 
 ## What it guarantees
 
@@ -35,7 +35,7 @@ Each line is checked by the self-test (`covers:` comments in `scripts/selftest.m
 | `scripts/bip39-english.mjs` | The BIP39 English word list, for strict mode's seed-phrase check |
 | `scripts/redact.mjs` | The key and seed shapes: a byte-identical copy of safe-logs' rule list, so both tools find the same things. The repo's CI fails if the copies differ |
 | `built-against.json` | What it was last measured on (tools/freshness.mjs reads it) |
-| `scripts/selftest.mjs` | Plants fakes in a temporary repo and checks each is found (152 checks on macOS in the repo; one needs macOS's case-insensitive disk, so 137 on Linux; one fewer again when the folder is copied out alone, since the check that its `redact.mjs` matches safe-logs' needs safe-logs beside it) |
+| `scripts/selftest.mjs` | Plants fakes in a temporary repo and checks each is found (152 checks on macOS in the repo; one needs macOS's case-insensitive disk, so 151 on Linux; one fewer again when the folder is copied out alone, since the check that its `redact.mjs` matches safe-logs' needs safe-logs beside it) |
 | `references/patterns.md` | Each rule: what it catches, false positives, what it misses |
 | `references/leakterms.md` | Your private terms file: what goes in it and how to check it loads |
 | `references/redact.md` | Printing names not values; masking a process's output |
