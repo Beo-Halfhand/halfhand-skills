@@ -27,8 +27,9 @@
     }
   ],
   "notMeasured": [
-    "nightgate-mcp 0.24.2 (the latest; its dist is byte-identical to 0.24.1, only engines >=22.12, one dev dependency and docs changed): on 2026-11-30 only keyless checks ran on it, against gateway 0.47.9 (sponsor status, a made-up record reads false, old argument names refused, one copy of each ledger package). No real record was verified and no anchor was made on it",
-    "any write against gateway 0.47.9: the keyed run in \"tests\" was against 0.47.5"
+    "nightgate-mcp 0.24.2 (the latest on 2026-11-30; its dist is byte-identical to 0.24.1, only engines >=22.12, one dev dependency and docs changed): on 2026-11-30 only keyless checks ran on it, against gateway 0.47.9 (sponsor status, a made-up record reads false, old argument names refused, one copy of each ledger package). No real record was verified and no anchor was made on it",
+    "any write against gateway 0.47.9: the keyed run in \"tests\" was against 0.47.5",
+    "nightgate-mcp 0.25.0 (2026-12-04, asks for nightgate-tx 0.27.0) and nightgate-tx 0.27.1 (2026-12-06): out, not run; seen on npm 2026-12-07"
   ],
   "freshAgentRun": {
     "date": "2026-11-30",
