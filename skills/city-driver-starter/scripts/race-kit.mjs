@@ -16,7 +16,7 @@ import https from 'node:https';
 import path from 'node:path';
 import * as driver from './driver.mjs';
 
-export const RACE_KIT_VERSION = '0.3.1';
+export const RACE_KIT_VERSION = '0.3.2';
 export { driver };
 export const CITY_SOCKET_URL = 'wss://midnight.city/observer/ws?space=central';
 export const CITY_SNAPSHOT_URL = 'https://midnight.city/observer/api/spectator/bootstrap?space=central';

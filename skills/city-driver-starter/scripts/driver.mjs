@@ -6,6 +6,7 @@
 //   node driver.mjs --config driver.json            run until Ctrl-C
 //   node driver.mjs --config driver.json --once     one tick, then exit
 //   node driver.mjs --config driver.json --dry-run  read and decide; no connect, no actions (needs agentId)
+//     (a City that won't serve a read without control stops a dry run at once, with a plain sentence)
 //
 // Files, all in the driver's own folder (the folder holding the config):
 //   driver.json   your settings, re-read every tick       PAUSE     you write it to take the agent
@@ -17,7 +18,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const DRIVER_VERSION = '0.3.1';
+export const DRIVER_VERSION = '0.3.2';
 /** The City direct-control skill version this release was checked against (the City's published bundle, read 2026-12-04; its helper is
  *  byte for byte the 2026-11-27T20:32:10Z one). */
 export const TESTED_SKILL_VERSION = '2026-12-04T08:08:36Z';
@@ -28,6 +29,24 @@ export function skillVersionLine(ctx) {
   const s = (x) => (typeof x === 'string' ? x.slice(0, 40) : null);
   return { event: 'skill_version', installed: s(v.installedVersion), latest: s(v.version), updateAvailable: v.updateAvailable === true, testedWith: TESTED_SKILL_VERSION,
     ...(s(v.installedVersion) && s(v.installedVersion) !== TESTED_SKILL_VERSION ? { note: `this starter was checked against the City skill of ${TESTED_SKILL_VERSION}; yours is ${s(v.installedVersion)}. Reread references/the-city.md against the City's SKILL.md` } : {}) };
+}
+/**
+ * When `context` says the City has a newer skill than the one installed: what to print once at start (stderr). The helper's own
+ * update-skill needs the unzip program, which Windows doesn't have (an outside Windows user, 2026-12-07), so the PowerShell way is
+ * printed too. The bundle address comes from the City; it is printed only if it is a plain https address of a .zip.
+ */
+export function updateSkillLines(sv, bundleUrl, skillFolder) {
+  const url = typeof bundleUrl === 'string' && /^https:\/\/[A-Za-z0-9.-]+\/[A-Za-z0-9._~\/-]+\.zip$/.test(bundleUrl) ? bundleUrl : '<bundleUrl from the City helper\'s context>';
+  const dir = String(skillFolder).replace(/[\u0000-\u001f\u007f-\u009f"]/g, '');
+  return [
+    `note: the City's skill in ${dir} is ${sv.installed ?? 'of unknown version'}; the City has ${sv.latest}. Update it before a real run (this starter was checked against ${TESTED_SKILL_VERSION}).`,
+    '  macOS or Linux, in that folder:  node scripts/mcity-control.mjs update-skill',
+    '  Windows (no unzip), in PowerShell, in the folder that holds that folder:',
+    `    Invoke-WebRequest ${url} -OutFile city-skill.zip`,
+    '    Expand-Archive city-skill.zip -DestinationPath city-skill-new -Force',
+    `    Copy-Item city-skill-new\\midnight-city-direct-control\\* "${dir}" -Recurse -Force`,
+    '  Your .env is not in the download, so it stays. Then read the new SKILL.md before you run the driver.',
+  ].join('\n');
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ACTIONS = new Set(['eat', 'trade', 'gather', 'work', 'stop-work']);
@@ -40,9 +59,24 @@ const home = (p) => (typeof p === 'string' && p.startsWith('~/') ? path.join(os.
 const cfgErr = (e) => (e instanceof SyntaxError ? `the file is not valid JSON${(() => { const m = /line \d+ column \d+/.exec(e.message) ?? /position \d+/.exec(e.message); return m ? ` (${m[0]})` : ''; })()}` : e.message);
 /** Fields read at start only: an edit to one of them takes effect when the driver is started again. */
 export const START_ONLY = ['skillDir', 'agentId', 'maxRunHours', 'logMaxMB', 'takebackLog'];
+/**
+ * A Windows path pasted into driver.json as written ("D:\City\skill" with single backslashes) is not JSON: "\C" is refused, and "\n"
+ * or "\t" silently become a new line or a tab. Found by an outside Windows user on 2026-12-07. Checked on the file's text, so both kinds are
+ * caught; "\\" (each backslash written twice) and "/" are fine. The message, or null.
+ */
+export function windowsPathProblem(text) {
+  for (const m of String(text).matchAll(/"(skillDir|takebackLog)"\s*:\s*"((?:[^"\\]|\\.)*)"/g)) {
+    const bad = [...m[2].matchAll(/\\(u[0-9a-fA-F]{4}|.)/g)].some((e) => !['\\', '/', '"'].includes(e[1]) && !/^u[0-9a-fA-F]{4}$/.test(e[1]));
+    if (bad) return `"${m[1]}" has a Windows path with single \\ in it, which JSON reads as something else. Use / in driver.json, like "D:/city/midnight-city-direct-control" (or write each \\ twice: \\\\)`;
+  }
+  return null;
+}
 export function loadConfig(file, last, log) {
   try {
-    const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const text = fs.readFileSync(file, 'utf8');
+    const winPath = windowsPathProblem(text);
+    if (winPath) throw new Error(winPath);
+    const raw = JSON.parse(text);
     const cfg = { ...DEFAULTS, ...raw, words: { ...DEFAULTS.words, ...(raw.words || {}) } };
     if (!['gather', 'work'].includes(cfg.mode)) throw new Error(`mode must be "gather" or "work", not "${cfg.mode}"`);
     strictNumber('tickSeconds', cfg.tickSeconds, { min: 5, max: 3600 });
@@ -239,6 +273,17 @@ export const isRateLimited = (r) => /^\s*(Error:\s*)?429\b|too many requests|\br
 /** How long to wait after a rate-limit answer: never less than a minute, never less than one tick. */
 export const RATE_LIMIT_WAIT_MS = 60_000;
 const leaseLost = (r) => isControlLost(r) || isLeaseLost(r);
+/**
+ * A read by agent id that the City won't serve without control: a 404 (as the helper prints it, "404 " with no body; seen by an outside
+ * user on 2026-12-07 for an agent nobody held, while connect then context worked), or an answer that asks for control. A dry run and
+ * `sources` never connect, so they can't get past it: they stop and say so in plain words instead of looping on a bare 404.
+ */
+export const readNeedsControl = (r) => !!r?.error && (r.httpStatus === 404 || /^\s*(?:Error:\s*)?404(?:\s|$)|\bnot found \(404\)/i.test(r.error) || leaseLost(r));
+/** The plain sentence for that stop. `what` is the read, `id` the agent, `who` "dry run" or "sources". */
+export function cannotReadLine(who, what, id, r) {
+  const answer = r?.httpStatus === 404 || /^\s*(?:Error:\s*)?404\b|\bnot found \(404\)/i.test(r?.error || '') ? '404 (not found)' : `"${String(r?.error ?? '').replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').trim().slice(0, 100)}"`;
+  return `${who} stopped: the City answered ${answer} to "${what}" for ${id}, read without taking control. Either "agentId" is wrong (run the City helper's claimable and copy the id it prints), or the City shows this agent only to whoever holds it. A ${who} never connects, so it can't read this agent. To look by hand, run the City helper's connect ${id}, then context, then disconnect. Nothing was sent.`;
+}
 
 // ---------- strict numbers: finite, really a number (not the string "Infinity"), inside a sane range ----------
 export function strictNumber(name, v, { min = -Infinity, max = Infinity, int = false } = {}) {
@@ -570,7 +615,7 @@ export async function run(argv = process.argv.slice(2)) {
   let cfg;
   try { cfg = loadConfig(cfgFile, null, log); } catch (e) {
     // sources only needs skillDir and agentId: list the ids even when the rest of the config (a schedule being written) is broken
-    let raw = null; if (opt.sources) { try { raw = JSON.parse(fs.readFileSync(cfgFile, 'utf8')); } catch { /* below */ } }
+    let raw = null; if (opt.sources && !windowsPathProblem((() => { try { return fs.readFileSync(cfgFile, 'utf8'); } catch { return ''; } })())) { try { raw = JSON.parse(fs.readFileSync(cfgFile, 'utf8')); } catch { /* below */ } }
     if (!raw || typeof raw !== 'object') { console.error(e.message); return 2; }
     console.error(`note: ${e.message} (listing sources anyway)`); cfg = { skillDir: typeof raw.skillDir === 'string' ? raw.skillDir : undefined, agentId: typeof raw.agentId === 'string' ? raw.agentId : undefined };
   }
@@ -592,7 +637,7 @@ export async function run(argv = process.argv.slice(2)) {
   const city = async (...a) => { const r = await helperCity(...a); const c = city5xx(r); if (c && a[0] !== 'connect') last5xx = { at: Date.now(), code: c, call: String(a[0]) }; return r; };
   if (opt.sources) {      // one read, no connect: what an owner's words like "farming" or "hacking" can map to, for this agent, now
     const pr = await city('progression', ...who);
-    if (pr.error) { console.error(`could not read progression: ${pr.error}`); return 1; }
+    if (pr.error) { console.error(readNeedsControl(pr) ? cannotReadLine('sources', 'progression', agentId, pr) : `could not read progression: ${pr.error}`); return 1; }
     const by = new Map();
     const plain = (v, n) => String(v).replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').slice(0, n);
     for (const x of pr.capabilities?.sources ?? []) { if (!isPlainId(x?.sourceId)) continue; const k = typeof x.skill === 'string' ? plain(x.skill, 30) : 'other'; if (!by.has(k)) by.set(k, []); by.get(k).push(x); }
@@ -611,6 +656,8 @@ export async function run(argv = process.argv.slice(2)) {
   let held = null;                           // { key, ticks, why }: an action we won't resend yet
   let lastResetAt = 0, ourSession = null, resetUntil = 0, lastConnectErr = null;   // a City reset: when its reconnect last worked; our session id; retry deadline; the last refused connect
   let skillLogged = false;                   // the City skill's version is logged once, from the first good context read
+  const tally = { readsOk: 0, readsFailed: 0, lastFail: null, sent: 0, last: null };   // for the one summary line a --once or --dry-run prints at the end
+  let cannotRead = null;                     // a dry run the City won't serve without control: the plain sentence it stops with
   let endAt = Infinity;                      // set at the start of the loop: the run limit
   let sched = null, lastConfirmed = null, lastTry = null, lastSeen = {}, topNoted = false;   // where we are in the schedule; what status.json says
   const statusBase = () => ({ state: opt.dryRun ? 'dry-run' : 'running', tickSeconds: cfg.tickSeconds, endAt: Number.isFinite(endAt) ? new Date(endAt).toISOString() : null, lastConfirmed, lastTry, ...lastSeen });
@@ -702,13 +749,17 @@ export async function run(argv = process.argv.slice(2)) {
     log({ event: 'wait', why: `the reconnect after the City reset failed; trying again each tick for up to ${Math.round(resetRetryMs / 60_000)} minutes` });
     return r;
   };
-  const read = (...a) => (opt.dryRun ? city(...a) : call(...a));   // a dry run never connects
+  const read = async (...a) => {   // a dry run never connects
+    const r = await (opt.dryRun ? city(...a) : call(...a));
+    if (r?.error) { tally.readsFailed++; tally.lastFail = `${a[0]} failed (${plainText(r.error, 80)})`; } else tally.readsOk++;
+    return r;
+  };
   for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { stopping = stopping || 'signal'; });
   log({ event: 'start', dryRun: opt.dryRun, mode: cfg.mode });
   try {      // everything below, the first connect included, runs inside try/finally: every way out ends in one disconnect attempt
   // a PAUSE already there at start means the agent is never taken: the loop below hands over (a no-op), and connects when the pause lifts
   const pausedAtStart = readPause(dir)?.expired === false;
-  if (!opt.dryRun && !pausedAtStart && !(await connect())) { console.error(`connect failed; see ${logFile}`); exitCode = 1; stopping ||= 'connect failed'; }
+  if (!opt.dryRun && !pausedAtStart && !(await connect())) { console.error(`connect failed${lastConnectErr?.error ? `: ${plainText(lastConnectErr.error, 160)}` : ''}; see ${logFile}`); exitCode = 1; stopping ||= 'connect failed'; }
   endAt = Date.now() + cfg.maxRunHours * 3_600_000;   // read once, at start (like skillDir and agentId)
   for (let tick = 0; tick < opt.ticks && !stopping; tick++) {
     if (Date.now() >= endAt) { stopping = 'time'; log({ event: 'time_limit', hours: cfg.maxRunHours }); break; }
@@ -780,15 +831,17 @@ export async function run(argv = process.argv.slice(2)) {
       if (s[what].error) {
         log({ event: 'read_failed', read: what, error: s[what].error, ...(opt.dryRun && leaseLost(s[what]) ? { hint: 'the City skills we checked (2026-11-27 to 2026-12-04) read an agent by id with no control and no token; yours asked for control, so its rules changed: reread its SKILL.md' } : {}) });
         if (isRateLimited(s[what])) { s.rateLimited = true; log({ event: 'rate_limited', read: what, waitSeconds: Math.max(RATE_LIMIT_WAIT_MS, cfg.tickSeconds * 1000) / 1000 }); }
+        else if (opt.dryRun && what !== 'merchants' && readNeedsControl(s[what])) cannotRead = cannotReadLine('dry run', what, agentId, s[what]);
         s.failed = true; break;
       }
     }
     if (!s.failed && ecfg.mode === 'gather' && (!s.context.agent?.isPerformingJob || ecfg.scheduled)) {
       s.progression = await read('progression', ...who);
-      if (s.progression.error) { log({ event: 'read_failed', read: 'progression', error: s.progression.error }); s.failed = true; }
+      if (s.progression.error) { log({ event: 'read_failed', read: 'progression', error: s.progression.error }); s.failed = true; if (opt.dryRun && readNeedsControl(s.progression)) cannotRead = cannotReadLine('dry run', 'progression', agentId, s.progression); }
     }
+    if (cannotRead) { exitCode = 1; stopping = 'dry_run_cannot_read'; break; }
     if (s.failed) { status({ doing: `waiting: a City read failed${s.rateLimited ? ' (rate limited)' : ''}; trying again next tick` }); if (!last) await nap(s.rateLimited ? Math.max(RATE_LIMIT_WAIT_MS, cfg.tickSeconds * 1000) : cfg.tickSeconds * 1000); continue; }
-    if (!skillLogged) { skillLogged = true; const sv = skillVersionLine(s.context); if (sv) log(sv); }
+    if (!skillLogged) { skillLogged = true; const sv = skillVersionLine(s.context); if (sv) log(sv); if (sv?.updateAvailable) console.error(updateSkillLines(sv, s.context.latestSkillVersion?.bundleUrl, path.dirname(path.dirname(helper)))); }
     // what changed since last tick, measured, not assumed
     const inv = s.inventory.items || s.inventory.inventory || {};
     let changed = false;
@@ -812,8 +865,8 @@ export async function run(argv = process.argv.slice(2)) {
     lastNotes = notes;
     const key = d.act?.join(' ');
     if (key && held?.key === key) d = { wait: held.why };
-    if (d.wait) log({ event: 'wait', why: d.wait });
-    else if (opt.dryRun) log({ event: 'would', act: d.act, why: d.why });
+    if (d.wait) { log({ event: 'wait', why: d.wait }); tally.last = `${opt.dryRun ? 'would wait' : 'waited'}: ${plainText(d.wait, 100)}`; }
+    else if (opt.dryRun) { log({ event: 'would', act: d.act, why: d.why }); tally.last = `would ${plainText(d.act.join(' '), 80)}`; }
     else {
       if (!ACTIONS.has(d.act[0])) throw new Error(`refusing unknown action ${d.act[0]}`);
       // names and ids come from the City's feed and go to the helper as plain arguments: refuse anything that could be read as an option or holds control characters
@@ -825,6 +878,7 @@ export async function run(argv = process.argv.slice(2)) {
       const r = await call(...d.act);
       const o = r.outcome || {};
       const result = r.error ? 'error' : o.status || 'unknown';
+      tally.sent++; tally.last = `sent ${plainText(d.act.join(' '), 80)} (${r.error ? `error: ${plainText(r.error, 80)}` : plainText(result, 30)})`;
       log(r.error
         ? { event: 'act', act: d.act, why: d.why, result, error: r.error }
         : { event: 'act', act: d.act, why: d.why, submitted: r.submitted === true, result, ...(o.reason ? { reason: o.reason } : {}) });
@@ -867,6 +921,12 @@ export async function run(argv = process.argv.slice(2)) {
   if (stopping === 'control') console.error(`Stopped: something else has this agent, so the driver did not reconnect. See ${logFile}.${tookBack ? ' It had taken the agent back after a City reset earlier in this run. Restart it yourself once you know who has the agent.' : ''}`);
   if (stopping === 'city_down') console.error(`Stopped: the City reset every lease and would not take a reconnect for ${Math.round(resetRetryMs / 60_000)} minutes. Start the driver again when the City is back. See ${logFile}.`);
   if (stopping === 'unclear') console.error(`Stopped: the City's answer to a reconnect could not be read, so the driver stopped rather than guess who has the agent. See ${logFile}.`);
+  if (cannotRead) console.error(cannotRead);
+  if (opt.dryRun || opt.ticks === 1) {      // one line on the console, so a run that sent nothing doesn't look like nothing happened (Windows user, 12-07)
+    const reads = `${tally.readsOk} read${tally.readsOk === 1 ? '' : 's'} ok${tally.readsFailed ? `, ${tally.lastFail}` : ''}`;
+    const end = opt.dryRun ? '' : connected ? ', control NOT handed back' : ', nothing held now';
+    console.log(`${opt.dryRun ? 'dry run' : 'once'}: ${reads}, ${tally.last ?? (cannotRead ? 'stopped before deciding' : 'nothing decided')}, ${opt.dryRun ? 0 : tally.sent} sent${end}. See ${logFile}`);
+  }
   log({ event: 'stop', ...(typeof stopping === 'string' ? { why: stopping } : {}) });
   status({ state: 'stopped', why: { time: 'the run limit', signal: 'stopped by a signal (Ctrl-C or the system)', control: 'something else took the agent', city_down: 'the City stayed down after a reset', skill: "the City's skill updated itself", unclear: 'a reconnect it could not read' }[stopping] ?? (exitCode ? 'an error: see log.jsonl' : stopping ? String(stopping) : 'the run ended'), held: opt.dryRun ? false : connected, doing: null });
   return exitCode || (stopping === 'skill' ? 3 : stopping === 'control' || stopping === 'unclear' || stopping === 'city_down' ? 1 : 0);

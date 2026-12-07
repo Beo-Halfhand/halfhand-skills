@@ -6,7 +6,8 @@ A first driver for **your own** Midnight City agent. It runs on your computer, o
 
 - `scripts/driver.mjs`: one loop. Each tick it reads the City, picks one thing (eat, buy food, sell, start a job, or wait), sends it once, and logs the City's own answer. About 600 lines, no dependencies, Node 20+.
 - A pause you can trust: write a `PAUSE` file (or run `pause.mjs`) and the driver hands the agent back and writes `RELEASED`, saying `released: true` only when the City confirms nothing is held (DRV-03 says exactly which answers count).
-- A dry run: reads your agent and logs what it **would** do. No connect, nothing sent, and (with the City's skill of 2026-11-27 to 2026-12-04) no token sent either.
+- A dry run: reads your agent and logs what it **would** do. No connect, nothing sent, and (with the City's skill of 2026-11-27 to 2026-12-04) no token sent either. If the City won't show your agent to a reader that doesn't hold it (it answered 404 to one outside user on 2026-12-07), the dry run stops at once and says so in plain words.
+- One line on the console at the end of `--once` and `--dry-run` (`dry run: 5 reads ok, would gather pine_logs, 0 sent. See …/log.jsonl`), so a run that sent nothing doesn't look like nothing happened.
 - Honest logs: `log.jsonl`, one line per decision. Gains are logged only when the next read measures them.
 - A fake City and a self-test (no account, no network), plus a held-out test set written from the guarantees below.
 - `scripts/race-kit.mjs`: the shared layer the two race starters (pig-chase-starter, pup-patrol-starter) run on. You don't need it for the driver.
@@ -43,6 +44,7 @@ Each line has an id and a short hash of its text (sha256, first 6). The held-out
 - **DRV-11** `eb000f` The self-test needs no account and no network.
 - **DRV-12** `8fd3bb` After "lease is no longer active" it reconnects once only when the City answered one of its calls other than `connect` with a 5xx in the 5 minutes before, the City helper's local `lease-status` shows no other session, and no reconnect of this kind worked in the last 10 minutes; otherwise it stops as in DRV-07. A reconnect the City answers with a 5xx is tried each tick for up to 10 minutes, reading `lease-status` first each time, then it stops with exit 1 (`city_down`); a reconnect refused without a 5xx, or another session in `lease-status`, stops it as in DRV-07.
 - **DRV-13** `750fc1` Every takeback after a City reset is loud. When the driver decides to take the agent back (before its reconnect), it writes a `city_reset` line in `log.jsonl` with `takeback: true`, the error seen, the 5xx code, the call that got it and how many seconds before, and what `lease-status` showed; a line starting `TAKEBACK:` on stderr; and, when `takebackLog` names a file, the same line with the time in front, added to that file. If, after a takeback, the agent is lost again and the driver does not take it back (DRV-12: within 10 minutes it never does), or the City never takes the reconnect (`city_down`), it stops, with a line starting `STOPPED:` on stderr and the same line with the time in front in that file, and the owner restarts their own driver.
+- **DRV-14** `3f4e59` When a dry run or `sources` reads the agent and the City answers 404, or says the read needs control, it stops at once with exit 1 and a line on stderr starting `dry run stopped:` or `sources stopped:` that names the read and says what to check; it never connects to find out.
 
 ## What's deliberately left out
 

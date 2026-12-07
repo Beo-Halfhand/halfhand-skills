@@ -54,6 +54,8 @@ These item and merchant names are made up. Use ids from your own agent's `mercha
 | `connect5xxAfterReset` | after a reset, this many `connect`s answer the 502 page (the City still down). With `takeoverDuringOutage: true`, `lease-status` shows another session after the first of them |
 | `connectRefuseAfterReset` | after a reset, every `connect` is refused with this text and no 5xx |
 | `leaseStatusFails` | `lease-status` fails |
+| `readNeedsConnect` | a read by agent id (`context`, `needs`, `inventory`, `progression`) answers `404 ` with no body unless a `connect` holds the agent, as the City did for an outside user's agent on 2026-12-07 |
+| `skillInstalled`, `skillLatest`, `noSkillVersion` | what `context` says in `latestSkillVersion` (installed, newest, and `updateAvailable` when the newest is later); `noSkillVersion` leaves the field out |
 
 `lease-status` answers like the City helper's: `{ "connected": false, "lease": null }` when nothing is held, or `{ "connected": true, "lease": { "sessionId": … } }`. `connect` answers with `lease.sessionId` (`s-1`, `s-2`, …).
 

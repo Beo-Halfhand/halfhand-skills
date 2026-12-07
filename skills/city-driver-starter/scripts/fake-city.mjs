@@ -23,6 +23,7 @@ const heavy = () => Object.entries(items).filter(([id, n]) => id !== 'crystal' &
 const carried = () => Object.entries(items).filter(([id]) => id !== 'crystal').reduce((n, [, q]) => n + q, 0);
 const agentFor = (id) => {
   if (id && id !== w.agent.id) fail(`agent ${id} not found (404)`);
+  if (id && w.readNeedsConnect && !w.connected) fail('404 ');   // a test: the City serves a read by id only while someone holds the agent (the live helper prints "404 ", no body; 2026-12-07)
   if (!id && !w.connected) fail('not connected; run connect <agentId> first');
 };
 // A City-wide lease reset, as on 4 December 2026 (06:11 UTC): one call gets the gateway's 502 page, every lease is dropped, and the next
@@ -78,7 +79,7 @@ switch (cmd) {
     if (w.agent.activeActionReads != null && --w.agent.activeActionReads <= 0) { w.agent.activeAction = null; delete w.agent.activeActionReads; }
     // the City skill's context (2026-11-27 on) carries latestSkillVersion; a test can set skillInstalled / skillLatest, or drop it (noSkillVersion)
     const inst = w.skillInstalled ?? '2026-12-04T08:08:36Z', latest = w.skillLatest ?? inst;
-    out({ agent, ...(w.noSkillVersion ? {} : { latestSkillVersion: { version: latest, installedVersion: inst, updateAvailable: Date.parse(latest) > Date.parse(inst) } }) }); break;
+    out({ agent, ...(w.noSkillVersion ? {} : { latestSkillVersion: { version: latest, installedVersion: inst, updateAvailable: Date.parse(latest) > Date.parse(inst), bundleUrl: 'https://city.example/observer/api/skill/midnight-city-direct-control.zip' } }) }); break;
   }
   case 'needs': agentFor(args[0]); out({ hunger: w.hunger || { state: 'normal', value: 0 } }); break;
   case 'inventory': agentFor(args[0]); out({ items, load: { state: carried() >= (w.loadAt ?? 999) ? 'loaded' : 'normal', heaviestItem: heavy(), workSpeedPercent: carried() >= (w.loadAt ?? 999) ? 80 : 100 } }); break;

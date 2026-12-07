@@ -8,7 +8,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkSchedule, scheduleStep, statusLines, writeStatus, blockLabel, decide, checkLine, readPause, foodIds, loadConfig, errorLine, DRIVER_VERSION, pauseNames, makeLogger, strictNumber, parseCliNumber, checkAgentId, validTile, validSpace, createGuard, isControlLost, isLeaseLost, disconnectOk, noSession, notHeld, checkUrl, isLeaseGone, city5xx, resetVerdict, makeCity } from './driver.mjs';
+import { checkSchedule, scheduleStep, statusLines, writeStatus, blockLabel, decide, checkLine, readPause, foodIds, loadConfig, errorLine, DRIVER_VERSION, pauseNames, makeLogger, strictNumber, parseCliNumber, checkAgentId, validTile, validSpace, createGuard, isControlLost, isLeaseLost, disconnectOk, noSession, notHeld, checkUrl, isLeaseGone, city5xx, resetVerdict, makeCity, windowsPathProblem, readNeedsControl, cannotReadLine, updateSkillLines } from './driver.mjs';
 process.env.CITY_STARTER_TEST = '1';   // lets the children take the test-only flags (--fast, --crash-after)
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -16,6 +16,8 @@ const TEMPS = [];
 const tmp = (prefix) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), prefix)); TEMPS.push(d); return d; };
 let ok = 0, failed = 0;
 const check = (name, cond, extra = '') => { cond ? ok++ : failed++; console.log(`${cond ? 'ok  ' : 'FAIL'} ${name}${cond || !extra ? '' : `  (${extra})`}`); };
+let skipped = 0;
+const skip = (name, why) => { skipped++; console.log(`skip ${name}: ${why}`); };
 
 const MERCHANTS = [
   { name: 'Noodle Cart', source: 'outlet', offer: { acceptsItemId: 'crystal', acceptsQuantity: 3, paysItemId: 'noodles', paysQuantity: 1 } },
@@ -38,7 +40,7 @@ async function drive({ w, cfg = {}, args = [], env = {}, before }) {
   if (before) before(dir);
   const res = await new Promise((resolve) => execFile(process.execPath, [path.join(HERE, 'driver.mjs'), '--config', path.join(dir, 'driver.json'), '--fast', ...args],
     { env: { ...process.env, MCITY_HELPER: path.join(HERE, 'fake-city.mjs'), FAKE_CITY_STATE: state, FAKE_CITY_CALLS: calls, ...env }, timeout: 60_000 },
-    (err, stdout, stderr) => resolve({ code: err ? err.code : 0, stderr })));
+    (err, stdout, stderr) => resolve({ code: err ? err.code : 0, stderr, stdout })));
   const read = (f) => (fs.existsSync(path.join(dir, f)) ? fs.readFileSync(path.join(dir, f), 'utf8') : '');
   const log = read('log.jsonl').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l));
   return { ...res, dir, log, calls: read('calls.log').trim().split('\n').filter(Boolean), world: JSON.parse(read('world.json')), raw: read('log.jsonl'), read };
@@ -197,9 +199,12 @@ check('journal: too long is rejected', !checkLine('x'.repeat(201), facts, []).ok
 { const r = await drive({ w: world({ cityResetOn: 'context', connect5xxAfterReset: 999 }), cfg: { takebackLog: 'takebacks.md' }, args: ['--ticks', '40'], env: { CITY_STARTER_RESET_RETRY_MS: '400' } });
   const tb = r.read('takebacks.md').trim().split('\n');
   check('takeback is loud: a City that never takes the reconnect ends with a STOPPED line in the takebackLog file too (city_down)', r.code === 1 && r.log.some((e) => e.event === 'city_down') && tb.length === 2 && /TAKEBACK/.test(tb[0]) && /STOPPED: agent-test-1: the City did not take a reconnect/.test(tb[1]) && /^STOPPED: agent-test-1: the City did not take a reconnect/m.test(r.stderr), tb.join(' / ')); }
-{ const d = tmp('symlink-'), link = path.join(d, 'scripts-link'); fs.symlinkSync(HERE, link);
-  const r = await new Promise((res) => execFile(process.execPath, [path.join(link, 'driver.mjs'), '--version'], (err, so) => res({ code: err ? err.code : 0, out: so })));
-  check('started through a symlinked folder it still runs (it used to exit 0 and do nothing)', r.code === 0 && /city-driver-starter 0\.3\.1/.test(r.out), JSON.stringify(r)); }
+{ const d = tmp('symlink-'), link = path.join(d, 'scripts-link'); let made = true;
+  // Windows makes symlinks only with Developer Mode or as admin (an outside Windows user, 2026-12-07): skipped there, and counted as skipped
+  try { fs.symlinkSync(HERE, link, 'junction'); } catch (e) { if (e.code === 'EPERM' && process.platform === 'win32') { made = false; skip('started through a symlinked folder', 'Windows without Developer Mode or admin cannot make a symlink (EPERM)'); } else throw e; }
+  if (made) {
+    const r = await new Promise((res) => execFile(process.execPath, [path.join(link, 'driver.mjs'), '--version'], (err, so) => res({ code: err ? err.code : 0, out: so })));
+    check('started through a symlinked folder it still runs (it used to exit 0 and do nothing)', r.code === 0 && r.out.trim() === `city-driver-starter ${DRIVER_VERSION}`, JSON.stringify(r)); } }
 // the outside review of 2026-12-04: M1, M2, L1, L2
 { const GONE = 'direct-control lease is no longer active; another controller may have claimed this agent. Pause the supervisor for that agent or connect to an unsupervised agent.';
   check('review L1: a numeric status from the helper wins over words in a body (a 404 page saying "Error code 502", a 409 saying "service unavailable")', city5xx({ httpStatus: 404, error: '<span>Error code 502</span>' }) === null && city5xx({ httpStatus: 409, error: 'Service Unavailable' }) === null && city5xx({ httpStatus: 503, error: 'x' }) === 503);
@@ -767,5 +772,54 @@ for (const d of TEMPS) fs.rmSync(d, { recursive: true, force: true });
   check('status command: after a run it says stopped, the job and the last confirmed action, and needs no City helper', out.code === 0 && /^Driver: stopped/.test(out.so) && /It holds nothing/.test(out.so) && /Last confirmed action: gather pine_logs/.test(out.so), out.so);
   const r2 = await drive({ w: world(), args: ['--ticks', '1', '--dry-run'] });
   check('status: a dry run in the same folder never overwrites the live driver\'s status', (() => { try { return JSON.parse(r2.read('status.json')).state !== 'dry-run'; } catch { return true; } })()); }
-console.log(`\nselftest: ${ok} ok, ${failed} failed`);
+// ---- 0.3.2: an outside Windows user's first run, 2026-12-07 (W5 to W9) ----
+{ const reads = ['context', 'needs', 'inventory', 'merchants', 'progression'];
+  const onlyReads = (r) => r.calls.every((c) => reads.includes(c.split(' ')[0]));
+  // W8: the City answered 404 to a dry run's context, while connect then context worked. A dry run never connects: it stops and says why.
+  const r = await drive({ w: world({ readNeedsConnect: true }), args: ['--ticks', '5', '--dry-run'] });
+  check('0.3.2 W8: a dry run the City answers 404 (no control) stops at once, exit 1, a plain sentence on stderr, no connect, nothing sent',
+    r.code === 1 && /^dry run stopped: the City answered 404 \(not found\) to "context" for agent-test-1, read without taking control\./m.test(r.stderr) && /claimable/.test(r.stderr) && /Nothing was sent\./.test(r.stderr)
+      && onlyReads(r) && sent(r, 'context').length === 1 && r.log.some((e) => e.event === 'stop' && e.why === 'dry_run_cannot_read'), `${r.code} ${r.stderr.slice(0, 300)} | ${r.calls.join(',')}`);
+  check('0.3.2 W7: that stop still prints the one summary line, with the failed read', /^dry run: 0 reads ok, context failed \(404\), stopped before deciding, 0 sent\. See .*log\.jsonl$/m.test(r.stdout), r.stdout);
+  const wrong = await drive({ w: world(), cfg: { agentId: 'agent-test-9' }, args: ['--ticks', '3', '--dry-run'] });
+  check('0.3.2 W8: a wrong agentId (the City has no such agent: 404) stops a dry run the same way', wrong.code === 1 && /dry run stopped: the City answered 404 \(not found\) to "context" for agent-test-9/.test(wrong.stderr) && onlyReads(wrong), wrong.stderr.slice(0, 300));
+  const lim = await drive({ w: world({ rateLimitReads: 1 }), args: ['--ticks', '2', '--dry-run'] });
+  check('0.3.2 W8: a 429 is not that stop: the dry run waits and reads again', lim.code === 0 && !/stopped/.test(lim.stderr) && lim.log.some((e) => e.event === 'rate_limited') && lim.log.some((e) => e.event === 'would'), lim.stderr.slice(0, 200));
+  const src = await drive({ w: world({ readNeedsConnect: true }), args: ['sources'] });
+  check('0.3.2 W8: sources the City answers 404 says so in plain words, exit 1, no connect', src.code === 1 && /^sources stopped: the City answered 404 \(not found\) to "progression"/m.test(src.stderr) && onlyReads(src) && sent(src, 'progression').length === 1, src.stderr.slice(0, 300));
+  const srcOk = await drive({ w: world(), args: ['sources'] });
+  check('0.3.2 W8: sources on a City that serves the read still lists the ids', srcOk.code === 0 && /woodcutting: pine_logs/.test(srcOk.stdout) && onlyReads(srcOk), srcOk.stdout.slice(0, 200));
+  const live = await drive({ w: world({ readNeedsConnect: true }), args: ['--once'] });
+  check('0.3.2 W8: a live --once on the same City connects first, so its reads work', live.code === 0 && sent(live, 'connect').length === 1 && sent(live, 'gather').length === 1 && sent(live, 'disconnect').length === 1, live.calls.join(','));
+  // W7: one summary line on the console for --once and --dry-run
+  check('0.3.2 W7: a live --once prints one summary line: reads, what it sent and how it went, nothing held', /^once: 5 reads ok, sent gather pine_logs \(confirmed\), 1 sent, nothing held now\. See .*log\.jsonl$/m.test(live.stdout) && live.stdout.trim().split('\n').length === 1, live.stdout);
+  const dry = await drive({ w: world(), args: ['--once', '--dry-run'] });
+  check('0.3.2 W7: a dry run --once prints one summary line: reads ok, what it would do, 0 sent', dry.code === 0 && /^dry run: 5 reads ok, would gather pine_logs, 0 sent\. See .*log\.jsonl$/m.test(dry.stdout) && dry.stdout.trim().split('\n').length === 1, dry.stdout);
+  const long = await drive({ w: world(), args: ['--ticks', '3'] });
+  check('0.3.2 W7: a longer run prints no summary line (the console stays quiet, as before)', long.code === 0 && long.stdout.trim() === '', long.stdout);
+  const refused = await drive({ w: world({ connectRefuse: 'agent is not claimable' }), args: ['--once'] });
+  check('0.3.2 W7: a failed connect prints the City\'s reason, not only "see log.jsonl"', refused.code === 1 && /^connect failed: agent is not claimable; see /m.test(refused.stderr), refused.stderr.slice(0, 200));
+  // W6: Windows paths in driver.json
+  const rawCfg = (skillDir) => (dir) => fs.writeFileSync(path.join(dir, 'driver.json'), `{ "agentId": "agent-test-1", "tickSeconds": 60, "jobs": ["pine_logs"], "skillDir": "${skillDir}" }\n`);
+  for (const [label, p] of [['D:\\City\\skill (not JSON at all)', 'D:\\City\\skill'], ['C:\\new\\temp (JSON, but \\n and \\t would become a new line and a tab)', 'C:\\new\\temp']]) {
+    for (const extra of [['--once'], ['sources']]) {
+      const w6 = await drive({ w: world(), before: rawCfg(p), args: extra });
+      check(`0.3.2 W6: skillDir ${label} with ${extra[0]} is refused with "use / in driver.json", exit 2, nothing sent`, w6.code === 2 && /Use \/ in driver\.json/.test(w6.stderr) && w6.calls.length === 0, `${w6.code} ${w6.stderr.slice(0, 200)}`);
+    }
+  }
+  const twice = await drive({ w: world(), before: rawCfg('D:\\\\City\\\\skill'), args: ['--once', '--dry-run'] });
+  check('0.3.2 W6: skillDir with each \\ written twice, or with /, is taken as written', twice.code === 0 && !/Use \//.test(twice.stderr) && windowsPathProblem('{"skillDir": "D:/city/skill"}') === null, twice.stderr.slice(0, 200));
+  // W9: an older City skill is said on the console once, with the Windows way to update
+  const old = await drive({ w: world({ skillInstalled: '2026-10-07T00:00:00Z', skillLatest: '2026-12-04T08:08:36Z' }), args: ['--ticks', '3'] });
+  const notes = old.stderr.split('\n').filter((l) => l.startsWith("note: the City's skill in"));
+  check('0.3.2 W9: an older City skill: one note at start on stderr, both versions, update-skill, and the PowerShell lines (no unzip on Windows)',
+    notes.length === 1 && /is 2026-10-07T00:00:00Z; the City has 2026-12-04T08:08:36Z/.test(notes[0]) && /update-skill/.test(old.stderr)
+      && /Invoke-WebRequest https:\/\/city\.example\/observer\/api\/skill\/midnight-city-direct-control\.zip -OutFile city-skill\.zip/.test(old.stderr) && /Expand-Archive/.test(old.stderr) && /Copy-Item .* -Recurse -Force/.test(old.stderr) && /\.env is not in the download/.test(old.stderr), old.stderr.slice(0, 600));
+  const same = await drive({ w: world(), args: ['--ticks', '2'] });
+  check('0.3.2 W9: the same City skill: no note', !/the City's skill in/.test(same.stderr), same.stderr.slice(0, 200));
+  check('0.3.2 W9: a bundle address that is not a plain https .zip is not printed', !/evil/.test(updateSkillLines({ installed: 'a', latest: 'b' }, 'https://x.example/a.zip; Remove-Item evil', '/s')) && /<bundleUrl from the City helper's context>/.test(updateSkillLines({ installed: 'a', latest: 'b' }, 'http://x.example/a.zip', '/s')));
+  check('0.3.2 W8: what counts as "needs control": a 404 status, "not found (404)", "not connected"; not a 429 or a 502',
+    readNeedsControl({ error: '404', httpStatus: 404 }) && readNeedsControl({ error: 'agent x not found (404)' }) && readNeedsControl({ error: 'not connected; run connect <agentId> first' })
+      && !readNeedsControl({ error: '429 Too Many Requests' }) && !readNeedsControl({ error: '502 x', httpStatus: 502 }) && !readNeedsControl({}) && /answered "not connected; run connect <agentId> first"/.test(cannotReadLine('dry run', 'needs', 'a1', { error: 'not connected; run connect <agentId> first' }))); }
+console.log(`\nselftest: ${ok} ok, ${failed} failed${skipped ? `, ${skipped} skipped` : ''}`);
 process.exitCode = failed ? 1 : 0;
