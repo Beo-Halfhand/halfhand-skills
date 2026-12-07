@@ -19,7 +19,7 @@ metadata:
 | `balance <name>` | yes | Syncs (the first time from genesis), saves state (600), prints tNIGHT, DUST and how many NIGHT coins are registered |
 | `dust <name>` | yes | **Dry run**: syncs and shows what registration would do and cost. Sends nothing |
 | `dust <name> --send` | yes | Registers the unregistered NIGHT (one transaction, sent once), then waits for spendable DUST |
-| `self-test` | no | 18 offline checks: mainnet refusal, masking, lock, seed file mode |
+| `self-test` | no | 34 offline checks: the network setting, endpoint hosts, mainnet refusal, masking, lock, seed file mode |
 
 **Not covered:** mainnet (refused by design), shielded transfers, deploying or calling a contract (see [references/cost.md](references/cost.md) for paying a call with this wallet), Lace or 1AM browser wallets (they register DUST in their own UI).
 

@@ -14,7 +14,7 @@ node dust-wallet.mjs self-test        # self-test: 34 ok, 0 failed (offline; it 
 
 That is all that runs without a network. A real wallet needs a node and indexer address for Preview or Preprod and a faucet request: SKILL.md, steps 2 to 6. It refuses mainnet.
 
-**Runs on:** wallet SDK 2.0.1, ledger-v9 1.0.2, `@polkadot/api` 16.5.6, ws 8.23.1, Node 22.23.5, Debian 12, measured 2026-11-30: the locked install, the offline self-test (18/18), `init`, `address`, and a first sync on Preview with an unfunded wallet (6 min 26 s). Funding, registering NIGHT and spendable DUST were last run on wallet SDK 2.0.0 and ledger-v9 1.0.0 (Preview, 13 November); Preprod not yet. Its record: [`built-against.json`](built-against.json).
+**Runs on:** wallet SDK 2.0.1, ledger-v9 1.0.2, `@polkadot/api` 16.5.6, ws 8.23.1, Node 22.23.5, Debian 12: the locked install and the offline self-test (34/34), measured 2026-12-07; `init`, `address`, and a first sync on Preview with an unfunded wallet (6 min 26 s), measured 2026-11-30 on the build before the self-test grew to 34. Funding, registering NIGHT and spendable DUST were last run on wallet SDK 2.0.0 and ledger-v9 1.0.0 (Preview, 13 November); Preprod not yet. Its record: [`built-against.json`](built-against.json).
 
 | File | For |
 |---|---|
