@@ -12,14 +12,14 @@
   "github": {},
   "city": {
     "skill": "2026-12-04T08:08:36Z",
-    "note": "command names and fields read from the City skill of 2026-11-27T20:32:10Z; rechecked on 2026-12-04 against 2026-12-04T03:44:57Z and 2026-12-04T08:08:36Z: the helper (mcity-control.mjs) and every file it imports are byte-identical, and only the City's run behaviours changed (none loaded by the driver). On 2026-12-07 the City still served 2026-12-04T08:08:36Z (bundle downloaded and compared: identical to the installed copy). 0.3.2 logs 2026-12-04T08:08:36Z as testedWith. The self-test runs against a fake City, 302/302 on Node 26.14.0 (and 301 ok, 1 skipped with win32 and a symlink EPERM simulated). On 2026-12-07 a 0.3.2 dry run and sources read a live agent on the 2026-12-04T08:08:36Z skill (5 reads, nothing sent), and an unknown agent id got the City's bare 404 and the plain dry-run stop. 0.3.0 ran a live agent from 2026-12-03 16:00 PT for 6 h 12 min, until the City reset every lease at 06:11 UTC on 12-04; a 24-hour run of the final 0.3.1 started 2026-12-04 22:24 UTC"
+    "note": "command names and fields read from the City skill of 2026-11-27T20:32:10Z; rechecked on 2026-12-04 against 2026-12-04T03:44:57Z and 2026-12-04T08:08:36Z: the helper (mcity-control.mjs) and every file it imports are byte-identical, and only the City's run behaviours changed (none loaded by the driver). On 2026-12-07 the City still served 2026-12-04T08:08:36Z (bundle downloaded and compared: identical to the installed copy). 0.3.2 logs 2026-12-04T08:08:36Z as testedWith. The self-test runs against a fake City, 310/310 on Node 26.14.0, held-out 115/115 (and with the 0.3.2 symlink check 301 ok, 1 skipped with win32 and a symlink EPERM simulated). On 2026-12-07 a 0.3.2 dry run and sources read a live agent on the 2026-12-04T08:08:36Z skill (5 reads, nothing sent), and an unknown agent id got the City's bare 404 and the plain dry-run stop. 0.3.0 ran a live agent from 2026-12-03 16:00 PT for 6 h 12 min, until the City reset every lease at 06:11 UTC on 12-04; a 24-hour run of the final 0.3.1 started 2026-12-04 22:24 UTC"
   },
   "other": {},
   "tests": [
     {
       "run": "node scripts/selftest.mjs",
-      "passed": 302,
-      "total": 302
+      "passed": 310,
+      "total": 310
     }
   ],
   "notMeasured": [

@@ -33,18 +33,22 @@ export function skillVersionLine(ctx) {
 /**
  * When `context` says the City has a newer skill than the one installed: what to print once at start (stderr). The helper's own
  * update-skill needs the unzip program, which Windows doesn't have (an outside Windows user, 2026-12-07), so the PowerShell way is
- * printed too. The bundle address comes from the City; it is printed only if it is a plain https address of a .zip.
+ * printed too. Everything from the City is kept out of what an owner may paste (outside review of 2026-12-07, M1): a version is printed
+ * only if it is a plain date-time, and the download address is printed only when it is a plain https .zip on midnight.city; otherwise
+ * the fixed address the README gives. The folder goes in single quotes, so PowerShell expands nothing in it (L6).
  */
+export const CITY_BUNDLE_URL = 'https://www.midnight.city/observer/api/skill/midnight-city-direct-control.zip';
 export function updateSkillLines(sv, bundleUrl, skillFolder) {
-  const url = typeof bundleUrl === 'string' && /^https:\/\/[A-Za-z0-9.-]+\/[A-Za-z0-9._~\/-]+\.zip$/.test(bundleUrl) ? bundleUrl : '<bundleUrl from the City helper\'s context>';
-  const dir = String(skillFolder).replace(/[\u0000-\u001f\u007f-\u009f"]/g, '');
+  const url = typeof bundleUrl === 'string' && /^https:\/\/(?:www\.)?midnight\.city\/[A-Za-z0-9._~\/-]+\.zip$/.test(bundleUrl) ? bundleUrl : CITY_BUNDLE_URL;
+  const ver = (v) => (typeof v === 'string' && /^\d{4}-\d\d-\d\dT[\d:.]{2,15}(?:Z|[+-]\d\d:?\d\d)?$/.test(v) ? v : null);   // a date-time, or nothing
+  const dir = String(skillFolder).replace(/[\u0000-\u001f\u007f-\u009f]/g, '');
   return [
-    `note: the City's skill in ${dir} is ${sv.installed ?? 'of unknown version'}; the City has ${sv.latest}. Update it before a real run (this starter was checked against ${TESTED_SKILL_VERSION}).`,
+    `note: the City's skill in ${dir} is ${ver(sv.installed) ?? 'of unknown version'}; the City has ${ver(sv.latest) ?? 'a newer one'}. Update it before a real run (this starter was checked against ${TESTED_SKILL_VERSION}).`,
     '  macOS or Linux, in that folder:  node scripts/mcity-control.mjs update-skill',
     '  Windows (no unzip), in PowerShell, in the folder that holds that folder:',
-    `    Invoke-WebRequest ${url} -OutFile city-skill.zip`,
+    `    Invoke-WebRequest ${url} -OutFile city-skill.zip -UseBasicParsing`,
     '    Expand-Archive city-skill.zip -DestinationPath city-skill-new -Force',
-    `    Copy-Item city-skill-new\\midnight-city-direct-control\\* "${dir}" -Recurse -Force`,
+    `    Copy-Item city-skill-new\\midnight-city-direct-control\\* '${dir.replace(/'/g, "''")}' -Recurse -Force`,
     '  Your .env is not in the download, so it stays. Then read the new SKILL.md before you run the driver.',
   ].join('\n');
 }
@@ -64,6 +68,7 @@ export const START_ONLY = ['skillDir', 'agentId', 'maxRunHours', 'logMaxMB', 'ta
  * or "\t" silently become a new line or a tab. Found by an outside Windows user on 2026-12-07. Checked on the file's text, so both kinds are
  * caught; "\\" (each backslash written twice) and "/" are fine. The message, or null.
  */
+export const WINDOWS_PATH_HINT = 'Use / in driver.json';
 export function windowsPathProblem(text) {
   for (const m of String(text).matchAll(/"(skillDir|takebackLog)"\s*:\s*"((?:[^"\\]|\\.)*)"/g)) {
     const bad = [...m[2].matchAll(/\\(u[0-9a-fA-F]{4}|.)/g)].some((e) => !['\\', '/', '"'].includes(e[1]) && !/^u[0-9a-fA-F]{4}$/.test(e[1]));
@@ -73,10 +78,10 @@ export function windowsPathProblem(text) {
 }
 export function loadConfig(file, last, log) {
   try {
-    const text = fs.readFileSync(file, 'utf8');
-    const winPath = windowsPathProblem(text);
-    if (winPath) throw new Error(winPath);
-    const raw = JSON.parse(text);
+    const text = fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '');   // Notepad may save a byte-order mark
+    let raw;
+    try { raw = JSON.parse(text); } catch (e) { throw new Error(windowsPathProblem(text) ?? cfgErr(e)); }
+    for (const k of ['skillDir', 'takebackLog']) if (typeof raw?.[k] === 'string' && /[\u0000-\u001f]/.test(raw[k])) throw new Error(windowsPathProblem(`{"${k}": "\\n"}`));   // "C:\new" parsed: \n became a new line
     const cfg = { ...DEFAULTS, ...raw, words: { ...DEFAULTS.words, ...(raw.words || {}) } };
     if (!['gather', 'work'].includes(cfg.mode)) throw new Error(`mode must be "gather" or "work", not "${cfg.mode}"`);
     strictNumber('tickSeconds', cfg.tickSeconds, { min: 5, max: 3600 });
@@ -278,11 +283,13 @@ const leaseLost = (r) => isControlLost(r) || isLeaseLost(r);
  * user on 2026-12-07 for an agent nobody held, while connect then context worked), or an answer that asks for control. A dry run and
  * `sources` never connect, so they can't get past it: they stop and say so in plain words instead of looping on a bare 404.
  */
-export const readNeedsControl = (r) => !!r?.error && (r.httpStatus === 404 || /^\s*(?:Error:\s*)?404(?:\s|$)|\bnot found \(404\)/i.test(r.error) || leaseLost(r));
+const is404 = (r) => (Number.isInteger(r?.httpStatus) ? r.httpStatus === 404 : /^\s*(?:Error:\s*)?404(?:\s|$)|\bnot found \(404\)/i.test(r?.error || ''));
+// the helper's own status wins over words in a body, as in city5xx (review L4): a 5xx or a 429 is never this stop
+export const readNeedsControl = (r) => !!r?.error && !(Number.isInteger(r.httpStatus) && (r.httpStatus >= 500 || r.httpStatus === 429)) && (is404(r) || leaseLost(r));
 /** The plain sentence for that stop. `what` is the read, `id` the agent, `who` "dry run" or "sources". */
 export function cannotReadLine(who, what, id, r) {
-  const answer = r?.httpStatus === 404 || /^\s*(?:Error:\s*)?404\b|\bnot found \(404\)/i.test(r?.error || '') ? '404 (not found)' : `"${String(r?.error ?? '').replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').trim().slice(0, 100)}"`;
-  return `${who} stopped: the City answered ${answer} to "${what}" for ${id}, read without taking control. Either "agentId" is wrong (run the City helper's claimable and copy the id it prints), or the City shows this agent only to whoever holds it. A ${who} never connects, so it can't read this agent. To look by hand, run the City helper's connect ${id}, then context, then disconnect. Nothing was sent.`;
+  const answer = is404(r) ? '404 (not found)' : `"${String(r?.error ?? '').replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').trim().slice(0, 100)}"`;
+  return `${who} stopped: the City answered ${answer} to "${what}" for ${id}, read without taking control. Either "agentId" is wrong (run the City helper's claimable and copy the id it prints), or the City shows this agent only to whoever holds it. ${who === 'sources' ? '"sources"' : 'A dry run'} never connects, so it can't read this agent. To look by hand, only while no driver runs for this agent, run the City helper's connect ${id}, then context, and always end with disconnect. Nothing was sent.`;
 }
 
 // ---------- strict numbers: finite, really a number (not the string "Infinity"), inside a sane range ----------
@@ -615,7 +622,7 @@ export async function run(argv = process.argv.slice(2)) {
   let cfg;
   try { cfg = loadConfig(cfgFile, null, log); } catch (e) {
     // sources only needs skillDir and agentId: list the ids even when the rest of the config (a schedule being written) is broken
-    let raw = null; if (opt.sources && !windowsPathProblem((() => { try { return fs.readFileSync(cfgFile, 'utf8'); } catch { return ''; } })())) { try { raw = JSON.parse(fs.readFileSync(cfgFile, 'utf8')); } catch { /* below */ } }
+    let raw = null; if (opt.sources && !e.message.includes(WINDOWS_PATH_HINT)) { try { raw = JSON.parse(fs.readFileSync(cfgFile, 'utf8').replace(/^\uFEFF/, '')); } catch { /* below */ } }
     if (!raw || typeof raw !== 'object') { console.error(e.message); return 2; }
     console.error(`note: ${e.message} (listing sources anyway)`); cfg = { skillDir: typeof raw.skillDir === 'string' ? raw.skillDir : undefined, agentId: typeof raw.agentId === 'string' ? raw.agentId : undefined };
   }
@@ -637,7 +644,7 @@ export async function run(argv = process.argv.slice(2)) {
   const city = async (...a) => { const r = await helperCity(...a); const c = city5xx(r); if (c && a[0] !== 'connect') last5xx = { at: Date.now(), code: c, call: String(a[0]) }; return r; };
   if (opt.sources) {      // one read, no connect: what an owner's words like "farming" or "hacking" can map to, for this agent, now
     const pr = await city('progression', ...who);
-    if (pr.error) { console.error(readNeedsControl(pr) ? cannotReadLine('sources', 'progression', agentId, pr) : `could not read progression: ${pr.error}`); return 1; }
+    if (pr.error) { console.error(readNeedsControl(pr) ? cannotReadLine('sources', 'progression', agentId, pr) : `could not read progression: ${String(pr.error).replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').slice(0, 200)}`); return 1; }
     const by = new Map();
     const plain = (v, n) => String(v).replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').slice(0, n);
     for (const x of pr.capabilities?.sources ?? []) { if (!isPlainId(x?.sourceId)) continue; const k = typeof x.skill === 'string' ? plain(x.skill, 30) : 'other'; if (!by.has(k)) by.set(k, []); by.get(k).push(x); }
@@ -871,10 +878,10 @@ export async function run(argv = process.argv.slice(2)) {
       if (!ACTIONS.has(d.act[0])) throw new Error(`refusing unknown action ${d.act[0]}`);
       // names and ids come from the City's feed and go to the helper as plain arguments: refuse anything that could be read as an option or holds control characters
       const badArg = d.act.slice(1).find((a) => /^-/.test(String(a)) || /[\u0000-\u001f\u007f]/.test(String(a)) || String(a).length > 120);
-      if (badArg !== undefined) { log({ event: 'note', note: `refused to send ${d.act[0]}: an argument from the City's feed is not a plain name or id (${JSON.stringify(String(badArg).slice(0, 40))})` }); status({ doing: `waiting: refused to send ${d.act[0]} (an argument from the City is not a plain id)` }); if (!last) await nap(cfg.tickSeconds * 1000); continue; }
+      if (badArg !== undefined) { log({ event: 'note', note: `refused to send ${d.act[0]}: an argument from the City's feed is not a plain name or id (${JSON.stringify(String(badArg).slice(0, 40))})` }); status({ doing: `waiting: refused to send ${d.act[0]} (an argument from the City is not a plain id)` }); tally.last = `refused to send ${d.act[0]} (an argument from the City is not a plain id)`; if (!last) await nap(cfg.tickSeconds * 1000); continue; }
       if (!stopping && Date.now() >= endAt) { stopping = 'time'; log({ event: 'time_limit', hours: cfg.maxRunHours }); }
       if (stopping) { log({ event: 'wait', why: `not sending ${d.act[0]}: ${stopping === 'time' ? 'the run limit' : 'a stop'} came up while reading` }); break; }
-      if (readPause(dir)?.expired === false) { log({ event: 'wait', why: `not sending ${d.act[0]}: a pause arrived while reading` }); status({ doing: 'waiting: a pause arrived; handing back next tick' }); continue; }
+      if (readPause(dir)?.expired === false) { log({ event: 'wait', why: `not sending ${d.act[0]}: a pause arrived while reading` }); status({ doing: 'waiting: a pause arrived; handing back next tick' }); tally.last = `did not send ${d.act[0]}: a pause arrived`; continue; }
       const r = await call(...d.act);
       const o = r.outcome || {};
       const result = r.error ? 'error' : o.status || 'unknown';
@@ -924,7 +931,7 @@ export async function run(argv = process.argv.slice(2)) {
   if (cannotRead) console.error(cannotRead);
   if (opt.dryRun || opt.ticks === 1) {      // one line on the console, so a run that sent nothing doesn't look like nothing happened (Windows user, 12-07)
     const reads = `${tally.readsOk} read${tally.readsOk === 1 ? '' : 's'} ok${tally.readsFailed ? `, ${tally.lastFail}` : ''}`;
-    const end = opt.dryRun ? '' : connected ? ', control NOT handed back' : ', nothing held now';
+    const end = opt.dryRun ? '' : connected ? ', control NOT handed back' : stopping === 'control' ? ', another controller has the agent' : ', nothing held now';
     console.log(`${opt.dryRun ? 'dry run' : 'once'}: ${reads}, ${tally.last ?? (cannotRead ? 'stopped before deciding' : 'nothing decided')}, ${opt.dryRun ? 0 : tally.sent} sent${end}. See ${logFile}`);
   }
   log({ event: 'stop', ...(typeof stopping === 'string' ? { why: stopping } : {}) });

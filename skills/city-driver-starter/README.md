@@ -4,7 +4,7 @@ A first driver for **your own** Midnight City agent. It runs on your computer, o
 
 ## What you get
 
-- `scripts/driver.mjs`: one loop. Each tick it reads the City, picks one thing (eat, buy food, sell, start a job, or wait), sends it once, and logs the City's own answer. About 600 lines, no dependencies, Node 20+.
+- `scripts/driver.mjs`: one loop. Each tick it reads the City, picks one thing (eat, buy food, sell, start a job, or wait), sends it once, and logs the City's own answer. About 950 lines, no dependencies, Node 20+.
 - A pause you can trust: write a `PAUSE` file (or run `pause.mjs`) and the driver hands the agent back and writes `RELEASED`, saying `released: true` only when the City confirms nothing is held (DRV-03 says exactly which answers count).
 - A dry run: reads your agent and logs what it **would** do. No connect, nothing sent, and (with the City's skill of 2026-11-27 to 2026-12-04) no token sent either. If the City won't show your agent to a reader that doesn't hold it (it answered 404 to one outside user on 2026-12-07), the dry run stops at once and says so in plain words.
 - One line on the console at the end of `--once` and `--dry-run` (`dry run: 5 reads ok, would gather pine_logs, 0 sent. See …/log.jsonl`), so a run that sent nothing doesn't look like nothing happened.
@@ -41,17 +41,17 @@ No coding AI? You can do all of this by hand. These are the PowerShell steps one
 3. **Your agent id.** `node scripts\mcity-control.mjs claimable` prints it.
 4. **Update the City's skill if it is older.** The helper updates itself with the `unzip` program, which Windows doesn't have. When the helper (or the driver, at start) says the City has a newer skill, run this in the folder that holds the skill folder (your `.env` is not in the download, so it stays):
    ```powershell
-   Invoke-WebRequest https://www.midnight.city/observer/api/skill/midnight-city-direct-control.zip -OutFile city-skill.zip
+   Invoke-WebRequest https://www.midnight.city/observer/api/skill/midnight-city-direct-control.zip -OutFile city-skill.zip -UseBasicParsing
    Expand-Archive city-skill.zip -DestinationPath city-skill-new -Force
    Copy-Item city-skill-new\midnight-city-direct-control\* midnight-city-direct-control -Recurse -Force
    ```
 5. **This skill, without git.** Download a release as a ZIP and check it on the fake City:
    ```powershell
-   Invoke-WebRequest https://github.com/Beo-Halfhand/halfhand-skills/archive/refs/tags/v0.15.1.zip -OutFile halfhand-skills.zip
+   Invoke-WebRequest https://github.com/Beo-Halfhand/halfhand-skills/archive/refs/tags/v0.15.1.zip -OutFile halfhand-skills.zip -UseBasicParsing
    Expand-Archive halfhand-skills.zip -DestinationPath . -Force
    node halfhand-skills-0.15.1\skills\city-driver-starter\scripts\selftest.mjs
    ```
-   Expect `selftest: N ok, 0 failed`. Without Developer Mode one check can't make a symlink, so it shows as `skip` and the summary ends `, 1 skipped`.
+   Expect `selftest: N ok, 0 failed`. One check starts the driver through a linked folder (a junction, which Windows makes without admin rights); if Windows refuses it, that check shows as `skip` with the reason and the summary ends `, 1 skipped`.
 6. **The driver's folder and `driver.json`.**
    ```powershell
    mkdir $HOME\my-driver; cd $HOME\my-driver
@@ -60,9 +60,9 @@ No coding AI? You can do all of this by hand. These are the PowerShell steps one
    notepad driver.json
    ```
    Set `"agentId"` and `"skillDir"`. Write the path with `/`, like `"D:/city/midnight-city-direct-control"` (or each `\` twice). A single `\` is refused with a message, because JSON reads `\n` and `\t` as a new line and a tab.
-7. **Look first.** `node driver.mjs --config driver.json --dry-run --once` prints one line, like `dry run: 5 reads ok, would gather pine_logs, 0 sent`. If it prints `dry run stopped: the City answered 404`, check `agentId` against `claimable`; if it is right, the City shows your agent only to whoever holds it, so go to step 8. `Get-Content log.jsonl -Tail 20` shows the detail.
+7. **Look first.** `node driver.mjs --config driver.json --dry-run --once` prints one line, like `dry run: 5 reads ok, would gather pine_logs, 0 sent`. If it prints `dry run stopped: the City answered 404`, check `agentId` against `claimable`; if it is right, the City shows your agent only to whoever holds it, so go to step 8. Don't `connect` by hand while a driver runs for this agent: a connect takes the agent from it. If you do look by hand, always end with `disconnect`. `Get-Content log.jsonl -Tail 20` shows the detail.
 8. **One real tick.** `node driver.mjs --config driver.json --once` connects, sends at most one action, hands the agent back and prints one line (`once: 5 reads ok, sent gather pine_logs (confirmed), 1 sent, nothing held now`).
-9. **A real run.** `node driver.mjs --config driver.json`. It prints nothing while it runs; `log.jsonl` grows.
+9. **A real run.** `node driver.mjs --config driver.json`. After the start (and a note if your City skill is older), it prints nothing while it runs; `log.jsonl` grows.
 10. **Stop, pause, look.** Ctrl+C hands control back, then stops. From a second PowerShell window in the same folder: `node pause.mjs . 30` pauses for 30 minutes and `node pause.mjs . off` ends the pause; `node driver.mjs --config driver.json status` says what it is doing in plain words.
 
 ## What it guarantees
