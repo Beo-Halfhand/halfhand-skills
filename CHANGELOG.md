@@ -4,7 +4,7 @@ What changed in each release of the `halfhand` plugin and its skills. Versions f
 
 ## 0.15.1 (2026-12-07)
 
-**prepublish-leak-check** catches more of what an outside review found in a public repo on 7 December, and the docs catch up with what CI already runs. No skill changes status. No contract, kit or pinned package changed.
+**prepublish-leak-check** catches more of what an outside review found in a public repo on 7 December, **city-driver-starter 0.3.2** fixes what the first outside user on Windows ran into the same day, and the docs catch up with what CI already runs. No skill changes status. No contract, kit or pinned package changed.
 
 ### Changed
 
@@ -15,7 +15,8 @@ What changed in each release of the `halfhand` plugin and its skills. Versions f
   - dust-wallet: the self-test has been 34 checks since 1 December. Its record, the README row, the folder README and SKILL.md said 18. Re-measured 34/34 (Node 22.23.5 in `node:22-bookworm`, and Node 26.14.0 on macOS). The first sync on Preview was not rerun; the record says it ran on 30 November, before the network check.
   - mirrored-workspace: the README said 56 self-test checks. SKILL.md and the record say 60, which is what it runs.
   - prepublish-leak-check: re-measured for this release, 152 on macOS and 151 on Linux.
-- **pup-patrol-starter names city-driver-starter 0.3.1**, the version the repo carries since 0.14.1, in step 1, its clone line and `with-the-starter.md`. It still takes any 0.3.x.
+- **city-driver-starter 0.3.2: fixes from the first outside user on Windows** (7 December). A dry run the City answers `404` (or "not connected") stops at once with one plain line on stderr that says what to check, and never connects to find out; `sources` does the same (new guarantee DRV-14; DRV-01 unchanged). `--once` and `--dry-run` end with one summary line on the console. A Windows path with single backslashes in `driver.json` is refused with "Use / in driver.json". When the City has a newer skill, the driver says so once at start, with the PowerShell lines for Windows, which has no `unzip` for the helper's own update. The self-test skips its symlink check on Windows without Developer Mode, counted as skipped. The README has a new section, "On Windows (no coding AI)". Windows is tested only as far as that one user got.
+- **pup-patrol-starter names city-driver-starter 0.3.1**, the version it was tested with, in step 1, its clone line and `with-the-starter.md`. It still takes any 0.3.x; its self-test and pig-chase-starter's pass on 0.3.2.
 - **nightgate-anchor: "the latest" is dated.** nightgate-mcp 0.25.0 (4 December) and nightgate-tx 0.27.1 (6 December) are out and not run; both still build on Midnight.js 5.0.3. The pin stays 0.24.1 / 0.26.1 until an anchor and verify pass on the new pair.
 - **README: installing a fixed release.** Both install ways track `main`. To stay on one release, clone its tag and add the clone as a local marketplace, or copy from its `skills/` folder.
 
