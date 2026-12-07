@@ -393,6 +393,16 @@ try {
     fs.rmSync(empty, { recursive: true, force: true });
     r.done();
   }
+  // 0.15.1 (outside review L4): a subfolder git mostly ignores, one file kept, never reads as clean.
+  {
+    const r = repo();
+    r.put('.gitignore', 'dist/*\n!dist/_headers\n'); r.put('dist/_headers', '/*\n  X-Frame-Options: DENY\n'); r.commit('headers');
+    r.put('dist/index.html', j('<p>hi</p><!-- from ~/Lib', 'rary/Cloud', 'Storage/x -->')); r.put('dist/app.js', 'export const y = 2;');
+    const part = (() => { try { return { code: 0, out: execFileSync('node', [CHECK, path.join(r.dir, 'dist')], { encoding: 'utf8', env: { ...process.env, ...ENV0 } }) }; } catch (e) { return { code: e.status, out: e.stdout }; } })();
+    t('a mostly ignored subfolder without --served: exit 2, never clean', part.code === 2 && /git publishes only 1 of the 3 file/.test(part.out) && !/leak-check: clean/.test(part.out), part.out);
+    t('the repo top with ignored files is still read as before', r.scan([]).code === 0);
+    r.done();
+  }
 } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 console.log(`selftest: ${ok} ok, ${failed} failed`);
 process.exit(failed ? 1 : 0);

@@ -191,6 +191,13 @@ export function filesIn(root, { served = false } = {}) {
   catch { return walkFiles(root); }
   // 0.15.1: a git-ignored folder (a site's dist/) lists no files, which used to read as "clean · 0 file(s)". Never clean by default.
   if (!listed.length) { const n = walkFiles(root).length; if (n) throw Object.assign(new Error(`git publishes none of the ${n} file(s) in this folder (it is ignored), so nothing was checked. For a built folder that is served as it is, run again with --served`), { usage: true }); }
+  // A subfolder git mostly ignores (dist/* with one file kept) is a built folder too: reading only what git lists
+  // would print "clean" over files that are served. At the repo's top, ignored files are normal (node_modules, builds).
+  let top = null; try { top = fs.realpathSync(gitIn(root)('rev-parse', '--show-toplevel').trim()); } catch { /* not a repo: walked above */ }
+  if (top && top !== fs.realpathSync(root)) {
+    const n = walkFiles(root).length;
+    if (n - listed.length > listed.length) throw Object.assign(new Error(`git publishes only ${listed.length} of the ${n} file(s) in this folder (the rest is ignored), so most of it would go unchecked. For a built folder that is served as it is, run again with --served`), { usage: true });
+  }
   return listed;
 }
 
