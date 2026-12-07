@@ -19,10 +19,10 @@ Tail the Pup Patrol is [kwigbo's](https://tail.kwigbo.com/) game in Midnight Cit
 
 ### 1. The City's skill and an agent, and the starter driver
 
-Follow city-driver-starter's step 1 (the City's `midnight-city-direct-control` skill and an agent in your own control), then get **city-driver-starter 0.3.0** (any 0.3.x). The runner refuses to run on any other version, and its self-test fails without it:
+Follow city-driver-starter's step 1 (the City's `midnight-city-direct-control` skill and an agent in your own control), then get **city-driver-starter 0.3.1** (any 0.3.x). The runner refuses to run on any other version, and its self-test fails without it:
 
 ```sh
-git clone --depth 1 https://github.com/Beo-Halfhand/halfhand-skills      # city-driver-starter 0.3.0 and this skill
+git clone --depth 1 https://github.com/Beo-Halfhand/halfhand-skills      # city-driver-starter 0.3.1 and this skill
 ```
 
 (Source: https://github.com/Beo-Halfhand/halfhand-skills/tree/main/skills/city-driver-starter .) Make a folder (say `~/my-driver`) and copy in three of its files: `scripts/driver.mjs`, `scripts/race-kit.mjs` and `scripts/pause.mjs`. `driver.mjs` and `race-kit.mjs` must sit side by side. In the repo layout (this skill's folder next to `city-driver-starter/`) you need no copy, and `CITY_RACE_KIT_FILE=<path to race-kit.mjs>` points the runner at one anywhere. `node tail.mjs --version` prints all three versions.
