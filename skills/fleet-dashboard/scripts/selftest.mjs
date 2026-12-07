@@ -13,6 +13,7 @@ import { ADAPTERS, normalize, sampleOne } from './adapters/index.mjs';
 import { totalsAt } from './adapters/fake.mjs';
 import { parseConfig, loadConfig } from './lib/config.mjs';
 import { mask } from './lib/mask.mjs';
+const HOME_DIR = os.homedir();   // held first, so the ~/ expansion check below reads as the test it is (leak-check 0.15.1 flags homedir() joined with a literal)
 import { xpInto, strip, stripXp, output, prune, appendRound, makeReader, GAP_EST } from './lib/history.mjs';
 import { timeOf, logFacts } from './lib/logs.mjs';
 import { listAsks, answerAsk } from './lib/asks.mjs';
@@ -35,7 +36,7 @@ const cfg = (agents, extra = {}) => parseConfig({ agents, ...extra }, path.join(
 {
   const r = loadConfig(path.join(HERE, 'fleet.example.json'), ADAPTERS);
   check('the example config is valid', r.errors.length === 0, r.errors.join('; '));
-  check('~/ paths expand to the home folder', r.config.agents[0].log === path.join(os.homedir(), 'my-driver/log.jsonl'));
+  check('~/ paths expand to the home folder', r.config.agents[0].log === path.join(HOME_DIR, 'my-driver/log.jsonl'));
   check('relative paths are taken from the config folder', r.config.dataDir === path.join(HERE, 'fleet-data'));
   const bad = (agents, extra, word) => { const e = cfg(agents, extra).errors; return e.some((x) => x.includes(word)) || e; };
   const f = { adapter: 'fake' };

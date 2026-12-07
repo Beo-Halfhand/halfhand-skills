@@ -14,7 +14,7 @@ Two tools, run together:
 
 | Tool | Finds |
 |---|---|
-| [`scripts/leak-check.mjs`](scripts/leak-check.mjs) | 14 rules for keys, seed phrases **and** setup details (the key and seed shapes are safe-logs' own list), files that must never ship (`.env*`, `*.pem`, seed and wallet files, `*.plist`), commit authors that aren't a noreply address, and your own private terms. Prints `file:line: rule`, **never the matching text** |
+| [`scripts/leak-check.mjs`](scripts/leak-check.mjs) | 16 rules for keys, seed phrases **and** setup details (the key and seed shapes are safe-logs' own list), files that must never ship (`.env*`, `*.pem`, seed and wallet files, `*.plist`), commit authors that aren't a noreply address, and your own private terms. Prints `file:line: rule`, **never the matching text** |
 | [gitleaks](https://github.com/gitleaks/gitleaks) | Several hundred known key formats, with entropy checks, in files and history |
 
 The rules are listed with what they catch and miss in [references/patterns.md](references/patterns.md).
@@ -62,7 +62,7 @@ mkdir -p ~/.local/bin && mv gitleaks ~/.local/bin/
 
 Then put `~/.local/bin` on your `PATH` for good if it isn't (a Debian login shell has it already), so `gitleaks version` above finds it.
 
-The scanner is `scripts/leak-check.mjs` in this skill's folder. It has no dependencies outside its folder: it reads its key and seed shapes from `scripts/redact.mjs` beside it (a byte-identical copy of safe-logs' rule list). Run it from where it is, or copy both files together somewhere **outside** the folder you're checking. Below, `<skill>` means this skill's folder. Run the self-test once: `node <skill>/scripts/selftest.mjs` plants fakes in a temporary repo. The line to read is `0 failed`. The ok count depends on where it runs: 138 in the repo on macOS, 137 on Linux (one check needs macOS's case-insensitive disk), and one fewer again when the folder is copied out without safe-logs beside it (one check compares its rule list with safe-logs').
+The scanner is `scripts/leak-check.mjs` in this skill's folder. It has no dependencies outside its folder: it reads its key and seed shapes from `scripts/redact.mjs` beside it (a byte-identical copy of safe-logs' rule list). Run it from where it is, or copy both files together somewhere **outside** the folder you're checking. Below, `<skill>` means this skill's folder. Run the self-test once: `node <skill>/scripts/selftest.mjs` plants fakes in a temporary repo. The line to read is `0 failed`. The ok count depends on where it runs: 150 in the repo on macOS, 149 on Linux (one check needs macOS's case-insensitive disk), and one fewer again when the folder is copied out without safe-logs beside it (one check compares its rule list with safe-logs').
 
 ### 2. Write your private terms file (once)
 
@@ -85,6 +85,14 @@ gitleaks dir . --redact --no-banner; echo "exit=$?"     # files as they are now,
 ```
 
 `leak-check.mjs` without `--history` checks the files git would publish (tracked, plus untracked files that aren't ignored), text in any encoding (a file holding a NUL byte is read too; UTF-16 is decoded); images, fonts, archives and compiled files are not read, and the summary counts them. With `--history` it also checks every line ever added on any branch, merges included (a conflict fix counts), whatever `.gitattributes` says, and every file name ever committed. A key deleted in the last commit is still in the repo. A tracked file you changed or deleted but haven't committed is read as committed too (`HEAD:<file>`), since that is what a push sends. Not read: commit and tag messages. If git can't show the history (a missing object, an old git, a repo it refuses), the run stops with exit 2 rather than pass; on a shallow clone `--history` warns that it sees only part of it. A bad line in your terms file stops it too, named by its line number, never its text.
+
+**A built site or bundle: `--served`.** A site's build output (`dist/`, `public/` after a build step) is usually git-ignored, so git lists none of it. Point the check at it with `--served`: every file in the folder is read, whatever git says, with no commit or history checks (those belong to the repo run). Without `--served`, a folder git ignores stops the run (exit 2: "git publishes none of the N file(s)…") instead of reading as clean with 0 files. Put it last in the build that makes the folder, so a hit stops the deploy:
+
+```sh
+LEAK_TERMS=~/.leakterms node <skill>/scripts/leak-check.mjs dist --served; echo "exit=$?"
+```
+
+Comments are where build notes leave names and folder paths: strip them from what you ship (a minifier does) and keep them in the repo. `--served` then checks what is left, including text a visitor sees.
 
 **On a release branch, strict mode.** On a branch named `release/…`, `release-…`, `release_…`, `releases/…` or `rel/…`, at a version tag (`v1.2.3`, `1.2.3`, a package tag (its name, `@`, then the version)), or in CI when the push, the tag or the pull request's target is one of those (`GITHUB_REF_NAME`, `GITHUB_BASE_REF`, `GITHUB_HEAD_REF`), the check turns strict by itself and says so on its first line. Force it anywhere with `--strict` or `LEAK_STRICT=1`. It can't be turned off on a release branch. Strict mode adds:
 

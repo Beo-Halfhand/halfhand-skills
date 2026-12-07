@@ -5,6 +5,8 @@
 //   node leak-check.mjs [folder]            files git would publish (tracked + untracked, not ignored), or every file if not a repo
 //   node leak-check.mjs [folder] --history  also every line ever added in the git history (all branches)
 //   node leak-check.mjs [folder] --strict   release mode: history too, seed phrases in any layout
+//   node leak-check.mjs <folder> --served   a built folder as it will be served (dist/, a bundle): every file in it, git ignored
+//                                           or not, and no git checks. Use it on the output of a site's build, not its repo.
 //   LEAK_TERMS=<file> node leak-check.mjs   add your own terms: one case-insensitive regex per line, file kept OUTSIDE the folder
 //
 // Strict mode also turns on by itself on a release branch (release/…, release-…, release_…, releases/…, rel/…) or at
@@ -92,6 +94,19 @@ export function strictReason(root, { flag = false, env = process.env } = {}) {
   return '';
 }
 
+// home-built path: the first literal after the home folder. Skipped: dot-folders (.config, .local: tool defaults) and the
+// standard macOS folders every tool writes to (Library/LaunchAgents, Caches, Logs, Preferences, Application Support).
+// Misses: a home path held in a variable first (const h = homedir(); join(h, "x")), and shell's $HOME/~ (docs use them).
+const STD_HOME = String.raw`(?!\.|Library\/(?:LaunchAgents|LaunchDaemons|Caches|Logs|Preferences|Application Support)\b)[\w-]`;   // a word or folder name next ("~" alone is a replacement string, not a path)
+const HOME_BUILT = new RegExp([
+  String.raw`\b(?:os\.)?homedir\(\)\s*(?:,\s*["'\`]|\+\s*["'\`]\/)`,   // join(homedir(), "x") · homedir() + "/x"
+  String.raw`\$\{\s*(?:os\.)?homedir\(\)\s*\}\/`,                     // `${homedir()}/x`
+  String.raw`\bprocess\.env\.HOME\s*(?:,\s*["'\`]|\+\s*["'\`]\/)`,    // join(process.env.HOME, "x") · HOME + "/x"
+  String.raw`\$\{\s*process\.env\.HOME\s*\}\/`,                      // `${process.env.HOME}/x`
+  String.raw`\bPath\.home\(\)\s*\/\s*["']`,                           // Python: Path.home() / "x"
+  String.raw`expanduser\(\s*["']~\/`,                                  // Python: os.path.expanduser("~/x")
+].map((a) => `(?:${a})${STD_HOME}`).join('|'));
+
 export const RULES = [
   ['private key', new RegExp(BEGIN_KEY.source.replace(/-----$/, ''))],
   ['api key', KEY_SHAPES],
@@ -102,7 +117,13 @@ export const RULES = [
   ['bearer token', /Bearer\s+[A-Za-z0-9._~+/-]{20,}/],
   ['64-hex value', HEX64],
   ['home path', /\/Users\/[A-Za-z]|\/home\/[A-Za-z][\w-]*\//],
-  ['synced folder', /Cloud[S]torage|Dropbox\//i],
+  ['synced folder', /Cloud[S]torage|\bDropbox\b/i],
+  // 0.15.1 (outside review 12-07): a path built from the home folder in code names your layout even with no "/Users/":
+  // homedir() / os.homedir() / Path.home() / expanduser("~/…") / process.env.HOME joined with a literal
+  // (join(homedir(), "workspace", …), `${homedir()}/Projects/…`, HOME + "/Projects/…"). See HOME_BUILT below for what it skips.
+  ['home-built path', HOME_BUILT],
+  // 0.15.1: a path to another project's .env beside this one (../other-repo/.env) names a private repo and where its secrets sit
+  ['sibling .env path', /\.\.[\\/][\w.-]+[\\/]\.env\b/],
   ['private network', /\.ts\.net\b|\btailscale\b|\b(10\.\d+|192\.168|172\.(1[6-9]|2\d|3[01]))\.\d+\.\d+\b/i],
   ['machine name', /\b[\w-]+s-(Mac|MacBook)[\w-]*|(?<![\w.-])[\w-]+\.local\b(?![.\w-])/],
   ['scheduler label', /\bcom\.(?!example\b)[a-z0-9-]+\.[a-z0-9-]+-?(sync|watch|digest|agent)\b|LaunchAgents\//],
@@ -148,19 +169,29 @@ function unquote(p) {
   return Buffer.from(bytes).toString('utf8');
 }
 
-/** Files to scan: what git would publish, or every file when the folder is not a git checkout. Files only. */
-export function filesIn(root) {
+/** Every file on disk under root (not .git; node_modules too unless skipModules). */
+export function walkFiles(root, { skipModules = true } = {}) {
   const isFile = (f) => { try { return fs.statSync(path.join(root, f)).isFile(); } catch { return false; } };   // not a folder, submodule or broken link
-  try { return gitIn(root)('ls-files', '-z', '-co', '--exclude-standard').split('\0').filter(Boolean).filter(isFile); }
-  catch {
-    const out = [];
-    const walk = (d) => { for (const e of fs.readdirSync(path.join(root, d), { withFileTypes: true })) {
-      if (['.git', 'node_modules'].includes(e.name)) continue;
-      const p = path.join(d, e.name); e.isDirectory() ? walk(p) : out.push(p);
-    } };
-    walk('');
-    return out.filter(isFile);
-  }
+  const out = [];
+  const walk = (d) => { for (const e of fs.readdirSync(path.join(root, d), { withFileTypes: true })) {
+    if (e.name === '.git' || (skipModules && e.name === 'node_modules')) continue;
+    const p = path.join(d, e.name); e.isDirectory() ? walk(p) : out.push(p);
+  } };
+  walk('');
+  return out.filter(isFile);
+}
+
+/** Files to scan: what git would publish, or every file when the folder is not a git checkout. Files only.
+ *  served: every file in the folder whatever git says (a build output is usually git-ignored, and git would list none). */
+export function filesIn(root, { served = false } = {}) {
+  if (served) return walkFiles(root, { skipModules: false });
+  const isFile = (f) => { try { return fs.statSync(path.join(root, f)).isFile(); } catch { return false; } };   // not a folder, submodule or broken link
+  let listed;
+  try { listed = gitIn(root)('ls-files', '-z', '-co', '--exclude-standard').split('\0').filter(Boolean).filter(isFile); }
+  catch { return walkFiles(root); }
+  // 0.15.1: a git-ignored folder (a site's dist/) lists no files, which used to read as "clean · 0 file(s)". Never clean by default.
+  if (!listed.length) { const n = walkFiles(root).length; if (n) throw Object.assign(new Error(`git publishes none of the ${n} file(s) in this folder (it is ignored), so nothing was checked. For a built folder that is served as it is, run again with --served`), { usage: true }); }
+  return listed;
 }
 
 // A planted test fake can carry this marker as a comment at the end of its line ("// leak-check: fake",
@@ -198,11 +229,11 @@ function gitLines(root, args, onLine) {
 }
 
 /** The whole check on one folder. skip: files not to scan (e.g. this script). termsFile: its dev and inode, so a link to it inside the folder is found. */
-export async function check(root, { history = false, strict = false, terms = [], skip = [], termsFile = null } = {}) {
+export async function check(root, { history = false, strict = false, terms = [], skip = [], termsFile = null, served = false } = {}) {
   const stats = { marked: [], markedHistory: [], since: '', shallow: false, termsInside: '', binary: 0, noCommits: false };
   const rules = [...RULES, ...terms];
   const hits = [];
-  const files = filesIn(root);
+  const files = filesIn(root, { served });
   const tf = termsFile ? (() => { try { const st = fs.statSync(termsFile); return `${st.dev}:${st.ino}`; } catch { return null; } })() : null;
   const scanFile = (where, text) => {
     hits.push(...scanText(text, where, rules, stats));
@@ -220,6 +251,7 @@ export async function check(root, { history = false, strict = false, terms = [],
     scanFile(f, readText(buf));
   }
   let git = null;
+  if (served) return { files: files.length, hits, stats };   // what is served is the files; commits and history belong to the repo check
   try { git = gitIn(root); git('rev-parse', '--git-dir'); } catch {
     git = null;
     if ((history || strict) && fs.existsSync(path.join(root, '.git'))) throw Object.assign(new Error('git could not read this repository (ownership, safe.directory or a damaged .git?), so its history was not checked'), { usage: true });
@@ -286,12 +318,13 @@ export async function check(root, { history = false, strict = false, terms = [],
 
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
-  const history = args.includes('--history');
+  const history = args.includes('--history'), served = args.includes('--served');
   const pos = args.filter((a) => !a.startsWith('--'));
-  if (args.some((a) => a.startsWith('--') && !['--history', '--strict'].includes(a)) || pos.length > 1) { console.log('usage: leak-check.mjs [folder] [--history] [--strict]'); process.exit(2); }
+  if (args.some((a) => a.startsWith('--') && !['--history', '--strict', '--served'].includes(a)) || pos.length > 1) { console.log('usage: leak-check.mjs [folder] [--history] [--strict] | leak-check.mjs <built folder> --served'); process.exit(2); }
+  if (served && (history || args.includes('--strict') || !pos.length)) { console.log('usage: --served takes a folder and no --history or --strict (a built folder has no history of its own)'); process.exit(2); }
   const root = path.resolve(pos[0] ?? '.');
   if (!fs.existsSync(root)) { console.log(`no folder ${pos[0]}`); process.exit(2); }
-  const why = strictReason(root, { flag: args.includes('--strict') });
+  const why = served ? '' : strictReason(root, { flag: args.includes('--strict') });
   if (why) console.log(`strict mode (${why}): history, seed phrases in any layout`);
   let terms; try { terms = termsFrom(process.env.LEAK_TERMS); } catch (e) { console.log(`error: ${e.message}`); process.exit(2); }
   const real = (p) => { try { return fs.realpathSync.native(p); } catch { return path.resolve(p); } };
@@ -302,7 +335,7 @@ if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import
   }
   // this script and its word list hold rule text and BIP39 words by design
   const own = [fileURLToPath(import.meta.url), fileURLToPath(new URL('./bip39-english.mjs', import.meta.url))].map((f) => path.relative(root, f)).filter((f) => !f.startsWith('..'));
-  let res; try { res = await check(root, { history, strict: !!why, terms, skip: own, termsFile: process.env.LEAK_TERMS || null }); } catch (e) { if (!e.usage) throw e; console.log(`error: ${e.message}`); process.exit(2); }
+  let res; try { res = await check(root, { history, strict: !!why, terms, skip: own, termsFile: process.env.LEAK_TERMS || null, served }); } catch (e) { if (!e.usage) throw e; console.log(`error: ${e.message}`); process.exit(2); }
   const { files, hits, stats } = res;
   if (stats.termsInside) { console.log(`${why ? 'error' : 'warning'}: your LEAK_TERMS file is also in the folder you are checking (as ${stats.termsInside}, a link to it)${why ? '; strict mode stops here' : ''}. Move it out`); if (why) process.exit(2); }
   if (why && stats.shallow) { console.log('error: this is a shallow clone, so strict mode can\'t read the history. Fetch it all (git fetch --unshallow, or fetch-depth: 0 in CI) and run again'); process.exit(2); }
@@ -312,6 +345,7 @@ if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import
   const seen = new Set();
   for (const h of hits) { const k = `${h.where}: ${h.rule}`; if (!seen.has(k)) { seen.add(k); console.log(k); } }
   const hist = history ? ' + history' : why ? ` + history${stats.since ? ` since ${stats.since}` : ''}` : '';
-  console.log(`\nleak-check: ${seen.size ? `${seen.size} finding(s)` : 'clean'} · ${files} file(s)${hist}${why ? ' · strict' : ''}${terms.length ? ` · ${terms.length} private term(s)` : ''}${stats.marked.length ? ` · ${stats.marked.length} line(s) marked as test fakes` : ''}${mh.length ? ` · ${mh.length} commit(s) added marked lines` : ''}${stats.binary ? ` · ${stats.binary} image, font or archive file(s) not read` : ''}`);
+  if (served && !files) { console.log('error: the folder holds no files, so nothing was checked'); process.exit(2); }
+  console.log(`\nleak-check: ${seen.size ? `${seen.size} finding(s)` : 'clean'} · ${files} file(s)${served ? ' served' : ''}${hist}${why ? ' · strict' : ''}${terms.length ? ` · ${terms.length} private term(s)` : ''}${stats.marked.length ? ` · ${stats.marked.length} line(s) marked as test fakes` : ''}${mh.length ? ` · ${mh.length} commit(s) added marked lines` : ''}${stats.binary ? ` · ${stats.binary} image, font or archive file(s) not read` : ''}`);
   process.exit(seen.size ? 1 : 0);
 }

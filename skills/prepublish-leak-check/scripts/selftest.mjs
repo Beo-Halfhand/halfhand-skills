@@ -68,6 +68,14 @@ const PLANTS = {
   'seedprose3.md': ['seed phrase', j('mnemonic was abandon ability able about above absent ', 'absorb abstract absurd abuse access accident')],   // leak-check: fake
   'seedprose4.md': ['seed phrase', j('the abandon ability able about above absent absorb abstract ', 'absurd abuse access accident account accuse achieve acid ', 'acoustic acquire across act action actor actress actual')],   // leak-check: fake
   'camel.js': ['secret assignment', j('const walletSeed', ': "', 'r4n'.repeat(6), '"')],
+  // 0.15.1 (outside review 12-07): the two lines a public repo shipped. A default path built from the home folder with no
+  // "/Users/" in it, and a comment naming where a private sibling repo keeps its .env
+  'homejoin.mjs': ['home-built path', j('const BOARD = process.env.BOARD ?? join(home', 'dir(), "Lib', 'rary/Sync/team/board/latest.json");')],
+  'homejoin2.mjs': ['home-built path', j('const DIR = process.env.DIR ?? join(os.home', 'dir(), "work', 'space", "private-repo");')],
+  'homejoin3.mjs': ['home-built path', j('const p = `${home', 'dir()}/Lib', 'rary/x`;')],
+  'homejoin4.py': ['home-built path', j('p = os.path.expand', 'user("~/work', 'space/app")')],
+  'sibenv.mjs': ['sibling .env path', j(' * (default ../private', '-notary/.e', 'nv, the file the notary uses)')],
+  'syncname.md': ['synced folder', j('the vault syncs through Drop', 'box to the laptop')],
 };
 const CLEAN = {
   'README.md': 'Version 10.4.1 of the tool. Contact: someone@example.com. Path ~/projects/app. Address placeholder <your address>.',
@@ -79,6 +87,10 @@ const CLEAN = {
   'names.js': "const cfg = { apiKeyEnv: 'TEST_MODEL_KEY', tokenFile: '<path to your token>' };",
   'calls.js': 'const token = getAccessTokenFrom(req);\nconst p = { password: hashPasswordWith(salt) };\nconst tokenCount = countTokensInMessage(msg);',
   'words.md': 'Seed: deterministicValues are used for every run.',
+  // tool defaults under a dot-folder, a home path held in a variable, and the usual .env copy line are not setup details
+  'dotcfg.js': "const cfg = join(homedir(), '.config', 'tool');\nconst h = homedir(); const p = join(h, sub);\n// cp .env.example .env, then fill it in",
+  // the fixed forms of the two 12-07 lines: required settings, no default path
+  'fixed.mjs': "const BOARD = process.env.BOARD; if (!BOARD) throw new Error('set BOARD to the board file');\nconst ENV_FILE = process.env.ENDPOINTS_ENV; // a .env file of your own",
 };
 
 let ok = 0, failed = 0;
@@ -362,6 +374,23 @@ try {
       fs.chmodSync(path.join(r.dir, 'locked.txt'), 0o644);
       t('a file that can\'t be read is a finding, and the run still ends with its summary', /locked\.txt: could not be read/.test(lk.out) && /leak-check: /.test(lk.out), lk.out);
     }
+    r.done();
+  }
+  // 0.15.1: a built folder (dist/) is git-ignored, so git lists none of it. That used to print "clean · 0 file(s)".
+  {
+    const r = repo();
+    r.put('.gitignore', 'dist/'); r.put('src/app.js', 'export const x = 1;'); r.commit('src');
+    r.put('dist/index.html', j('<p>hi</p><!-- built from ~/Lib', 'rary/Cloud', 'Storage/site -->'));
+    r.put('dist/app.js', j('const B = join(home', 'dir(), "work', 'space", "x");'));
+    const ign = (() => { try { return { code: 0, out: execFileSync('node', [CHECK, path.join(r.dir, 'dist')], { encoding: 'utf8', env: { ...process.env, ...ENV0 } }) }; } catch (e) { return { code: e.status, out: e.stdout }; } })();
+    t('an ignored built folder without --served: exit 2 and said, never clean', ign.code === 2 && /git publishes none of the 2 file/.test(ign.out) && !/leak-check: clean/.test(ign.out), ign.out);
+    const sv = (() => { try { return { code: 0, out: execFileSync('node', [CHECK, path.join(r.dir, 'dist'), '--served'], { encoding: 'utf8', env: { ...process.env, ...ENV0 } }) }; } catch (e) { return { code: e.status, out: e.stdout }; } })();
+    t('--served reads every file in the built folder and finds both', sv.code === 1 && /index\.html:1: synced folder/.test(sv.out) && /app\.js:1: home-built path/.test(sv.out) && /2 file\(s\) served/.test(sv.out), sv.out);
+    t('--served with --history is a usage error', r.scan(['--served', '--history']).code === 2);
+    const empty = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'leak-served-empty-'));
+    const em = (() => { try { return { code: 0, out: execFileSync('node', [CHECK, empty, '--served'], { encoding: 'utf8' }) }; } catch (e) { return { code: e.status, out: e.stdout }; } })();
+    t('--served on an empty folder: exit 2, never clean', em.code === 2 && !/leak-check: clean/.test(em.out), em.out);
+    fs.rmSync(empty, { recursive: true, force: true });
     r.done();
   }
 } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
