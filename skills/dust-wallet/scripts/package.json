@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "A self-funded Midnight wallet that pays its own fees in DUST (Ledger 9, wallet SDK 2). Preprod and preview only.",
+  "description": "A self-funded Midnight wallet that pays its own fees in DUST (Ledger 9, wallet SDK 2). Preview, or Preprod with your own indexer.",
   "license": "Apache-2.0",
   "engines": { "node": ">=22" },
   "scripts": {

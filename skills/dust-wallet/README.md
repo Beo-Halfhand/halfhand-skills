@@ -1,6 +1,6 @@
 # dust-wallet skill
 
-Teaches an AI agent to set up a Midnight wallet that pays its own fees: make a seed, fund it from the faucet, sync, register its NIGHT for DUST once, wait for spendable DUST, and know what a call costs. Ledger 9 stack (wallet SDK 2, ledger-v9). Preprod and preview only; mainnet is refused.
+Teaches an AI agent to set up a Midnight wallet that pays its own fees: make a seed, fund it from the faucet, sync, register its NIGHT for DUST once, wait for spendable DUST, and know what a call costs. Ledger 9 stack (wallet SDK 2, ledger-v9). Preview, or Preprod with your own indexer; mainnet is refused.
 
 ## Quick start (5 minutes, offline)
 
@@ -27,6 +27,6 @@ That is all that runs without a network. A real wallet needs a node and indexer 
 | `references/endpoints.md` | Node, indexer, proof server, and keeping keys out of logs |
 | `references/hall-cage.md` | The same pattern in a public project, at a pinned commit |
 
-**Needs:** Node 22+, a node and indexer for the network (no public default), and a faucet request (a web page). No account with us, no keys from us.
+**Needs:** Node 22+, a node and indexer for the network (Preview has Midnight-hosted ones, no key; Preprod needs your own or an old Blockfrost token; the script has no default), and a faucet request (a web page). No account with us, no keys from us.
 
 **Status:** in development. See the table in the [halfhand-skills README](https://github.com/Beo-Halfhand/halfhand-skills#skills).
