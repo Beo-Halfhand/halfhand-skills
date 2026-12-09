@@ -10,7 +10,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkConfig, plainPath, describePlan, sourceRows, EXAMPLE_CONFIG, readZip, checkCityBundle, citySkillVersion, compareVersions, gitBlobSha, changelogLines, updateUrls, runningDriver, checkSchedule, scheduleStep, statusLines, writeStatus, blockLabel, decide, checkLine, readPause, foodIds, loadConfig, errorLine, DRIVER_VERSION, pauseNames, makeLogger, strictNumber, parseCliNumber, checkAgentId, validTile, validSpace, createGuard, isControlLost, isLeaseLost, disconnectOk, noSession, notHeld, checkUrl, isLeaseGone, city5xx, resetVerdict, makeCity, windowsPathProblem, readNeedsControl, cannotReadLine, updateSkillLines } from './driver.mjs';
+import { localImports, runnerTakes, checkConfig, plainPath, describePlan, sourceRows, EXAMPLE_CONFIG, readZip, checkCityBundle, citySkillVersion, compareVersions, gitBlobSha, changelogLines, updateUrls, runningDriver, checkSchedule, scheduleStep, statusLines, writeStatus, blockLabel, decide, checkLine, readPause, foodIds, loadConfig, errorLine, DRIVER_VERSION, pauseNames, makeLogger, strictNumber, parseCliNumber, checkAgentId, validTile, validSpace, createGuard, isControlLost, isLeaseLost, disconnectOk, noSession, notHeld, checkUrl, isLeaseGone, city5xx, resetVerdict, makeCity, windowsPathProblem, readNeedsControl, cannotReadLine, updateSkillLines } from './driver.mjs';
 process.env.CITY_STARTER_TEST = '1';   // lets the children take the test-only flags (--fast, --crash-after)
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -895,6 +895,11 @@ const cityZip = (version, extra = {}, opts = {}) => makeZip(Object.entries(cityS
     /\.env/.test(cbWhy(cityZip('2026-12-09T00:00:00Z', { '.env': 'X=1' }))) && /no version/.test(cbWhy(makeZip([['midnight-city-direct-control/SKILL.md', 'name: midnight-city-direct-control\n'], ['midnight-city-direct-control/scripts/mcity-control.mjs', '1']])))
       && /no scripts\/mcity-control\.mjs/.test(cbWhy(makeZip([['midnight-city-direct-control/SKILL.md', 'name: midnight-city-direct-control\nversion: "2026-12-09T00:00:00Z"\n']]))) && /outside/.test(cbWhy(makeZip([['other/SKILL.md', 'x']])))); }
 
+{ // the outside review of 2026-12-09: pure parts
+  check('0.4.0 review M4: localImports finds the files a script imports from its own folder, and nothing else', JSON.stringify(localImports("import a from './x.mjs';\nimport './y.mjs';\nconst z = await import('./z.mjs');\nimport b from '../up.mjs';\nimport c from 'node:fs';\nimport d from './sub/w.mjs';")) === '["x.mjs","y.mjs","z.mjs"]');
+  check('0.4.0 review L5: runnerTakes reads a race runner\'s pin (the list, or the older single one)', JSON.stringify(runnerTakes("drivers: ['0.3', '0.4'],")) === '["0.3","0.4"]' && JSON.stringify(runnerTakes("  driver: '0.3',")) === '["0.3"]' && runnerTakes('nothing') === null);
+  check('0.4.0 review nit: a pasted drive root (C:\\ or "C:\\") stays the drive\'s top folder', plainPath('C:\\') === 'C:/' && plainPath('"C:\\"') === 'C:/' && plainPath('D:\\games\\city\\skill\\') === 'D:/games/city/skill'); }
+
 // setup: answers go in on stdin, the way an owner types them in PowerShell or Terminal
 function setupRun(dir, answers, { env = {}, beforeLast = null, waitFor = 'What will be saved' } = {}) {
   return new Promise((resolve) => {
@@ -934,6 +939,7 @@ const backupsOf = (d) => (fs.existsSync(path.join(d, 'backups')) ? fs.readdirSyn
   const c = cfgOf(d);
   check('0.4.0 setup: "jobs": [] is said plainly before the owner chooses', /Now: no job chosen: it takes the first open source each tick, so it can switch between spots\./.test(r.out), r.out.slice(0, 1200));
   check('0.4.0 setup: a schedule from the menu: two named blocks that the driver accepts', r.code === 0 && JSON.stringify(c.schedule) === JSON.stringify([{ name: 'mining', mode: 'gather', jobs: ['surface_ore'], minutes: 40 }, { name: 'work', mode: 'work', jobs: [], minutes: 20 }]) && checkConfig(c).schedule.length === 2, `${r.code} ${JSON.stringify(c.schedule)} ${r.out.slice(-300)}`);
+  check('0.4.0 setup: a schedule is saved without top-level jobs or mode (the blocks say what to do; no "not used" note each run)', !('jobs' in c) && !('mode' in c), JSON.stringify(c));
   check('0.4.0 setup: keep picked by number from the bag; run limit changed; settings it didn\'t ask about kept as they were', JSON.stringify(c.keep) === '["log"]' && c.maxRunHours === 8 && c.tickSeconds === 30 && c.words.model === 'mine' && c.takebackLog === 'tb.md', JSON.stringify(c));
   const bk = backupsOf(d);
   check('0.4.0 setup: the old driver.json is in backups/, byte for byte', bk.length === 1 && fs.readFileSync(path.join(d, 'backups', bk[0])).equals(before) && /Your old one is backups[\\/]driver\.json\./.test(r.out), bk.join(','));
@@ -954,6 +960,11 @@ const backupsOf = (d) => (fs.existsSync(path.join(d, 'backups')) ? fs.readdirSyn
   const d4 = setupDir(world(), { agentId: 'agent-test-1', jobs: ['pine_logs'], tickSeconds: '60' });
   const f = await setupRun(d4, ['1', '4', '1', '1', '1', '1', '1']);   // agent keep | plan keep | keep | food | hours | reset tickSeconds | save
   check('0.4.0 setup: a bad setting it didn\'t ask about (tickSeconds "60") is named, reset to its default on "1", then saved', f.code === 0 && /The setting "tickSeconds" in your file is not valid/.test(f.out) && cfgOf(d4).tickSeconds === undefined && JSON.stringify(cfgOf(d4).jobs) === '["pine_logs"]', `${f.code} ${f.out.slice(-500)}`); }
+{ // two bad settings setup doesn't ask about: each is named and reset in turn (outside review L6)
+  const d = setupDir(world(), { agentId: 'agent-test-1', jobs: ['pine_logs'], tickSeconds: '60', logMaxMB: 'x' });
+  const f = await setupRun(d, ['1', '4', '1', '1', '1', '1', '1', '1']);   // agent keep | plan keep | keep | food | hours | reset one | reset the other | save
+  const c = fs.existsSync(path.join(d, 'driver.json')) ? cfgOf(d) : {};
+  check('0.4.0 review L6 setup: two bad settings are named one after the other, both reset, then saved', f.code === 0 && /The setting "tickSeconds"/.test(f.out) && /The setting "logMaxMB"/.test(f.out) && c.tickSeconds === undefined && c.logMaxMB === undefined, `${f.code} ${f.out.slice(-500)}`); }
 { // quitting, the input ending, answers off the list
   const cfg = { agentId: 'agent-test-1', jobs: ['pine_logs'] };
   const d = setupDir(world(), cfg); const was = fs.readFileSync(path.join(d, 'driver.json'), 'utf8');
@@ -1003,7 +1014,7 @@ const backupsOf = (d) => (fs.existsSync(path.join(d, 'backups')) ? fs.readdirSyn
     srv.calls.push(q.url);
     const json = (o) => { s.writeHead(200, { 'content-type': 'application/json' }); s.end(JSON.stringify(o)); };
     const file = (n, sha) => ({ name: n, type: 'file', sha });
-    if (q.url === `/api/repos/${REPO}/releases/latest`) return json({ tag_name: 'v9.9.9', published_at: '2026-12-10T00:00:00Z' });
+    if (q.url === `/api/repos/${REPO}/releases/latest`) return json({ tag_name: 'v9.9.9', published_at: srv.published ?? '2026-12-10T00:00:00Z' });
     if (q.url === `/api/repos/${REPO}/contents/${SP}/scripts?ref=v9.9.9`) return json([file('driver.mjs', gitBlobSha(files.driver)), file('pause.mjs', gitBlobSha(files.pause)), file('race-kit.mjs', gitBlobSha(files.kit))]);
     if (q.url === `/api/repos/${REPO}/contents/${SP}?ref=v9.9.9`) return json([file('CHANGELOG.md', gitBlobSha(files.log))]);
     const raw = `/raw/${REPO}/v9.9.9/${SP}/`;
@@ -1083,6 +1094,29 @@ const backupsOf = (d) => (fs.existsSync(path.join(d, 'backups')) ? fs.readdirSyn
   { const { d } = mkFolders(); fs.copyFileSync(path.join(HERE, 'race-kit.mjs'), path.join(d, 'race-kit.mjs'));
     const r = await upd(d);
     check('0.4.0 update: race-kit.mjs is updated too when it is in the folder', r.code === 0 && /driver\.mjs, pause\.mjs, race-kit\.mjs/.test(r.out), r.out.slice(-300)); }
+  // ---- the outside review of 2026-12-09 (H1, M1, M3, L1, L5) ----
+  { const { root, sk } = mkFolders(); const d = path.join(sk, 'scripts');   // the driver put next to the City's helper (skillDir "..")
+    fs.copyFileSync(path.join(HERE, 'driver.mjs'), path.join(d, 'driver.mjs')); fs.writeFileSync(path.join(d, 'driver.json'), JSON.stringify({ skillDir: '..', agentId: 'agent-test-1', jobs: ['pine_logs'] })); fs.writeFileSync(path.join(d, 'log.jsonl'), '{"event":"start"}\n');
+    const before = snap(root); const r = await upd(d);
+    check('0.4.0 review H1: a driver folder inside the City\'s skill folder: update refuses both parts and says to move it; nothing changed (driver.json and logs not lost)', r.code === 1 && /is inside the City's skill folder/.test(r.out) && /move the driver out/.test(r.out) && snap(root) === before, r.out.slice(0, 600)); }
+  { const { d, sk } = mkFolders(); const keepZip = srv.zip;
+    srv.zip = cityZip('2026-12-09T00:00:00Z', { 'README.md': 'v1\n' }); const a = await upd(d);
+    srv.zip = cityZip('2026-12-09T12:00:00Z', { 'README.md': 'v2\n' }); const b = await upd(d); srv.zip = keepZip;
+    check('0.4.0 review M1: a top-level file the City adds (README.md) is the City\'s: the next update replaces it, and the owner\'s own files stay', a.code === 0 && b.code === 0 && fs.readFileSync(path.join(sk, 'README.md'), 'utf8') === 'v2\n' && fs.readFileSync(path.join(sk, 'notes.txt'), 'utf8') === 'mine\n' && /MCITY_OBSERVER_URL/.test(fs.readFileSync(path.join(sk, '.env'), 'utf8')) && !/README\.md \(new\)/.test(b.out), b.out.slice(0, 600)); }
+  { const { root, d, sk } = mkFolders(); const prev = path.join(root, '.midnight-city-direct-control-update-x1', 'previous'); fs.mkdirSync(path.dirname(prev)); fs.renameSync(sk, prev);   // Ctrl+C between the two renames
+    const c = await upd(d, ['--check']); const lost = !fs.existsSync(sk);
+    const r = await upd(d);
+    check('0.4.0 review M3: an update stopped between its renames: --check says where the folder is; update puts it back (.env and all), then updates', lost && /stopped halfway: your City skill folder is in/.test(c.out) && /it is back at/.test(r.out) && r.code === 0 && /version: "2026-12-09T00:00:00Z"/.test(fs.readFileSync(path.join(sk, 'SKILL.md'), 'utf8')) && /MCITY_OBSERVER_URL/.test(fs.readFileSync(path.join(sk, '.env'), 'utf8')) && !fs.existsSync(path.dirname(prev)), c.out.slice(0, 300) + r.out.slice(0, 400)); }
+  { const { d } = mkFolders(); srv.published = '\u001b[2J\u001b]0;X\u0007'; const r = await upd(d, ['--check']); srv.published = undefined;
+    check('0.4.0 review L1: a release date that isn\'t a date never reaches the console (no terminal escapes)', r.code === 0 && !/[\u001b\u0007]/.test(r.out), JSON.stringify(r.out.slice(0, 300))); }
+  { const { root, d } = mkFolders(); fs.writeFileSync(path.join(d, 'chase.mjs'), "export const REQUIRES = {\n  drivers: ['0.3'],\n};\n"); fs.copyFileSync(path.join(HERE, 'race-kit.mjs'), path.join(d, 'race-kit.mjs'));
+    const was = fs.readFileSync(path.join(d, 'driver.mjs')); const r = await upd(d);
+    check('0.4.0 review L5: a race runner beside the driver that doesn\'t take the new version: the starter is not installed, and it says which starter to update', r.code === 1 && /chase\.mjs in this folder takes city-driver-starter 0\.3\.x/.test(r.out) && /Update pig-chase-starter first/.test(r.out) && fs.readFileSync(path.join(d, 'driver.mjs')).equals(was), r.out.slice(-500)); void root; }
+  { const { d } = mkFolders(); fs.mkdirSync(path.join(d, 'backups', '2026-12-09T00-00-00-000Z', 'city-skill'), { recursive: true });
+    const r = await upd(d, ['--undo']);
+    check('0.4.0: --undo with no starter update says the City\'s skill is never put back, and where its old files are', r.code === 1 && /never puts back the City's skill/.test(r.out) && /backups\/2026-12-09T00-00-00-000Z\/city-skill/.test(r.out), r.out); }
+  { const lockRun = await drive({ w: world(), args: ['--once'], before: (dir) => fs.writeFileSync(path.join(dir, '.update.lock'), JSON.stringify({ pid: process.pid, at: new Date().toISOString() })) });
+    check('0.4.0 review L2: the driver won\'t start while an update runs in its folder (exit 1, no connect)', lockRun.code === 1 && /An update is running in this folder/.test(lockRun.stderr), `${lockRun.code} ${lockRun.stderr.slice(0, 200)}`); }
   server.close(); }
 for (const d of TEMPS) fs.rmSync(d, { recursive: true, force: true });   // the 0.4.0 checks' folders too
 console.log(`\nselftest: ${ok} ok, ${failed} failed${skipped ? `, ${skipped} skipped` : ''}`);
