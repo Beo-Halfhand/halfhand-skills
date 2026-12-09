@@ -66,6 +66,7 @@ switch (cmd) {
     out({ connected: true, agentId: w.agent.id, lease: { sessionId: `s-${w.connects}`, agentId: w.agent.id }, ...(skillUpdate ? { skillUpdate } : {}) }); break;
   }
   // local, like the real helper: what this skill folder's lease file says. Nothing is sent to the City.
+  case 'claimable': out({ agentIds: [w.agent.id, ...(Array.isArray(w.otherAgents) ? w.otherAgents : [])] }); break;   // the agents this token can drive (0.4.0, for setup)
   case 'lease-status':
     if (w.leaseStatusFails) fail('Error: lease file unreadable');
     out(w.otherLease ? { connected: true, expired: false, lease: { sessionId: 's-other', agentId: w.agent.id } }
@@ -78,7 +79,7 @@ switch (cmd) {
     const agent = { id: w.agent.id, profession: w.agent.profession ?? null, isPerformingJob: !!w.agent.isPerformingJob, activeAction: w.agent.activeAction ?? null, activeModule: w.agent.activeModule ?? null, position: { spaceId: 'plaza' } };
     if (w.agent.activeActionReads != null && --w.agent.activeActionReads <= 0) { w.agent.activeAction = null; delete w.agent.activeActionReads; }
     // the City skill's context (2026-11-27 on) carries latestSkillVersion; a test can set skillInstalled / skillLatest, or drop it (noSkillVersion)
-    const inst = w.skillInstalled ?? '2026-12-04T08:08:36Z', latest = w.skillLatest ?? inst;   // bundleUrl: a test can set its own
+    const inst = w.skillInstalled ?? '2026-12-04T15:18:53Z', latest = w.skillLatest ?? inst;   // bundleUrl: a test can set its own
     out({ agent, ...(w.noSkillVersion ? {} : { latestSkillVersion: { version: latest, installedVersion: inst, updateAvailable: Date.parse(latest) > Date.parse(inst), bundleUrl: w.bundleUrl ?? 'https://www.midnight.city/observer/api/skill/midnight-city-direct-control.zip' } }) }); break;
   }
   case 'needs': agentFor(args[0]); out({ hunger: w.hunger || { state: 'normal', value: 0 } }); break;

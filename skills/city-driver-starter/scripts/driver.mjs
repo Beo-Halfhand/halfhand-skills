@@ -7,21 +7,26 @@
 //   node driver.mjs --config driver.json --once     one tick, then exit
 //   node driver.mjs --config driver.json --dry-run  read and decide; no connect, no actions (needs agentId)
 //     (a City that won't serve a read without control stops a dry run at once, with a plain sentence)
+//   node driver.mjs setup                            a numbered menu that writes driver.json for you (0.4.0)
+//   node driver.mjs update [--check | --undo]        the City's skill and this starter, checked against their latest (0.4.0)
 //
 // Files, all in the driver's own folder (the folder holding the config):
 //   driver.json   your settings, re-read every tick       PAUSE     you write it to take the agent
 //   log.jsonl     one line per decision and outcome         RELEASED  the driver writes it when hands-off
 //   journal.md    optional lines written by a model, from facts only
-import { execFile } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
+import zlib from 'node:zlib';
 
-export const DRIVER_VERSION = '0.3.2';
-/** The City direct-control skill version this release was checked against (the City's published bundle, read 2026-12-04; its helper is
- *  byte for byte the 2026-11-27T20:32:10Z one). */
-export const TESTED_SKILL_VERSION = '2026-12-04T08:08:36Z';
+export const DRIVER_VERSION = '0.4.0';
+/** The City direct-control skill version this release was checked against (the City's published bundle, read 2026-12-09; its helper
+ *  is byte for byte the one in 2026-12-04T08:08:36Z and 2026-11-27T20:32:10Z). */
+export const TESTED_SKILL_VERSION = '2026-12-04T15:18:53Z';
 /** What `context` says about the installed City skill, for a log line: the installed version, the City's newest, and ours. */
 export function skillVersionLine(ctx) {
   const v = ctx?.latestSkillVersion;
@@ -76,21 +81,38 @@ export function windowsPathProblem(text) {
   }
   return null;
 }
+/**
+ * The settings as parsed JSON, checked: the full config with defaults filled in, or an Error that says what is wrong in plain words.
+ * loadConfig() reads the file with it, and `setup` checks what it is about to save with it (0.4.0).
+ */
+export function checkConfig(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('the settings must be one JSON object in { }, like driver.example.json');
+  for (const k of ['skillDir', 'takebackLog']) if (typeof raw[k] === 'string' && /[\u0000-\u001f]/.test(raw[k])) throw new Error(windowsPathProblem(`{"${k}": "\\n"}`));   // "C:\new" parsed: \n became a new line
+  if (raw.words !== undefined && raw.words !== null && (typeof raw.words !== 'object' || Array.isArray(raw.words))) throw new Error('words must be an object like {"enabled": false}, or left out');
+  const cfg = { ...DEFAULTS, ...raw, words: { ...DEFAULTS.words, ...(raw.words || {}) } };
+  if (!['gather', 'work'].includes(cfg.mode)) throw new Error(`mode must be "gather" or "work", not "${String(cfg.mode).slice(0, 20)}"`);
+  strictNumber('tickSeconds', cfg.tickSeconds, { min: 5, max: 3600 });
+  strictNumber('maxRunHours', cfg.maxRunHours, { min: 0.001, max: 720 });   // every loop has an end: at most 30 days, 24 hours unless you say otherwise
+  if (cfg.logMaxMB !== undefined) strictNumber('logMaxMB', cfg.logMaxMB, { min: 0.1, max: 1000 });
+  if (cfg.takebackLog !== undefined && cfg.takebackLog !== null && (typeof cfg.takebackLog !== 'string' || !cfg.takebackLog.trim())) throw new Error('takebackLog must be the path of a file to add a line to on every takeback, or left out');
+  if (cfg.skillDir !== undefined && cfg.skillDir !== null && typeof cfg.skillDir !== 'string') throw new Error('skillDir must be the path of the City\'s skill folder, in quotes');
+  if (cfg.agentId !== undefined && cfg.agentId !== null && typeof cfg.agentId !== 'string') throw new Error('agentId must be your agent\'s id, in quotes');
+  if (cfg.words?.enabled) { checkUrl('words.url', cfg.words.url); if (cfg.words.timeoutSeconds !== undefined) strictNumber('words.timeoutSeconds', cfg.words.timeoutSeconds, { min: 1, max: 300 }); }
+  if (!Array.isArray(cfg.jobs) || !Array.isArray(cfg.keep) || !Array.isArray(cfg.food)) throw new Error('jobs, keep and food must be lists, like ["pine_logs"] or []');
+  for (const k of ['jobs', 'keep', 'food']) {   // ids go to the City's helper as arguments: plain text, never an option (0.4.0)
+    if (cfg[k].length > 200) throw new Error(`${k} can hold at most 200 ids`);
+    const bad = cfg[k].find((x) => typeof x !== 'string' || !x.trim() || x.length > 120 || /^-|[\u0000-\u001f\u007f]/.test(x));
+    if (bad !== undefined) throw new Error(`${k} must be a list of ids in quotes, like ["pine_logs"]; ${JSON.stringify(bad)?.slice(0, 40)} is not one`);
+  }
+  cfg.schedule = checkSchedule(cfg.schedule);
+  return cfg;
+}
 export function loadConfig(file, last, log) {
   try {
     const text = fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '');   // Notepad may save a byte-order mark
     let raw;
     try { raw = JSON.parse(text); } catch (e) { throw new Error(windowsPathProblem(text) ?? cfgErr(e)); }
-    for (const k of ['skillDir', 'takebackLog']) if (typeof raw?.[k] === 'string' && /[\u0000-\u001f]/.test(raw[k])) throw new Error(windowsPathProblem(`{"${k}": "\\n"}`));   // "C:\new" parsed: \n became a new line
-    const cfg = { ...DEFAULTS, ...raw, words: { ...DEFAULTS.words, ...(raw.words || {}) } };
-    if (!['gather', 'work'].includes(cfg.mode)) throw new Error(`mode must be "gather" or "work", not "${cfg.mode}"`);
-    strictNumber('tickSeconds', cfg.tickSeconds, { min: 5, max: 3600 });
-    strictNumber('maxRunHours', cfg.maxRunHours, { min: 0.001, max: 720 });   // every loop has an end: at most 30 days, 24 hours unless you say otherwise
-    if (cfg.logMaxMB !== undefined) strictNumber('logMaxMB', cfg.logMaxMB, { min: 0.1, max: 1000 });
-    if (cfg.takebackLog !== undefined && cfg.takebackLog !== null && (typeof cfg.takebackLog !== 'string' || !cfg.takebackLog.trim())) throw new Error('takebackLog must be the path of a file to add a line to on every takeback, or left out');
-    if (cfg.words?.enabled) { checkUrl('words.url', cfg.words.url); if (cfg.words.timeoutSeconds !== undefined) strictNumber('words.timeoutSeconds', cfg.words.timeoutSeconds, { min: 1, max: 300 }); }
-    if (!Array.isArray(cfg.jobs) || !Array.isArray(cfg.keep) || !Array.isArray(cfg.food)) throw new Error('jobs, keep and food must be lists');
-    cfg.schedule = checkSchedule(cfg.schedule);
+    const cfg = checkConfig(raw);
     if (last?.badConfig) log({ event: 'config_ok' });
     // a good edit says which fields changed (names only, never values), so an owner can see the driver read it
     if (last) { const fields = [...new Set([...Object.keys(cfg), ...Object.keys(last)])].filter((k) => k !== 'badConfig' && JSON.stringify(cfg[k]) !== JSON.stringify(last[k])); if (fields.length) { const later = fields.filter((k) => START_ONLY.includes(k)); log({ event: 'config_changed', fields: fields.filter((k) => !START_ONLY.includes(k)), ...(later.length ? { needsRestart: later } : {}) }); } }
@@ -596,7 +618,639 @@ export function createGuard({ dir, runner = '', city, log, dryRun = false, agent
   return g;
 }
 
+// ---------- owner commands (0.4.0): `setup` writes driver.json from a numbered menu; `update` checks and installs the latest ----------
+// Both are for owners who don't edit code or JSON (an outside Windows user, 2026-12-09: "jobs": [] made his agent switch between two
+// spots, and his City skill was two months old because the City's own update needs an unzip program Windows doesn't have).
+// Plain ASCII on the console, so PowerShell and macOS Terminal show the same thing. Nothing here ever connects to the agent.
+const plainOut = (v, n = 120) => String(v ?? '').replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
+const stampNow = () => new Date().toISOString().replace(/[:.]/g, '-');   // no ':' in a file name on Windows
+/** progression's sources as plain rows { id, skill, level, open, why }: plain ids only, at most 80. */
+export function sourceRows(pr) {
+  const rows = [];
+  for (const x of pr?.capabilities?.sources ?? []) {
+    if (!isPlainId(x?.sourceId)) continue;
+    rows.push({ id: x.sourceId, skill: typeof x.skill === 'string' && plainOut(x.skill, 30) ? plainOut(x.skill, 30) : 'other', level: Number.isFinite(x.requiredLevel) ? x.requiredLevel : null, open: !x.failureReason, ...(x.failureReason ? { why: plainOut(x.failureReason, 40) } : {}) });
+    if (rows.length >= 80) break;
+  }
+  return rows;
+}
+/** The rows by skill (skills sorted), open ones highest level first: the order `sources` prints and `setup` numbers. */
+export function sourcesBySkill(rows) {
+  const by = new Map();
+  for (const r of rows) { if (!by.has(r.skill)) by.set(r.skill, []); by.get(r.skill).push(r); }
+  return [...by].sort((a, b) => a[0].localeCompare(b[0])).map(([skill, xs]) => ({ skill, open: xs.filter((x) => x.open).sort((a, b) => (b.level ?? 0) - (a.level ?? 0)), shut: xs.filter((x) => !x.open) }));
+}
+/** The settings a new driver.json starts from: the same as scripts/driver.example.json. */
+export const EXAMPLE_CONFIG = { skillDir: '../midnight-city-direct-control', agentId: '', mode: 'gather', jobs: [], keep: [], food: [], tickSeconds: 60, maxRunHours: 24,
+  words: { enabled: false, url: 'http://127.0.0.1:11434/api/chat', model: '', everyMinutes: 60, apiKeyEnv: '', timeoutSeconds: 30 } };
+/** A folder as an owner pastes it: quotes off (PowerShell's "Copy as path" adds them), \ turned into /, a trailing / off. A path to the
+ *  City's SKILL.md, or to its scripts folder or helper, means the skill folder. */
+export function plainPath(text) {
+  let p = String(text ?? '').trim().replace(/^(["'])(.*)\1$/, '$2').trim().replace(/\\/g, '/');
+  p = p.replace(/\/scripts\/mcity-control\.mjs$/i, '').replace(/\/SKILL\.md$/i, '').replace(/\/scripts\/?$/i, '');
+  return p.length > 1 ? p.replace(/\/+$/, '') : p;
+}
+const helperOf = (dir, skillDir) => path.join(path.resolve(dir, home(skillDir)), 'scripts', 'mcity-control.mjs');
+/** What the driver will do, in one plain sentence, from a config (raw or checked). */
+export function describePlan(c) {
+  if (Array.isArray(c?.schedule) && c.schedule.length) return `a schedule that loops: ${c.schedule.map((b, i) => `${b.name ? `"${b.name}"` : `block ${i + 1}`} ${(b.mode ?? 'gather') === 'work' ? 'profession work' : `gather ${(b.jobs ?? []).join(' or ') || 'the first open source'}`} for ${b.minutes} min`).join(', then ')}`;
+  if (c?.mode === 'work') return 'its profession work, all the time';
+  const jobs = Array.isArray(c?.jobs) ? c.jobs : [];
+  if (jobs.length) return `gather ${jobs[0]} all the time${jobs.length > 1 ? ` (if it is closed: ${jobs.slice(1).join(', then ')})` : ''}`;
+  return 'no job chosen: it takes the first open source each tick, so it can switch between spots';
+}
+/** Is a driver running from this folder? Its pid, from status.json, when that process is alive and wrote lately; otherwise null. */
+export function runningDriver(dir, now = Date.now(), { alive = pidAlive } = {}) {
+  let st = null; try { st = JSON.parse(fs.readFileSync(path.join(dir, 'status.json'), 'utf8')); } catch { return null; }
+  if (!st || typeof st !== 'object' || st.state === 'stopped' || !alive(st.pid)) return null;
+  const tick = (Number(st.tickSeconds) || 60) * 1000;
+  return now - Date.parse(st.at) > 3 * tick + 120_000 ? null : st.pid;
+}
+/** Rename, retried for a few seconds: on Windows an antivirus or indexer can hold a file for a moment (EPERM, EBUSY, EACCES). */
+function renameRetry(from, to) {
+  for (let i = 0; ; i++) {
+    try { return fs.renameSync(from, to); } catch (e) {
+      if (i >= 15 || !['EPERM', 'EBUSY', 'EACCES', 'ENOTEMPTY'].includes(e.code)) throw e;
+      const until = Date.now() + 200; while (Date.now() < until) { /* a short wait; renameSync has no async twin worth the change here */ }
+    }
+  }
+}
+/** Write a file whole: a temp file next to it, then a rename, so a crash leaves the old file or the new one, never half. */
+function writeWhole(file, data) {
+  const t = `${file}.${process.pid}.tmp`;
+  try { fs.writeFileSync(t, data); renameRetry(t, file); } catch (e) { try { fs.rmSync(t, { force: true }); } catch { /* best effort */ } throw e; }
+}
+/** Keep the newest `keep` entries of backups/ that match re; delete older ones (best effort). */
+function pruneBackups(dir, re, keep) {
+  const b = path.join(dir, 'backups');
+  let names = []; try { names = fs.readdirSync(b).filter((n) => re.test(n)).sort(); } catch { return; }
+  for (const n of names.slice(0, Math.max(0, names.length - keep))) { try { fs.rmSync(path.join(b, n), { recursive: true, force: true }); } catch { /* best effort */ } }
+}
+class Quit extends Error {}
+
+// ---- setup ----
+/** Lines in, one at a time. terminal:false reads the same from PowerShell, macOS Terminal and a pipe. The end of input is a quit. */
+export function makeAsker(input = process.stdin, output = process.stdout) {
+  const rl = readline.createInterface({ input, terminal: false });
+  const it = rl[Symbol.asyncIterator]();
+  return { ask: async (prompt) => { output.write(prompt); const r = await it.next(); if (r.done) throw new Quit('no answer (the input ended)'); return String(r.value).trim(); }, close: () => rl.close() };
+}
+/**
+ * `node driver.mjs setup`: a numbered menu that writes driver.json. It reads the City (claimable, progression, inventory: reads only, never
+ * connect), checks what it will save with checkConfig(), keeps the old file in backups/, and writes the new one whole. Returns the exit code.
+ * ask(prompt) -> answer, out(line), city(...args) -> the helper's answer (made from the chosen skill folder when not given).
+ */
+export async function runSetup({ cfgFile, ask, out = (l) => console.log(l), env = process.env, city: cityIn = null, now = Date.now }) {
+  const dir = path.dirname(cfgFile), name = path.basename(cfgFile);
+  const choose = async (opts, { allowEmpty = false, prompt = '> ', extra = null } = {}) => {
+    opts.forEach((o, i) => out(`  ${i + 1}) ${o}`));
+    for (let tries = 0; tries < 5; tries++) {
+      const a = await ask(prompt);
+      if (/^(q|quit|exit)$/i.test(a)) throw new Quit('you chose to quit');
+      if (!a && allowEmpty) return -1;
+      if (/^\d+$/.test(a) && Number(a) >= 1 && Number(a) <= opts.length) return Number(a) - 1;
+      if (extra) { const v = extra(a); if (v !== undefined) return v; }
+      out(`  Type a number from 1 to ${opts.length}${allowEmpty ? ', or just press Enter' : ''}. (q quits; nothing is saved.)`);
+    }
+    throw new Quit('five answers in a row were not on the list');
+  };
+  const askUntil = async (prompt, parse) => {
+    for (let tries = 0; tries < 5; tries++) {
+      const a = await ask(prompt);
+      if (/^(q|quit|exit)$/i.test(a)) throw new Quit('you chose to quit');
+      const r = parse(a);
+      if (r.ok) return r.value;
+      out(`  ${r.why}`);
+    }
+    throw new Quit('five answers in a row could not be used');
+  };
+  try {
+    out(`City driver setup (city-driver-starter ${DRIVER_VERSION})`);
+    out(`Settings file: ${cfgFile}`);
+    out('Answer with a number and Enter. Nothing is saved until you choose Save at the end; q quits without saving.');
+    let original = null, start = null;
+    if (fs.existsSync(cfgFile)) {
+      original = fs.readFileSync(cfgFile, 'utf8');
+      let parsed; try { parsed = JSON.parse(original.replace(/^\uFEFF/, '')); } catch (e) { parsed = undefined; out(`\n${name} can't be read: ${windowsPathProblem(original) ?? cfgErr(e)}.`); }
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) start = parsed;
+      else {
+        if (parsed !== undefined) out(`\n${name} is not a settings object (it holds ${Array.isArray(parsed) ? 'a list' : JSON.stringify(parsed)?.slice(0, 20)}).`);
+        if ((await choose(['Start from the example settings (your old file is kept in backups/ when you save)', 'Quit and change nothing'])) === 1) throw new Quit('you chose to quit');
+      }
+    } else out(`\nThere is no ${name} here yet: setup makes one, starting from the example settings.`);
+    const base = () => structuredClone(start ?? EXAMPLE_CONFIG);
+    const viaEnv = home(env.MCITY_HELPER) || (env.MCITY_SKILL_DIR ? path.join(home(env.MCITY_SKILL_DIR), 'scripts', 'mcity-control.mjs') : null);
+    for (let round = 0; round < 3; round++) {
+      const c = base();
+      // 1. the City's skill folder
+      out('\nStep 1 of 6: the City\'s skill folder (the folder with the City\'s SKILL.md and scripts/mcity-control.mjs in it)');
+      let helper;
+      if (viaEnv) { helper = viaEnv; out(`  The City's helper comes from your environment (MCITY_HELPER or MCITY_SKILL_DIR): ${helper}. Setup keeps "skillDir" as it is.`); }
+      else {
+        const has = typeof c.skillDir === 'string' && c.skillDir && fs.existsSync(helperOf(dir, c.skillDir));
+        let pick = 1;
+        if (has) { out(`  Now: ${c.skillDir} (the City's helper is there)`); pick = await choose(['Keep it', 'Type a different folder']); }
+        else out(`  Now: ${typeof c.skillDir === 'string' && c.skillDir ? `${c.skillDir}, but the City's helper is not there` : 'not set'}.`);
+        if (pick === 1) {
+          c.skillDir = await askUntil('  Paste the full path of the City\'s skill folder (quotes and \\ are fine): ', (a) => {
+            const p = plainPath(a);
+            if (!p) return { ok: false, why: 'Type or paste the folder\'s path, like D:/City/midnight-city-direct-control.' };
+            if (!fs.existsSync(helperOf(dir, p))) return { ok: false, why: `The City's helper (scripts/mcity-control.mjs) is not in ${path.resolve(dir, home(p))}. Check the folder and try again.` };
+            return { ok: true, value: p.startsWith('~/') ? p : path.resolve(dir, p).replace(/\\/g, '/') };
+          });
+        }
+        helper = helperOf(dir, c.skillDir);
+      }
+      const city = cityIn ?? makeCity({ helper, cwd: path.dirname(path.dirname(helper)), timeoutMs: 60_000 });
+      // 2. the agent
+      out('\nStep 2 of 6: your agent');
+      const idOk = (x) => { try { checkAgentId(x); return true; } catch { return false; } };
+      const hasId = typeof c.agentId === 'string' && idOk(c.agentId);
+      const agentOpts = [...(hasId ? ['Keep it'] : []), 'Pick from the agents your City token can drive (asks the City; your agent is not touched)', 'Type it'];
+      if (hasId) out(`  Now: ${c.agentId}`); else out('  Now: not set.');
+      let ai = await choose(agentOpts);
+      if (!hasId) ai += 1;
+      if (ai === 1) {
+        const cl = await city('claimable');
+        const ids = Array.isArray(cl?.agentIds) ? cl.agentIds.filter((x) => typeof x === 'string' && idOk(x)).slice(0, 30) : [];
+        if (cl?.error) out(`  The City's helper could not list them: ${plainOut(cl.error, 160)}`);
+        else if (!ids.length) out('  The City lists no agent your token can drive.');
+        if (ids.length) { out('  Agents your token can drive:'); c.agentId = ids[await choose(ids)]; }
+        else ai = 2;
+      }
+      if (ai === 2) c.agentId = await askUntil('  Your agent\'s id (the City helper\'s claimable prints it): ', (a) => (idOk(a) ? { ok: true, value: a } : { ok: false, why: 'An agent id is letters, digits and - _ . : only, like the ones claimable prints.' }));
+      const agentId = env.MCITY_AGENT_ID || c.agentId;
+      // 3. the job: sources from the City now, or from the driver's last run, or from the log
+      out('\nStep 3 of 6: what your agent does');
+      out('  Asking the City what your agent can gather now (a read: nothing is sent to your agent, and nothing driving it is interrupted)...');
+      let rows = [], from = null;
+      const pr = await city('progression', agentId);
+      if (!pr?.error) { rows = sourceRows(pr); from = 'the City, now'; }
+      else {
+        out(readNeedsControl(pr) ? '  The City would not show this agent to a reader that doesn\'t hold it (it answered 404). That is the City\'s rule, not a fault here.' : `  That read failed: ${plainOut(pr.error, 160)}`);
+        let st = null; try { st = JSON.parse(fs.readFileSync(path.join(dir, 'status.json'), 'utf8')); } catch { /* none */ }
+        if (Array.isArray(st?.sources) && st.sources.length) { rows = st.sources.filter((r) => r && isPlainId(r.id)).map((r) => ({ id: r.id, skill: plainOut(r.skill, 30) || 'other', level: Number.isFinite(r.level) ? r.level : null, open: r.open !== false, ...(r.why ? { why: plainOut(r.why, 40) } : {}) })); from = `your driver's last read${Number.isFinite(Date.parse(st.sourcesAt)) ? `, ${ago(Date.parse(st.sourcesAt), now())}` : ''}`; }
+        else {
+          const ids = gatheredIds(dir);
+          if (ids.length) { rows = ids.map((id) => ({ id, skill: 'gathered before', level: null, open: true })); from = 'the jobs your driver gathered before (log.jsonl)'; }
+        }
+      }
+      const numbered = [];
+      if (rows.length) {
+        out(`  What your agent can gather (from ${from}):`);
+        for (const g of sourcesBySkill(rows)) {
+          out(`    ${g.skill}:${g.open.length ? '' : ' none open now'}`);
+          for (const r of g.open) { numbered.push({ ...r, skill: g.skill }); out(`      ${numbered.length}) ${r.id}${r.level != null ? ` (level ${r.level})` : ''}`); }
+          if (g.shut.length) out(`      not now: ${g.shut.map((r) => `${r.id}${r.why ? ` (${r.why})` : ''}`).join(', ')}`);
+        }
+      } else out('  No list to pick from: you can type a source id (as the City writes it, like pine_logs).');
+      out(`  Now: ${describePlan(c)}.`);
+      const pickJob = async (prompt, { allowEmpty = false, allowWork = false, not = null } = {}) => askUntil(prompt, (a) => {
+        if (!a && allowEmpty) return { ok: true, value: null };
+        if (allowWork && /^w(ork)?$/i.test(a)) return { ok: true, value: { work: true } };
+        if (/^\d+$/.test(a)) { const r = numbered[Number(a) - 1]; if (!r) return { ok: false, why: numbered.length ? `Type a number from 1 to ${numbered.length}${allowWork ? ', or w' : ''}${allowEmpty ? ', or just press Enter' : ''}.` : 'There is no list: type the source id.' }; if (r.id === not) return { ok: false, why: 'That is the job you already picked.' }; return { ok: true, value: r }; }
+        if (isPlainId(a)) return a === not ? { ok: false, why: 'That is the job you already picked.' } : { ok: true, value: { id: a, skill: 'other' } };
+        return { ok: false, why: 'Type a number from the list, or a source id (letters, digits and _ only).' };
+      });
+      const plan = await choose(['One job, all the time', 'A schedule that loops (like farming 40 minutes, then hacking 20)', 'Its profession work, all the time', 'Keep what is set now']);
+      if (plan === 0) {
+        const j = await pickJob('  Which job? ');
+        const spare = await pickJob('  A spare job for when that one is closed? (a number, or just Enter for none): ', { allowEmpty: true, not: j.id });
+        c.mode = 'gather'; c.jobs = [j.id, ...(spare ? [spare.id] : [])]; delete c.schedule;
+        if (!spare) out('  With no spare, the agent waits when that job is closed, instead of going somewhere else.');
+      } else if (plan === 1) {
+        const blocks = [], names = new Set();
+        for (let n = 1; n <= SCHEDULE_MAX_BLOCKS; n++) {
+          const j = await pickJob(`  Block ${n}: which job? (a number${numbered.length ? '' : ' or an id'}, or w for profession work): `, { allowWork: true });
+          const minutes = await askUntil('  How many minutes? (1 to 1440): ', (a) => { try { return { ok: true, value: parseCliNumber('minutes', a, { min: 1, max: 1440 }) }; } catch { return { ok: false, why: 'Type a number of minutes from 1 to 1440, like 40.' }; } });
+          let nm = (j.work ? 'work' : j.skill && j.skill !== 'other' && j.skill !== 'gathered before' ? j.skill : j.id).replace(/[^A-Za-z0-9 _.-]/g, '-').replace(/^[^A-Za-z0-9]+/, '').slice(0, 30) || `block ${n}`;
+          for (let k = 2; names.has(nm.toLowerCase()); k++) nm = `${nm.replace(/ \d+$/, '')} ${k}`;
+          names.add(nm.toLowerCase());
+          blocks.push({ name: nm, mode: j.work ? 'work' : 'gather', jobs: j.work ? [] : [j.id], minutes });
+          out(`  Block ${n} is "${nm}": ${j.work ? 'profession work' : `gather ${j.id}`} for ${minutes} min.`);
+          if (n === SCHEDULE_MAX_BLOCKS) { out(`  That is the most a schedule holds (${SCHEDULE_MAX_BLOCKS}).`); break; }
+          if ((await choose(['Add another block', 'Done: the schedule loops back to block 1 after the last'])) === 1) break;
+        }
+        if (blocks.length === 1) out('  One block repeats itself: the same as one job all the time.');
+        c.schedule = blocks;
+      } else if (plan === 2) { c.mode = 'work'; delete c.schedule; }
+      // 4. keep: never sold
+      out('\nStep 4 of 6: items the driver must never sell');
+      out('  When the bag fills, the driver sells what is in it, except food, crystal and this list. Put here what you need for crafting or quests.');
+      const keep = Array.isArray(c.keep) ? c.keep.filter((x) => typeof x === 'string') : [];
+      out(`  Now: ${keep.length ? keep.join(', ') : 'nothing'}`);
+      const kp = await choose(['Keep the list as it is', 'Add items', 'Take items off', 'Empty the list']);
+      if (kp === 1) {
+        let known = [];
+        const inv = await city('inventory', agentId);
+        if (!inv?.error) known = Object.keys(inv.items || inv.inventory || {}).filter((id) => isPlainId(id) && id !== 'crystal');
+        else { try { const st = JSON.parse(fs.readFileSync(path.join(dir, 'status.json'), 'utf8')); if (Array.isArray(st.bagIds)) known = st.bagIds.filter(isPlainId); } catch { /* none */ } }
+        known = known.filter((id) => !keep.includes(id)).slice(0, 40);
+        if (known.length) { out(`  In the bag${inv?.error ? ' when your driver last looked' : ' now'}:`); known.forEach((id, i) => out(`    ${i + 1}) ${id}`)); }
+        const add = await askUntil(`  ${known.length ? 'Numbers or item ids' : 'Item ids'}, separated by commas: `, (a) => {
+          const parts = a.split(',').map((x) => x.trim()).filter(Boolean);
+          if (!parts.length) return { ok: false, why: 'Type at least one.' };
+          const ids = [];
+          for (const p of parts) { if (/^\d+$/.test(p) && known[Number(p) - 1]) ids.push(known[Number(p) - 1]); else if (isPlainId(p) && !/^\d+$/.test(p)) ids.push(p); else return { ok: false, why: `"${plainOut(p, 30)}" is not a number from the list or an item id.` }; }
+          return { ok: true, value: ids };
+        });
+        c.keep = [...new Set([...keep, ...add])];
+      } else if (kp === 2) {
+        if (!keep.length) out('  The list is already empty.');
+        else {
+          keep.forEach((id, i) => out(`    ${i + 1}) ${id}`));
+          const off = await askUntil('  Numbers to take off, separated by commas: ', (a) => { const ns = a.split(',').map((x) => x.trim()).filter(Boolean); return ns.length && ns.every((x) => /^\d+$/.test(x) && keep[Number(x) - 1]) ? { ok: true, value: new Set(ns.map((x) => keep[Number(x) - 1])) } : { ok: false, why: `Type numbers from 1 to ${keep.length}, like 1,3.` }; });
+          c.keep = keep.filter((id) => !off.has(id));
+        }
+      } else if (kp === 3) c.keep = [];
+      // 5. food
+      out('\nStep 5 of 6: food');
+      const food = Array.isArray(c.food) ? c.food.filter((x) => typeof x === 'string') : [];
+      out(`  Now: ${food.length ? `only ${food.join(', ')}` : 'automatic: whatever the City\'s food stalls sell'}`);
+      const fp = await choose(['Keep it', 'Automatic: whatever the City\'s food stalls sell (right for most agents)', 'Only items I name']);
+      if (fp === 1) c.food = [];
+      else if (fp === 2) c.food = await askUntil('  Food item ids, separated by commas: ', (a) => { const ids = a.split(',').map((x) => x.trim()).filter(Boolean); return ids.length && ids.every((x) => isPlainId(x) && !/^\d+$/.test(x)) ? { ok: true, value: [...new Set(ids)] } : { ok: false, why: 'Type item ids like noodles, separated by commas.' }; });
+      // 6. the run limit
+      out('\nStep 6 of 6: how long one run lasts');
+      const hours = typeof c.maxRunHours === 'number' && Number.isFinite(c.maxRunHours) ? c.maxRunHours : DEFAULTS.maxRunHours;
+      out(`  Now: ${hours} hours. After this long the driver hands the agent back and stops; you start it again (or a scheduler does).`);
+      if ((await choose(['Keep it', 'Change it'])) === 1) c.maxRunHours = await askUntil('  Hours (0.5 to 720): ', (a) => { try { return { ok: true, value: parseCliNumber('hours', a, { min: 0.5, max: 720 }) }; } catch { return { ok: false, why: 'Type a number of hours from 0.5 to 720, like 8.' }; } });
+      // anything setup didn't ask about that is broken: say which field, and offer its default
+      for (let k = 0; k < 20; k++) {
+        let err = null; try { checkConfig(c); } catch (e) { err = e.message; }
+        if (!err) break;
+        const field = Object.keys(c).find((key) => { const t = { ...c }; delete t[key]; try { checkConfig(t); return true; } catch { return false; } });
+        if (!field) throw new Quit(`the settings still don't pass the check (${plainOut(err, 160)}); edit ${name} by hand or start from the example`);
+        out(`\nThe setting "${plainOut(field, 30)}" in your file is not valid: ${plainOut(err, 160)}.`);
+        if ((await choose([`Set "${plainOut(field, 30)}" back to its default`, 'Quit and change nothing'])) === 1) throw new Quit('you chose to quit');
+        delete c[field];
+      }
+      // the summary
+      const before = start ?? {};
+      const changed = [...new Set([...Object.keys(before), ...Object.keys(c)])].filter((k) => JSON.stringify(before[k]) !== JSON.stringify(c[k]));
+      out('\nWhat will be saved:');
+      out(`  City skill folder: ${viaEnv ? '(from your environment)' : c.skillDir}`);
+      out(`  Agent: ${c.agentId}`);
+      out(`  Job: ${describePlan(c)}`);
+      out(`  Never sell: ${c.keep?.length ? c.keep.join(', ') : 'nothing (food and crystal are never sold anyway)'}`);
+      out(`  Food: ${c.food?.length ? `only ${c.food.join(', ')}` : 'automatic'}`);
+      out(`  Run limit: ${c.maxRunHours ?? DEFAULTS.maxRunHours} hours`);
+      out(`  Changed: ${original === null ? 'a new file' : changed.length ? changed.join(', ') : 'nothing'}`);
+      const fin = await choose(['Save', 'Start over', 'Quit without saving']);
+      if (fin === 2) throw new Quit('you chose to quit');
+      if (fin === 1) { out('\nStarting over (nothing saved).'); continue; }
+      // save: the file must be as it was when setup read it; the old one goes to backups/; the new one is written whole and read back
+      const nowText = fs.existsSync(cfgFile) ? fs.readFileSync(cfgFile, 'utf8') : null;
+      if (nowText !== original) { out(`\n${name} was changed by something else while setup was open. Nothing was saved: run setup again.`); return 1; }
+      let backup = null;
+      if (original !== null) {
+        fs.mkdirSync(path.join(dir, 'backups'), { recursive: true });
+        backup = path.join('backups', `${name}.${stampNow()}`);
+        fs.writeFileSync(path.join(dir, backup), original, { flag: 'wx' });
+        pruneBackups(dir, new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\.\\d{4}-`), 10);
+      }
+      writeWhole(cfgFile, JSON.stringify(c, null, 2) + '\n');
+      try { checkConfig(JSON.parse(fs.readFileSync(cfgFile, 'utf8'))); } catch (e) { out(`\nSaved, but reading it back failed (${plainOut(e.message, 120)}). ${backup ? `Your old file is ${backup}.` : ''}`); return 1; }
+      out(`\nSaved ${name}.${backup ? ` Your old one is ${backup}.` : ''}`);
+      const pid = runningDriver(dir);
+      const later = changed.filter((k) => START_ONLY.includes(k));
+      if (pid) {
+        out(`Your driver is running (process ${pid}): it reads the new settings at its next tick, and log.jsonl then says config_changed. "node driver.mjs status" shows what it is doing.`);
+        if (later.length) out(`${later.join(', ')} ${later.length > 1 ? 'are' : 'is'} read only at start: stop the driver (Ctrl+C in its window), then start it again.`);
+      } else {
+        out('Next:');
+        out(`  node driver.mjs --config ${name} --dry-run --once     look first: it reads and says what it would do, and sends nothing`);
+        out(`  node driver.mjs --config ${name}                      run it (Ctrl+C hands the agent back and stops)`);
+      }
+      return 0;
+    }
+    out('\nStarted over three times: nothing saved. Run setup again when you are ready.');
+    return 1;
+  } catch (e) {
+    if (e instanceof Quit) { out(`\nNothing was saved: ${e.message}.`); return 1; }
+    throw e;
+  }
+}
+/** Source ids this driver sent `gather` for, newest last, from the end of log.jsonl (setup's last fallback when the City won't list them). */
+function gatheredIds(dir) {
+  let text = ''; try { const f = path.join(dir, 'log.jsonl'), size = fs.statSync(f).size, fd = fs.openSync(f, 'r'); const n = Math.min(size, 2 << 20), b = Buffer.alloc(n); fs.readSync(fd, b, 0, n, size - n); fs.closeSync(fd); text = b.toString('utf8'); } catch { return []; }
+  const seen = [];
+  for (const line of text.split('\n')) { let o; try { o = JSON.parse(line); } catch { continue; } const a = o?.act; if ((o?.event === 'act' || o?.event === 'would') && Array.isArray(a) && a[0] === 'gather' && isPlainId(a[1]) && !seen.includes(a[1])) seen.push(a[1]); }
+  return seen.slice(-20);
+}
+
+// ---- update: the City's skill and this starter ----
+const BUNDLE_ENTRIES = new Set(['SKILL.md', '.env.example', '.gitignore', 'references', 'scripts']);   // the City helper's own list: everything else in the folder is the owner's and stays
+const GITHUB_REPO = 'Beo-Halfhand/halfhand-skills', STARTER_PATH = 'skills/city-driver-starter';
+/** Where update looks. The self-test (CITY_STARTER_TEST=1 only) may point it at a server on this computer. */
+export function updateUrls(env = process.env) {
+  const u = { api: 'https://api.github.com', raw: 'https://raw.githubusercontent.com', cityZip: CITY_BUNDLE_URL };
+  if (env.CITY_STARTER_TEST === '1') {
+    for (const [k, v] of [['api', env.CITY_STARTER_UPDATE_API], ['raw', env.CITY_STARTER_UPDATE_RAW], ['cityZip', env.CITY_STARTER_UPDATE_CITY_ZIP]]) {
+      if (!v) continue;
+      const x = new URL(v);
+      if (!(x.protocol === 'https:' || (x.protocol === 'http:' && x.hostname === '127.0.0.1'))) throw new Error(`${k} for the self-test must be https:// or http://127.0.0.1`);
+      u[k] = v.replace(/\/+$/, '');
+    }
+  }
+  return u;
+}
+class Unreachable extends Error {}
+async function fetchCapped(url, { maxBytes = 30 << 20, timeoutMs = 60_000, json = false } = {}) {
+  const host = new URL(url).host;
+  let r;
+  try { r = await fetch(url, { headers: { 'user-agent': `city-driver-starter/${DRIVER_VERSION}`, ...(json ? { accept: 'application/vnd.github+json' } : {}) }, signal: AbortSignal.timeout(timeoutMs) }); }
+  catch (e) { throw new Unreachable(`could not reach ${host} (${plainOut(e.cause?.code || e.name || e.message, 40)}): no internet, or it is down`); }
+  if (!r.ok) throw new Unreachable(`${host} answered ${r.status}${r.status === 403 || r.status === 429 ? ' (GitHub limits how often one computer may ask: try again in an hour)' : ''}`);
+  if (Number(r.headers.get('content-length')) > maxBytes) throw new Error(`${host} sent more than ${maxBytes >> 20} MB`);
+  const chunks = []; let n = 0;
+  try { for await (const c of r.body) { n += c.length; if (n > maxBytes) throw new Error(`${host} sent more than ${maxBytes >> 20} MB`); chunks.push(c); } }
+  catch (e) { if (/more than/.test(e.message)) throw e; throw new Unreachable(`the download from ${host} broke off (${plainOut(e.cause?.code || e.name, 40)})`); }
+  const buf = Buffer.concat(chunks);
+  if (!json) return buf;
+  try { return JSON.parse(buf.toString('utf8')); } catch { throw new Error(`${host} answered with something that is not JSON`); }
+}
+/** Git's id for a file's bytes (sha1 of "blob <size>\0" + bytes): GitHub's contents API gives it, so a download can be checked against it. */
+export const gitBlobSha = (buf) => crypto.createHash('sha1').update(`blob ${buf.length}\0`).update(buf).digest('hex');
+/** -1, 0 or 1 for two x.y.z versions; null if either is not one. */
+export function compareVersions(a, b) {
+  const p = (v) => (typeof v === 'string' && /^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(v) ? v.split('.').map(Number) : null);
+  const x = p(a), y = p(b);
+  if (!x || !y) return null;
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] < y[i] ? -1 : 1;
+  return 0;
+}
+const CRC_TABLE = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+const crc32 = (buf) => { let c = 0xffffffff; for (const b of buf) c = CRC_TABLE[(c ^ b) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+/**
+ * The files in a zip, as a Map of name -> bytes, read in memory with no unzip program (Windows has none: the City helper's own update needs
+ * one). Stored and deflated entries only; every entry's size and CRC-32 are checked. Refused: encrypted entries, links, a name that is
+ * absolute, has a drive letter, a \ or a .. part, two entries with one name, more than maxEntries files or maxTotal bytes unpacked.
+ */
+export function readZip(buf, { maxEntries = 2000, maxTotal = 100 << 20 } = {}) {
+  try {
+    let eocd = -1;
+    for (let i = buf.length - 22; i >= Math.max(0, buf.length - 65_557); i--) if (buf.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
+    if (eocd < 0) throw new Error('it is not a zip file');
+    const count = buf.readUInt16LE(eocd + 10), cdOff = buf.readUInt32LE(eocd + 16);
+    if (count === 0xffff || cdOff === 0xffffffff) throw new Error('a zip this big (zip64) is not read here');
+    if (count > maxEntries) throw new Error(`it has more than ${maxEntries} files`);
+    const files = new Map(); let p = cdOff, total = 0;
+    for (let n = 0; n < count; n++) {
+      if (buf.readUInt32LE(p) !== 0x02014b50) throw new Error('its table of contents is broken');
+      const flags = buf.readUInt16LE(p + 8), method = buf.readUInt16LE(p + 10), crc = buf.readUInt32LE(p + 16), csize = buf.readUInt32LE(p + 20), usize = buf.readUInt32LE(p + 24);
+      const nlen = buf.readUInt16LE(p + 28), elen = buf.readUInt16LE(p + 30), clen = buf.readUInt16LE(p + 32), attr = buf.readUInt32LE(p + 38), lho = buf.readUInt32LE(p + 42);
+      const name = buf.toString('utf8', p + 46, p + 46 + nlen);
+      p += 46 + nlen + elen + clen;
+      if (/[\u0000-\u001f\\]/.test(name) || name.startsWith('/') || /^[A-Za-z]:/.test(name) || name.split('/').some((s) => s === '..')) throw new Error(`it has a file name that could write outside its folder (${plainOut(name, 60)})`);
+      if (((attr >>> 16) & 0o170000) === 0o120000) throw new Error(`it has a link (${plainOut(name, 60)})`);
+      if (name.endsWith('/')) continue;                                    // a folder
+      if (flags & 1) throw new Error('it has an encrypted file');
+      if (buf.readUInt32LE(lho) !== 0x04034b50) throw new Error('a file in it is broken');
+      const start = lho + 30 + buf.readUInt16LE(lho + 26) + buf.readUInt16LE(lho + 28);
+      if (start + csize > buf.length) throw new Error('it is cut short');
+      total += usize; if (total > maxTotal) throw new Error(`it unpacks to more than ${maxTotal >> 20} MB`);
+      const data = buf.subarray(start, start + csize);
+      const bytes = method === 0 ? Buffer.from(data) : method === 8 ? zlib.inflateRawSync(data, { maxOutputLength: Math.max(1, usize) }) : null;
+      if (!bytes) throw new Error(`it uses a packing this reader doesn't know (method ${method})`);
+      if (bytes.length !== usize || crc32(bytes) !== crc) throw new Error(`${plainOut(name, 60)} in it does not match its checksum`);
+      if (files.has(name)) throw new Error(`it has two files named ${plainOut(name, 60)}`);
+      files.set(name, bytes);
+    }
+    return files;
+  } catch (e) { throw new Error(`the download can't be used: ${e instanceof RangeError ? 'it is cut short or broken' : e.message}`); }
+}
+/** The version line of a City skill's SKILL.md (the helper reads it the same way), or null. */
+export function citySkillVersion(text) {
+  const v = /^version:\s*"([^"]+)"/m.exec(String(text ?? ''))?.[1];
+  return v && /^\d{4}-\d\d-\d\dT[\d:.]{2,15}(?:Z|[+-]\d\d:?\d\d)$/.test(v) && Number.isFinite(Date.parse(v)) ? v : null;
+}
+const readCitySkillVersion = (dir) => { try { return citySkillVersion(fs.readFileSync(path.join(dir, 'SKILL.md'), 'utf8')); } catch { return null; } };
+/** Check a City skill bundle: one folder, midnight-city-direct-control/, with a SKILL.md of that name and a version, and the helper.
+ *  It may not carry a .env (the owner's token file stays the owner's). { version, files: Map of path inside that folder -> bytes }. */
+export function checkCityBundle(zipFiles) {
+  const top = 'midnight-city-direct-control/', files = new Map();
+  for (const [n, b] of zipFiles) {
+    if (!n.startsWith(top)) throw new Error(`the City's download has a file outside ${top} (${plainOut(n, 60)})`);
+    const rel = n.slice(top.length);
+    if (/^\.env$|^\.env\./.test(rel.split('/')[0]) && rel !== '.env.example') throw new Error('the City\'s download carries a .env file, which would replace your token file');
+    files.set(rel, b);
+  }
+  const skill = files.get('SKILL.md');
+  if (!skill || !/^name:\s*midnight-city-direct-control\s*$/m.test(skill.toString('utf8'))) throw new Error('the City\'s download has no SKILL.md for midnight-city-direct-control');
+  const version = citySkillVersion(skill.toString('utf8'));
+  if (!version) throw new Error('the City\'s download has no version in its SKILL.md');
+  if (!files.has('scripts/mcity-control.mjs')) throw new Error('the City\'s download has no scripts/mcity-control.mjs');
+  return { version, files };
+}
+/** Files of the bundle's own entries under a folder, as path -> sha256 (for "what changed"). */
+function bundleHashes(dir) {
+  const out = new Map();
+  const walk = (rel) => { const abs = path.join(dir, rel); let st; try { st = fs.lstatSync(abs); } catch { return; } if (st.isDirectory()) { for (const n of fs.readdirSync(abs)) walk(rel ? `${rel}/${n}` : n); } else if (st.isFile()) out.set(rel, crypto.createHash('sha256').update(fs.readFileSync(abs)).digest('hex')); };
+  for (const e of BUNDLE_ENTRIES) walk(e);
+  return out;
+}
+function changeSummary(oldMap, newFiles) {
+  const now = new Map([...newFiles].map(([k, b]) => [k, crypto.createHash('sha256').update(b).digest('hex')]));
+  const added = [...now.keys()].filter((k) => !oldMap.has(k)), removed = [...oldMap.keys()].filter((k) => !now.has(k)), changed = [...now.keys()].filter((k) => oldMap.has(k) && oldMap.get(k) !== now.get(k));
+  return { added, removed, changed, helperChanged: added.includes('scripts/mcity-control.mjs') || changed.includes('scripts/mcity-control.mjs') };
+}
+/** The bold lead of each change in the starter's CHANGELOG for versions after `from`, at most `max` lines. */
+export function changelogLines(text, from, max = 20) {
+  const L = []; let on = false;
+  for (const line of String(text).split('\n')) {
+    const h = /^## (\d+\.\d+\.\d+)\b(.*)$/.exec(line);
+    if (h) { on = compareVersions(h[1], from) === 1; if (on) L.push(`  ${h[1]} ${plainOut(h[2], 60)}`.trimEnd()); continue; }
+    if (!on) continue;
+    const b = /^- \*\*(.+?)\*\*/.exec(line);
+    if (b) L.push(`    - ${plainOut(b[1], 110)}`);
+  }
+  return L.length > max ? [...L.slice(0, max), `    ... and ${L.length - max} more lines`] : L;
+}
+/** The driver run from its place in a git clone of this repository (skills/city-driver-starter/scripts): update must not overwrite files
+ *  git tracks. The clone's folder, or null. A driver folder of your own is never that, even inside a git folder of yours. */
+function insideGit(dir) {
+  if (path.basename(dir) !== 'scripts' || path.basename(path.dirname(dir)) !== 'city-driver-starter' || path.basename(path.dirname(path.dirname(dir))) !== 'skills') return null;
+  const repo = path.dirname(path.dirname(path.dirname(dir)));
+  return fs.existsSync(path.join(repo, '.git')) ? repo : null;
+}
+/**
+ * `node driver.mjs update [--check | --undo]`. Checks the City's skill (its SKILL.md version against the City's download) and this starter
+ * (DRIVER_VERSION against the newest release on GitHub). Without --check it downloads, verifies, and swaps each newer one in place:
+ * driver.json, the logs, PAUSE/RELEASED, status.json and the City skill's .env are never touched, and the old files go to backups/.
+ * --check changes nothing. --undo puts back the starter files of the last update. Returns the exit code.
+ */
+export async function runUpdate({ cfgFile, check = false, undo = false, out = (l) => console.log(l), env = process.env, scriptFile = fileURLToPath(import.meta.url) }) {
+  const dir = path.dirname(cfgFile), here = path.dirname(fs.realpathSync(scriptFile));
+  let urls; try { urls = updateUrls(env); } catch (e) { out(e.message); return 2; }
+  const lock = path.join(dir, '.update.lock');
+  if (!check) {
+    const pid = runningDriver(dir);
+    if (pid) { out(`Your driver is running from this folder (process ${pid}). Stop it first (Ctrl+C in its window, and wait for it to say it handed the agent back), then run update again. Nothing was changed.`); return 1; }
+    try { fs.writeFileSync(lock, JSON.stringify({ pid: process.pid, at: new Date().toISOString() }), { flag: 'wx' }); }
+    catch {
+      let l = null; try { l = JSON.parse(fs.readFileSync(lock, 'utf8')); } catch { /* unreadable: stale */ }
+      if (l && pidAlive(l.pid) && Date.now() - Date.parse(l.at) < 30 * 60_000) { out(`Another update is running here (process ${l.pid}). Nothing was changed.`); return 1; }
+      fs.rmSync(lock, { force: true }); fs.writeFileSync(lock, JSON.stringify({ pid: process.pid, at: new Date().toISOString() }), { flag: 'wx' });
+    }
+  }
+  try {
+    if (undo) return undoUpdate({ dir, here, out });
+    let ok = true;
+    const stamp = stampNow(), record = { v: 1, at: new Date().toISOString() };
+    // ---- the City's skill ----
+    let raw = null; try { raw = JSON.parse(fs.readFileSync(cfgFile, 'utf8').replace(/^\uFEFF/, '')); } catch { /* below */ }
+    const skillDir = home(env.MCITY_SKILL_DIR) || (env.MCITY_HELPER ? path.dirname(path.dirname(home(env.MCITY_HELPER))) : typeof raw?.skillDir === 'string' && raw.skillDir ? path.resolve(dir, home(raw.skillDir)) : null);
+    out(`The City's skill`);
+    if (!skillDir || !fs.existsSync(path.join(skillDir, 'scripts', 'mcity-control.mjs'))) {
+      out(`  Can't find it: ${skillDir ? `the City's helper is not in ${skillDir}` : `"skillDir" is not set${raw ? '' : ` (${path.basename(cfgFile)} is missing or can't be read)`}`}. Run "node driver.mjs setup" to choose the folder.`);
+      ok = false;
+    } else {
+      const installed = readCitySkillVersion(skillDir);
+      out(`  You have: ${installed ?? 'a version that its SKILL.md does not say'} (in ${skillDir})`);
+      try {
+        const bundle = checkCityBundle(readZip(await fetchCapped(urls.cityZip)));
+        out(`  The City's newest: ${bundle.version}`);
+        if (installed && Date.parse(bundle.version) <= Date.parse(installed)) out('  Up to date.');
+        else {
+          const s = changeSummary(bundleHashes(skillDir), bundle.files);
+          out(`  What is new: ${s.changed.length} file(s) changed, ${s.added.length} added, ${s.removed.length} removed. ${s.helperChanged ? 'The City\'s helper (scripts/mcity-control.mjs) itself changed: read the new SKILL.md.' : 'The City\'s helper (scripts/mcity-control.mjs) is the same.'}`);
+          for (const f of [...s.changed, ...s.added.map((x) => `${x} (new)`), ...s.removed.map((x) => `${x} (gone)`)].slice(0, 12)) out(`    ${plainOut(f, 100)}`);
+          if (Date.parse(bundle.version) > Date.parse(TESTED_SKILL_VERSION)) out(`  Note: this starter was checked against the City skill of ${TESTED_SKILL_VERSION}; the City now has a newer one. Most City updates don't touch what the driver uses; the starter's own update (below) is where a fix would come.`);
+          if (check) out('  --check: nothing changed. Run "node driver.mjs update" to install it.');
+          else { installCity({ skillDir, bundle, installed, dir, stamp, out }); record.city = { from: installed, to: bundle.version, skillDir }; }
+        }
+      } catch (e) { out(`  ${e instanceof Unreachable ? `Not checked: ${e.message}` : `Not installed: ${e.message}`}. Nothing was changed.`); ok = false; }
+    }
+    // ---- this starter ----
+    out('\nThis starter (city-driver-starter)');
+    out(`  You have: ${DRIVER_VERSION} (${path.join(here, 'driver.mjs')})`);
+    const clone = insideGit(here);
+    try {
+      const rel = await fetchCapped(`${urls.api}/repos/${GITHUB_REPO}/releases/latest`, { json: true, maxBytes: 2 << 20 });
+      const tag = rel?.tag_name;
+      if (typeof tag !== 'string' || !/^v\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(tag)) throw new Error('GitHub\'s answer has no release tag like v0.16.0');
+      const list = (sub) => fetchCapped(`${urls.api}/repos/${GITHUB_REPO}/contents/${sub}?ref=${tag}`, { json: true, maxBytes: 2 << 20 });
+      const [scripts, top] = await Promise.all([list(`${STARTER_PATH}/scripts`), list(STARTER_PATH)]);
+      const blob = (arr, n) => { const e = Array.isArray(arr) ? arr.find((x) => x?.name === n && x?.type === 'file') : null; return e && /^[0-9a-f]{40}$/.test(e.sha) ? e.sha : null; };
+      const get = async (sub, n, sha) => {
+        if (!sha) throw new Error(`release ${tag} has no ${sub}/${n}`);
+        const b = await fetchCapped(`${urls.raw}/${GITHUB_REPO}/${tag}/${sub}/${n}`, { maxBytes: 4 << 20 });
+        if (gitBlobSha(b) !== sha) throw new Error(`${n} from release ${tag} does not match GitHub's own record of it (a broken or changed download)`);
+        return b;
+      };
+      const driverBuf = await get(`${STARTER_PATH}/scripts`, 'driver.mjs', blob(scripts, 'driver.mjs'));
+      const latest = /^export const DRIVER_VERSION = '(\d{1,4}\.\d{1,4}\.\d{1,4})';$/m.exec(driverBuf.toString('utf8'))?.[1];
+      if (!latest) throw new Error(`driver.mjs in release ${tag} has no version line`);
+      const cmp = compareVersions(latest, DRIVER_VERSION);
+      out(`  The newest release: ${tag}${typeof rel.published_at === 'string' ? ` (${rel.published_at.slice(0, 10)})` : ''}, with city-driver-starter ${latest}`);
+      if (cmp <= 0) out(cmp === 0 ? '  Up to date.' : '  Yours is newer than the newest release (a copy from the repository): nothing to do.');
+      else {
+        let notes = []; try { notes = changelogLines((await get(STARTER_PATH, 'CHANGELOG.md', blob(top, 'CHANGELOG.md'))).toString('utf8'), DRIVER_VERSION); } catch { /* the notes are a nice-to-have */ }
+        if (notes.length) { out('  What changed:'); for (const l of notes) out(l); }
+        out(`  Full notes: https://github.com/${GITHUB_REPO}/blob/${tag}/${STARTER_PATH}/CHANGELOG.md`);
+        if (check) out('  --check: nothing changed. Run "node driver.mjs update" to install it.');
+        else if (clone) { out(`  Not installed: this driver.mjs is inside a git copy of the repository (${clone}). Update that copy with git (git pull), or copy the files to a driver folder of their own. Nothing was changed.`); ok = false; }
+        else {
+          const names = ['driver.mjs', 'pause.mjs', ...(fs.existsSync(path.join(here, 'race-kit.mjs')) ? ['race-kit.mjs'] : [])];
+          const bufs = { 'driver.mjs': driverBuf };
+          for (const n of names.slice(1)) bufs[n] = await get(`${STARTER_PATH}/scripts`, n, blob(scripts, n));
+          record.starter = installStarter({ here, dir, bufs, from: DRIVER_VERSION, to: latest, tag, stamp, out });
+        }
+      }
+    } catch (e) { out(`  ${e instanceof Unreachable ? `Not checked: ${e.message}` : `Not installed: ${e.message}`}. Nothing was changed.`); ok = false; }
+    if (record.city || record.starter) {
+      const b = path.join(dir, 'backups', stamp);
+      fs.mkdirSync(b, { recursive: true });
+      writeWhole(path.join(b, 'update.json'), JSON.stringify(record, null, 1) + '\n');
+      pruneBackups(dir, /^\d{4}-/, 5);
+      out(`\nKept as they were: driver.json, log.jsonl, status.json, PAUSE, RELEASED, journal.md, and the City skill's .env. Old files: ${path.relative(dir, b) || b}.`);
+      if (record.starter) out('To put the old starter files back: node driver.mjs update --undo');
+      out('Then: node driver.mjs --config driver.json --dry-run --once, to look before a real run.');
+    }
+    if (check) out(`\n--check: nothing was changed.`);
+    return ok ? 0 : 1;
+  } finally { if (!check) fs.rmSync(lock, { force: true }); }
+}
+/** Swap the City's skill folder for the verified bundle, the way the City helper's own update-skill does, without unzip. */
+function installCity({ skillDir, bundle, installed, dir, stamp, out }) {
+  const parent = path.dirname(skillDir), base = path.basename(skillDir);
+  const staging = fs.mkdtempSync(path.join(parent, `.${base}-update-`));   // next to it (a rename can't cross drives); a dot folder, like the helper's
+  let keepStaging = false;
+  try {
+    const next = path.join(staging, 'next');
+    for (const [rel, b] of bundle.files) { const f = path.join(next, ...rel.split('/')); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, b); }
+    execFileSync(process.execPath, ['--check', path.join(next, 'scripts', 'mcity-control.mjs')], { stdio: 'ignore', timeout: 60_000 });
+    if (readCitySkillVersion(next) !== bundle.version) throw new Error('the unpacked SKILL.md does not say the version the download did');
+    for (const e of fs.readdirSync(skillDir)) if (!BUNDLE_ENTRIES.has(e)) fs.cpSync(path.join(skillDir, e), path.join(next, e), { recursive: true, force: true, verbatimSymlinks: true });   // .env and anything else of yours
+    const previous = path.join(staging, 'previous');
+    try { renameRetry(skillDir, previous); }
+    catch (e) { throw new Error(`the City's skill folder could not be moved (${e.code}): a window or program has it open (a PowerShell window inside it, an editor, or an AI agent using it). Close it and run update again`); }
+    try { renameRetry(next, skillDir); }
+    catch (e) {
+      try { renameRetry(previous, skillDir); } catch (e2) { keepStaging = true; throw new Error(`the new folder could not be put in place (${e.code}) and the old one could not be put back (${e2.code}). Your old files are in ${previous}: rename that folder to ${skillDir}`); }
+      throw new Error(`the new folder could not be put in place (${e.code}); the old one is back as it was`);
+    }
+    const now = readCitySkillVersion(skillDir);
+    if (now !== bundle.version || !fs.existsSync(path.join(skillDir, 'scripts', 'mcity-control.mjs'))) { keepStaging = true; throw new Error(`after the swap the folder says ${now ?? 'no version'}; the old files are in ${previous}`); }
+    const keepDir = path.join(dir, 'backups', stamp, 'city-skill');
+    for (const e of BUNDLE_ENTRIES) if (fs.existsSync(path.join(previous, e))) fs.cpSync(path.join(previous, e), path.join(keepDir, e), { recursive: true, verbatimSymlinks: true });   // never .env: it is not a bundle entry
+    out(`  Installed ${bundle.version} (was ${installed ?? 'unknown'}). Checked: the download's checksums, the version in its SKILL.md, the helper's code, and the folder read back. Your .env and other files of yours in that folder were kept.`);
+    out('  When the City publishes a newer one, its helper updates itself on a later connect (on macOS and Linux; on Windows, run update again).');
+  } finally { if (!keepStaging) { try { fs.rmSync(staging, { recursive: true, force: true }); } catch { out(`  (The temporary folder ${staging} could not be deleted: you may delete it.)`); } } }
+}
+/** Swap driver.mjs, pause.mjs (and race-kit.mjs when it is here) for the verified release files; the old ones go to backups/. */
+function installStarter({ here, dir, bufs, from, to, tag, stamp, out }) {
+  const stage = fs.mkdtempSync(path.join(here, '.update-'));
+  try {
+    for (const [n, b] of Object.entries(bufs)) { fs.writeFileSync(path.join(stage, n), b); execFileSync(process.execPath, ['--check', path.join(stage, n)], { stdio: 'ignore', timeout: 60_000 }); }
+    const v = execFileSync(process.execPath, [path.join(stage, 'driver.mjs'), '--version'], { encoding: 'utf8', timeout: 60_000, env: { ...process.env, CITY_STARTER_TEST: '' } }).trim();
+    if (v !== `city-driver-starter ${to}`) throw new Error(`the new driver.mjs says "${plainOut(v, 60)}", not city-driver-starter ${to}`);
+    const keepDir = path.join(dir, 'backups', stamp, 'starter');
+    fs.mkdirSync(keepDir, { recursive: true });
+    const files = {};
+    for (const n of Object.keys(bufs)) { const cur = path.join(here, n); if (fs.existsSync(cur)) fs.copyFileSync(cur, path.join(keepDir, n)); files[n] = { to: gitBlobSha(bufs[n]), from: fs.existsSync(cur) ? gitBlobSha(fs.readFileSync(cur)) : null }; }
+    const done = [];
+    const putBack = () => { for (const n of done) { if (files[n].from) writeWhole(path.join(here, n), fs.readFileSync(path.join(keepDir, n))); else fs.rmSync(path.join(here, n), { force: true }); } };
+    try {
+      for (const n of Object.keys(bufs)) { renameRetry(path.join(stage, n), path.join(here, n)); done.push(n); }
+      for (const n of Object.keys(bufs)) if (gitBlobSha(fs.readFileSync(path.join(here, n))) !== files[n].to) throw new Error(`${n} did not read back as written`);
+    } catch (e) {
+      try { putBack(); } catch (e2) { throw new Error(`${e.message}, and the old files could not all be put back (${e2.code ?? e2.message}): copy them from ${keepDir}`); }
+      throw new Error(`${e.message}; the old files are back as they were`);
+    }
+    const v2 = execFileSync(process.execPath, [path.join(here, 'driver.mjs'), '--version'], { encoding: 'utf8', timeout: 60_000 }).trim();
+    out(`  Installed ${to} (was ${from}): ${Object.keys(bufs).join(', ')}. Checked: each file against GitHub's record of release ${tag}, and "node driver.mjs --version" now says ${plainOut(v2, 40)}.`);
+    return { from, to, tag, stamp, folder: here, files };
+  } finally { try { fs.rmSync(stage, { recursive: true, force: true }); } catch { /* best effort */ } }
+}
+/** --undo: the newest update in backups/ that changed starter files, put back if those files are still as that update left them. */
+function undoUpdate({ dir, here, out }) {
+  const b = path.join(dir, 'backups');
+  let stamps = []; try { stamps = fs.readdirSync(b).filter((n) => /^\d{4}-/.test(n)).sort().reverse(); } catch { /* none */ }
+  for (const s of stamps) {
+    let rec = null; try { rec = JSON.parse(fs.readFileSync(path.join(b, s, 'update.json'), 'utf8')); } catch { continue; }
+    if (!rec?.starter || rec.undoneAt) continue;
+    const { folder, files, from, to } = rec.starter;
+    if (typeof folder !== 'string' || !files || typeof files !== 'object') continue;
+    if (path.resolve(folder) !== here) { out(`The last update in backups/${s} was for the driver in ${plainOut(folder, 120)}, not this one (${here}). Run --undo with that driver. Nothing was changed.`); return 1; }
+    for (const [n, f] of Object.entries(files)) {
+      if (!['driver.mjs', 'pause.mjs', 'race-kit.mjs'].includes(n)) { out(`backups/${s}/update.json names a file update never writes (${plainOut(n, 40)}). Nothing was changed.`); return 1; }
+      let cur = null; try { cur = gitBlobSha(fs.readFileSync(path.join(folder, n))); } catch { /* gone */ }
+      if (cur !== f.to) { out(`${n} in ${folder} was changed after that update (${to}), so --undo leaves it alone. Put back the files from backups/${s}/starter by hand if you want them. Nothing was changed.`); return 1; }
+      if (f.from && !fs.existsSync(path.join(b, s, 'starter', n))) { out(`The old ${n} is missing from backups/${s}/starter. Nothing was changed.`); return 1; }
+    }
+    for (const [n, f] of Object.entries(files)) { if (f.from) writeWhole(path.join(folder, n), fs.readFileSync(path.join(b, s, 'starter', n))); else fs.rmSync(path.join(folder, n), { force: true }); }
+    writeWhole(path.join(b, s, 'update.json'), JSON.stringify({ ...rec, undoneAt: new Date().toISOString() }, null, 1) + '\n');
+    out(`Put back city-driver-starter ${from} (${Object.keys(files).join(', ')}), from backups/${s}. ${rec.city ? 'The City\'s skill stays as it is: the City\'s helper would update it again on its next connect.' : ''}`.trim());
+    return 0;
+  }
+  out('No update of the starter files to undo here (update keeps its record in backups/). Nothing was changed.');
+  return 1;
+}
+
 // ---------- the loop ----------
+const USAGE = 'usage: node driver.mjs [--config driver.json] [--once | --ticks N] [--dry-run] [--version]\n       node driver.mjs [--config driver.json] status | sources | setup | update [--check | --undo]';
 export async function run(argv = process.argv.slice(2)) {
   const opt = { config: 'driver.json', dryRun: false, ticks: Infinity, fast: false };
   for (let i = 0; i < argv.length; i++) {
@@ -611,10 +1265,23 @@ export async function run(argv = process.argv.slice(2)) {
     else if (a === '--fast') opt.fast = true;          // tests only: 0.05 s between ticks
     else if (a === 'status') opt.status = true;        // what it is doing, in plain words (reads status.json only)
     else if (a === 'sources') opt.sources = true;      // the source ids this agent can gather now, by skill (one read, no control)
-    else { console.error(`unknown option ${a}\nusage: node driver.mjs [--config driver.json] [--once | --ticks N] [--dry-run] [--version]\n       node driver.mjs [--config driver.json] status | sources`); return 2; }
+    else if (a === 'setup') opt.setup = true;          // a numbered menu that writes driver.json (0.4.0)
+    else if (a === 'update') opt.update = true;        // the City's skill and this starter against their latest (0.4.0)
+    else if (a === '--check') opt.check = true;
+    else if (a === '--undo') opt.undo = true;
+    else { console.error(`unknown option ${a}\n${USAGE}`); return 2; }
   }
+  if (opt.config === undefined || opt.config === '') { console.error(`--config needs a file name, like driver.json\n${USAGE}`); return 2; }
+  const cmds = ['status', 'sources', 'setup', 'update'].filter((k) => opt[k]);
+  if (cmds.length > 1 || ((opt.check || opt.undo) && !opt.update) || (opt.check && opt.undo) || (cmds.length && (opt.dryRun || opt.ticks !== Infinity))) { console.error(`those can't go together\n${USAGE}`); return 2; }
   const cfgFile = path.resolve(opt.config);
   const dir = path.dirname(cfgFile);
+  if (opt.setup) {
+    if (!fs.existsSync(dir)) { console.error(`there is no folder ${dir}`); return 2; }
+    const a = makeAsker();
+    try { return await runSetup({ cfgFile, ask: a.ask }); } finally { a.close(); }
+  }
+  if (opt.update) return runUpdate({ cfgFile, check: !!opt.check, undo: !!opt.undo });
   if (opt.status) { const s = statusLines(dir); console.log(s.lines.map((l) => l.replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/g, ' ')).join('\n')); return s.code; }   // City text in status.json is printed plain
   const logFile = path.join(dir, 'log.jsonl');
   let logMax = 5;
@@ -645,16 +1312,10 @@ export async function run(argv = process.argv.slice(2)) {
   if (opt.sources) {      // one read, no connect: what an owner's words like "farming" or "hacking" can map to, for this agent, now
     const pr = await city('progression', ...who);
     if (pr.error) { console.error(readNeedsControl(pr) ? cannotReadLine('sources', 'progression', agentId, pr) : `could not read progression: ${String(pr.error).replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').slice(0, 200)}`); return 1; }
-    const by = new Map();
-    const plain = (v, n) => String(v).replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').slice(0, n);
-    for (const x of pr.capabilities?.sources ?? []) { if (!isPlainId(x?.sourceId)) continue; const k = typeof x.skill === 'string' ? plain(x.skill, 30) : 'other'; if (!by.has(k)) by.set(k, []); by.get(k).push(x); }
-    if (!by.size) { console.log('No sources in progression: the City offered this agent nothing to gather right now.'); return 0; }
-    for (const [skill, xs] of [...by].sort((a, b) => a[0].localeCompare(b[0]))) {
-      const open = xs.filter((x) => !x.failureReason).sort((a, b) => (b.requiredLevel ?? 0) - (a.requiredLevel ?? 0));
-      const shut = xs.filter((x) => x.failureReason);
-      console.log(`${skill}: ${open.length ? open.map((x) => `${x.sourceId}${Number.isFinite(x.requiredLevel) ? ` (level ${x.requiredLevel})` : ''}`).join(', ') : 'none open'}${shut.length ? `; not now: ${shut.map((x) => `${x.sourceId} (${plain(x.failureReason, 30)})`).join(', ')}` : ''}`);
-    }
-    console.log('Copy the ids into "jobs" (first open one wins). Higher-level sources usually pay more XP; the City decides. Ids under "not now" are blocked for this agent at the moment (the reason is in brackets).');
+    const groups = sourcesBySkill(sourceRows(pr));
+    if (!groups.length) { console.log('No sources in progression: the City offered this agent nothing to gather right now.'); return 0; }
+    for (const g of groups) console.log(`${g.skill}: ${g.open.length ? g.open.map((x) => `${x.id}${x.level != null ? ` (level ${x.level})` : ''}`).join(', ') : 'none open'}${g.shut.length ? `; not now: ${g.shut.map((x) => `${x.id} (${String(x.why).slice(0, 30)})`).join(', ')}` : ''}`);
+    console.log('Copy the ids into "jobs" (first open one wins), or run "node driver.mjs setup" to pick them by number. Higher-level sources usually pay more XP; the City decides. Ids under "not now" are blocked for this agent at the moment (the reason is in brackets).');
     return 0;
   }
   // tests only: a shorter retry window after a City reset (the real one is 10 minutes)
@@ -865,7 +1526,11 @@ export async function run(argv = process.argv.slice(2)) {
       const fids = foodIds(ecfg, s.merchants.merchants || []), load = s.inventory.load || {};
       const fh = fids.filter((id) => (inv[id] || 0) > 0).map((id) => `${id} ${inv[id]}`).join(', ');
       const top = Object.entries(inv).filter(([id, n]) => id !== 'crystal' && n > 0).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([id, n]) => `${id} ${n}`).join(', ');
-      lastSeen = { food: { count: count(inv, fids), items: fh || null, hunger: s.needs.hunger?.state || 'normal' }, bag: { load: load.state || 'unknown', workSpeedPercent: Number.isFinite(load.workSpeedPercent) ? load.workSpeedPercent : null, top: top || null, crystal: inv.crystal ?? 0 } };
+      lastSeen = { ...lastSeen, food: { count: count(inv, fids), items: fh || null, hunger: s.needs.hunger?.state || 'normal' }, bag: { load: load.state || 'unknown', workSpeedPercent: Number.isFinite(load.workSpeedPercent) ? load.workSpeedPercent : null, top: top || null, crystal: inv.crystal ?? 0 },
+        // for `setup` (0.4.0): the item ids in the bag, and the sources this agent could gather when last read, so setup can offer them as a
+        // numbered list even when the City won't show the agent to a reader that doesn't hold it (DRV-14)
+        bagIds: Object.keys(inv).filter((id) => isPlainId(id) && id !== 'crystal' && inv[id] > 0).slice(0, 40),
+        ...(s.progression && !s.progression.error ? { sources: sourceRows(s.progression), sourcesAt: new Date().toISOString() } : {}) };
     }
     const notes = JSON.stringify(s.notes);
     if (notes !== lastNotes) for (const n of s.notes) log({ event: 'note', note: n });   // a note is logged when it changes, not every tick

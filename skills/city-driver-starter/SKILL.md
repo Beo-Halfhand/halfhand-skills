@@ -1,7 +1,7 @@
 ---
 name: city-driver-starter
 license: Apache-2.0
-description: Set up a first driver for your own Midnight City agent, a small loop on your machine that reads the City, picks a job (one job, or a schedule of timed blocks that loops, such as farming 40 minutes then hacking 20), acts, steps aside when you write a PAUSE file, and logs only what the City confirmed. It runs on top of the City's own direct-control skill, with no dependencies. An optional local model (or any AI with an OpenAI style API) writes a journal line from facts and never presses a button. Use for "run my City agent on its own", "my first driver", "keep my agent gathering", "farm for an hour then hack", "change hacking to 30 minutes", "what is my agent doing", "pause my agent", "my agent is idle", or before writing a bigger bot.
+description: Set up a first driver for your own Midnight City agent, a small loop on your machine that reads the City, picks a job (one job, or a schedule of timed blocks that loops, such as farming 40 minutes then hacking 20), acts, steps aside when you write a PAUSE file, and logs only what the City confirmed. It runs on top of the City's own direct-control skill, with no dependencies. An optional local model (or any AI with an OpenAI style API) writes a journal line from facts and never presses a button. Owners who don't edit code get a numbered menu for the settings (`setup`) and one command to bring the City's skill and the starter up to date (`update`), Windows too. Use for "run my City agent on its own", "my first driver", "set up my driver", "update my City skill", "my agent keeps switching spots", "keep my agent gathering", "farm for an hour then hack", "change hacking to 30 minutes", "what is my agent doing", "pause my agent", "my agent is idle", or before writing a bigger bot.
 metadata:
   status: in development
   status-note: "waits on a run with a real City agent"
@@ -9,7 +9,7 @@ metadata:
 
 # city-driver-starter
 
-**What it is.** A starter loop for one Midnight City agent that you own: [`scripts/driver.mjs`](scripts/driver.mjs), about 600 lines of Node with no dependencies. Every tick it does five things in order:
+**What it is.** A starter loop for one Midnight City agent that you own: [`scripts/driver.mjs`](scripts/driver.mjs), Node with no dependencies. Every tick it does five things in order:
 
 1. Respect PAUSE. If a `PAUSE` file is in its folder, it stops work, hands control back, writes `RELEASED`, and sends nothing until the pause ends. `RELEASED` says `released: true` only when the City's own disconnect worked; a failed one says `false` and is retried. Programs built on top of the driver (such as pig-chase-starter) have their own pair, `PAUSE-chase` / `RELEASED-chase`, so pausing one never pauses or resumes another.
 2. Read the City: `context`, `needs`, `inventory`, `merchants`, and `progression` when it needs a job.
@@ -18,6 +18,8 @@ metadata:
 5. Log honestly: one JSON line per decision with the City's own outcome (`confirmed`, `pending`, `failed` and why). Gains are logged when the next read **measures** them, never assumed.
 
 Code makes every game decision. A model, if you add one, only writes words.
+
+**For an owner who doesn't edit code or JSON** (0.4.0): two commands do the file work. `node driver.mjs setup` asks numbered questions (the City's skill folder, which agent, one job or a schedule picked from the jobs the agent can do now, what never to sell, food, run length) and writes `driver.json`, keeping the old one in `backups/`. `node driver.mjs update` checks the City's skill and this starter against their newest and installs whichever is newer after checking the download, without `unzip`, so it works on Windows. Neither connects to the agent. Details: [references/setup-and-update.md](references/setup-and-update.md).
 
 **Not covered:** talking, crafting, quests and fighting (see [What it doesn't do](#what-it-doesnt-do-and-how-to-add-each) for how to add each), and groups, events, sending crystals and the owner allowance. The driver never does any of these. Making an account and an agent is the City's skill's job (step 1). Running many agents isn't covered either: this is one agent, one driver, one folder.
 
@@ -50,11 +52,13 @@ Anywhere you like, for example in your home folder:
 mkdir ~/my-driver && cd ~/my-driver
 cp <this skill>/scripts/driver.mjs .
 cp <this skill>/scripts/pause.mjs .
-cp <this skill>/scripts/driver.example.json driver.json
 node --version                                   # 20 or newer
+node driver.mjs setup                            # numbered questions; it writes driver.json
 ```
 
-Edit `driver.json`:
+`setup` is the way for an owner: it lists the agents your token can drive and the jobs your agent can do now (by skill), says plainly what the current settings do (`"jobs": []` is "no job chosen: it takes the first open source each tick, so it can switch between spots"), and saves only settings the driver accepts. Run it again to change anything; a running driver picks the change up at its next tick. When the City won't show the agent's jobs to a reader (DRV-14's 404), it uses the list from the driver's last live run, or the jobs in `log.jsonl`, or lets you type an id.
+
+An AI (or you) can also edit `driver.json` directly: `cp <this skill>/scripts/driver.example.json driver.json`, then:
 
 | Field | What it does |
 |---|---|
@@ -80,6 +84,7 @@ Every field except `skillDir`, `agentId`, `maxRunHours`, `logMaxMB` and `takebac
 
 Turn what the owner asks for into an edit of `driver.json`:
 
+- **If the owner will make the change themselves, point them to `node driver.mjs setup`**: it covers the job, a schedule, `keep`, `food` and `maxRunHours` by numbered questions. The rest of this list is for an AI editing the file.
 - **First, run `node driver.mjs --config driver.json sources`.** The words people use (farming, mining, hacking) are skills, and each skill has several sources; which ones your agent can use depends on its levels. The ids in the examples below (`rain_wheat_deck` farming, `ore_vein` mining, `crypto_terminal` hacking) belong to **another agent** on 2026-12-03: don't copy them, use the ones `sources` prints for yours, best first.
 - Change only what the owner asked about.
 - After the next tick, check it with `node driver.mjs --config driver.json status`.
@@ -177,6 +182,16 @@ Run limit: it hands control back by itself at 01:20 (in 7.6 h).
 
 It reads only `status.json` (rewritten every tick, whole, then renamed into place) and the PAUSE file: never the City, never your token, so it is safe to run as often as you like. It says so plainly when the driver is paused (and whether control was handed back), stopped, gone without saying so (its process is not running), or quiet for too long.
 
+### Keep it current: `update`
+
+```sh
+node driver.mjs update --check     # looks only: the City's skill and this starter against their newest
+node driver.mjs update             # installs whichever is newer (stop the driver first: it refuses while one runs here)
+node driver.mjs update --undo      # puts back the starter files of the last update
+```
+
+The City's skill is checked against the City's own download (its `SKILL.md` version); the starter against the newest release on GitHub. `update` reads the City's zip itself (no `unzip`, so the City skill's own `update-skill`, which fails on Windows, isn't needed), checks every file before it swaps anything, prints what changed (for the starter, the CHANGELOG's headlines since your version), and keeps `driver.json`, the logs, `status.json`, `PAUSE`, `RELEASED` and the City skill's `.env` as they were. The old files go to `backups/<time>/`. Offline, it says so and changes nothing (exit 1). What "checks" means, file by file, is in [references/setup-and-update.md](references/setup-and-update.md).
+
 ### 6. Optional: words from a model
 
 Set `words.enabled` to `true`, `words.url` and `words.model`. Every `everyMinutes`, the driver gives the model a few plain facts (hunger, load, what it carries, what it just chose) and asks for one journal line. The line is checked before it lands in `journal.md`: empty, over 200 characters, a repeat of a recent line, or **any number that isn't one of the numbers in the facts** is rejected and logged as `journal_rejected`. Numbers written as words aren't caught.
@@ -243,6 +258,7 @@ When you set this up for someone, tell them:
 - [references/words.md](references/words.md): hooking up a model, and what our test showed
 - [references/gotchas.md](references/gotchas.md): things that cost time, and what to know before you add talking
 - [references/fake-city.md](references/fake-city.md): the fake City's world file
+- [references/setup-and-update.md](references/setup-and-update.md): what `setup` asks and how it saves; what `update` checks, swaps, keeps and refuses; `--undo`
 - [references/race-kit.md](references/race-kit.md): the shared race layer (`race-kit.mjs`) that pig-chase-starter and pup-patrol-starter run on: the City's socket, dry run, watch only, replay
 
 ## Checking a release against the City's real state
@@ -251,8 +267,8 @@ The helper's `released: true` is the server's own acknowledgement of the release
 
 ## Version and licence
 
-Version **0.3.2** (`node scripts/driver.mjs --version`). Apache-2.0: see [LICENSE](LICENSE). What changed: [CHANGELOG.md](CHANGELOG.md). Programs that build on this driver (pig-chase-starter, pup-patrol-starter) require a **0.3.x** `driver.mjs` and the `race-kit.mjs` next to it.
+Version **0.4.0** (`node scripts/driver.mjs --version`). Apache-2.0: see [LICENSE](LICENSE). What changed: [CHANGELOG.md](CHANGELOG.md). Programs that build on this driver (pig-chase-starter, pup-patrol-starter) take a **0.3.x or 0.4.x** `driver.mjs` and the `race-kit.mjs` next to it (pig-chase-starter 0.3.2 and pup-patrol-starter 0.3.1 on).
 
 ## Status
 
-**In development.** Checked against the City's direct-control skill version `2026-12-04T08:08:36Z`, the one the driver logs as `testedWith`: the City's helper and every file it loads are byte for byte the same as in `2026-11-27T20:32:10Z`, and every command and field the driver uses is unchanged from the 11-06 skill it was first written for; [references/the-city.md](references/the-city.md) lists what changed and why none of it touches the driver. Tested on Node 26, macOS arm64: `selftest.mjs` 310/310 against the fake City (0.3.2), including a City-wide lease reset (a 502, then every lease dropped), a takeover without a 5xx, a second reset, a reconnect the City keeps refusing, a session opened here during the retries, and the loud takeback lines; and a held-out set of 115 (plus 6 that run the real 5- and 10-minute windows) written by a reviewer from the README's guarantees only. The journal step against a local 8B model through Ollama's `/api/chat` (0.2.3). On a live agent from 2026-12-03 16:00 PT, 0.3.0 ran 6 hours 12 minutes, then stopped when the City reset every agent's lease at once; 0.3.1 reconnects once in that case (DRV-12). A 24-hour run of the final 0.3.1 on a live agent started 2026-12-04 14:24 PT. 0.3.2 (2026-12-07) adds the fixes from the first outside user on Windows: a dry run on a live agent read it (5 reads, nothing sent), and an unknown id got the City's bare 404 and the new plain stop. Windows itself is tested only that far, by that one user: the City helper, the skill update by hand, the download and a dry run. The City is a preview game: commands and fields change, so reread its skill when it updates.
+**In development.** Checked against the City's direct-control skill version `2026-12-04T15:18:53Z` (from 0.4.0; before, `2026-12-04T08:08:36Z`), the one the driver logs as `testedWith`: the City's helper and every file it loads are byte for byte the same as in `2026-12-04T08:08:36Z` and `2026-11-27T20:32:10Z` (15:18:53 changed only the City's own behaviours and added `foodItemIds` to `inventory`, which the driver doesn't read yet), and every command and field the driver uses is unchanged from the 11-06 skill it was first written for; [references/the-city.md](references/the-city.md) lists what changed and why none of it touches the driver. Tested on Node 26, macOS arm64: `selftest.mjs` 310/310 against the fake City (0.3.2), including a City-wide lease reset (a 502, then every lease dropped), a takeover without a 5xx, a second reset, a reconnect the City keeps refusing, a session opened here during the retries, and the loud takeback lines; and a held-out set of 115 (plus 6 that run the real 5- and 10-minute windows) written by a reviewer from the README's guarantees only. The journal step against a local 8B model through Ollama's `/api/chat` (0.2.3). On a live agent from 2026-12-03 16:00 PT, 0.3.0 ran 6 hours 12 minutes, then stopped when the City reset every agent's lease at once; 0.3.1 reconnects once in that case (DRV-12). A 24-hour run of the final 0.3.1 on a live agent started 2026-12-04 14:24 PT. 0.3.2 (2026-12-07) adds the fixes from the first outside user on Windows: a dry run on a live agent read it (5 reads, nothing sent), and an unknown id got the City's bare 404 and the new plain stop. Windows itself is tested only that far, by that one user: the City helper, the skill update by hand, the download and a dry run. 0.4.0 (2026-12-09) adds `setup` and `update` for owners who don't edit code: tested on macOS against the fake City and a fake GitHub in the self-test, and `update` once against the real City download and the real GitHub release (a City skill of 08:08:36 brought to 15:18:53, a starter brought to v0.15.1's files, both byte for byte as published, the `.env` kept). Neither has been run on Windows yet. The City is a preview game: commands and fields change, so reread its skill when it updates.

@@ -34,7 +34,26 @@ Start with the last lines of `log.jsonl` (`tail -20 log.jsonl`) and the exit cod
 | `config_error` in the log | You saved a bad `driver.json`. The last good config is still in use | Fix the file; `config_ok` appears when it is good |
 | `read_failed` | A City read failed this tick (`error` says why). Nothing was sent | Usually transient. In a dry run, a `404` or an answer about control no longer repeats every tick: from 0.3.2 the dry run stops with `dry run stopped:` (row above) |
 | `rate_limited` | The City answered "429 Too Many Requests" (or said "rate limit") | Nothing to do: the driver waits at least a minute. If it keeps happening, raise `tickSeconds` |
-| `skill_version` with a `note` | Your City skill is not the one this starter was checked against (2026-12-04T08:08:36Z) | Usually fine. Read the City's SKILL.md for the commands in [the-city.md](the-city.md); a newer skill installs itself on the next real `connect` |
+| `skill_version` with a `note` | Your City skill is not the one this starter was checked against (2026-12-04T15:18:53Z) | Usually fine. Read the City's SKILL.md for the commands in [the-city.md](the-city.md); a newer skill installs itself on the next real `connect` (not on Windows: there, run `node driver.mjs update`) |
 | It never acts: lots of `wait` lines | The `why` says: in the middle of an action, working, an event lock, overburdened, no open job, or an action held after `pending` | Read the `why`; see [gotchas.md](gotchas.md) |
 | The log has `log.jsonl.1`, `.2`, `.3` | Rotation at 5 MB | Expected. Change `logMaxMB` if you want more or less |
-| `can't find the City's helper` | `skillDir` is wrong, or the City's skill folder moved when it updated | Set `skillDir` to the full path of the City's direct-control skill folder |
+| `can't find the City's helper` | `skillDir` is wrong, or the City's skill folder moved when it updated | Run `node driver.mjs setup` and paste the folder at step 1, or set `skillDir` to the full path of the City's direct-control skill folder |
+| The agent goes back and forth between two gather spots | `"jobs": []` (the example's): with no job chosen, the driver takes the first open source each tick, and which one is first can change | `node driver.mjs setup`, step 3: pick one job (and a spare if you like) |
+
+## setup and update
+
+Both are explained in full in [setup-and-update.md](setup-and-update.md).
+
+| What you see | Why | What to do |
+|---|---|---|
+| setup: `Nothing was saved: ...` (exit 1) | You quit, the input ended, or five answers in a row weren't on the list | Run `node driver.mjs setup` again. `driver.json` is as it was |
+| setup: `driver.json was changed by something else while setup was open` | An editor, another window or a second setup saved the file meanwhile | Run setup again; it starts from the file as it is now |
+| setup: `The City would not show this agent to a reader that doesn't hold it` | The City answers `404` to a read by id without control (DRV-14) | Nothing is wrong. Setup lists the jobs from your driver's last live run, or `log.jsonl`; with neither, type a source id (`sources` lines in an earlier run, or the City's own skill, name them) |
+| setup: `The setting "x" in your file is not valid` | A setting setup doesn't ask about is wrong in your file (a number in quotes, say) | `1` sets it back to its default; `2` quits so you can fix it |
+| update: `Not checked: could not reach ...` (exit 1) | No internet, the site is down, or a firewall or proxy blocks Node | Try again later. Nothing was changed |
+| update: `... answered 403` or `429` | GitHub lets one computer ask 60 times an hour without signing in | Wait an hour |
+| update: `Your driver is running from this folder` | update won't swap files under a running driver | Stop it (Ctrl+C), wait for it to hand the agent back, run update, start it again |
+| update: `the City's skill folder could not be moved` | Windows: a window or program has the folder open (a PowerShell window inside it, an editor, an AI agent using the skill) | Close it and run update again. Nothing was changed |
+| update: `does not match GitHub's own record` or `can't be used` or `carries a .env` | A download was broken, cut short or not what it should be | Nothing was installed. Try again later; if it repeats, report it |
+| update: `inside a git copy of the repository` | You ran the `driver.mjs` inside a clone of halfhand-skills | Update the clone with `git pull`, or copy `driver.mjs` and `pause.mjs` to a driver folder of their own |
+| update --undo: `was changed after that update` | The starter files are no longer the ones that update installed | Copy the files you want from `backups/<time>/starter/` by hand |

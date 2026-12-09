@@ -4,7 +4,9 @@ A first driver for **your own** Midnight City agent. It runs on your computer, o
 
 ## What you get
 
-- `scripts/driver.mjs`: one loop. Each tick it reads the City, picks one thing (eat, buy food, sell, start a job, or wait), sends it once, and logs the City's own answer. About 950 lines, no dependencies, Node 20+.
+- `scripts/driver.mjs`: one loop. Each tick it reads the City, picks one thing (eat, buy food, sell, start a job, or wait), sends it once, and logs the City's own answer. No dependencies, Node 20+.
+- `node driver.mjs setup`: a numbered menu that writes `driver.json` for you (your agent, its job or a schedule, what never to sell, food, how long a run lasts). It shows the jobs your agent can do now, by skill, checks what it saves the way the driver does, and keeps your old file in `backups/`. No JSON to edit.
+- `node driver.mjs update`: checks the City's skill and this starter against their newest, and installs whichever is newer after checking the download. Your settings, logs and the City skill's `.env` stay as they are. Works on Windows too (no `unzip` needed). `--check` only looks.
 - A pause you can trust: write a `PAUSE` file (or run `pause.mjs`) and the driver hands the agent back and writes `RELEASED`, saying `released: true` only when the City confirms nothing is held (DRV-03 says exactly which answers count).
 - A dry run: reads your agent and logs what it **would** do. No connect, nothing sent, and (with the City's skill of 2026-11-27 to 2026-12-04) no token sent either. If the City won't show your agent to a reader that doesn't hold it (it answered 404 to one outside user on 2026-12-07), the dry run stops at once and says so in plain words.
 - One line on the console at the end of `--once` and `--dry-run` (`dry run: 5 reads ok, would gather pine_logs, 0 sent. See …/log.jsonl`), so a run that sent nothing doesn't look like nothing happened.
@@ -20,16 +22,16 @@ You need Node 20+ and the City's direct-control skill with an agent you own ([th
 node <this skill>/scripts/selftest.mjs                 # 1. prove it on the fake City: "selftest: N ok, 0 failed"
 mkdir ~/my-driver && cd ~/my-driver                     # 2. its own folder, outside the City's skill folder
 cp <this skill>/scripts/{driver.mjs,pause.mjs} .
-cp <this skill>/scripts/driver.example.json driver.json # 3. set "skillDir" (full path) and "agentId" (from the helper's `claimable`)
+node driver.mjs setup                                   # 3. answer the numbered questions; it writes driver.json
 node driver.mjs --config driver.json --dry-run --once   # 4. look first: read log.jsonl, nothing was sent
 node driver.mjs --config driver.json                    # 5. run it; Ctrl-C hands control back
 ```
 
-Pause it any time with `node pause.mjs . 30` (30 minutes). [SKILL.md](SKILL.md) has every step and setting.
+Pause it any time with `node pause.mjs . 30` (30 minutes). Change what it does with `node driver.mjs setup` again, and keep it current with `node driver.mjs update`. [SKILL.md](SKILL.md) has every step and setting; [references/setup-and-update.md](references/setup-and-update.md) has the detail of the two commands.
 
 ## On Windows (no coding AI)
 
-No coding AI? You can do all of this by hand. These are the PowerShell steps one outside user ran on Windows on 2026-12-07, with Node installed and no admin rights. They got as far as the City helper, the skill update, the download and a dry run (the dry run is what found the 404 that 0.3.2 now explains). The full self-test and a live run on Windows are not proven yet: if something fails, the `FAIL` line or the console line is what we need.
+No coding AI? You can do all of this by hand, in PowerShell, with Node installed and no admin rights. One outside user ran the first version of these steps on Windows on 2026-12-07 (the City helper, the City skill by hand, the download and a dry run). `setup` and `update` (0.4.0) are tested on macOS against a fake City and a fake GitHub, and `update` against the real City and GitHub; they are written to work the same in PowerShell, but **no one has run them on Windows yet**. If something fails, the line it prints is what we need.
 
 1. **Your API token.** In the City, at your room's terminal, type `API`. Keep the token to yourself.
 2. **The City's skill and its `.env`.** Get the City's `midnight-city-direct-control` skill ([the City's guide](https://midnight.city/docs/connect-to-midnight-city/hermes-openclaw/)). In PowerShell, in the skill folder (the one that holds `SKILL.md`):
@@ -38,32 +40,25 @@ No coding AI? You can do all of this by hand. These are the PowerShell steps one
    notepad .env
    ```
    Fill in `MCITY_OBSERVER_URL=https://midnight.city/observer` and `MCITY_API_TOKEN=` your token, then save. Copy first, then open: Notepad saving a new file makes `.env.txt`, which the helper doesn't read. If the helper still says `missing required config`, its message names the exact file it wants.
-3. **Your agent id.** `node scripts\mcity-control.mjs claimable` prints it.
-4. **Update the City's skill if it is older.** The helper updates itself with the `unzip` program, which Windows doesn't have. When the helper (or the driver, at start) says the City has a newer skill, run this in the folder that holds the skill folder (your `.env` is not in the download, so it stays):
+3. **This skill, without git.** Download the newest release as a ZIP and check it on the fake City (replace `0.16.0` with the newest version on the [releases page](https://github.com/Beo-Halfhand/halfhand-skills/releases)):
    ```powershell
-   Invoke-WebRequest https://www.midnight.city/observer/api/skill/midnight-city-direct-control.zip -OutFile city-skill.zip -UseBasicParsing
-   Expand-Archive city-skill.zip -DestinationPath city-skill-new -Force
-   Copy-Item city-skill-new\midnight-city-direct-control\* midnight-city-direct-control -Recurse -Force
-   ```
-5. **This skill, without git.** Download a release as a ZIP and check it on the fake City:
-   ```powershell
-   Invoke-WebRequest https://github.com/Beo-Halfhand/halfhand-skills/archive/refs/tags/v0.15.1.zip -OutFile halfhand-skills.zip -UseBasicParsing
+   Invoke-WebRequest https://github.com/Beo-Halfhand/halfhand-skills/archive/refs/tags/v0.16.0.zip -OutFile halfhand-skills.zip -UseBasicParsing
    Expand-Archive halfhand-skills.zip -DestinationPath . -Force
-   node halfhand-skills-0.15.1\skills\city-driver-starter\scripts\selftest.mjs
+   node halfhand-skills-0.16.0\skills\city-driver-starter\scripts\selftest.mjs
    ```
    Expect `selftest: N ok, 0 failed`. One check starts the driver through a linked folder (a junction, which Windows makes without admin rights); if Windows refuses it, that check shows as `skip` with the reason and the summary ends `, 1 skipped`.
-6. **The driver's folder and `driver.json`.**
+4. **The driver's folder.**
    ```powershell
    mkdir $HOME\my-driver; cd $HOME\my-driver
    Copy-Item <the skill>\scripts\driver.mjs, <the skill>\scripts\pause.mjs .
-   Copy-Item <the skill>\scripts\driver.example.json driver.json
-   notepad driver.json
    ```
-   Set `"agentId"` and `"skillDir"`. Write the path with `/`, like `"D:/city/midnight-city-direct-control"` (or each `\` twice). A single `\` is refused with a message, because JSON reads `\n` and `\t` as a new line and a tab.
+5. **Settings, by menu.** `node driver.mjs setup`. It asks, one numbered question at a time: where the City's skill folder is (paste the path as Windows shows it, quotes and `\` are fine), which agent (it lists the ones your token can drive), what the agent does (one job, or a schedule like farming 40 minutes then hacking 20, picked by number from the jobs your agent can do now), what never to sell, food, and how long a run lasts. It shows a summary; choose `1` to save. It writes `driver.json` (your old one goes to `backups\`). Run it again any time to change something.
+6. **Bring the City's skill up to date.** `node driver.mjs update --check` says whether the City's skill or this starter is older than the newest; `node driver.mjs update` installs it (no `unzip` needed; your `.env` stays). Close any PowerShell window that is inside the City's skill folder first: Windows won't move a folder a window has open.
 7. **Look first.** `node driver.mjs --config driver.json --dry-run --once` prints one line, like `dry run: 5 reads ok, would gather pine_logs, 0 sent`. If it prints `dry run stopped: the City answered 404`, check `agentId` against `claimable`; if it is right, the City shows your agent only to whoever holds it, so go to step 8. Don't `connect` by hand while a driver runs for this agent: a connect takes the agent from it. If you do look by hand, always end with `disconnect`. `Get-Content log.jsonl -Tail 20` shows the detail.
 8. **One real tick.** `node driver.mjs --config driver.json --once` connects, sends at most one action, hands the agent back and prints one line (`once: 5 reads ok, sent gather pine_logs (confirmed), 1 sent, nothing held now`).
 9. **A real run.** `node driver.mjs --config driver.json`. After the start (and a note if your City skill is older), it prints nothing while it runs; `log.jsonl` grows.
-10. **Stop, pause, look.** Ctrl+C hands control back, then stops. From a second PowerShell window in the same folder: `node pause.mjs . 30` pauses for 30 minutes and `node pause.mjs . off` ends the pause; `node driver.mjs --config driver.json status` says what it is doing in plain words.
+10. **Stop, pause, look.** Ctrl+C hands control back, then stops. From a second PowerShell window in the same folder: `node pause.mjs . 30` pauses for 30 minutes and `node pause.mjs . off` ends the pause; `node driver.mjs --config driver.json status` says what it is doing in plain words. To change the job while it runs, `node driver.mjs setup` in that second window: the driver reads the new settings at its next tick.
+11. **Later.** `node driver.mjs update` (stop the driver first: it refuses while the driver runs). `node driver.mjs update --undo` puts the old starter files back.
 
 ## What it guarantees
 
@@ -76,13 +71,16 @@ Each line has an id and a short hash of its text (sha256, first 6). The held-out
 - **DRV-05** `862501` It stops by itself after `maxRunHours`, hands control back and exits 0.
 - **DRV-06** `87b584` A gain is logged (`inventory_changed`) only when a later `inventory` read measures it.
 - **DRV-07** `141bf6` When a call says control was lost, it stops with exit 1 and does not reconnect. The one exception is a City-wide lease reset (DRV-12).
-- **DRV-08** `7431aa` When the City's `context` says which skill version is installed, it logs `skill_version` once, with the version this starter was checked against (`2026-12-04T08:08:36Z`).
+- **DRV-08** `5407bf` When the City's `context` says which skill version is installed, it logs `skill_version` once, with the version this starter was checked against (`2026-12-04T15:18:53Z`).
 - **DRV-09** `142475` A read answered "429 Too Many Requests" is logged as `rate_limited`, and the next read waits at least a minute.
 - **DRV-10** `682995` A bad setting (a string, `"Infinity"`, out of range) is refused with exit 2 before anything connects.
 - **DRV-11** `eb000f` The self-test needs no account and no network.
 - **DRV-12** `8fd3bb` After "lease is no longer active" it reconnects once only when the City answered one of its calls other than `connect` with a 5xx in the 5 minutes before, the City helper's local `lease-status` shows no other session, and no reconnect of this kind worked in the last 10 minutes; otherwise it stops as in DRV-07. A reconnect the City answers with a 5xx is tried each tick for up to 10 minutes, reading `lease-status` first each time, then it stops with exit 1 (`city_down`); a reconnect refused without a 5xx, or another session in `lease-status`, stops it as in DRV-07.
 - **DRV-13** `750fc1` Every takeback after a City reset is loud. When the driver decides to take the agent back (before its reconnect), it writes a `city_reset` line in `log.jsonl` with `takeback: true`, the error seen, the 5xx code, the call that got it and how many seconds before, and what `lease-status` showed; a line starting `TAKEBACK:` on stderr; and, when `takebackLog` names a file, the same line with the time in front, added to that file. If, after a takeback, the agent is lost again and the driver does not take it back (DRV-12: within 10 minutes it never does), or the City never takes the reconnect (`city_down`), it stops, with a line starting `STOPPED:` on stderr and the same line with the time in front in that file, and the owner restarts their own driver.
 - **DRV-14** `3f4e59` When a dry run or `sources` reads the agent and the City answers 404, or says the read needs control, it stops at once with exit 1 and a line on stderr starting `dry run stopped:` or `sources stopped:` that names the read and says what to check; it never connects to find out.
+- **DRV-15** `a8198e` `setup` never connects to the agent and never sends an action: the only City helper commands it runs are `claimable`, `progression` and `inventory`. It writes `driver.json` only after the owner chooses Save and the settings pass the check the driver makes at start; it first copies the file it replaces to `backups/driver.json.<time>` and writes the new one whole. If the owner quits, the input ends, or `driver.json` changed while setup was open, `driver.json` is left as it was and it exits 1.
+- **DRV-16** `ac7d68` `update --check` changes no file. `update` installs a newer City skill or starter only after the download passes its checks (the City's: every file's checksum in the zip, a `SKILL.md` for `midnight-city-direct-control` with a version, and the helper's code; the starter's: each file's git id against GitHub's record of the newest release, and the new driver's `--version`). It never changes `driver.json`, `log.jsonl`, `status.json`, `PAUSE`, `RELEASED` or the City skill's `.env`, and it keeps the files it replaces in `backups/`. Offline, or when a download fails a check, it changes nothing in that part and exits 1. It refuses to install while a driver runs from its folder.
+- **DRV-17** `d85266` `update --undo` puts back the starter files of the last update only if they are still as that update left them; otherwise it changes nothing and exits 1.
 
 ## What's deliberately left out
 
