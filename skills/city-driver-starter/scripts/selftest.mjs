@@ -10,7 +10,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { localImports, runnerTakes, checkConfig, plainPath, describePlan, sourceRows, EXAMPLE_CONFIG, readZip, checkCityBundle, citySkillVersion, compareVersions, gitBlobSha, changelogLines, updateUrls, runningDriver, checkSchedule, scheduleStep, statusLines, writeStatus, blockLabel, decide, checkLine, readPause, foodIds, loadConfig, errorLine, DRIVER_VERSION, pauseNames, makeLogger, strictNumber, parseCliNumber, checkAgentId, validTile, validSpace, createGuard, isControlLost, isLeaseLost, disconnectOk, noSession, notHeld, checkUrl, isLeaseGone, city5xx, resetVerdict, makeCity, windowsPathProblem, readNeedsControl, cannotReadLine, updateSkillLines } from './driver.mjs';
+import { jsonBreakAt, localImports, runnerTakes, checkConfig, plainPath, describePlan, sourceRows, EXAMPLE_CONFIG, readZip, checkCityBundle, citySkillVersion, compareVersions, gitBlobSha, changelogLines, updateUrls, runningDriver, checkSchedule, scheduleStep, statusLines, writeStatus, blockLabel, decide, checkLine, readPause, foodIds, loadConfig, errorLine, DRIVER_VERSION, pauseNames, makeLogger, strictNumber, parseCliNumber, checkAgentId, validTile, validSpace, createGuard, isControlLost, isLeaseLost, disconnectOk, noSession, notHeld, checkUrl, isLeaseGone, city5xx, resetVerdict, makeCity, windowsPathProblem, readNeedsControl, cannotReadLine, updateSkillLines } from './driver.mjs';
 process.env.CITY_STARTER_TEST = '1';   // lets the children take the test-only flags (--fast, --crash-after)
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -895,6 +895,18 @@ const cityZip = (version, extra = {}, opts = {}) => makeZip(Object.entries(cityS
     /\.env/.test(cbWhy(cityZip('2026-12-09T00:00:00Z', { '.env': 'X=1' }))) && /no version/.test(cbWhy(makeZip([['midnight-city-direct-control/SKILL.md', 'name: midnight-city-direct-control\n'], ['midnight-city-direct-control/scripts/mcity-control.mjs', '1']])))
       && /no scripts\/mcity-control\.mjs/.test(cbWhy(makeZip([['midnight-city-direct-control/SKILL.md', 'name: midnight-city-direct-control\nversion: "2026-12-09T00:00:00Z"\n']]))) && /outside/.test(cbWhy(makeZip([['other/SKILL.md', 'x']])))); }
 
+{ // where a driver.json breaks: Node 26's JSON.parse no longer says, so the driver finds it (held-out setup-broken-where, 2026-12-09)
+  const ex = fs.readFileSync(path.join(HERE, 'driver.example.json'), 'utf8'); let disagree = [], seed = 7;
+  const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed % n; };
+  for (let k = 0; k < 400; k++) {
+    const cut = rnd(ex.length), junk = ['', ',', '}', '"', 'x', '\n', ':', '[', '\\', '0'][rnd(10)];
+    const t = rnd(3) === 0 ? ex.slice(0, cut) : ex.slice(0, cut) + junk + ex.slice(cut + rnd(3));
+    let parses = true; try { JSON.parse(t); } catch { parses = false; }
+    if (parses !== (jsonBreakAt(t) === null)) disagree.push(JSON.stringify(t.slice(Math.max(0, cut - 10), cut + 10)));
+  }
+  check('0.4.0: jsonBreakAt agrees with JSON.parse on 400 broken and whole copies of driver.example.json', disagree.length === 0 && jsonBreakAt(ex) === null, disagree.slice(0, 3).join(' | '));
+  const at = jsonBreakAt('{\n  "agentId": "a",\n  broken\n}');
+  check('0.4.0: jsonBreakAt says the line and column of the break (line 3 column 3 here)', at?.line === 3 && at?.column === 3, JSON.stringify(at)); }
 { // the outside review of 2026-12-09: pure parts
   check('0.4.0 review M4: localImports finds the files a script imports from its own folder, and nothing else', JSON.stringify(localImports("import a from './x.mjs';\nimport './y.mjs';\nconst z = await import('./z.mjs');\nimport b from '../up.mjs';\nimport c from 'node:fs';\nimport d from './sub/w.mjs';")) === '["x.mjs","y.mjs","z.mjs"]');
   check('0.4.0 review L5: runnerTakes reads a race runner\'s pin (the list, or the older single one)', JSON.stringify(runnerTakes("drivers: ['0.3', '0.4'],")) === '["0.3","0.4"]' && JSON.stringify(runnerTakes("  driver: '0.3',")) === '["0.3"]' && runnerTakes('nothing') === null);
@@ -949,7 +961,7 @@ const backupsOf = (d) => (fs.existsSync(path.join(d, 'backups')) ? fs.readdirSyn
   const d = setupDir(world(), broken);
   const r = await setupRun(d, ['1', '1', '1', '1', '2', '', '1', '1', '1', '1']);   // start fresh | agent keep? (example has none: 1 pick, 1 agent) ...
   check('0.4.0 setup: a driver.json that is not JSON: says where it broke (never the text), starts fresh on "1", keeps the broken file in backups/',
-    /driver\.json can't be read: the file is not valid JSON( \((line \d+ column \d+|position \d+)\))?\./.test(r.out) && !r.out.includes('[pine_logs]') && r.code === 0 && cfgOf(d).agentId === 'agent-test-1' && backupsOf(d).length === 1 && fs.readFileSync(path.join(d, 'backups', backupsOf(d)[0]), 'utf8') === broken, `${r.code} ${r.out.slice(0, 500)}`);
+    /driver\.json can't be read: the file is not valid JSON \(line \d+ column \d+\)\./.test(r.out) && !r.out.includes('[pine_logs]') && r.code === 0 && cfgOf(d).agentId === 'agent-test-1' && backupsOf(d).length === 1 && fs.readFileSync(path.join(d, 'backups', backupsOf(d)[0]), 'utf8') === broken, `${r.code} ${r.out.slice(0, 500)}`);
   const d2 = setupDir(world(), broken);
   const q = await setupRun(d2, ['2']);
   check('0.4.0 setup: a broken driver.json and "quit": exit 1, the file untouched, no backup', q.code === 1 && fs.readFileSync(path.join(d2, 'driver.json'), 'utf8') === broken && backupsOf(d2).length === 0 && /Nothing was saved/.test(q.out), q.out.slice(-200));
