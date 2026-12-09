@@ -18,8 +18,14 @@
   "tests": [
     {
       "run": "node scripts/selftest.mjs",
-      "passed": 384,
-      "total": 384
+      "passed": 386,
+      "total": 386
+    },
+    {
+      "run": "node held-out/run.mjs",
+      "passed": 146,
+      "total": 146,
+      "note": "6 long DRV-12/13 tests skipped without HELDOUT_LONG=1"
     }
   ],
   "notMeasured": [
