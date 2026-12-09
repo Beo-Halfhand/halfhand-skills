@@ -1,5 +1,9 @@
 # Changelog: pig-chase-starter
 
+## 0.3.2 (2026-12-09, not released)
+
+- **Takes city-driver-starter 0.3.x or 0.4.x.** city-driver-starter 0.4.0 adds `setup` and `update` for owners and leaves the race kit as it was (its `race-kit.mjs` changed only its version line), so the pin now takes either; a driver of any other version is still refused before anything connects, with the install line, which now names 0.4.0. PIG-09's text says 0.3.x or 0.4.x. No change to the chase itself.
+
 ## 0.3.1 (2026-12-04, in halfhand 0.14.1)
 
 - **Until it knows the loop, it aims at the pig's own tile** (Beo, 2026-12-04). `leadTicks` now defaults to 0 (it was 1). Live run 5, in a new folder with no `pig-lap.json`: the 1-tick lead aimed up to 10 tiles past the pig in a straight line, the City refused 10 of the first 13 moves as "unreachable destination" (6 of them weren't walkable tiles on the race's map), and the first window scored 6.93 against 2.45 for the rest. Every move aimed along the learned loop was accepted (218 of 218). `leadTicks` is still there for anyone who wants a lead.

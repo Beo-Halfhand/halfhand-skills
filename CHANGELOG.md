@@ -2,6 +2,11 @@
 
 What changed in each release of the `halfhand` plugin and its skills. Versions follow the plugin version in `.claude-plugin/plugin.json`. Releases are tagged from `v0.7.0` on.
 
+## Unreleased (local branch driver-setup-update, 2026-12-09)
+
+- **city-driver-starter 0.4.0: `setup` and `update`, for owners who don't edit code or JSON.** `node driver.mjs setup` is a numbered menu that writes `driver.json` (the City's skill folder, the agent, one job or a schedule picked from the jobs the agent can do now, what never to sell, food, run length), checks it the way the driver does, and keeps the old file in `backups/`. `node driver.mjs update` checks the City's skill and the starter against their newest and installs whichever is newer after checking the download; it reads the City's zip itself, so it works on Windows, where the City helper's own update needs an `unzip` Windows doesn't have. `--check` only looks; `--undo` puts the old starter files back. Neither connects to the agent. New guarantees DRV-15 to DRV-17; DRV-08 names the City skill `2026-12-04T15:18:53Z`. From an outside Windows user's report on 9 December (`"jobs": []` made his agent switch between two spots; his City skill was two months old).
+- **pig-chase-starter 0.3.2 and pup-patrol-starter 0.3.1** take city-driver-starter 0.3.x or 0.4.x (PIG-09 and PUP-11 say so). Their self-tests pass on 0.4.0.
+
 ## 0.15.1 (2026-12-07)
 
 **prepublish-leak-check** catches more of what an outside review found in a public repo on 7 December, **city-driver-starter 0.3.2** fixes what the first outside user on Windows ran into the same day, and the docs catch up with what CI already runs. No skill changes status. No contract, kit or pinned package changed.

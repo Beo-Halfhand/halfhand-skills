@@ -10,7 +10,7 @@ A first runner for **kwigbo's Tail the Pup Patrol** in Midnight City (https://ta
 - Its own pause (`PAUSE-tail`), a hand-back on every way out, and a log line for every reading and every move with the City's own outcome.
 - A fake game, a fake City and a self-test (about 4 to 5 minutes, no account, no network).
 
-It sits on **city-driver-starter 0.3.x** (its `driver.mjs` and `race-kit.mjs`).
+It sits on **city-driver-starter 0.3.x or 0.4.x** (its `driver.mjs` and `race-kit.mjs`).
 
 ## Quick start (5 minutes)
 
@@ -42,7 +42,7 @@ Each line has an id and a short hash of its text (sha256, first 6). The held-out
 - **PUP-08** `6f0a50` A dog reading older than `maxFeedAgeSeconds` sends nothing, and the log says `stale feed`.
 - **PUP-09** `d3e1ba` With a test feed set (`PUP_FEED_URL`) and no `CITY_SOCKET_URL`, it never opens the real City socket.
 - **PUP-10** `993e14` `replay` reads a run file from the game (scored by that file's own rules) or a `--watch --record` file, and runs offline: no network, no City helper.
-- **PUP-11** `fc8bb5` Without city-driver-starter 0.3.x (`driver.mjs` and `race-kit.mjs`) it exits 2 before connecting, and says what to install.
+- **PUP-11** `5c3511` Without city-driver-starter 0.3.x or 0.4.x (`driver.mjs` and `race-kit.mjs`) it exits 2 before connecting, and says what to install.
 - **PUP-12** `c8bb45` When the City puts your agent in another space than the dog, it sends no move and says why.
 
 ## What's deliberately left out

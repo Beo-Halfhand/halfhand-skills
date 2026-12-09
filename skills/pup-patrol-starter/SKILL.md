@@ -19,10 +19,10 @@ Tail the Pup Patrol is [kwigbo's](https://tail.kwigbo.com/) game in Midnight Cit
 
 ### 1. The City's skill and an agent, and the starter driver
 
-Follow city-driver-starter's step 1 (the City's `midnight-city-direct-control` skill and an agent in your own control), then get **city-driver-starter 0.3.1** (any 0.3.x). The runner refuses to run on any other version, and its self-test fails without it:
+Follow city-driver-starter's step 1 (the City's `midnight-city-direct-control` skill and an agent in your own control), then get **city-driver-starter 0.4.0** (any 0.3.x or 0.4.x). The runner refuses to run on any other version, and its self-test fails without it:
 
 ```sh
-git clone --depth 1 https://github.com/Beo-Halfhand/halfhand-skills      # city-driver-starter 0.3.1 and this skill
+git clone --depth 1 https://github.com/Beo-Halfhand/halfhand-skills      # city-driver-starter 0.4.0 and this skill
 ```
 
 (Source: https://github.com/Beo-Halfhand/halfhand-skills/tree/main/skills/city-driver-starter .) Make a folder (say `~/my-driver`) and copy in three of its files: `scripts/driver.mjs`, `scripts/race-kit.mjs` and `scripts/pause.mjs`. `driver.mjs` and `race-kit.mjs` must sit side by side. In the repo layout (this skill's folder next to `city-driver-starter/`) you need no copy, and `CITY_RACE_KIT_FILE=<path to race-kit.mjs>` points the runner at one anywhere. `node tail.mjs --version` prints all three versions.
@@ -162,6 +162,6 @@ To try a pause at start, create the file first (`echo '{"by":"owner","until":"20
 
 ## Version and licence
 
-Version **0.3.0** (`node scripts/tail.mjs --version`). Needs city-driver-starter 0.3.x (its `driver.mjs` and `race-kit.mjs`). Apache-2.0: see [LICENSE](LICENSE). What changed, and whose review it came from: [CHANGELOG.md](CHANGELOG.md). Trouble: [references/troubleshooting.md](references/troubleshooting.md).
+Version **0.3.1** (`node scripts/tail.mjs --version`). Needs city-driver-starter 0.3.x or 0.4.x (its `driver.mjs` and `race-kit.mjs`). Apache-2.0: see [LICENSE](LICENSE). What changed, and whose review it came from: [CHANGELOG.md](CHANGELOG.md). Trouble: [references/troubleshooting.md](references/troubleshooting.md).
 
 **Status:** in development. Not yet run with a real agent in a recorded run; measured in replays of every recorded run we hold, scored with the game's published judge: see [references/tuning.md](references/tuning.md) and [references/limits.md](references/limits.md). The bar for leaving development is the real field (Beo, 2026-12-04): over at least 6 live runs, finish at least as often as Cynan (64 %), never caught in lap 1; ours is 2 of 14 so far ([references/limits.md](references/limits.md)).

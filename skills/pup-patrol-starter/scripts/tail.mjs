@@ -2,7 +2,7 @@
 // tail.mjs: a first Tail the Pup Patrol runner for your own Midnight City agent. It finds the patrol dog and your agent in the City's
 // own live feed (the spectator socket; a City snapshot when the socket can't answer), and walks your agent along the dog's published
 // lap, a set distance behind it. The distances come from the game's published rules file at run time: this file holds none of the
-// game's numbers. It sits on city-driver-starter 0.3.x: its race-kit.mjs (the loop, the socket, replay) and driver.mjs (connect,
+// game's numbers. It sits on city-driver-starter 0.3.x or 0.4.x: its race-kit.mjs (the loop, the socket, replay) and driver.mjs (connect,
 // pause and disconnect rules, the rotating log). No other dependencies; Node 20+.
 //
 //   node tail.mjs --config tail.json --minutes N     tail for N minutes, then hand control back
@@ -19,11 +19,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-export const VERSION = '0.3.0';
-/** The pinned dependency: city-driver-starter 0.3.x, for its driver.mjs and race-kit.mjs. */
+export const VERSION = '0.3.1';
+/** The pinned dependency: city-driver-starter 0.3.x or 0.4.x, for its driver.mjs and race-kit.mjs (0.4.0 added setup and update and left the race kit as it was). */
 export const REQUIRES = {
-  driver: '0.3',
-  driverVersion: '0.3.0',
+  drivers: ['0.3', '0.4'],
+  driverText: '0.3.x or 0.4.x',
+  driverVersion: '0.4.0',
   installUrl: 'https://github.com/Beo-Halfhand/halfhand-skills/tree/main/skills/city-driver-starter',
   installCmd: 'git clone --depth 1 https://github.com/Beo-Halfhand/halfhand-skills',
 };
@@ -45,21 +46,21 @@ export const clean = (v, max = 80) => String(v ?? '').replace(/[\u0000-\u001f\u0
 export const MAX_TICKS = 20_000;       // a day of the shortest ticks, and a little over
 export const ACTIONS = new Set(['move-tile']);   // the only thing this runner ever sends
 
-// ---------- the dependency: city-driver-starter 0.3.x (race-kit.mjs, which brings driver.mjs). Missing or wrong = a clear stop ----------
+// ---------- the dependency: city-driver-starter 0.3.x or 0.4.x (race-kit.mjs, which brings driver.mjs). Missing or wrong = a clear stop ----------
 async function loadKit() {
   const candidates = [process.env.CITY_RACE_KIT_FILE, path.join(here, 'race-kit.mjs'), path.join(here, '..', '..', 'city-driver-starter', 'scripts', 'race-kit.mjs')].filter(Boolean);
-  const how = `Install city-driver-starter ${REQUIRES.driverVersion} (any ${REQUIRES.driver}.x): ${REQUIRES.installCmd} , then copy skills/city-driver-starter/scripts/driver.mjs AND race-kit.mjs next to tail.mjs (or keep the repo layout, or set CITY_RACE_KIT_FILE to race-kit.mjs, with driver.mjs beside it). Source: ${REQUIRES.installUrl}`;
+  const how = `Install city-driver-starter ${REQUIRES.driverVersion} (any ${REQUIRES.driverText}): ${REQUIRES.installCmd} , then copy skills/city-driver-starter/scripts/driver.mjs AND race-kit.mjs next to tail.mjs (or keep the repo layout, or set CITY_RACE_KIT_FILE to race-kit.mjs, with driver.mjs beside it). Source: ${REQUIRES.installUrl}`;
   for (const f of candidates) {
     if (!fs.existsSync(f)) continue;
     try {
       const kit = await import(pathToFileURL(f).href);
       const mod = kit.driver;
       if (!mod || typeof mod.DRIVER_VERSION !== 'string' || typeof mod.createGuard !== 'function') return { error: `${f} is not city-driver-starter's race kit. ${how}` };
-      if (!mod.DRIVER_VERSION.startsWith(`${REQUIRES.driver}.`)) return { error: `${f} is city-driver-starter ${mod.DRIVER_VERSION}; this runner needs ${REQUIRES.driver}.x. ${how}` };
+      if (!REQUIRES.drivers.some((d) => mod.DRIVER_VERSION.startsWith(`${d}.`))) return { error: `${f} is city-driver-starter ${mod.DRIVER_VERSION}; this runner needs ${REQUIRES.driverText}. ${how}` };
       return { mod, kit, file: path.join(path.dirname(f), 'driver.mjs'), kitFile: f, version: mod.DRIVER_VERSION };
     } catch (e) { return { error: `could not load ${f} (${String(e.message).slice(0, 120)}): city-driver-starter's driver.mjs must sit next to race-kit.mjs. ${how}` }; }
   }
-  if ([path.join(here, 'driver.mjs'), process.env.CITY_DRIVER_FILE].some((f) => f && fs.existsSync(f))) return { error: `found driver.mjs but not race-kit.mjs: this runner needs city-driver-starter ${REQUIRES.driver}.x, which adds race-kit.mjs. ${how}` };
+  if ([path.join(here, 'driver.mjs'), process.env.CITY_DRIVER_FILE].some((f) => f && fs.existsSync(f))) return { error: `found driver.mjs but not race-kit.mjs: this runner needs city-driver-starter ${REQUIRES.driverText}, which adds race-kit.mjs. ${how}` };
   return { error: `city-driver-starter is not installed next to this runner. ${how}` };
 }
 export const driverStatus = await loadKit();
@@ -442,7 +443,7 @@ export function recordingOf(text) {
 // ---------- the command line ----------
 export async function run(argv = process.argv.slice(2)) {
   if (!driverStatus.mod) {
-    if (argv.includes('--version')) { console.log(`pup-patrol-starter ${VERSION}; city-driver-starter NOT FOUND (needs ${REQUIRES.driver}.x)`); return 2; }
+    if (argv.includes('--version')) { console.log(`pup-patrol-starter ${VERSION}; city-driver-starter NOT FOUND (needs ${REQUIRES.driverText})`); return 2; }
     console.error(driverStatus.error); return 2;
   }
   const kit = K(), drv = D();
@@ -450,7 +451,7 @@ export async function run(argv = process.argv.slice(2)) {
   const p = kit.parseArgs(argv, { config: 'tail.json', extraCommands: ['rules'], usage });
   if (p.error) { console.error(p.error); return 2; }
   const opt = p.opt;
-  if (opt.cmd === 'version') { console.log(`pup-patrol-starter ${VERSION}; city-driver-starter ${driverStatus.version} (needs ${REQUIRES.driver}.x); race-kit ${kit.RACE_KIT_VERSION}`); return 0; }
+  if (opt.cmd === 'version') { console.log(`pup-patrol-starter ${VERSION}; city-driver-starter ${driverStatus.version} (needs ${REQUIRES.driverText}); race-kit ${kit.RACE_KIT_VERSION}`); return 0; }
   const cfgFile = path.resolve(opt.config), dir = path.dirname(cfgFile);
   const log = (o) => drv.makeLogger(dir, { maxBytes: 5 * 1024 * 1024, tag: 'tail' })(o);
   let cfg;
@@ -537,7 +538,7 @@ export async function run(argv = process.argv.slice(2)) {
     const mySpace = ctx.error || (rawSpace != null && !ctxSpace) ? null : ctxSpace ?? me?.space ?? null;   // this row is the City's word, by the run's own rule (pup review 3, L2)
     const sameSpace = !!mySpace && !!f.dog?.space && mySpace === f.dog.space;
     const sv = drv.skillVersionLine(ctx);
-    const rows = [['city-driver-starter', true, `${driverStatus.version} with race-kit ${kit.RACE_KIT_VERSION} (needs ${REQUIRES.driver}.x)`],
+    const rows = [['city-driver-starter', true, `${driverStatus.version} with race-kit ${kit.RACE_KIT_VERSION} (needs ${REQUIRES.driverText})`],
       ['rules file readable', true, `distances read live: lost ${rules.lostDistance}, ideal ${rules.idealDistance}`],
       ['city feed readable, dog found', !rf.error, rf.error ? clean(rf.error, 200) : `dog at ${f.dog.x},${f.dog.y} from the ${f.source}`],
       ['city feed is current', fresh ? fresh.fresh : false, rf.error ? 'no feed' : fresh.fresh ? 'ok' : fresh.why],
