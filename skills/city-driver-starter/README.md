@@ -33,6 +33,8 @@ Pause it any time with `node pause.mjs . 30` (30 minutes). Change what it does w
 
 No coding AI? You can do all of this by hand, in PowerShell, with Node installed and no admin rights. One outside user ran the first version of these steps on Windows on 2026-12-07 (the City helper, the City skill by hand, the download and a dry run). `setup` and `update` (0.4.0) are tested on macOS against a fake City and a fake GitHub, and `update` against the real City and GitHub; they are written to work the same in PowerShell, but **no one has run them on Windows yet**. If something fails, the line it prints is what we need.
 
+**Already running 0.3.x?** `setup` and `update` are new in 0.4.0: a 0.3.x `driver.mjs` answers `unknown option setup`, and it can't update itself. Once, by hand: download the newest release (step 3), copy its `skills/city-driver-starter/scripts/driver.mjs` and `pause.mjs` over the ones in your driver's folder (stop the driver first; your `driver.json` and logs stay), and check `node driver.mjs --version` says 0.4.0 or later. From then on, `node driver.mjs update` does it.
+
 1. **Your API token.** In the City, at your room's terminal, type `API`. Keep the token to yourself.
 2. **The City's skill and its `.env`.** Get the City's `midnight-city-direct-control` skill ([the City's guide](https://midnight.city/docs/connect-to-midnight-city/hermes-openclaw/)). In PowerShell, in the skill folder (the one that holds `SKILL.md`):
    ```powershell
@@ -40,7 +42,7 @@ No coding AI? You can do all of this by hand, in PowerShell, with Node installed
    notepad .env
    ```
    Fill in `MCITY_OBSERVER_URL=https://midnight.city/observer` and `MCITY_API_TOKEN=` your token, then save. Copy first, then open: Notepad saving a new file makes `.env.txt`, which the helper doesn't read. If the helper still says `missing required config`, its message names the exact file it wants.
-3. **This skill, without git.** Download the newest release as a ZIP and check it on the fake City (replace `0.16.0` with the newest version on the [releases page](https://github.com/Beo-Halfhand/halfhand-skills/releases)):
+3. **This skill, without git.** Download the newest release as a ZIP and check it on the fake City. The newest version is the top one on the [latest release page](https://github.com/Beo-Halfhand/halfhand-skills/releases/latest); put its number where the lines below say `0.16.0` (a number that isn't a release answers 404):
    ```powershell
    Invoke-WebRequest https://github.com/Beo-Halfhand/halfhand-skills/archive/refs/tags/v0.16.0.zip -OutFile halfhand-skills.zip -UseBasicParsing
    Expand-Archive halfhand-skills.zip -DestinationPath . -Force
@@ -52,7 +54,9 @@ No coding AI? You can do all of this by hand, in PowerShell, with Node installed
    mkdir $HOME\my-driver; cd $HOME\my-driver
    Copy-Item <the skill>\scripts\driver.mjs, <the skill>\scripts\pause.mjs .
    ```
-5. **Settings, by menu.** `node driver.mjs setup`. It asks, one numbered question at a time: where the City's skill folder is (paste the path as Windows shows it, quotes and `\` are fine), which agent (it lists the ones your token can drive), what the agent does (one job, or a schedule like farming 40 minutes then hacking 20, picked by number from the jobs your agent can do now), what never to sell, food, and how long a run lasts. It shows a summary; choose `1` to save. It writes `driver.json` (your old one goes to `backups\`). Run it again any time to change something.
+5. **Settings, by menu.** `node driver.mjs setup`. It asks, one numbered question at a time: where the City's skill folder is (paste the path as Windows shows it, quotes and `\` are fine), which agent (it lists the ones your token can drive), what the agent does (one job, or a schedule like farming 40 minutes then hacking 20, picked by number from the jobs your agent can do now), what never to sell, food, and how long a run lasts. It shows a summary; choose `1` to save. It writes `driver.json` (your old one goes to `backups\`). Run it again any time to change something. To go back to the settings you had: `Copy-Item backups\driver.json.<time> driver.json` (the times are UTC, the newest sorts last).
+
+   Two things setup can't change, so you know: **crystals pay for food** (the agent spends crystal at a food stall when it is hungry; the keep list only stops selling), and **food buying can't be turned off** (an agent that doesn't eat stops working). You can only say which foods count.
 6. **Bring the City's skill up to date.** `node driver.mjs update --check` says whether the City's skill or this starter is older than the newest; `node driver.mjs update` installs it (no `unzip` needed; your `.env` stays). Close any PowerShell window that is inside the City's skill folder first: Windows won't move a folder a window has open.
 7. **Look first.** `node driver.mjs --config driver.json --dry-run --once` prints one line, like `dry run: 5 reads ok, would gather pine_logs, 0 sent`. If it prints `dry run stopped: the City answered 404`, check `agentId` against `claimable`; if it is right, the City shows your agent only to whoever holds it, so go to step 8. Don't `connect` by hand while a driver runs for this agent: a connect takes the agent from it. If you do look by hand, always end with `disconnect`. `Get-Content log.jsonl -Tail 20` shows the detail.
 8. **One real tick.** `node driver.mjs --config driver.json --once` connects, sends at most one action, hands the agent back and prints one line (`once: 5 reads ok, sent gather pine_logs (confirmed), 1 sent, nothing held now`).

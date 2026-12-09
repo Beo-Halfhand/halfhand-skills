@@ -18,8 +18,8 @@
   "tests": [
     {
       "run": "node scripts/selftest.mjs",
-      "passed": 372,
-      "total": 372
+      "passed": 384,
+      "total": 384
     }
   ],
   "notMeasured": [

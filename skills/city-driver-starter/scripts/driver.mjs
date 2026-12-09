@@ -204,7 +204,7 @@ const pidAlive = (pid) => { if (!Number.isInteger(pid) || pid <= 0) return false
 export function statusLines(dir, now = Date.now(), { alive = pidAlive } = {}) {
   let st = null;
   try { st = JSON.parse(fs.readFileSync(path.join(dir, 'status.json'), 'utf8')); } catch { /* none yet */ }
-  if (!st || typeof st !== 'object' || Array.isArray(st)) return { code: 1, lines: [`No status in ${dir} yet: the driver writes status.json after its first tick. Is it running from this folder?`] };
+  if (!st || typeof st !== 'object' || Array.isArray(st)) return { code: 1, lines: [`No status in ${dir} yet: the driver writes status.json after its first tick of a real run (a dry run writes none). Is it running from this folder?`] };
   const L = [], at = Date.parse(st.at), tick = (Number(st.tickSeconds) || 60) * 1000;
   const p = readPause(dir, now);
   if (st.state === 'stopped') L.push(`Driver: stopped ${ago(at, now)}${st.why ? ` (${st.why})` : ''}. ${st.held === false ? 'It holds nothing.' : st.held === true ? 'Its last hand-back FAILED: check the City before you connect by hand.' : ''} Start it again to go on.`.replace(/\s+/g, ' ').trim());
@@ -648,7 +648,8 @@ export const EXAMPLE_CONFIG = { skillDir: '../midnight-city-direct-control', age
 export function plainPath(text) {
   let p = String(text ?? '').trim().replace(/^(["'])(.*)\1$/, '$2').trim().replace(/\\/g, '/');
   p = p.replace(/\/scripts\/mcity-control\.mjs$/i, '').replace(/\/SKILL\.md$/i, '').replace(/\/scripts\/?$/i, '');
-  return p.length > 1 ? p.replace(/\/+$/, '') : p;
+  p = p.length > 1 ? p.replace(/\/+$/, '') : p;
+  return /^[A-Za-z]:$/.test(p) ? `${p}/` : p;   // C:\ is the drive's top folder; a bare C: would mean the current folder on C
 }
 const helperOf = (dir, skillDir) => path.join(path.resolve(dir, home(skillDir)), 'scripts', 'mcity-control.mjs');
 /** What the driver will do, in one plain sentence, from a config (raw or checked). */
@@ -832,11 +833,12 @@ export async function runSetup({ cfgFile, ask, out = (l) => console.log(l), env 
           if ((await choose(['Add another block', 'Done: the schedule loops back to block 1 after the last'])) === 1) break;
         }
         if (blocks.length === 1) out('  One block repeats itself: the same as one job all the time.');
-        c.schedule = blocks;
+        c.schedule = blocks; delete c.jobs; delete c.mode;   // the blocks say what to do; a top-level list would only be ignored (and noted in the log)
       } else if (plan === 2) { c.mode = 'work'; delete c.schedule; }
       // 4. keep: never sold
       out('\nStep 4 of 6: items the driver must never sell');
       out('  When the bag fills, the driver sells what is in it, except food, crystal and this list. Put here what you need for crafting or quests.');
+      out('  (Crystal is never sold, but it is spent on food when the agent is hungry: this list doesn\'t stop that.)');
       const keep = Array.isArray(c.keep) ? c.keep.filter((x) => typeof x === 'string') : [];
       out(`  Now: ${keep.length ? keep.join(', ') : 'nothing'}`);
       const kp = await choose(['Keep the list as it is', 'Add items', 'Take items off', 'Empty the list']);
@@ -865,6 +867,7 @@ export async function runSetup({ cfgFile, ask, out = (l) => console.log(l), env 
       } else if (kp === 3) c.keep = [];
       // 5. food
       out('\nStep 5 of 6: food');
+      out('  When the agent is hungry the driver eats, and buys food with crystal if the bag has none. That can\'t be turned off (a hungry agent stops working); you can only say which foods count.');
       const food = Array.isArray(c.food) ? c.food.filter((x) => typeof x === 'string') : [];
       out(`  Now: ${food.length ? `only ${food.join(', ')}` : 'automatic: whatever the City\'s food stalls sell'}`);
       const fp = await choose(['Keep it', 'Automatic: whatever the City\'s food stalls sell (right for most agents)', 'Only items I name']);
@@ -879,7 +882,8 @@ export async function runSetup({ cfgFile, ask, out = (l) => console.log(l), env 
       for (let k = 0; k < 20; k++) {
         let err = null; try { checkConfig(c); } catch (e) { err = e.message; }
         if (!err) break;
-        const field = Object.keys(c).find((key) => { const t = { ...c }; delete t[key]; try { checkConfig(t); return true; } catch { return false; } });
+        const field = Object.keys(c).find((key) => new RegExp(`(^|[^A-Za-z0-9_])${key}([^A-Za-z0-9_]|$)`).test(err) && !['skillDir', 'agentId'].includes(key))   // the setting the check names
+          ?? Object.keys(c).find((key) => { const t = { ...c }; delete t[key]; try { checkConfig(t); return true; } catch { return false; } });
         if (!field) throw new Quit(`the settings still don't pass the check (${plainOut(err, 160)}); edit ${name} by hand or start from the example`);
         out(`\nThe setting "${plainOut(field, 30)}" in your file is not valid: ${plainOut(err, 160)}.`);
         if ((await choose([`Set "${plainOut(field, 30)}" back to its default`, 'Quit and change nothing'])) === 1) throw new Quit('you chose to quit');
@@ -1044,11 +1048,26 @@ export function checkCityBundle(zipFiles) {
   return { version, files };
 }
 /** Files of the bundle's own entries under a folder, as path -> sha256 (for "what changed"). */
-function bundleHashes(dir) {
+function bundleHashes(dir, names = BUNDLE_ENTRIES) {
   const out = new Map();
   const walk = (rel) => { const abs = path.join(dir, rel); let st; try { st = fs.lstatSync(abs); } catch { return; } if (st.isDirectory()) { for (const n of fs.readdirSync(abs)) walk(rel ? `${rel}/${n}` : n); } else if (st.isFile()) out.set(rel, crypto.createHash('sha256').update(fs.readFileSync(abs)).digest('hex')); };
-  for (const e of BUNDLE_ENTRIES) walk(e);
+  for (const e of names) walk(e);
   return out;
+}
+/** The top-level names that are the City's: the helper's own list and every top-level name in the download. Everything else is the owner's. */
+const cityNames = (bundle) => new Set([...BUNDLE_ENTRIES, ...[...bundle.files.keys()].map((k) => k.split('/')[0])]);
+/** True when `inner` is `outer` or inside it (real paths, so links and case on macOS/Windows don't hide it). */
+function within(inner, outer) {
+  const real = (p) => { try { return fs.realpathSync.native(p); } catch { return path.resolve(p); } };
+  const rel = path.relative(real(outer), real(inner));
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+}
+/** A folder an interrupted City update left behind: the "previous" folder in .<name>-update-<random>, next to the skill folder, holding the old skill. */
+function leftoverPrevious(skillDir) {
+  const parent = path.dirname(skillDir), base = path.basename(skillDir);
+  let names = []; try { names = fs.readdirSync(parent).filter((n) => n.startsWith(`.${base}-update-`)); } catch { return null; }
+  for (const n of names.sort().reverse()) { const prev = path.join(parent, n, 'previous'); if (fs.existsSync(path.join(prev, 'scripts', 'mcity-control.mjs'))) return prev; }
+  return null;
 }
 function changeSummary(oldMap, newFiles) {
   const now = new Map([...newFiles].map(([k, b]) => [k, crypto.createHash('sha256').update(b).digest('hex')]));
@@ -1087,11 +1106,13 @@ export async function runUpdate({ cfgFile, check = false, undo = false, out = (l
   if (!check) {
     const pid = runningDriver(dir);
     if (pid) { out(`Your driver is running from this folder (process ${pid}). Stop it first (Ctrl+C in its window, and wait for it to say it handed the agent back), then run update again. Nothing was changed.`); return 1; }
+    if (!fs.existsSync(dir)) { out(`The folder ${dir} does not exist. Run update from your driver's folder, or give --config the driver.json there. Nothing was changed.`); return 2; }
     try { fs.writeFileSync(lock, JSON.stringify({ pid: process.pid, at: new Date().toISOString() }), { flag: 'wx' }); }
     catch {
       let l = null; try { l = JSON.parse(fs.readFileSync(lock, 'utf8')); } catch { /* unreadable: stale */ }
-      if (l && pidAlive(l.pid) && Date.now() - Date.parse(l.at) < 30 * 60_000) { out(`Another update is running here (process ${l.pid}). Nothing was changed.`); return 1; }
-      fs.rmSync(lock, { force: true }); fs.writeFileSync(lock, JSON.stringify({ pid: process.pid, at: new Date().toISOString() }), { flag: 'wx' });
+      if (l && pidAlive(l.pid) && Date.now() - Date.parse(l.at) < 30 * 60_000) { out(`Another update is running here (process ${l.pid}). If none is, delete the file ${lock} and run update again. Nothing was changed.`); return 1; }
+      try { fs.rmSync(lock, { force: true }); fs.writeFileSync(lock, JSON.stringify({ pid: process.pid, at: new Date().toISOString() }), { flag: 'wx' }); }
+      catch (e) { out(`Could not take the update lock ${lock} (${e.code ?? e.message}): another update may have just started. Nothing was changed.`); return 1; }
     }
   }
   try {
@@ -1100,9 +1121,19 @@ export async function runUpdate({ cfgFile, check = false, undo = false, out = (l
     const stamp = stampNow(), record = { v: 1, at: new Date().toISOString() };
     // ---- the City's skill ----
     let raw = null; try { raw = JSON.parse(fs.readFileSync(cfgFile, 'utf8').replace(/^\uFEFF/, '')); } catch { /* below */ }
-    const skillDir = home(env.MCITY_SKILL_DIR) || (env.MCITY_HELPER ? path.dirname(path.dirname(home(env.MCITY_HELPER))) : typeof raw?.skillDir === 'string' && raw.skillDir ? path.resolve(dir, home(raw.skillDir)) : null);
+    let nested = false;
+    let skillDir = home(env.MCITY_SKILL_DIR) || (env.MCITY_HELPER ? path.dirname(path.dirname(home(env.MCITY_HELPER))) : typeof raw?.skillDir === 'string' && raw.skillDir ? path.resolve(dir, home(raw.skillDir)) : null);
     out(`The City's skill`);
-    if (!skillDir || !fs.existsSync(path.join(skillDir, 'scripts', 'mcity-control.mjs'))) {
+    if (skillDir && !fs.existsSync(skillDir)) {   // an update stopped between its two renames (Ctrl+C, a crash): the old folder waits next to it
+      const prev = leftoverPrevious(skillDir);
+      if (prev && !check) { try { fs.renameSync(prev, skillDir); fs.rmSync(path.dirname(prev), { recursive: true, force: true }); out(`  An earlier update stopped halfway and left your City skill folder in ${prev}: it is back at ${skillDir}.`); } catch (e) { out(`  An earlier update stopped halfway: your City skill folder is in ${prev}. Rename that folder to ${skillDir} (${e.code ?? e.message} stopped me doing it).`); } }
+      else if (prev) out(`  An earlier update stopped halfway: your City skill folder is in ${prev}. "node driver.mjs update" (without --check) puts it back at ${skillDir}.`);
+    }
+    try { if (skillDir && fs.existsSync(skillDir)) skillDir = fs.realpathSync(skillDir); } catch { /* checked below */ }   // a linked folder: update the real one, never replace the link
+    nested = !!skillDir && (within(dir, skillDir) || within(here, skillDir));
+    if (nested) out(`  Your driver's folder (${within(dir, skillDir) ? dir : here}) is inside the City's skill folder. A City update replaces that folder, and with it your driver.json, logs and driver.mjs (the City helper's own update does this too). Make a folder of its own next to it, move driver.mjs, pause.mjs, driver.json and the logs there, run "node driver.mjs setup" there, then update.`);
+    if (nested && !check) ok = false;
+    else if (!skillDir || !fs.existsSync(path.join(skillDir, 'scripts', 'mcity-control.mjs'))) {
       out(`  Can't find it: ${skillDir ? `the City's helper is not in ${skillDir}` : `"skillDir" is not set${raw ? '' : ` (${path.basename(cfgFile)} is missing or can't be read)`}`}. Run "node driver.mjs setup" to choose the folder.`);
       ok = false;
     } else {
@@ -1113,14 +1144,14 @@ export async function runUpdate({ cfgFile, check = false, undo = false, out = (l
         out(`  The City's newest: ${bundle.version}`);
         if (installed && Date.parse(bundle.version) <= Date.parse(installed)) out('  Up to date.');
         else {
-          const s = changeSummary(bundleHashes(skillDir), bundle.files);
+          const s = changeSummary(bundleHashes(skillDir, cityNames(bundle)), bundle.files);
           out(`  What is new: ${s.changed.length} file(s) changed, ${s.added.length} added, ${s.removed.length} removed. ${s.helperChanged ? 'The City\'s helper (scripts/mcity-control.mjs) itself changed: read the new SKILL.md.' : 'The City\'s helper (scripts/mcity-control.mjs) is the same.'}`);
           for (const f of [...s.changed, ...s.added.map((x) => `${x} (new)`), ...s.removed.map((x) => `${x} (gone)`)].slice(0, 12)) out(`    ${plainOut(f, 100)}`);
           if (Date.parse(bundle.version) > Date.parse(TESTED_SKILL_VERSION)) out(`  Note: this starter was checked against the City skill of ${TESTED_SKILL_VERSION}; the City now has a newer one. Most City updates don't touch what the driver uses; the starter's own update (below) is where a fix would come.`);
           if (check) out('  --check: nothing changed. Run "node driver.mjs update" to install it.');
-          else { installCity({ skillDir, bundle, installed, dir, stamp, out }); record.city = { from: installed, to: bundle.version, skillDir }; }
+          else installCity({ skillDir, bundle, installed, dir, stamp, out, onSwapped: () => { record.city = { from: installed, to: bundle.version, skillDir }; } });
         }
-      } catch (e) { out(`  ${e instanceof Unreachable ? `Not checked: ${e.message}` : `Not installed: ${e.message}`}. Nothing was changed.`); ok = false; }
+      } catch (e) { out(`  ${e instanceof Unreachable ? `Not checked: ${e.message}. Nothing was changed.` : record.city ? `Installed, but: ${e.message}.` : `Not installed: ${e.message}. Nothing was changed.`}`); ok = false; }
     }
     // ---- this starter ----
     out('\nThis starter (city-driver-starter)');
@@ -1143,19 +1174,28 @@ export async function runUpdate({ cfgFile, check = false, undo = false, out = (l
       const latest = /^export const DRIVER_VERSION = '(\d{1,4}\.\d{1,4}\.\d{1,4})';$/m.exec(driverBuf.toString('utf8'))?.[1];
       if (!latest) throw new Error(`driver.mjs in release ${tag} has no version line`);
       const cmp = compareVersions(latest, DRIVER_VERSION);
-      out(`  The newest release: ${tag}${typeof rel.published_at === 'string' ? ` (${rel.published_at.slice(0, 10)})` : ''}, with city-driver-starter ${latest}`);
+      out(`  The newest release: ${tag}${typeof rel.published_at === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(rel.published_at) ? ` (${rel.published_at.slice(0, 10)})` : ''}, with city-driver-starter ${latest}`);
       if (cmp <= 0) out(cmp === 0 ? '  Up to date.' : '  Yours is newer than the newest release (a copy from the repository): nothing to do.');
       else {
         let notes = []; try { notes = changelogLines((await get(STARTER_PATH, 'CHANGELOG.md', blob(top, 'CHANGELOG.md'))).toString('utf8'), DRIVER_VERSION); } catch { /* the notes are a nice-to-have */ }
         if (notes.length) { out('  What changed:'); for (const l of notes) out(l); }
         out(`  Full notes: https://github.com/${GITHUB_REPO}/blob/${tag}/${STARTER_PATH}/CHANGELOG.md`);
         if (check) out('  --check: nothing changed. Run "node driver.mjs update" to install it.');
+        else if (nested) { out('  Not installed: move the driver out of the City\'s skill folder first (above). Nothing was changed.'); ok = false; }
         else if (clone) { out(`  Not installed: this driver.mjs is inside a git copy of the repository (${clone}). Update that copy with git (git pull), or copy the files to a driver folder of their own. Nothing was changed.`); ok = false; }
         else {
-          const names = ['driver.mjs', 'pause.mjs', ...(fs.existsSync(path.join(here, 'race-kit.mjs')) ? ['race-kit.mjs'] : [])];
-          const bufs = { 'driver.mjs': driverBuf };
-          for (const n of names.slice(1)) bufs[n] = await get(`${STARTER_PATH}/scripts`, n, blob(scripts, n));
-          record.starter = installStarter({ here, dir, bufs, from: DRIVER_VERSION, to: latest, tag, stamp, out });
+          const runner = ['chase.mjs', 'tail.mjs'].find((n) => fs.existsSync(path.join(here, n)));
+          const takes = runner ? runnerTakes(fs.readFileSync(path.join(here, runner), 'utf8')) : null;
+          if (takes && !takes.some((d) => latest.startsWith(`${d}.`))) { out(`  Not installed: ${runner} in this folder takes city-driver-starter ${takes.map((d) => `${d}.x`).join(' or ')}, and ${latest} is not one of them: it would refuse to start. Update ${runner === 'chase.mjs' ? 'pig-chase-starter' : 'pup-patrol-starter'} first (its SKILL.md says how). Nothing was changed.`); ok = false; }
+          else {
+            const bufs = { 'driver.mjs': driverBuf };
+            const want = ['pause.mjs', ...(fs.existsSync(path.join(here, 'race-kit.mjs')) ? ['race-kit.mjs'] : [])];
+            for (let i = 0; i < want.length; i++) { const n = want[i]; if (bufs[n]) continue; bufs[n] = await get(`${STARTER_PATH}/scripts`, n, blob(scripts, n)); }
+            for (let i = 0, todo = Object.keys(bufs); i < todo.length && i < 20; i++) {   // and every file of the release they import (a future split of driver.mjs)
+              for (const n of localImports(bufs[todo[i]].toString('utf8'))) if (!bufs[n]) { bufs[n] = await get(`${STARTER_PATH}/scripts`, n, blob(scripts, n)); todo.push(n); }
+            }
+            record.starter = installStarter({ here, dir, bufs, from: DRIVER_VERSION, to: latest, tag, stamp, out });
+          }
         }
       }
     } catch (e) { out(`  ${e instanceof Unreachable ? `Not checked: ${e.message}` : `Not installed: ${e.message}`}. Nothing was changed.`); ok = false; }
@@ -1172,8 +1212,21 @@ export async function runUpdate({ cfgFile, check = false, undo = false, out = (l
     return ok ? 0 : 1;
   } finally { if (!check) fs.rmSync(lock, { force: true }); }
 }
+/** The files next to it that a script imports (./name.mjs): the starter's own modules, never a path elsewhere. */
+export function localImports(text) {
+  const names = new Set();
+  for (const m of String(text).matchAll(/(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)['"]\.\/([A-Za-z0-9_][A-Za-z0-9_.-]{0,60}\.mjs)['"]/g)) names.add(m[1]);
+  return [...names];
+}
+/** Which driver versions a race runner (chase.mjs, tail.mjs) says it takes: REQUIRES.drivers, or the older single REQUIRES.driver. */
+export function runnerTakes(text) {
+  const many = /\bdrivers:\s*\[([^\]]{0,200})\]/.exec(text);
+  if (many) { const v = [...many[1].matchAll(/'(\d{1,4}\.\d{1,4})'/g)].map((m) => m[1]); return v.length ? v : null; }
+  const one = /\bdriver:\s*'(\d{1,4}\.\d{1,4})'/.exec(text);
+  return one ? [one[1]] : null;
+}
 /** Swap the City's skill folder for the verified bundle, the way the City helper's own update-skill does, without unzip. */
-function installCity({ skillDir, bundle, installed, dir, stamp, out }) {
+function installCity({ skillDir, bundle, installed, dir, stamp, out, onSwapped = () => {} }) {
   const parent = path.dirname(skillDir), base = path.basename(skillDir);
   const staging = fs.mkdtempSync(path.join(parent, `.${base}-update-`));   // next to it (a rename can't cross drives); a dot folder, like the helper's
   let keepStaging = false;
@@ -1182,8 +1235,13 @@ function installCity({ skillDir, bundle, installed, dir, stamp, out }) {
     for (const [rel, b] of bundle.files) { const f = path.join(next, ...rel.split('/')); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, b); }
     execFileSync(process.execPath, ['--check', path.join(next, 'scripts', 'mcity-control.mjs')], { stdio: 'ignore', timeout: 60_000 });
     if (readCitySkillVersion(next) !== bundle.version) throw new Error('the unpacked SKILL.md does not say the version the download did');
-    for (const e of fs.readdirSync(skillDir)) if (!BUNDLE_ENTRIES.has(e)) fs.cpSync(path.join(skillDir, e), path.join(next, e), { recursive: true, force: true, verbatimSymlinks: true });   // .env and anything else of yours
+    const theirs = cityNames(bundle);
+    for (const e of fs.readdirSync(skillDir)) if (!theirs.has(e)) fs.cpSync(path.join(skillDir, e), path.join(next, e), { recursive: true, force: true, verbatimSymlinks: true });   // .env and anything else of yours
+    const keepDir = path.join(dir, 'backups', stamp, 'city-skill');   // the old City files, before anything moves (never .env: the City's names never include it)
+    for (const e of theirs) if (!/^\.env($|\.)/.test(e) || e === '.env.example') if (fs.existsSync(path.join(skillDir, e))) fs.cpSync(path.join(skillDir, e), path.join(keepDir, e), { recursive: true, verbatimSymlinks: true });
     const previous = path.join(staging, 'previous');
+    const hold = () => {}; process.on('SIGINT', hold); process.on('SIGTERM', hold);   // no Ctrl+C between the two renames
+    try {
     try { renameRetry(skillDir, previous); }
     catch (e) { throw new Error(`the City's skill folder could not be moved (${e.code}): a window or program has it open (a PowerShell window inside it, an editor, or an AI agent using it). Close it and run update again`); }
     try { renameRetry(next, skillDir); }
@@ -1191,10 +1249,10 @@ function installCity({ skillDir, bundle, installed, dir, stamp, out }) {
       try { renameRetry(previous, skillDir); } catch (e2) { keepStaging = true; throw new Error(`the new folder could not be put in place (${e.code}) and the old one could not be put back (${e2.code}). Your old files are in ${previous}: rename that folder to ${skillDir}`); }
       throw new Error(`the new folder could not be put in place (${e.code}); the old one is back as it was`);
     }
+    } finally { process.off('SIGINT', hold); process.off('SIGTERM', hold); }
+    onSwapped();
     const now = readCitySkillVersion(skillDir);
-    if (now !== bundle.version || !fs.existsSync(path.join(skillDir, 'scripts', 'mcity-control.mjs'))) { keepStaging = true; throw new Error(`after the swap the folder says ${now ?? 'no version'}; the old files are in ${previous}`); }
-    const keepDir = path.join(dir, 'backups', stamp, 'city-skill');
-    for (const e of BUNDLE_ENTRIES) if (fs.existsSync(path.join(previous, e))) fs.cpSync(path.join(previous, e), path.join(keepDir, e), { recursive: true, verbatimSymlinks: true });   // never .env: it is not a bundle entry
+    if (now !== bundle.version || !fs.existsSync(path.join(skillDir, 'scripts', 'mcity-control.mjs'))) { keepStaging = true; throw new Error(`after the swap the folder says ${now ?? 'no version'}; the old folder, .env and all, is in ${previous}: to go back, rename ${skillDir} away and that folder to ${skillDir}`); }
     out(`  Installed ${bundle.version} (was ${installed ?? 'unknown'}). Checked: the download's checksums, the version in its SKILL.md, the helper's code, and the folder read back. Your .env and other files of yours in that folder were kept.`);
     out('  When the City publishes a newer one, its helper updates itself on a later connect (on macOS and Linux; on Windows, run update again).');
   } finally { if (!keepStaging) { try { fs.rmSync(staging, { recursive: true, force: true }); } catch { out(`  (The temporary folder ${staging} could not be deleted: you may delete it.)`); } } }
@@ -1219,8 +1277,9 @@ function installStarter({ here, dir, bufs, from, to, tag, stamp, out }) {
       try { putBack(); } catch (e2) { throw new Error(`${e.message}, and the old files could not all be put back (${e2.code ?? e2.message}): copy them from ${keepDir}`); }
       throw new Error(`${e.message}; the old files are back as they were`);
     }
-    const v2 = execFileSync(process.execPath, [path.join(here, 'driver.mjs'), '--version'], { encoding: 'utf8', timeout: 60_000 }).trim();
-    out(`  Installed ${to} (was ${from}): ${Object.keys(bufs).join(', ')}. Checked: each file against GitHub's record of release ${tag}, and "node driver.mjs --version" now says ${plainOut(v2, 40)}.`);
+    let v2 = ''; try { v2 = execFileSync(process.execPath, [path.join(here, 'driver.mjs'), '--version'], { encoding: 'utf8', timeout: 60_000 }).trim(); } catch (e) { v2 = `nothing (${plainOut(e.message, 60)})`; }
+    if (v2 !== `city-driver-starter ${to}`) out(`  Installed ${to} (was ${from}), but "node driver.mjs --version" now says ${plainOut(v2, 60)}. To put the old files back: node driver.mjs update --undo`);
+    else out(`  Installed ${to} (was ${from}): ${Object.keys(bufs).join(', ')}. Checked: each file against GitHub's record of release ${tag}, and "node driver.mjs --version" now says ${plainOut(v2, 40)}.`);
     return { from, to, tag, stamp, folder: here, files };
   } finally { try { fs.rmSync(stage, { recursive: true, force: true }); } catch { /* best effort */ } }
 }
@@ -1235,7 +1294,7 @@ function undoUpdate({ dir, here, out }) {
     if (typeof folder !== 'string' || !files || typeof files !== 'object') continue;
     if (path.resolve(folder) !== here) { out(`The last update in backups/${s} was for the driver in ${plainOut(folder, 120)}, not this one (${here}). Run --undo with that driver. Nothing was changed.`); return 1; }
     for (const [n, f] of Object.entries(files)) {
-      if (!['driver.mjs', 'pause.mjs', 'race-kit.mjs'].includes(n)) { out(`backups/${s}/update.json names a file update never writes (${plainOut(n, 40)}). Nothing was changed.`); return 1; }
+      if (!/^[A-Za-z0-9_][A-Za-z0-9_.-]{0,60}\.mjs$/.test(n) || ['chase.mjs', 'tail.mjs', 'fake-city.mjs', 'selftest.mjs'].includes(n)) { out(`backups/${s}/update.json names a file update never writes (${plainOut(n, 40)}). Nothing was changed.`); return 1; }
       let cur = null; try { cur = gitBlobSha(fs.readFileSync(path.join(folder, n))); } catch { /* gone */ }
       if (cur !== f.to) { out(`${n} in ${folder} was changed after that update (${to}), so --undo leaves it alone. Put back the files from backups/${s}/starter by hand if you want them. Nothing was changed.`); return 1; }
       if (f.from && !fs.existsSync(path.join(b, s, 'starter', n))) { out(`The old ${n} is missing from backups/${s}/starter. Nothing was changed.`); return 1; }
@@ -1246,6 +1305,8 @@ function undoUpdate({ dir, here, out }) {
     return 0;
   }
   out('No update of the starter files to undo here (update keeps its record in backups/). Nothing was changed.');
+  const city = stamps.find((s) => fs.existsSync(path.join(b, s, 'city-skill')));
+  if (city) out(`--undo never puts back the City's skill (the City's helper would update it again on its next connect). Its old files are in backups/${city}/city-skill, to read or copy by hand.`);
   return 1;
 }
 
@@ -1422,6 +1483,10 @@ export async function run(argv = process.argv.slice(2)) {
     if (r?.error) { tally.readsFailed++; tally.lastFail = `${a[0]} failed (${plainText(r.error, 80)})`; } else tally.readsOk++;
     return r;
   };
+  if (!opt.dryRun) {   // an update swapping the files under us: don't start until it is done
+    let l = null; try { l = JSON.parse(fs.readFileSync(path.join(dir, '.update.lock'), 'utf8')); } catch { /* none */ }
+    if (l && pidAlive(l.pid) && Date.now() - Date.parse(l.at) < 30 * 60_000) { console.error(`An update is running in this folder (process ${l.pid}). Start the driver again when it has finished.`); return 1; }
+  }
   for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { stopping = stopping || 'signal'; });
   log({ event: 'start', dryRun: opt.dryRun, mode: cfg.mode });
   try {      // everything below, the first connect included, runs inside try/finally: every way out ends in one disconnect attempt

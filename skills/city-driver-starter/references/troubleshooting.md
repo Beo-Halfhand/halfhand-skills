@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Start with the last lines of `log.jsonl` (`tail -20 log.jsonl`) and the exit code. Event names are explained in [log-format.md](log-format.md).
+Start with the last lines of `log.jsonl` (`tail -20 log.jsonl`; in PowerShell `Get-Content log.jsonl -Tail 20`) and the exit code. Event names are explained in [log-format.md](log-format.md).
 
 | Exit code | Means |
 |---|---|

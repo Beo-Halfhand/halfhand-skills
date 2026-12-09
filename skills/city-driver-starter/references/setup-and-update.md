@@ -23,8 +23,8 @@ You answer with a number and Enter. `q` quits at any question. Nothing is saved 
 | 1 | The City's skill folder | Keep the one in `driver.json` if the City's helper (`scripts/mcity-control.mjs`) is there; otherwise paste the path. Quotes and `\` are fine (PowerShell's "Copy as path" adds quotes); a path to the City's `SKILL.md` or its `scripts` folder means the skill folder. It is saved with `/`. Skipped when `MCITY_HELPER` or `MCITY_SKILL_DIR` is set |
 | 2 | Your agent | Keep it, pick from the agents your City token can drive (the helper's `claimable`), or type it |
 | 3 | What the agent does | One job all the time (with an optional spare for when it is closed), a schedule that loops (blocks of a job or profession work, 1 to 1440 minutes each, up to 24 blocks; each block is named after its skill, like `mining`), profession work all the time, or keep what is set |
-| 4 | Items never to sell | Keep the list, add (by number from what is in the bag, or by id), take off, or empty it |
-| 5 | Food | Keep it, automatic (whatever the City's food stalls sell), or only items you name |
+| 4 | Items never to sell | Keep the list, add (by number from what is in the bag, or by id), take off, or empty it. Food and crystal are never sold anyway, but crystal is **spent** on food when the agent is hungry: the keep list doesn't stop that |
+| 5 | Food | Keep it, automatic (whatever the City's food stalls sell), or only items you name. There is no "off": a hungry agent stops working, so the driver always eats and buys food |
 | 6 | How long one run lasts | Keep it, or a number of hours from 0.5 to 720 (`maxRunHours`) |
 | end | Save, start over, or quit | A summary in plain words, and the names of the settings that changed |
 
@@ -51,9 +51,17 @@ Setup reads `progression` for your agent by id, without taking control, the same
 - If `driver.json` changed while setup was open (another window, an editor, a second setup), nothing is saved: run setup again.
 - If a driver is running from the folder, it reads the new settings at its next tick (`config_changed` in `log.jsonl`). `skillDir`, `agentId`, `maxRunHours`, `logMaxMB` and `takebackLog` are read at start only: setup says which of them changed, and that the driver needs a restart (Ctrl+C, then start it again).
 
+### Going back
+
+Every save keeps the file it replaced in `backups/driver.json.<time>` (the time is UTC, so the newest sorts last). To put one back, copy it over `driver.json`: `Copy-Item backups\driver.json.<time> driver.json` in PowerShell, `cp backups/driver.json.<time> driver.json` on macOS or Linux. A running driver reads it at its next tick.
+
+The file setup saves for a schedule has no top-level `jobs`: the schedule's blocks say what to do.
+
 Exit codes: 0 saved; 1 nothing saved (you quit, the input ended, five answers in a row weren't on the list, or the file changed meanwhile); 2 bad usage.
 
 ## update
+
+**On 0.3.x?** `update` is new in 0.4.0, so the first move to 0.4.0 is by hand: download the newest release, copy its `driver.mjs` and `pause.mjs` over yours (stop the driver first). The README's Windows steps show how.
 
 ### What it checks
 
@@ -77,15 +85,17 @@ The City publishes no checksum or signature of its own, so "verified" for the Ci
 
 ### What it changes, and what it never touches
 
-- **The City's skill folder** is swapped whole, the way the City helper's own `update-skill` does it: the new files go into a temporary folder next to it (a dot folder, `.<name>-update-…`), everything in your folder that isn't part of the City's download (your `.env`, anything you added) is copied across, then the old folder is renamed out and the new one renamed in. If the second rename fails, the old folder is put back. The replaced files, without `.env`, go to `backups/<time>/city-skill/`. Files the new skill no longer has are gone.
-- **This starter**: `driver.mjs` and `pause.mjs`, and `race-kit.mjs` only if it is already in the folder (the race starters use it). They are replaced in the folder that holds the `driver.mjs` you ran. The old ones go to `backups/<time>/starter/`. If a replace fails halfway, the files already replaced are put back.
+- **The City's skill folder** is swapped whole, the way the City helper's own `update-skill` does it: the new files go into a temporary folder next to it (a dot folder, `.<name>-update-…`), everything at the top of your folder that isn't the City's (your `.env`, `notes.txt`, a folder of your own) is copied across, then the old folder is renamed out and the new one renamed in. The City's names are `SKILL.md`, `.env.example`, `.gitignore`, `references`, `scripts` and any other name at the top of the City's download: a file of yours **inside** `scripts/` or `references/` is not carried across (it is in the backup). The City's old files, without `.env`, are copied to `backups/<time>/city-skill/` before anything moves. If the second rename fails, the old folder is put back. Ctrl+C is held off between the two renames; if the computer stops there anyway, the next `update` finds the old folder (in the dot folder next to it) and puts it back. A linked skill folder is updated where it really is; the link stays. Files the new skill no longer has are gone.
+- **This starter**: `driver.mjs` and `pause.mjs`, `race-kit.mjs` only if it is already in the folder (the race starters use it), and any file of the release that those import from their own folder (none today). They are replaced in the folder that holds the `driver.mjs` you ran. The old ones go to `backups/<time>/starter/`. If a replace fails halfway, the files already replaced are put back.
 - **Never touched:** `driver.json`, `log.jsonl` (and its rotated copies), `status.json`, `PAUSE`, `RELEASED`, `journal.md`, the City skill's `.env`.
 - `backups/<time>/update.json` records what was updated. The newest 5 update folders are kept.
 
 ### When it refuses
 
-- **A driver is running from this folder** (its `status.json` names a live process that wrote in the last few ticks): stop it first (Ctrl+C, and wait for it to hand the agent back). `--check` still works.
-- **Another update is running here** (a `.update.lock` file names a live process, less than 30 minutes old).
+- **Your driver's folder is inside the City's skill folder** (say `driver.json` next to `mcity-control.mjs`, with `"skillDir": ".."`): a City update replaces that folder, and your `driver.json`, logs and `driver.mjs` with it. The City helper's own update does the same. Make a folder of its own next to the skill folder, move `driver.mjs`, `pause.mjs`, `driver.json` and the logs there, and run update from there. Nothing is changed until you do.
+- **A race runner beside the driver doesn't take the newer starter** (`chase.mjs` or `tail.mjs` in the folder, and the new version is outside what its `REQUIRES` says): update that race starter first. The City part still goes ahead.
+- **A driver is running from this folder** (its `status.json` names a live process that wrote in the last few ticks): stop it first (Ctrl+C, and wait for it to hand the agent back). `--check` still works. This sees only a real run from this folder: a `--dry-run` writes no `status.json`, and a driver (or a race runner) in another folder that uses the same City skill folder is not seen, so stop those too. The other way round, a driver won't start while an update runs in its folder.
+- **Another update is running here** (a `.update.lock` file names a live process, less than 30 minutes old). If you are sure none is (Windows can give a stopped process's number to a new one), delete `.update.lock`.
 - **The `driver.mjs` you ran is inside a git copy of halfhand-skills** (`skills/city-driver-starter/scripts`, with `.git` above it): update that copy with git instead. A driver folder of your own is never that.
 - **Windows won't move the City's skill folder** because something has it open (a PowerShell window whose current folder is inside it, an editor, or an AI agent using the skill): close it and run update again. Nothing is changed.
 
