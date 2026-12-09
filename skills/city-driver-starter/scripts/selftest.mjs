@@ -1075,9 +1075,11 @@ const backupsOf = (d) => (fs.existsSync(path.join(d, 'backups')) ? fs.readdirSyn
   { const { d } = mkFolders(); fs.writeFileSync(path.join(d, 'driver.json'), '{ broken');
     const r = await upd(d, ['--check']);
     check('0.4.0 update with a broken driver.json: the City part says to run setup; the starter part still checks; exit 1', r.code === 1 && /"skillDir" is not set \(driver\.json is missing or can't be read\)\. Run "node driver\.mjs setup"/.test(r.out) && /v9\.9\.9/.test(r.out), r.out); }
-  { const { d } = mkFolders(); const repoDriver = path.join(HERE, 'driver.mjs'); const was = fs.readFileSync(repoDriver);
-    const r = await upd(d, [], URLS, repoDriver);
-    check('0.4.0 update: a driver.mjs run from a git copy of the repository is never overwritten', !fs.existsSync(path.join(HERE, '..', '..', '..', '.git')) ? true : (r.code === 1 && /inside a git copy/.test(r.out) && fs.readFileSync(repoDriver).equals(was)), r.out.slice(-300)); }
+  { const { root, d } = mkFolders();   // a git copy's layout of its own (skills/city-driver-starter/scripts with .git above), never this skill's own files
+    const clone = path.join(root, 'clone'), cs = path.join(clone, 'skills', 'city-driver-starter', 'scripts'); fs.mkdirSync(path.join(clone, '.git'), { recursive: true }); fs.mkdirSync(cs, { recursive: true });
+    for (const f of ['driver.mjs', 'pause.mjs']) fs.copyFileSync(path.join(HERE, f), path.join(cs, f));
+    const was = fs.readFileSync(path.join(cs, 'driver.mjs')); const r = await upd(d, [], URLS, path.join(cs, 'driver.mjs'));
+    check('0.4.0 update: a driver.mjs run from a git copy of the repository is never overwritten', r.code === 1 && /inside a git copy/.test(r.out) && fs.readFileSync(path.join(cs, 'driver.mjs')).equals(was) && !fs.existsSync(path.join(cs, 'backups')), r.out.slice(-300)); }
   { const { d } = mkFolders(); fs.copyFileSync(path.join(HERE, 'race-kit.mjs'), path.join(d, 'race-kit.mjs'));
     const r = await upd(d);
     check('0.4.0 update: race-kit.mjs is updated too when it is in the folder', r.code === 0 && /driver\.mjs, pause\.mjs, race-kit\.mjs/.test(r.out), r.out.slice(-300)); }
