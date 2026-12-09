@@ -118,6 +118,7 @@ t(['DRV-06'], 'every inventory_changed delta equals the difference between two i
 });
 
 // ---------- DRV-08 ----------
+// covers: DRV-08@5407bf
 t(['DRV-08'], `skill_version is logged exactly once over a 5-tick run, testedWith ${TESTED}`, async () => {
   const dir = setup();
   await run(dir, ['--config', 'driver.json', '--ticks', '5', '--fast']);

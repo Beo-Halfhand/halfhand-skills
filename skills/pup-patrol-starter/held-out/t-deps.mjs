@@ -1,4 +1,4 @@
-// PUP-11: without city-driver-starter 0.3.x (driver.mjs and race-kit.mjs) it exits 2 before connecting, and says what to install.
+// PUP-11 (hash 5c3511): without city-driver-starter 0.3.x or 0.4.x (driver.mjs and race-kit.mjs) it exits 2 before connecting, and says what to install.
 import fs from 'node:fs';
 import path from 'node:path';
 import * as L from './lib.mjs';

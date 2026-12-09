@@ -137,7 +137,7 @@ export const tests = [
     },
   },
   {
-    ids: ['PIG-09'], name: 'empty stand-in driver.mjs + race-kit.mjs (not 0.3.x): exit 2 before connecting',
+    ids: ['PIG-09'], name: 'empty stand-in driver.mjs + race-kit.mjs (not 0.3.x or 0.4.x): exit 2 before connecting',
     fn: async () => {
       const r = await depRun('stub', { companions: { 'driver.mjs': { text: 'export const VERSION = "0.2.9";\n' }, 'race-kit.mjs': { text: 'export const VERSION = "0.2.9";\n' } } });
       assert(r.res.code === 2, `exit ${r.res.code}: ${short(r.res.stderr + r.res.stdout)}`);
@@ -146,7 +146,7 @@ export const tests = [
     },
   },
   {
-    ids: ['PIG-09'], name: 'control: the same isolated chase.mjs runs when CITY_RACE_KIT_FILE points at the real 0.3.x kit',
+    ids: ['PIG-09'], name: 'control: the same isolated chase.mjs runs when CITY_RACE_KIT_FILE points at the real kit (0.3.x or 0.4.x)',
     fn: async () => {
       const r = await depRun('ctl', { kitEnv: () => path.join(L.DRIVER_DIR, 'race-kit.mjs') });
       assert(r.res.code === 0 && L.cmds(r.calls).includes('connect'), `isolated copy did not run with CITY_RACE_KIT_FILE: exit ${r.res.code} ${short(r.res.stderr)}`);
