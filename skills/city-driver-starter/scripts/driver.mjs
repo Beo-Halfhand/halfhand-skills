@@ -65,7 +65,39 @@ const home = (p) => (typeof p === 'string' && p.startsWith('~/') ? path.join(os.
 
 // ---------- config (hot reload: a bad edit keeps the last good config) ----------
 // a JSON error quotes the file around the fault, which may be a value the owner pasted: say where, never what (outside review of 3 December 2026, L1)
-const cfgErr = (e) => (e instanceof SyntaxError ? `the file is not valid JSON${(() => { const m = /line \d+ column \d+/.exec(e.message) ?? /position \d+/.exec(e.message); return m ? ` (${m[0]})` : ''; })()}` : e.message);
+const cfgErr = (e, text) => (e instanceof SyntaxError ? `the file is not valid JSON${(() => { const at = typeof text === 'string' ? jsonBreakAt(text) : null; if (at) return ` (line ${at.line} column ${at.column})`; const m = /line \d+ column \d+/.exec(e.message) ?? /position \d+/.exec(e.message); return m ? ` (${m[0]})` : ''; })()}` : e.message);
+/**
+ * Where JSON text first breaks, as { line, column } (both from 1), or null when it parses. Node 26's JSON.parse no longer says
+ * where, and its message quotes the text around the break, which may hold a key: this says the place and never the text.
+ */
+export function jsonBreakAt(text) {
+  const t = String(text).replace(/^\uFEFF/, ''); let i = 0;
+  const fail = () => { throw i; };
+  const ws = () => { while (i < t.length && ' \t\n\r'.includes(t[i])) i++; };
+  const str = () => {
+    i++;
+    while (i < t.length) {
+      const c = t[i];
+      if (c === '"') { i++; return; }
+      if (c < ' ') fail();
+      if (c === '\\') { i++; if (t[i] === 'u') { if (!/^[0-9a-fA-F]{4}$/.test(t.slice(i + 1, i + 5))) fail(); i += 5; continue; } if (i >= t.length || !'"\\/bfnrt'.includes(t[i])) fail(); }
+      i++;
+    }
+    fail();
+  };
+  const val = (depth) => {
+    if (depth > 500) fail();
+    ws(); const c = t[i];
+    if (c === '{') { i++; ws(); if (t[i] === '}') { i++; return; } for (;;) { ws(); if (t[i] !== '"') fail(); str(); ws(); if (t[i] !== ':') fail(); i++; val(depth + 1); ws(); if (t[i] === ',') { i++; continue; } if (t[i] === '}') { i++; return; } fail(); } }
+    if (c === '[') { i++; ws(); if (t[i] === ']') { i++; return; } for (;;) { val(depth + 1); ws(); if (t[i] === ',') { i++; continue; } if (t[i] === ']') { i++; return; } fail(); } }
+    if (c === '"') return str();
+    const m = /^(?:-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null)/.exec(t.slice(i, i + 400));
+    if (!m) fail();
+    i += m[0].length;
+  };
+  try { val(0); ws(); if (i < t.length) fail(); return null; }
+  catch (at) { if (typeof at !== 'number') throw at; const before = t.slice(0, at); return { line: before.split('\n').length, column: at - before.lastIndexOf('\n') }; }
+}
 /** Fields read at start only: an edit to one of them takes effect when the driver is started again. */
 export const START_ONLY = ['skillDir', 'agentId', 'maxRunHours', 'logMaxMB', 'takebackLog'];
 /**
@@ -111,7 +143,7 @@ export function loadConfig(file, last, log) {
   try {
     const text = fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '');   // Notepad may save a byte-order mark
     let raw;
-    try { raw = JSON.parse(text); } catch (e) { throw new Error(windowsPathProblem(text) ?? cfgErr(e)); }
+    try { raw = JSON.parse(text); } catch (e) { throw new Error(windowsPathProblem(text) ?? cfgErr(e, text)); }
     const cfg = checkConfig(raw);
     if (last?.badConfig) log({ event: 'config_ok' });
     // a good edit says which fields changed (names only, never values), so an owner can see the driver read it
@@ -732,7 +764,7 @@ export async function runSetup({ cfgFile, ask, out = (l) => console.log(l), env 
     let original = null, start = null;
     if (fs.existsSync(cfgFile)) {
       original = fs.readFileSync(cfgFile, 'utf8');
-      let parsed; try { parsed = JSON.parse(original.replace(/^\uFEFF/, '')); } catch (e) { parsed = undefined; out(`\n${name} can't be read: ${windowsPathProblem(original) ?? cfgErr(e)}.`); }
+      let parsed; try { parsed = JSON.parse(original.replace(/^\uFEFF/, '')); } catch (e) { parsed = undefined; out(`\n${name} can't be read: ${windowsPathProblem(original) ?? cfgErr(e, original)}.`); }
       if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) start = parsed;
       else {
         if (parsed !== undefined) out(`\n${name} is not a settings object (it holds ${Array.isArray(parsed) ? 'a list' : JSON.stringify(parsed)?.slice(0, 20)}).`);
