@@ -814,13 +814,25 @@ export function runningDriver(dir, now = Date.now(), { alive = pidAlive } = {}) 
 }
 /** Take driver.lock (create-only). Returns null when this process holds it, else the pid of the live driver that does. */
 export function takeDriverLock(file, { pid = process.pid, alive = pidAlive } = {}) {
-  for (let i = 0; i < 2; i++) {
-    try { fs.writeFileSync(file, JSON.stringify({ pid, at: new Date().toISOString() }) + '\n', { flag: 'wx' }); return null; } catch (e) { if (e.code !== 'EEXIST') return null; }   // a folder we can't lock in: the status.json check stands
-    let l = null; try { l = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* half written or unreadable: old */ }
-    if (l && Number.isInteger(l.pid) && l.pid !== pid && alive(l.pid)) return l.pid;
-    try { fs.rmSync(file, { force: true }); } catch { return null; }
-  }
-  return null;
+  // the lock is written whole to a temp file first, then linked into place (a link fails if the lock exists), so a second driver never
+  // reads a half-written lock and takes it for an old one (held-out DRV-25, 12-09: two started in the same millisecond both connected)
+  const tmpLock = `${file}.${pid}.tmp`;
+  try {
+    for (let i = 0; i < 2; i++) {
+      fs.writeFileSync(tmpLock, JSON.stringify({ pid, at: new Date().toISOString() }) + '\n');
+      try { fs.linkSync(tmpLock, file); return null; } catch (e) {
+        if (e.code !== 'EEXIST') {   // no hard links here (some file systems): create-only instead
+          try { fs.writeFileSync(file, fs.readFileSync(tmpLock), { flag: 'wx' }); return null; } catch (e2) { if (e2.code !== 'EEXIST') return null; }   // a folder we can't lock in: the status.json check stands
+        }
+      }
+      let l = null, young = false;
+      try { young = Date.now() - fs.statSync(file).mtimeMs < 10_000; l = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* unreadable */ }
+      if (l && Number.isInteger(l.pid) && l.pid !== pid && alive(l.pid)) return l.pid;
+      if (!l && young) return 'another driver';   // just made, not readable yet: someone else is starting now
+      try { fs.rmSync(file, { force: true }); } catch { return null; }
+    }
+    return null;
+  } finally { try { fs.rmSync(tmpLock, { force: true }); } catch { /* best effort */ } }
 }
 export function dropDriverLock(file, pid = process.pid) {
   try { const l = JSON.parse(fs.readFileSync(file, 'utf8')); if (l?.pid === pid) fs.rmSync(file, { force: true }); } catch { /* gone already */ }
@@ -974,7 +986,7 @@ export async function runSetup({ cfgFile, ask, out = (l) => console.log(l), env 
       } else if (plan === 2) { c.mode = 'work'; delete c.schedule; }
       // 4. keep: never sold
       out('\nStep 4 of 7: items the driver must never sell');
-      out('  The driver sells what is in the bag, but never crystal and never this list (food: see step 5). Put here what you need for crafting or quests.');
+      out('  The driver sells what is in the bag, but never crystal and never this list. Food is sold only with a sell line (step 5), and only above a reserve. Put here what you need for crafting or quests.');
       out('  (Crystal is never sold, but it is spent on food when the agent is hungry: this list doesn\'t stop that.)');
       const keep = Array.isArray(c.keep) ? c.keep.filter((x) => typeof x === 'string') : [];
       out(`  Now: ${keep.length ? keep.join(', ') : 'nothing'}`);
@@ -1011,7 +1023,7 @@ export async function runSetup({ cfgFile, ask, out = (l) => console.log(l), env 
       const sp = await choose([...(sellNow !== undefined ? ['Keep it'] : []), 'Sell anything over 100 (right for most agents)', 'Sell anything over a number I choose', 'Only when the bag is full']);
       const spi = sellNow !== undefined ? sp : sp + 1;
       if (spi === 1) c.sell = { over: 100 };
-      else if (spi === 2) c.sell = { over: await askUntil('  Sell what is over how many? (1 to 1000000, like 200): ', (a) => { try { return { ok: true, value: parseCliNumber('the line', a, { min: 1, max: 1_000_000, int: true }) }; } catch { return { ok: false, why: 'Type a whole number from 1 to 1000000, like 200.' }; } }) };
+      else if (spi === 2) c.sell = { over: await askUntil('  Sell what is over how many? (2 to 1000000, like 200): ', (a) => { try { return { ok: true, value: parseCliNumber('the line', a, { min: 2, max: 1_000_000, int: true }) }; } catch { return { ok: false, why: 'Type a whole number from 2 to 1000000, like 200.' }; } }) };
       else if (spi === 3) c.sell = null;
       // 6. food
       out('\nStep 6 of 7: food');
@@ -1116,7 +1128,7 @@ export async function runJobs({ cfgFile, ask, out = (l) => console.log(l), env =
       }
       if (i === 4) {
         const sp = await choose(['Sell anything over 100 (right for most agents)', 'Sell anything over a number I choose', 'Only when the bag is full']);
-        c.sell = sp === 0 ? { over: 100 } : sp === 1 ? { over: await askUntil('  Sell what is over how many? (1 to 1000000): ', (a) => { try { return { ok: true, value: parseCliNumber('the line', a, { min: 1, max: 1_000_000, int: true }) }; } catch { return { ok: false, why: 'Type a whole number from 1 to 1000000, like 200.' }; } }) } : null;
+        c.sell = sp === 0 ? { over: 100 } : sp === 1 ? { over: await askUntil('  Sell what is over how many? (2 to 1000000): ', (a) => { try { return { ok: true, value: parseCliNumber('the line', a, { min: 2, max: 1_000_000, int: true }) }; } catch { return { ok: false, why: 'Type a whole number from 2 to 1000000, like 200.' }; } }) } : null;
         continue;
       }
       if (!sch) {
@@ -1847,7 +1859,7 @@ export async function run(argv = process.argv.slice(2)) {
   const driverLock = path.join(dir, 'driver.lock');
   if (!opt.dryRun) {
     const other = takeDriverLock(driverLock);
-    if (other) { console.error(`A driver is already running from this folder (process ${other}). Only one may run: stop the other one first (Ctrl+C in its window), or run "node driver.mjs status" to see what it is doing.`); return 1; }
+    if (other) { console.error(`A driver is already running from this folder (${typeof other === 'number' ? `process ${other}` : 'one is starting right now'}). Only one may run: stop the other one first (Ctrl+C in its window), or run "node driver.mjs status" to see what it is doing.`); return 1; }
   }
   for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { stopping = stopping || 'signal'; });
   log({ event: 'start', dryRun: opt.dryRun, mode: cfg.mode });
@@ -1970,7 +1982,7 @@ export async function run(argv = process.argv.slice(2)) {
         log({ event: 'confirmed_by_bag', act: h.act, note: 'the City sent no completion in time, but the bag shows it happened' });
         lastConfirmed = { act: h.key, at: new Date().toISOString(), how: 'seen in the bag' }; fails.delete(h.key); confirmedSinceReset = true;
         if (h.act[0] === 'trade' && h.act[2] !== 'crystal') sellRoundTicks = SELL_ROUND_TICKS;
-        if (h.act[0] === 'gather') { hiddenTried.delete(h.act[1]); if (!yieldOf.has(h.act[1]) && gained.length === 1) yieldOf.set(h.act[1], gained[0]); }
+        if (h.act[0] === 'gather' && !yieldOf.has(h.act[1]) && gained.length === 1) yieldOf.set(h.act[1], gained[0]);
         holds.delete(h.key);
       } else if (h.kind === 'pending' && changed && !['gather', 'trade', 'eat'].includes(h.act[0]) || --h.ticks <= 0) holds.delete(h.key);
     }
@@ -2036,7 +2048,7 @@ export async function run(argv = process.argv.slice(2)) {
       if (result === 'confirmed') { fails.delete(key); lastConfirmed = { act: key, at: new Date().toISOString() }; confirmedSinceReset = true; if (d.act[0] === 'gather' || d.act[0] === 'work') lastProgressAt = Date.now(); if (d.act[0] === 'gather') learnYield = d.act[1]; if (d.act[0] === 'trade' && d.act[2] !== 'crystal') sellRoundTicks = SELL_ROUND_TICKS; }
       lastTry = { act: key, result, ...(o.reason || r.error ? { reason: String(o.reason || r.error).slice(0, 120) } : {}), at: new Date().toISOString() };
       // whose job runs now: a gather this driver sent (a gather can show as a job since 2026-12-09); a stop-work ends it
-      if (d.act[0] === 'gather') { ownJob = result === 'failed' || result === 'error' ? null : { here, source: d.act[1] }; if (d.hidden) { hiddenTried.set(d.act[1], tick); if (result === 'confirmed') hiddenTried.delete(d.act[1]); } }
+      if (d.act[0] === 'gather') { ownJob = result === 'failed' || result === 'error' ? null : { here, source: d.act[1] }; if (d.hidden) hiddenTried.set(d.act[1], tick); }   // an unlisted job, taken or not, is asked for at most once every 3 ticks (DRV-20; held-out, 12-09)
       if (d.act[0] === 'stop-work' || d.act[0] === 'work') ownJob = null;
       if (d.hidden && (result === 'failed' || result === 'error')) log({ event: 'note', note: `asked the City directly for ${d.act[1]}: it said ${plainText(o.reason || r.error, 120)}; asking again in ${HIDDEN_RETRY_TICKS} ticks` });
       if (result === 'failed' || result === 'error') {

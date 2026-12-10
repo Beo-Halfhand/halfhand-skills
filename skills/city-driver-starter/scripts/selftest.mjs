@@ -1205,7 +1205,7 @@ const backupsOf = (d) => (fs.existsSync(path.join(d, 'backups')) ? fs.readdirSyn
   check('0.5.0 item 1+6: work mode, the job running all the time: the sale goes through in place, the job is not stopped or restarted, no hang',
     r.code === 0 && sent(r, 'trade').length === 1 && acts(r).some((e) => e.act[0] === 'trade' && e.result === 'confirmed') && sent(r, 'stop-work').length === 0 && sent(r, 'work').length === 0 && r.world.agent.isPerformingJob === true && r.world.items.crystal > 10, r.calls.join(' | ')); }
 { const r = await drive({ w: world({ hiddenSources: [{ sourceId: 'arcology_refuse_dock', yields: 'ceramic_fragment' }] }), cfg: { jobs: ['arcology_refuse_dock'] }, args: ['--ticks', '3'] });
-  check('0.5.0 item 2: a job the City takes but does not list: asked for directly and gathered (the 22:29Z "not offered" case)', r.code === 0 && acts(r).filter((e) => e.act[1] === 'arcology_refuse_dock' && e.result === 'confirmed').length >= 2 && (r.world.items.ceramic_fragment ?? 0) >= 2, r.calls.join(' | ')); }
+  check('0.5.0 item 2: a job the City takes but does not list: asked for directly and gathered (the 22:29Z "not offered" case)', r.code === 0 && acts(r).filter((e) => e.act[1] === 'arcology_refuse_dock' && e.result === 'confirmed').length === 1 && (r.world.items.ceramic_fragment ?? 0) >= 1, r.calls.join(' | ')); }
 { const r = await drive({ w: world(), cfg: { jobs: ['gone_spot'] }, args: ['--ticks', '7'] });
   const tries = sent(r, 'gather');
   check('0.5.0 item 2: a missing job the City refuses: asked again only every 3 ticks, with the City\'s words in the log', r.code === 0 && tries.length >= 2 && tries.length <= 3 && r.log.some((e) => e.event === 'note' && /asked the City directly for gone_spot: it said unknown_source/.test(e.note)), tries.join(',')); }
@@ -1332,6 +1332,23 @@ function jobsRun(dir, answers) {
 { const r = await drive({ w: world({ leaseGoneOn: 'gather' }), cfg: { jobs: ['pine_logs'] }, args: ['--ticks', '3'] });
   const t = r.stderr.split('\n').find((l) => l.startsWith('TAKEBACK:')) ?? '';
   check('cold start 0.5.0: the TAKEBACK line quotes the City\'s first clause only (not a sentence cut in the middle)', /the City said "direct-control lease is no longer active"/.test(t) && !/supervisor/.test(t), t); }
+// ---- 0.5.0 held-out findings (the spec-only writer, 2026-12-09), fixed and tested ----
+{ const r = await drive({ w: world({ hiddenSources: [{ sourceId: 'arcology_refuse_dock', yields: 'ceramic_fragment' }] }), cfg: { jobs: ['arcology_refuse_dock'] }, args: ['--ticks', '7'] });
+  const g = sent(r, 'gather');
+  check('held-out DRV-20: an unlisted job the City takes is still asked for at most once every 3 ticks (7 ticks: 3 gathers)', g.length === 3 && g.every((x) => x === 'gather arcology_refuse_dock'), g.join(' | ')); }
+{ let both = 0;
+  for (let round = 0; round < 5; round++) {
+    const dir = tmp('lock-race-'), state = path.join(dir, 'world.json'), calls = path.join(dir, 'calls.log');
+    fs.writeFileSync(state, JSON.stringify(world())); fs.writeFileSync(path.join(dir, 'driver.json'), JSON.stringify({ agentId: 'agent-test-1', tickSeconds: 60, jobs: ['pine_logs'] }));
+    const one = () => new Promise((res) => execFile(process.execPath, [path.join(HERE, 'driver.mjs'), '--config', path.join(dir, 'driver.json'), '--fast', '--ticks', '2'],
+      { env: { ...process.env, MCITY_HELPER: path.join(HERE, 'fake-city.mjs'), FAKE_CITY_STATE: state, FAKE_CITY_CALLS: calls }, timeout: 60_000 }, (err) => res(err ? err.code : 0)));
+    const codes = await Promise.all([one(), one()]);
+    const connects = fs.readFileSync(calls, 'utf8').split('\n').filter((l) => l.startsWith('connect')).length;
+    if (connects !== 1 || codes.sort().join() !== '0,1') both++;
+  }
+  check('held-out DRV-25: two drivers started at the same moment, 5 rounds: each time one runs, the other exits 1 and never connects', both === 0, `${both} bad rounds`); }
+{ const d = tmp('lock-young-'), f = path.join(d, 'driver.lock'); fs.writeFileSync(f, '');
+  check('held-out DRV-25: a lock just made and not readable yet is someone starting now, not an old lock', takeDriverLock(f) === 'another driver' && fs.existsSync(f) && fs.readdirSync(d).length === 1); }
 for (const d of TEMPS) fs.rmSync(d, { recursive: true, force: true });   // the 0.4.0 checks' folders too
 console.log(`\nselftest: ${ok} ok, ${failed} failed${skipped ? `, ${skipped} skipped` : ''}`);
 process.exitCode = failed ? 1 : 0;
