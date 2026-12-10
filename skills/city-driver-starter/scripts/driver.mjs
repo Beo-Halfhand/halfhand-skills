@@ -82,9 +82,11 @@ const ROTATE_MS = 60 * 60_000;
  * the helper's 20 s wait, or not at all, while the items still arrive: the bag is the proof.) A gather adds an item; a trade takes the
  * sold item away or adds crystal; eating takes food away; anything else, any change.
  */
-export function bagShows(act, delta) {
+export function bagShows(act, delta, { yieldOf = null, bought = null } = {}) {
   const [k, , itemId] = act ?? [];
-  if (k === 'gather') return Object.entries(delta).some(([id, n]) => id !== 'crystal' && n > 0);
+  // a gather: its own item when the driver has seen what this job gives (review 5 of 0.5.0); before that, any new item that is not
+  // crystal and not something the driver just bought
+  if (k === 'gather') return yieldOf ? (delta[yieldOf] ?? 0) > 0 : Object.entries(delta).some(([id, n]) => id !== 'crystal' && id !== bought && n > 0);
   if (k === 'trade') return (delta[itemId] ?? 0) < 0 || (delta.crystal ?? 0) > 0;
   if (k === 'eat') return Object.values(delta).some((n) => n < 0);
   return Object.keys(delta).length > 0;
@@ -360,7 +362,7 @@ export function city5xx(r) {
 }
 /** A City reset: a reconnect that fails on City trouble is retried this long; a loss this soon after our own reconnect, with no City
  *  trouble between, is someone taking the agent back; at most this many takebacks in this long. */
-export const RESET_RETRY_MS = 10 * 60_000, KICKBACK_MS = 2 * 60_000, TAKEBACK_CAP = 6, TAKEBACK_CAP_WINDOW_MS = 60 * 60_000;
+export const RESET_RETRY_MS = 10 * 60_000, KICKBACK_MS = 2 * 60_000, KICKBACK_QUIET_MS = 30 * 60_000, TAKEBACK_CAP = 6, TAKEBACK_CAP_WINDOW_MS = 60 * 60_000;
 /** Trouble on the City's side in a helper answer: a 5xx, a call that timed out or could not be read, or a network failure. */
 export const isTrouble = (r) => !!r && (city5xx(r) != null || r.ambiguous === true || r.timedOut === true || /\b(?:timed? ?out|ETIMEDOUT|ECONNRESET|ECONNREFUSED|EAI_AGAIN|ENOTFOUND|fetch failed|socket hang up|network error)\b/i.test(String(r.error ?? '')));
 /**
@@ -370,15 +372,18 @@ export const isTrouble = (r) => !!r && (city5xx(r) != null || r.ambiguous === tr
  *   - the helper's lease-status (local: this skill folder's lease file, nothing sent to the City) could not be read, so nobody can say
  *     the agent is free (the caller reads it up to 3 times first);
  *   - lease-status shows a session this driver did not make;
- *   - it was lost again within 2 minutes of this driver's own reconnect, with no City trouble (5xx, time-out, network) in between;
+ *   - it was lost again soon after this driver's own reconnect (2 minutes, or 30 while nothing of ours was confirmed since), with no City trouble (5xx, time-out, network) in between;
  *   - 6 takebacks already in the last hour.
  * A reconnect the City then refuses in words that name another controller is a second owner too: the caller stops on it.
  */
-export function leaseGoneVerdict({ err, now, lease, ourSessions = [], lastReconnectAt = 0, troubleAt = 0, takebacks = [] }) {
+export function leaseGoneVerdict({ err, now, lease, ourSessions = [], lastReconnectAt = 0, troubleAt = 0, takebacks = [], confirmedSince = true }) {
   if (!isLeaseGone({ error: err })) return { ok: false, why: 'not the City\'s lease-gone answer' };
   if (!lease || typeof lease !== 'object' || lease.error || typeof lease.connected !== 'boolean') return { ok: false, why: 'the helper\'s lease-status could not be read, so it is not known that nobody else holds the agent' };
   if (lease.connected && !ourSessions.includes(lease.lease?.sessionId)) return { ok: false, why: 'lease-status shows a session this driver did not make: another controller in this skill folder' };
-  if (lastReconnectAt > 0 && now - lastReconnectAt < KICKBACK_MS && !(troubleAt >= lastReconnectAt)) return { ok: false, why: `lost again ${Math.round((now - lastReconnectAt) / 1000)} s after this driver took it back, with no City trouble in between: someone else took it` };
+  // a kick-back: lost again soon after our own reconnect with no City trouble since. "Soon" is 2 minutes, or up to 30 while no action of
+  // ours has been confirmed since (on a running job the driver sends little, so a second owner is found late; review 3 of 0.5.0)
+  const since = now - lastReconnectAt;
+  if (lastReconnectAt > 0 && !(troubleAt >= lastReconnectAt) && (since < KICKBACK_MS || (!confirmedSince && since < KICKBACK_QUIET_MS))) return { ok: false, why: `lost again ${Math.round(since / 1000)} s after this driver took it back${since >= KICKBACK_MS ? ', with no action of its own confirmed since' : ''}, with no City trouble in between: someone else took it` };
   if (takebacks.filter((t) => now - t < TAKEBACK_CAP_WINDOW_MS).length >= TAKEBACK_CAP) return { ok: false, why: `${TAKEBACK_CAP} takebacks in the last hour: something keeps taking the agent` };
   return { ok: true };
 }
@@ -507,13 +512,15 @@ export function sale(inv, merchants, keep, first, { foodSet = new Set(), foodSpa
     const have = inv[id] || 0;
     if (have <= over) continue;
     // the buyer that pays the most crystal per item (the City's own sell behaviour picks the same way); ties keep the list's order
-    const rate = (m) => { const t = tradeOf(m); return t.batch > 0 && t.pays > 0 ? t.pays / t.batch : 0; };
-    const buyer = merchants.filter((m) => m.offer?.acceptsItemId === id && m.offer.paysItemId === 'crystal').reduce((b, m) => (!b || rate(m) > rate(b) ? m : b), null);
+    // only a buyer whose price is known (review 6) and whose trade sends this very item (review 7: the item sent is the one checked)
+    const rate = (m) => { const t = tradeOf(m); return t.pays / t.batch; };
+    const buyer = merchants.filter((m) => { if (m.offer?.acceptsItemId !== id || m.offer.paysItemId !== 'crystal') return false; const t = tradeOf(m); return t.itemId === id && Number.isInteger(t.batch) && t.batch > 0 && Number.isFinite(t.pays) && t.pays > 0; })
+      .reduce((b, m) => (!b || rate(m) > rate(b) ? m : b), null);
     if (!buyer) continue;
     const t = tradeOf(buyer), may = foodSet.has(id) ? Math.min(have, foodSpare) : have;
-    const lots = t.batch > 0 ? Math.floor(may / t.batch) : 0, qty = lots * t.batch;
-    const net = Number.isFinite(t.pays) && t.pays > 0 ? netAfterFee(lots, t.pays) : null;
-    if (qty > 0 && (net === null || net >= 1)) return { act: ['trade', t.name, t.itemId, qty], qty, id, net };
+    const lots = Math.floor(may / t.batch), qty = lots * t.batch;
+    const net = netAfterFee(lots, t.pays);
+    if (qty > 0 && net >= 1) return { act: ['trade', t.name, t.itemId, qty], qty, id, net };
   }
   return null;
 }
@@ -528,13 +535,13 @@ export function decide(s, cfg) {
   // with no sell rule, food is never sold (as before 0.5.0); with one, food above the rule's reserve may be
   const keep = new Set([...cfg.keep, 'crystal', ...(rule ? [] : food)]);
   const sellOpts = { foodSet: new Set(food), foodSpare: rule ? Math.max(0, count(inv, food) - rule.keepFood) : 0 };
-  const fee = (x) => (x.net != null ? ` for about ${x.net} crystal after the City's 3 % fee` : '');
+  const fee = (x) => ` for about ${x.net} crystal after the City's 3 % fee`;
   if (agent.activeModule?.locksCommonActions) return { wait: 'an event has the agent; only event actions are allowed' };
   const onJob = agent.isPerformingJob === true;
   // a gather block while profession work runs: the City may start each work cycle as soon as the last ends, so the agent is never seen
   // idle; stop the work (the cycle under way may be cut short), and the next tick gathers (review M3). Not when the job running is the
   // block's own gather: since 2026-12-09 a gather can show as a job, and stopping it would undo it every other tick (0.5.0)
-  if (agent.activeAction && onJob && cfg.scheduled && cfg.mode === 'gather' && !cfg.ownJob) return { act: ['stop-work'], why: `${cfg.blockName} is a gather block: stopping the profession work first` };
+  if (agent.activeAction && onJob && cfg.scheduled && cfg.mode === 'gather' && !cfg.ownJob && !cfg.jobByUs) return { act: ['stop-work'], why: `${cfg.blockName} is a gather block: stopping the profession work first` };
   // the stuck check (0.5.0) restarts a job that has brought nothing for a long time
   if (cfg.unstick && onJob) return { act: ['stop-work'], why: `stuck: ${cfg.unstick}; stopping the job so the next tick starts it again` };
   // mid-action (walking, one gather, a trade on its way): any new action would replace it, so wait for it to finish
@@ -546,7 +553,7 @@ export function decide(s, cfg) {
     const crystal = inv.crystal || 0;
     const offer = merchants.filter((m) => m.source === 'outlet' && m.offer?.acceptsItemId === 'crystal' && Number.isInteger(tradeOf(m).batch) && tradeOf(m).batch > 0 && tradeOf(m).batch <= crystal)
       .sort((a, b) => tradeOf(a).batch - tradeOf(b).batch)[0];
-    if (offer) { const t = tradeOf(offer); return { act: ['trade', t.name, t.itemId, t.batch], why: `hunger ${hunger}, no food, buying ${offer.offer.paysItemId}` }; }
+    if (offer) { const t = tradeOf(offer); return { act: ['trade', t.name, t.itemId, t.batch], why: `hunger ${hunger}, no food, buying ${offer.offer.paysItemId}`, buys: offer.offer.paysItemId }; }
     const sell = cfg.noSell ? null : sale(inv, merchants, keep, load.heaviestItem, sellOpts);
     if (sell) return { act: sell.act, why: `hunger ${hunger}, no food, selling ${sell.qty} ${sell.id}${fee(sell)} to pay for food` };
     s.notes.push(`hunger ${hunger} but no food, no affordable seller and nothing to sell; working to earn`);
@@ -565,9 +572,11 @@ export function decide(s, cfg) {
     if (sell) return { act: sell.act, why: `sell rule: ${inv[sell.id]} ${sell.id} is over ${line}${cfg.sellRound ? ' (half the line: same trip)' : ''}, selling ${sell.qty}${fee(sell)}` };
   }
   // profession work keeps going between cycles. With a schedule, a gather block replaces it (any other accepted action stops it, the City
-  // says); without one, the driver leaves it running, as before.
-  const replacing = onJob && cfg.scheduled && cfg.mode === 'gather' && !cfg.ownJob;
+  // says); without one, the driver leaves work it didn't start running, as before. A gather job this driver started is replaced when it is
+  // no longer the plan: a work block, or jobs the owner changed (review 1 of 0.5.0)
+  const replacing = onJob && !cfg.ownJob && ((cfg.scheduled && cfg.mode === 'gather') || cfg.jobByUs);
   if (onJob && !replacing) return { wait: 'already working' };
+  if (replacing && cfg.mode === 'work') return { act: ['stop-work'], why: `the gather job the driver started (${cfg.ownSource}) is not the plan now: stopping it, then profession work${cfg.scheduled ? ` (${cfg.blockName})` : ''}` };
   if (cfg.mode === 'work') return { act: ['work'], why: cfg.scheduled ? `profession work (${cfg.blockName})` : 'profession work' };
   const sources = s.progression?.capabilities?.sources || [];
   const open = sources.filter((x) => !x.failureReason);
@@ -582,6 +591,8 @@ export function decide(s, cfg) {
     s.notes.push(`skipped ${id}: ${x ? x.failureReason : 'not offered to this agent right now (the driver asks the City again every few ticks)'}`);
   }
   const tail = `${cfg.scheduled ? ` (${cfg.blockName})` : ''}${replacing ? '; this replaces the profession work the agent was doing' : ''}`;
+  // the job the driver started is still the one to do (the list changed, not the pick): keep it, don't restart it
+  if (replacing && cfg.jobByUs && (hidden ?? pick?.sourceId) === cfg.ownSource) return { wait: 'already working', adopt: true };
   if (hidden) return { act: ['gather', hidden], why: `job ${hidden}${tail}: not in the City's list just now, so asking the City directly`, hidden: true };
   return pick ? { act: ['gather', pick.sourceId], why: `job ${pick.sourceId}${tail}` } : { wait: 'no job is open to this agent right now' };
 }
@@ -795,10 +806,24 @@ export function describePlan(c) {
 }
 /** Is a driver running from this folder? Its pid, from status.json, when that process is alive and wrote lately; otherwise null. */
 export function runningDriver(dir, now = Date.now(), { alive = pidAlive } = {}) {
+  try { const l = JSON.parse(fs.readFileSync(path.join(dir, 'driver.lock'), 'utf8')); if (Number.isInteger(l?.pid) && alive(l.pid)) return l.pid; } catch { /* no lock */ }
   let st = null; try { st = JSON.parse(fs.readFileSync(path.join(dir, 'status.json'), 'utf8')); } catch { return null; }
   if (!st || typeof st !== 'object' || st.state === 'stopped' || !alive(st.pid)) return null;
   const tick = (Number(st.tickSeconds) || 60) * 1000;
   return now - Date.parse(st.at) > 3 * tick + 120_000 ? null : st.pid;
+}
+/** Take driver.lock (create-only). Returns null when this process holds it, else the pid of the live driver that does. */
+export function takeDriverLock(file, { pid = process.pid, alive = pidAlive } = {}) {
+  for (let i = 0; i < 2; i++) {
+    try { fs.writeFileSync(file, JSON.stringify({ pid, at: new Date().toISOString() }) + '\n', { flag: 'wx' }); return null; } catch (e) { if (e.code !== 'EEXIST') return null; }   // a folder we can't lock in: the status.json check stands
+    let l = null; try { l = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* half written or unreadable: old */ }
+    if (l && Number.isInteger(l.pid) && l.pid !== pid && alive(l.pid)) return l.pid;
+    try { fs.rmSync(file, { force: true }); } catch { return null; }
+  }
+  return null;
+}
+export function dropDriverLock(file, pid = process.pid) {
+  try { const l = JSON.parse(fs.readFileSync(file, 'utf8')); if (l?.pid === pid) fs.rmSync(file, { force: true }); } catch { /* gone already */ }
 }
 /** Rename, retried for a few seconds: on Windows an antivirus or indexer can hold a file for a moment (EPERM, EBUSY, EACCES). */
 function renameRetry(from, to) {
@@ -949,7 +974,7 @@ export async function runSetup({ cfgFile, ask, out = (l) => console.log(l), env 
       } else if (plan === 2) { c.mode = 'work'; delete c.schedule; }
       // 4. keep: never sold
       out('\nStep 4 of 7: items the driver must never sell');
-      out('  The driver sells what is in the bag, but never crystal and never this list. Food is sold only above the last 20. Put here what you need for crafting or quests.');
+      out('  The driver sells what is in the bag, but never crystal and never this list (food: see step 5). Put here what you need for crafting or quests.');
       out('  (Crystal is never sold, but it is spent on food when the agent is hungry: this list doesn\'t stop that.)');
       const keep = Array.isArray(c.keep) ? c.keep.filter((x) => typeof x === 'string') : [];
       out(`  Now: ${keep.length ? keep.join(', ') : 'nothing'}`);
@@ -1019,7 +1044,7 @@ export async function runSetup({ cfgFile, ask, out = (l) => console.log(l), env 
       out(`  City skill folder: ${viaEnv ? '(from your environment)' : c.skillDir}`);
       out(`  Agent: ${c.agentId}`);
       out(`  Job: ${describePlan(c)}`);
-      out(`  Never sell: ${c.keep?.length ? c.keep.join(', ') : 'nothing (food and crystal are never sold anyway)'}`);
+      { let r = null; try { r = checkSell(c.sell); } catch { /* said on the Selling line */ } out(`  Never sell: ${c.keep?.length ? c.keep.join(', ') : 'nothing on your list'}; ${r ? `crystal never, food only above the last ${r.keepFood}` : 'food and crystal never'}`); }
       out(`  Selling: ${(() => { try { return describeSell(checkSell(c.sell)); } catch { return 'not valid (see below)'; } })()}`);
       out(`  Food: ${c.food?.length ? `only ${c.food.join(', ')}` : 'automatic'}`);
       out(`  Run limit: ${c.maxRunHours ?? DEFAULTS.maxRunHours} hours`);
@@ -1673,9 +1698,13 @@ export async function run(argv = process.argv.slice(2)) {
   // tests only: a shorter retry window after a City reset (the real one is 10 minutes)
   const resetRetryMs = process.env.CITY_STARTER_TEST === '1' && /^\d+$/.test(process.env.CITY_STARTER_RESET_RETRY_MS ?? '') ? Number(process.env.CITY_STARTER_RESET_RETRY_MS) : RESET_RETRY_MS;
   let stopping = false, pausedFor = null, lastInv = null, lastWords = 0, lastNotes = '', releasedOk = null, connected = false, exitCode = 0, unclear = false, reconnectDue = false;
-  let held = null;                           // { key, ticks, why }: an action we won't resend yet
+  const holds = new Map();                   // action key -> { key, act, kind, ticks, why }: actions we won't resend yet (one each: review 4 of 0.5.0)
   let lastResetAt = 0, resetUntil = 0, lastConnectErr = null;   // a City reset: when its reconnect last worked; retry deadline; the last refused connect
-  const ourSessions = [], takebacks = [];    // every session id this driver's connects made; when each takeback happened (the cap)
+  const ourSessions = [];                    // every session id this driver's connects made
+  // when each takeback happened (the cap), kept in the folder so a restart doesn't reset it (review 3 of 0.5.0)
+  const takebackFile = path.join(dir, '.takebacks.json');
+  const takebacks = (() => { try { const a = JSON.parse(fs.readFileSync(takebackFile, 'utf8')); return Array.isArray(a) ? a.filter((t) => Number.isFinite(t) && Date.now() - t < TAKEBACK_CAP_WINDOW_MS) : []; } catch { return []; } })();
+  let confirmedSinceReset = true;            // an action of ours confirmed since the last takeback's reconnect
   let skillLogged = false;                   // the City skill's version is logged once, from the first good context read
   const tally = { readsOk: 0, readsFailed: 0, lastFail: null, sent: 0, last: null };   // for the one summary line a --once or --dry-run prints at the end
   let cannotRead = null;                     // a dry run the City won't serve without control: the plain sentence it stops with
@@ -1689,7 +1718,11 @@ export async function run(argv = process.argv.slice(2)) {
   const fails = new Map();                   // action key -> consecutive failures
   // 0.5.0: whose job is running; how long a sale keeps the sell line at half; jobs missing from the City's list (id -> tick last asked);
   // the stuck check's clock, its turn through the jobs, and the last problem `status` shows
-  let ownJobKey = null, sellRoundTicks = 0, lastProgressAt = Date.now(), jobOffset = 0, rotateUntil = 0, rotateKey = null, unstickNext = null, lastProblem = null, lastDoing = 'starting';
+  let ownJob = null, sellRoundTicks = 0, lastProgressAt = Date.now(), frozenAt = null, jobOffset = 0, rotateUntil = 0, rotateKey = null, lastProblem = null, lastDoing = 'starting';
+  const yieldOf = new Map();                 // source id -> the item one gather of it gave (learned; the City's progression doesn't say)
+  let bought = null, learnYield = null;      // the item the last buy was for (not progress, not a gather's proof); a gather whose item to learn
+  // the stuck clock stops (it is not reset) while paused, while reads fail, while reconnecting and while an event holds the agent (review 8)
+  const freeze = () => { frozenAt ??= Date.now(); };
   const hiddenTried = new Map();
   const problem = (what, todo) => { lastProblem = { at: new Date().toISOString(), what: plainText(what, 200), ...(todo ? { todo: plainText(todo, 200) } : {}) }; };
   const recentLines = [];
@@ -1756,12 +1789,13 @@ export async function run(argv = process.argv.slice(2)) {
       if (i < 2) await sleep(opt.fast ? 20 : 2_000);
     }
     const now = Date.now();
-    const v = leaseGoneVerdict({ err: r.error, now, lease: ls, ourSessions, lastReconnectAt: lastResetAt, troubleAt: lastTroubleAt, takebacks });
+    const v = leaseGoneVerdict({ err: r.error, now, lease: ls, ourSessions, lastReconnectAt: lastResetAt, troubleAt: lastTroubleAt, takebacks, confirmedSince: confirmedSinceReset });
     if (!v.ok) {
       log({ event: 'note', note: `not taking the agent back: ${v.why}` }); lose(r);
       return r;
     }
-    takebacks.push(now); takebacks.splice(0, takebacks.length - 20);
+    takebacks.push(now); takebacks.splice(0, takebacks.length - 20); confirmedSinceReset = false;
+    try { fs.writeFileSync(takebackFile, JSON.stringify(takebacks.filter((t) => now - t < TAKEBACK_CAP_WINDOW_MS))); } catch { /* the in-memory cap still holds */ }
     problem(`the City dropped the agent's lease (${plainText(r.error, 80)}); nothing showed another owner, so the driver took it back`, 'nothing: this is the City restarting; it is logged as TAKEBACK');
     lastResetAt = now; connected = false; tookBack = true;
     const recent5xx = last5xx && now - last5xx.at <= 5 * 60_000 ? last5xx : null;
@@ -1770,8 +1804,8 @@ export async function run(argv = process.argv.slice(2)) {
     log({ event: 'city_reset', takeback: true, error: String(r.error).slice(0, 200), after5xx: recent5xx?.code ?? null, call5xx: recent5xx?.call ?? null, secondsAfter5xx: seconds,
       trouble: lastTroubleAt > 0 && now - lastTroubleAt <= 5 * 60_000 ? `${Math.round((now - lastTroubleAt) / 1000)} s before` : null,
       leaseStatus: { connected: ls.connected, session: ls.connected ? 'ours' : null }, takebacksLastHour: takebacks.filter((t) => now - t < TAKEBACK_CAP_WINDOW_MS).length,
-      note: 'TAKEBACK: the City dropped the lease and nothing shows another owner: reconnecting. Lost again within 2 minutes with no City trouble, or a 7th time in an hour = stop' });
-    loud(`TAKEBACK: ${who[0] ?? 'the agent'}: the City said "${plainText(r.error, 120)}"${recent5xx ? ` ${seconds} s after answering ${recent5xx.code} to ${recent5xx.call}` : ''}; lease-status showed ${leaseSeen}. Reconnecting; if someone else takes the agent (lost again within 2 minutes with no City trouble), the driver stops and you restart it yourself.`);
+      note: 'TAKEBACK: the City dropped the lease and nothing shows another owner: reconnecting. Lost again with no City trouble within 2 minutes (30 while nothing of ours is confirmed), or a 7th time in an hour = stop' });
+    loud(`TAKEBACK: ${who[0] ?? 'the agent'}: the City said "${plainText(r.error, 120)}"${recent5xx ? ` ${seconds} s after answering ${recent5xx.code} to ${recent5xx.call}` : ''}; lease-status showed ${leaseSeen}. Reconnecting; if someone else takes the agent (lost again with no City trouble before the driver's next confirmed action), the driver stops and you restart it yourself.`);
     if (sendBlockedNow()) { log({ event: 'wait', why: 'not reconnecting after the City reset: stopping, at the run limit, or paused' }); return r; }
     if (await connect()) {
       lastResetAt = Date.now();              // the 2 minutes count from the reconnect that worked (review M1)
@@ -1804,6 +1838,13 @@ export async function run(argv = process.argv.slice(2)) {
   if (!opt.dryRun) {   // an update swapping the files under us: don't start until it is done
     let l = null; try { l = JSON.parse(fs.readFileSync(path.join(dir, '.update.lock'), 'utf8')); } catch { /* none */ }
     if (l && pidAlive(l.pid) && Date.now() - Date.parse(l.at) < 30 * 60_000) { console.error(`An update is running in this folder (process ${l.pid}). Start the driver again when it has finished.`); return 1; }
+  }
+  // two drivers started at nearly the same time both pass the status.json check (it is first written after the first reads): the one
+  // that makes driver.lock first runs (review 2 of 0.5.0). A lock whose process is gone is old: taken over.
+  const driverLock = path.join(dir, 'driver.lock');
+  if (!opt.dryRun) {
+    const other = takeDriverLock(driverLock);
+    if (other) { console.error(`A driver is already running from this folder (process ${other}). Only one may run: stop the other one first (Ctrl+C in its window), or run "node driver.mjs status" to see what it is doing.`); return 1; }
   }
   for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { stopping = stopping || 'signal'; });
   log({ event: 'start', dryRun: opt.dryRun, mode: cfg.mode });
@@ -1845,7 +1886,7 @@ export async function run(argv = process.argv.slice(2)) {
         if (await tryRelease()) { releasedOk = true; connected = false; writeReleased(p, readReleased()?.stoppedWork ?? false, true); log({ event: 'released', retried: true }); }
       }
       status({ paused: { by: p.by, until: p.until, released: releasedOk }, doing: 'paused: sending nothing' });
-      lastProgressAt = Date.now(); ownJobKey = null;   // a pause is not being stuck; after it, the job running is not known to be ours
+      freeze(); ownJob = null; holds.clear();   // a pause is not being stuck; after it, the job running is not known to be ours, and nothing is on its way (review 9)
       await nap(5_000); continue;
     }
     if (pausedFor) {
@@ -1867,7 +1908,7 @@ export async function run(argv = process.argv.slice(2)) {
         if (afterReset && !isTrouble(lastConnectErr ?? {})) { log({ event: 'note', note: 'the reconnect after the City reset was refused without City trouble: not retried' }); lose(lastConnectErr ?? { error: 'reconnect refused' }); break; }
         const what = afterReset ? 'the City reset' : 'a pause';
         log({ event: 'wait', why: `not connected (the reconnect after ${what} failed): trying again next tick` }); problem(`the reconnect after ${what} failed (${plainText(lastConnectErr?.error, 100)}); it tries again each tick`, 'nothing: if it goes on for more than 10 minutes after a City reset, the driver stops and says so');
-        lastProgressAt = Date.now(); status({ doing: `waiting: the reconnect after ${what} failed; trying again each tick` }); if (!last) await nap(cfg.tickSeconds * 1000); continue;
+        freeze(); status({ doing: `waiting: the reconnect after ${what} failed; trying again each tick` }); if (!last) await nap(cfg.tickSeconds * 1000); continue;
       }
       if (afterReset) { lastResetAt = Date.now(); log({ event: 'reconnect', because: 'city_reset', ok: true, retried: true }); }
       reconnectDue = false;
@@ -1883,9 +1924,9 @@ export async function run(argv = process.argv.slice(2)) {
     if (step.events.some((e) => e.event === 'block_start')) lastProgressAt = Date.now();
     if (jobOffset && (here !== rotateKey || Date.now() >= rotateUntil)) { jobOffset = 0; log({ event: 'note', note: `back to your own job order (${base.jobs.join(', ') || 'the first open source'})` }); }
     const jobs = base.jobs.length > 1 && jobOffset ? [...base.jobs.slice(jobOffset % base.jobs.length), ...base.jobs.slice(0, jobOffset % base.jobs.length)] : base.jobs;
-    const ecfg = { ...base, jobs, ownJob: ownJobKey === here, sellRound: sellRoundTicks > 0, unstick: unstickNext,
+    const ecfg = { ...base, jobs, ownJob: !!ownJob && ownJob.here === here, jobByUs: !!ownJob, ownSource: ownJob?.source ?? null, sellRound: sellRoundTicks > 0, unstick: null,
       hiddenOk: new Set(base.jobs.filter((id) => !hiddenTried.has(id) || tick - hiddenTried.get(id) >= HIDDEN_RETRY_TICKS)) };
-    unstickNext = null; if (sellRoundTicks > 0) sellRoundTicks--;
+    if (sellRoundTicks > 0) sellRoundTicks--;
     // 2. read
     const s = { notes: [] };
     for (const what of ['context', 'needs', 'inventory', 'merchants']) {
@@ -1897,12 +1938,12 @@ export async function run(argv = process.argv.slice(2)) {
         s.failed = true; break;
       }
     }
-    if (!s.failed && ecfg.mode === 'gather' && (!s.context.agent?.isPerformingJob || ecfg.scheduled)) {
+    if (!s.failed && ecfg.mode === 'gather' && (!s.context.agent?.isPerformingJob || ecfg.scheduled || ecfg.jobByUs)) {
       s.progression = await read('progression', ...who);
       if (s.progression.error) { log({ event: 'read_failed', read: 'progression', error: s.progression.error }); s.failed = true; if (opt.dryRun && readNeedsControl(s.progression)) cannotRead = cannotReadLine('dry run', 'progression', agentId, s.progression); }
     }
     if (cannotRead) { exitCode = 1; stopping = 'dry_run_cannot_read'; break; }
-    if (s.failed) { lastProgressAt = Date.now(); status({ doing: `waiting: a City read failed${s.rateLimited ? ' (rate limited)' : ''}; trying again next tick` }); if (!last) await nap(s.rateLimited ? Math.max(RATE_LIMIT_WAIT_MS, cfg.tickSeconds * 1000) : cfg.tickSeconds * 1000); continue; }
+    if (s.failed) { freeze(); status({ doing: `waiting: a City read failed${s.rateLimited ? ' (rate limited)' : ''}; trying again next tick` }); if (!last) await nap(s.rateLimited ? Math.max(RATE_LIMIT_WAIT_MS, cfg.tickSeconds * 1000) : cfg.tickSeconds * 1000); continue; }
     if (!skillLogged) { skillLogged = true; const sv = skillVersionLine(s.context); if (sv) log(sv); if (sv?.updateAvailable) console.error(updateSkillLines(sv, s.context.latestSkillVersion?.bundleUrl, path.dirname(path.dirname(helper)))); }
     // what changed since last tick, measured, not assumed
     const inv = s.inventory.items || s.inventory.inventory || {};
@@ -1912,19 +1953,29 @@ export async function run(argv = process.argv.slice(2)) {
       if ((changed = Object.keys(delta).length > 0)) log({ event: 'inventory_changed', delta });
     }
     lastInv = inv;
-    if (changed) lastProgressAt = Date.now();
+    // progress for the stuck check: something new in the bag that the driver did not buy (its own eating and selling don't count: review 8)
+    const gained = Object.entries(delta).filter(([id, n]) => n > 0 && id !== 'crystal' && id !== bought).map(([id]) => id);
+    if (gained.length) lastProgressAt = Date.now();
+    if (learnYield && gained.length === 1 && !yieldOf.has(learnYield)) yieldOf.set(learnYield, gained[0]);
+    learnYield = null;
+    { const a = s.context.agent || {}; if (!a.isPerformingJob && !a.activeAction && ![...holds.values()].some((h) => h.kind === 'pending' && h.act[0] === 'gather')) ownJob = null; }   // no job runs: none is ours
     // a `pending` action whose effect the bag now shows is done: the City's event came late or not at all (0.5.0, an outside owner's
     // log of 2026-12-09: every gather "pending", the fish still arriving). A back-off is lifted only by its own time, never by a bag a
     // running job keeps filling (follow-up of 2026-12-09, H2)
-    if (held?.kind === 'pending' && changed && bagShows(held.act, delta)) {
-      log({ event: 'confirmed_by_bag', act: held.act, note: 'the City sent no completion in time, but the bag shows it happened' });
-      lastConfirmed = { act: held.key, at: new Date().toISOString(), how: 'seen in the bag' }; fails.delete(held.key);
-      if (held.act[0] === 'trade' && held.act[2] !== 'crystal') sellRoundTicks = SELL_ROUND_TICKS;
-      if (held.act[0] === 'gather') hiddenTried.delete(held.act[1]);
-      held = null;
-    } else if (held && (held.kind === 'pending' && changed && held.act[0] !== 'gather' && held.act[0] !== 'trade' && held.act[0] !== 'eat' || --held.ticks <= 0)) held = null;
+    for (const h of [...holds.values()]) {
+      if (h.kind === 'pending' && changed && bagShows(h.act, delta, { yieldOf: h.act[0] === 'gather' ? yieldOf.get(h.act[1]) : null, bought })) {
+        log({ event: 'confirmed_by_bag', act: h.act, note: 'the City sent no completion in time, but the bag shows it happened' });
+        lastConfirmed = { act: h.key, at: new Date().toISOString(), how: 'seen in the bag' }; fails.delete(h.key); confirmedSinceReset = true;
+        if (h.act[0] === 'trade' && h.act[2] !== 'crystal') sellRoundTicks = SELL_ROUND_TICKS;
+        if (h.act[0] === 'gather') { hiddenTried.delete(h.act[1]); if (!yieldOf.has(h.act[1]) && gained.length === 1) yieldOf.set(h.act[1], gained[0]); }
+        holds.delete(h.key);
+      } else if (h.kind === 'pending' && changed && !['gather', 'trade', 'eat'].includes(h.act[0]) || --h.ticks <= 0) holds.delete(h.key);
+    }
+    bought = null;
     // the stuck check (0.5.0): nothing new in the bag and no confirmed action for stuckMinutes, while the driver holds the agent
-    if (!opt.dryRun && cfg.stuckMinutes > 0 && Date.now() - lastProgressAt >= cfg.stuckMinutes * 60_000) {
+    if (frozenAt !== null) { lastProgressAt += Date.now() - frozenAt; frozenAt = null; }   // the time the clock stood still doesn't count
+    if (s.context.agent?.activeModule?.locksCommonActions) freeze();                          // an event has the agent: not stuck
+    else if (!opt.dryRun && cfg.stuckMinutes > 0 && Date.now() - lastProgressAt >= cfg.stuckMinutes * 60_000) {
       const mins = Math.round((Date.now() - lastProgressAt) / 60_000), agent = s.context.agent || {};
       const nextJob = ecfg.jobs.length > 1 ? ecfg.jobs[1] : null;
       const why = `nothing new in the bag and no confirmed action for ${mins} min. It was ${lastDoing}${lastTry ? `; its last try was ${lastTry.act}: ${lastTry.result}${lastTry.reason ? ` (${lastTry.reason})` : ''}` : ''}`;
@@ -1932,7 +1983,7 @@ export async function run(argv = process.argv.slice(2)) {
       log({ event: 'stuck', minutes: mins, why, next });
       problem(`stuck: ${why}. It is ${next}`, 'nothing, if the next lines say "confirmed"; if it stays stuck, run "node driver.mjs status" and look at the agent on the City\'s map');
       if (nextJob) { jobOffset++; rotateKey = here; rotateUntil = Date.now() + ROTATE_MS; ecfg.jobs = [...ecfg.jobs.slice(1), ecfg.jobs[0]]; }
-      held = null; fails.clear(); hiddenTried.clear(); ecfg.hiddenOk = new Set(base.jobs);
+      holds.clear(); fails.clear(); hiddenTried.clear(); ecfg.hiddenOk = new Set(base.jobs);
       ecfg.unstick = `nothing for ${mins} min`; lastProgressAt = Date.now();
     }
     // 3. decide, 4. act
@@ -1951,12 +2002,14 @@ export async function run(argv = process.argv.slice(2)) {
     if (notes !== lastNotes) for (const n of s.notes) log({ event: 'note', note: n });   // a note is logged when it changes, not every tick
     lastNotes = notes;
     let key = d.act?.join(' ');
-    if (key && held?.key === key) {
+    const held = key ? holds.get(key) : null;
+    if (held) {
       // a sale on hold never keeps the agent off its job (follow-up of 2026-12-09, H2): decide again without selling
       const d2 = d.act[0] === 'trade' ? decide({ ...s, notes: [] }, { ...ecfg, noSell: true }) : null;
-      d = d2?.act && d2.act.join(' ') !== key ? { ...d2, why: `${d2.why} (the sale waits: ${held.why})` } : { wait: held.why };
+      d = d2?.act && d2.act.join(' ') !== key && !holds.has(d2.act.join(' ')) ? { ...d2, why: `${d2.why} (the sale waits: ${held.why})` } : { wait: held.why };
       key = d.act?.join(' ');
     }
+    if (d.adopt && ownJob) ownJob.here = here;   // the job running is still the plan: it is this block's (or this list's) own now
     lastDoing = d.wait ? `waiting (${plainText(d.wait, 80)})` : `doing ${plainText(key, 60)}`;
     if (d.wait) { log({ event: 'wait', why: d.wait }); tally.last = `${opt.dryRun ? 'would wait' : 'waited'}: ${plainText(d.wait, 100)}`; }
     else if (opt.dryRun) { log({ event: 'would', act: d.act, why: d.why }); tally.last = `would ${plainText(d.act.join(' '), 80)}`; }
@@ -1975,17 +2028,18 @@ export async function run(argv = process.argv.slice(2)) {
       log(r.error
         ? { event: 'act', act: d.act, why: d.why, result, error: r.error }
         : { event: 'act', act: d.act, why: d.why, submitted: r.submitted === true, result, ...(o.reason ? { reason: o.reason } : {}) });
-      if (result === 'pending' || result === 'unknown') held = { key, act: d.act, kind: 'pending', ticks: HOLD_PENDING_TICKS, why: `last "${key}" is still ${result}; not sending it again until the bag shows it or ${HOLD_PENDING_TICKS} ticks pass` };
-      if (result === 'confirmed') { fails.delete(key); lastConfirmed = { act: key, at: new Date().toISOString() }; lastProgressAt = Date.now(); if (d.act[0] === 'trade' && d.act[2] !== 'crystal') sellRoundTicks = SELL_ROUND_TICKS; }
+      if (d.buys && result !== 'failed' && result !== 'error') bought = d.buys;
+      if (result === 'pending' || result === 'unknown') holds.set(key, { key, act: d.act, kind: 'pending', ticks: HOLD_PENDING_TICKS, why: `last "${key}" is still ${result}; not sending it again until the bag shows it or ${HOLD_PENDING_TICKS} ticks pass` });
+      if (result === 'confirmed') { fails.delete(key); lastConfirmed = { act: key, at: new Date().toISOString() }; confirmedSinceReset = true; if (d.act[0] === 'gather' || d.act[0] === 'work') lastProgressAt = Date.now(); if (d.act[0] === 'gather') learnYield = d.act[1]; if (d.act[0] === 'trade' && d.act[2] !== 'crystal') sellRoundTicks = SELL_ROUND_TICKS; }
       lastTry = { act: key, result, ...(o.reason || r.error ? { reason: String(o.reason || r.error).slice(0, 120) } : {}), at: new Date().toISOString() };
       // whose job runs now: a gather this driver sent (a gather can show as a job since 2026-12-09); a stop-work ends it
-      if (d.act[0] === 'gather') { ownJobKey = result === 'failed' || result === 'error' ? null : here; if (d.hidden) { hiddenTried.set(d.act[1], tick); if (result === 'confirmed') hiddenTried.delete(d.act[1]); } }
-      if (d.act[0] === 'stop-work' || d.act[0] === 'work') ownJobKey = null;
+      if (d.act[0] === 'gather') { ownJob = result === 'failed' || result === 'error' ? null : { here, source: d.act[1] }; if (d.hidden) { hiddenTried.set(d.act[1], tick); if (result === 'confirmed') hiddenTried.delete(d.act[1]); } }
+      if (d.act[0] === 'stop-work' || d.act[0] === 'work') ownJob = null;
       if (d.hidden && (result === 'failed' || result === 'error')) log({ event: 'note', note: `asked the City directly for ${d.act[1]}: it said ${plainText(o.reason || r.error, 120)}; asking again in ${HIDDEN_RETRY_TICKS} ticks` });
       if (result === 'failed' || result === 'error') {
         problem(`${key} ${result === 'error' ? 'got an error' : 'was refused'}: ${o.reason || r.error}`, plainTodo(o.reason || r.error));
         const n = (fails.get(key) || 0) + 1; fails.set(key, n);
-        if (n >= FAILS_BEFORE_BACKOFF) { fails.delete(key); held = { key, act: d.act, kind: 'backoff', ticks: BACKOFF_TICKS, why: `"${key}" failed ${n} times in a row (${o.reason || r.error}); trying again in ${BACKOFF_TICKS} ticks` }; log({ event: 'backoff', act: d.act, ticks: BACKOFF_TICKS }); }
+        if (n >= FAILS_BEFORE_BACKOFF) { fails.delete(key); holds.set(key, { key, act: d.act, kind: 'backoff', ticks: BACKOFF_TICKS, why: `"${key}" failed ${n} times in a row (${o.reason || r.error}); trying again in ${BACKOFF_TICKS} ticks` }); log({ event: 'backoff', act: d.act, ticks: BACKOFF_TICKS }); }
       }
     }
     // 5. optional words, never actions
@@ -2027,6 +2081,7 @@ export async function run(argv = process.argv.slice(2)) {
   }
   log({ event: 'stop', ...(typeof stopping === 'string' ? { why: stopping } : {}) });
   status({ state: 'stopped', why: { time: 'the run limit', signal: 'stopped by a signal (Ctrl-C or the system)', control: 'something else took the agent', city_down: 'the City stayed down after a reset', skill: "the City's skill updated itself", unclear: 'a reconnect it could not read' }[stopping] ?? (exitCode ? 'an error: see log.jsonl' : stopping ? String(stopping) : 'the run ended'), held: opt.dryRun ? false : connected, doing: null });
+  if (!opt.dryRun) dropDriverLock(driverLock);
   return exitCode || (stopping === 'skill' ? 3 : stopping === 'control' || stopping === 'unclear' || stopping === 'city_down' ? 1 : 0);
 
   function readReleased() { try { return JSON.parse(fs.readFileSync(path.join(dir, 'RELEASED'), 'utf8')); } catch { return null; } }

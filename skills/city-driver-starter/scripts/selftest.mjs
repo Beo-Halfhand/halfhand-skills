@@ -10,7 +10,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { jsonBreakAt, localImports, runnerTakes, checkConfig, plainPath, describePlan, sourceRows, EXAMPLE_CONFIG, readZip, checkCityBundle, citySkillVersion, compareVersions, gitBlobSha, changelogLines, updateUrls, runningDriver, checkSchedule, scheduleStep, statusLines, writeStatus, blockLabel, decide, checkLine, readPause, foodIds, loadConfig, errorLine, DRIVER_VERSION, pauseNames, makeLogger, strictNumber, parseCliNumber, checkAgentId, validTile, validSpace, createGuard, isControlLost, isLeaseLost, disconnectOk, noSession, notHeld, checkUrl, isLeaseGone, city5xx, leaseGoneVerdict, isTrouble, KICKBACK_MS, checkSell, netAfterFee, bagShows, plainTodo, makeCity, windowsPathProblem, readNeedsControl, cannotReadLine, updateSkillLines } from './driver.mjs';
+import { jsonBreakAt, localImports, runnerTakes, checkConfig, plainPath, describePlan, sourceRows, EXAMPLE_CONFIG, readZip, checkCityBundle, citySkillVersion, compareVersions, gitBlobSha, changelogLines, updateUrls, runningDriver, checkSchedule, scheduleStep, statusLines, writeStatus, blockLabel, decide, checkLine, readPause, foodIds, loadConfig, errorLine, DRIVER_VERSION, pauseNames, makeLogger, strictNumber, parseCliNumber, checkAgentId, validTile, validSpace, createGuard, isControlLost, isLeaseLost, disconnectOk, noSession, notHeld, checkUrl, isLeaseGone, city5xx, leaseGoneVerdict, isTrouble, KICKBACK_MS, KICKBACK_QUIET_MS, takeDriverLock, dropDriverLock, sale, checkSell, netAfterFee, bagShows, plainTodo, makeCity, windowsPathProblem, readNeedsControl, cannotReadLine, updateSkillLines } from './driver.mjs';
 process.env.CITY_STARTER_TEST = '1';   // lets the children take the test-only flags (--fast, --crash-after)
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -1252,6 +1252,68 @@ function jobsRun(dir, answers) {
 { const d = setupDir(world({ otherAgents: [] }));
   const r = await setupRun(d, ['1', '1', '1', '2', '', '1', '1', '1', '1', '1']);
   check('0.5.0 item 6 setup: a new setup sells anything over 100 unless the owner says otherwise', r.code === 0 && cfgOf(d).sell?.over === 100 && /Selling: anything over 100/.test(r.out), r.out.slice(-400)); }
+// ---- 0.5.0 outside review (2026-12-09, a fresh agent): each finding, fixed and tested ----
+{ const GONE = 'direct-control lease is no longer active; another controller may have claimed this agent. Pause the supervisor for that agent or connect to an unsupervised agent.';
+  const PROG = { capabilities: { sources: SOURCES } };
+  const G = (o = {}) => S({ context: { agent: { isPerformingJob: true, activeAction: { kind: 'gather' } } }, progression: PROG, ...o });
+  // 1. a gather job the driver started is replaced when it is no longer the plan
+  check('review 1 of 0.5.0: a work block after a gather job the driver started: stop-work (then work), not "already working"',
+    decide(G(), { ...C, mode: 'work', scheduled: true, blockName: 'block "w"', jobByUs: true, ownJob: false, ownSource: 'pine_logs' }).act?.[0] === 'stop-work');
+  check('review 1 of 0.5.0: jobs changed while a gather job of the driver\'s runs: the new first job is gathered',
+    JSON.stringify(decide(G(), { ...C, jobs: ['surface_ore', 'pine_logs'], jobByUs: true, ownJob: false, ownSource: 'pine_logs' }).act) === '["gather","surface_ore"]');
+  { const d = decide(G(), { ...C, jobs: ['pine_logs', 'surface_ore'], jobByUs: true, ownJob: false, ownSource: 'pine_logs' });
+    check('review 1 of 0.5.0: the list changed but the pick is the job already running: kept (no restart), and taken as the list\'s own', d.wait === 'already working' && d.adopt === true, JSON.stringify(d)); }
+  check('review 1 of 0.5.0: profession work the owner started, no schedule: still left alone', decide(G(), { ...C, jobs: ['surface_ore'], jobByUs: false }).wait === 'already working');
+  // 5. a gather is proved by its own item once known; a purchase proves nothing
+  check('review 5 of 0.5.0: bagShows: a gather of a job whose item is known needs that item; a bought item is no proof',
+    !bagShows(['gather', 'copper'], { pine_logs: 1 }, { yieldOf: 'copper_ore' }) && bagShows(['gather', 'copper'], { copper_ore: 1 }, { yieldOf: 'copper_ore' }) && !bagShows(['gather', 'x'], { noodles: 1 }, { bought: 'noodles' }) && bagShows(['gather', 'x'], { noodles: 1, log: 1 }, { bought: 'noodles' }));
+  // 6, 7. a buyer with no price, or whose trade sends another item, is never used
+  check('review 6 of 0.5.0: a buyer whose price is missing is not used (no sale of unknown worth)',
+    sale({ pine_logs: 200 }, [{ name: 'B', source: 'npc', offer: { acceptsItemId: 'pine_logs', acceptsQuantity: 1, paysItemId: 'crystal' } }], new Set(['crystal']), null, { over: 100 }) === null);
+  check('review 7 of 0.5.0: a buyer whose trade would send another item (one in keep) is not used',
+    sale({ pine_logs: 200, gold: 300 }, [{ name: 'B', source: 'npc', offer: { acceptsItemId: 'pine_logs', acceptsQuantity: 1, paysItemId: 'crystal', paysQuantity: 1 }, trade: { merchantName: 'B', itemId: 'gold', quantity: 1 } }], new Set(['crystal', 'gold']), null, { over: 100 }) === null);
+  // 3. a second owner found late is still a kick-back while nothing of ours is confirmed since the takeback
+  const n = 50_000_000, free = { connected: false, lease: null };
+  const v = (o) => leaseGoneVerdict({ err: GONE, now: n, lease: free, ourSessions: ['s-1'], troubleAt: 0, takebacks: [n - 10 * 60_000], ...o });
+  check('review 3 of 0.5.0: lost 10 min after a takeback with nothing of ours confirmed since and no City trouble: stop', v({ lastReconnectAt: n - 10 * 60_000, confirmedSince: false }).ok === false);
+  check('review 3 of 0.5.0: the same with an action of ours confirmed since: taken back (a new City restart)', v({ lastReconnectAt: n - 10 * 60_000, confirmedSince: true }).ok === true);
+  check('review 3 of 0.5.0: the same with City trouble since, or after 30 min: taken back', v({ lastReconnectAt: n - 10 * 60_000, confirmedSince: false, troubleAt: n - 60_000 }).ok === true && v({ lastReconnectAt: n - KICKBACK_QUIET_MS - 1, confirmedSince: false }).ok === true && KICKBACK_QUIET_MS === 30 * 60_000);
+  // 2. the lock: the first driver to make driver.lock runs
+  { const d = tmp('lock-'), f = path.join(d, 'driver.lock');
+    const a = takeDriverLock(f), b = takeDriverLock(f, { pid: process.pid + 1, alive: () => true });
+    fs.writeFileSync(f, JSON.stringify({ pid: 2147480000, at: new Date().toISOString() })); const c = takeDriverLock(f, { alive: () => false });
+    dropDriverLock(f);
+    check('review 2 of 0.5.0: driver.lock: the first taker holds it, a second live one is told its pid, a dead one\'s lock is taken over, dropped at the end',
+      a === null && b === process.pid && c === null && !fs.existsSync(f), JSON.stringify({ a, b, c })); }
+}
+// 1, end to end: an owner's edit of the jobs while the driver's gather job runs (the fake City shows a gather as a job, as since 12-09)
+{ const r = await drive({ w: world({ gatherIsJob: true }), cfg: { jobs: ['pine_logs'] }, args: ['--ticks', '30'], before: (d) => {
+    const f = path.join(d, 'driver.json'), base = JSON.parse(fs.readFileSync(f, 'utf8'));
+    setTimeout(() => fs.writeFileSync(f, JSON.stringify({ ...base, jobs: ['surface_ore'] })), 700); } });
+  const g = sent(r, 'gather');
+  check('review 1 of 0.5.0, end to end: jobs changed while the driver\'s gather job runs: the new job is gathered, the old one not restarted',
+    r.code === 0 && g[0] === 'gather pine_logs' && g.includes('gather surface_ore') && g.filter((x) => x === 'gather pine_logs').length === 1, g.join(' | ')); }
+// 2, end to end: a lock held by a live driver (this test's own process) stops a new one before it connects
+{ const r = await drive({ w: world(), args: ['--once'], before: (dir) => fs.writeFileSync(path.join(dir, 'driver.lock'), JSON.stringify({ pid: process.pid, at: new Date().toISOString() })) });
+  check('review 2 of 0.5.0, end to end: driver.lock held by a live process: the second driver exits 1 and sends nothing', r.code === 1 && /already running from this folder/.test(r.stderr) && sent(r, 'connect').length === 0, r.stderr.slice(0, 200)); }
+{ const r = await drive({ w: world(), args: ['--once'] });
+  check('review 2 of 0.5.0, end to end: a driver removes its own driver.lock when it stops', r.code === 0 && !fs.existsSync(path.join(r.dir, 'driver.lock'))); }
+// 3, end to end: the hour's takebacks are kept in the folder, so a restart doesn't reset the cap
+{ const now = Date.now();
+  const r = await drive({ w: world({ leaseGoneOn: 'gather' }), cfg: { jobs: ['pine_logs'] }, args: ['--ticks', '3'], before: (dir) => fs.writeFileSync(path.join(dir, '.takebacks.json'), JSON.stringify([1, 2, 3, 4, 5, 6].map((i) => now - i * 60_000))) });
+  check('review 3 of 0.5.0, end to end: 6 takebacks in the hour from an earlier run: the next lease loss stops the driver', r.code === 1 && r.log.some((e) => e.event === 'note' && /6 takebacks in the last hour/.test(e.note)) && !r.log.some((e) => e.event === 'city_reset'), r.log.map((e) => e.event).join(',')); }
+{ const r = await drive({ w: world({ leaseGoneOn: 'gather' }), cfg: { jobs: ['pine_logs'] }, args: ['--ticks', '3'] });
+  const kept = JSON.parse(r.read('.takebacks.json') || '[]');
+  check('review 3 of 0.5.0, end to end: a takeback is written to .takebacks.json', r.code === 0 && r.log.some((e) => e.event === 'city_reset') && kept.length === 1, r.log.map((e) => e.event).join(',')); }
+// 4, end to end: a pending gather stays held while a pending eat comes and goes
+{ const r = await drive({ w: world({ alwaysPending: ['pine_logs'], hungryAfterGather: true, pendingDoes: true, next: { eat: 'pending' }, items: { crystal: 10, noodles: 3 } }), cfg: { jobs: ['pine_logs'] }, args: ['--ticks', '3'] });
+  check('review 4 of 0.5.0, end to end: a pending gather is not resent when a pending eat is held after it (one hold each)',
+    sent(r, 'eat').length === 1 && sent(r, 'gather').length === 1 && r.log.some((e) => e.event === 'confirmed_by_bag' && e.act?.[0] === 'eat'), r.calls.join(' | ')); }
+// 8, end to end: a read that fails now and then stops the stuck clock, it doesn't reset it; an event lock is never "stuck"
+{ const r = await drive({ w: world({ alwaysPending: ['surface_ore'], failContextEvery: 3 }), cfg: { jobs: ['surface_ore', 'pine_logs'], stuckMinutes: 0.01 }, args: ['--ticks', '40'] });
+  check('review 8 of 0.5.0: reads failing every third tick don\'t keep the stuck check from firing', r.log.some((e) => e.event === 'read_failed') && r.log.some((e) => e.event === 'stuck'), r.log.map((e) => e.event).slice(0, 30).join(',')); }
+{ const r = await drive({ w: world({ agent: { id: 'agent-test-1', profession: 'lumberjack', isPerformingJob: false, activeAction: null, activeModule: { locksCommonActions: true } } }), cfg: { jobs: ['pine_logs'], stuckMinutes: 0.01 }, args: ['--ticks', '25'] });
+  check('review 8 of 0.5.0: an event holding the agent for longer than stuckMinutes is not "stuck"', r.code === 0 && !r.log.some((e) => e.event === 'stuck') && r.log.some((e) => e.event === 'wait' && /event/.test(e.why))); }
 for (const d of TEMPS) fs.rmSync(d, { recursive: true, force: true });   // the 0.4.0 checks' folders too
 console.log(`\nselftest: ${ok} ok, ${failed} failed${skipped ? `, ${skipped} skipped` : ''}`);
 process.exitCode = failed ? 1 : 0;

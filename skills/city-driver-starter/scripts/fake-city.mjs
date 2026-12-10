@@ -79,6 +79,7 @@ switch (cmd) {
   case 'disconnect': if (!w.connected) fail('not connected; run connect <agentId> first'); if (w.failDisconnect) fail('Error: disconnect refused'); if (w.failDisconnectTimes > 0) { w.failDisconnectTimes--; fs.writeFileSync(file, JSON.stringify(w, null, 2)); fail('Error: disconnect refused (once)'); } if (w.disconnectNotReleased) { out({ released: false }); break; } if (w.disconnectNoSession) { w.connected = false; out({ disconnected: true, released: false }); break; } w.connected = false; out({ disconnected: true, released: true }); break;
   case 'context': {
     agentFor(args[0]);
+    if (w.failContextEvery > 0 && (w.contextReads = (w.contextReads ?? 0) + 1) % w.failContextEvery === 0) { fs.writeFileSync(file, JSON.stringify(w, null, 2)); fail('500 Internal Server Error'); }   // a test: a read that fails now and then
     if (w.rateLimitReads > 0) { w.rateLimitReads--; fs.writeFileSync(file, JSON.stringify(w, null, 2)); fail('429 Too Many Requests {"error":"rate_limited","retryAfterMs":60000}'); }   // a test: the City says slow down
     const agent = { id: w.agent.id, profession: w.agent.profession ?? null, isPerformingJob: !!w.agent.isPerformingJob, activeAction: w.agent.activeAction ?? null, activeModule: w.agent.activeModule ?? null, position: { spaceId: 'plaza' } };
     if (w.agent.activeActionReads != null && --w.agent.activeActionReads <= 0) { w.agent.activeAction = null; delete w.agent.activeActionReads; }
@@ -103,14 +104,18 @@ switch (cmd) {
     if ((items[itemId] || 0) < qty) return 'not_enough_items';
     items[itemId] -= qty; items[m.offer.paysItemId] = (items[m.offer.paysItemId] || 0) + (qty / m.offer.acceptsQuantity) * m.offer.paysQuantity;
   }); break;
-  case 'gather': act(() => {
+  case 'gather':
+    // tests: hungryAfterGather makes the agent hungry after the next gather; gatherIsJob makes a gather show as a running job (since 2026-12-09)
+    if (w.hungryAfterGather) { delete w.hungryAfterGather; w.hunger = { state: 'hungry', value: 60 }; }
+    act(() => {
     // hiddenSources: spots the City takes a gather for but leaves out of progression's list (since 2026-12-09, a test)
     const s = (w.sources || []).find((x) => x.sourceId === args[0]) ?? (w.hiddenSources || []).find((x) => x.sourceId === args[0]);
     if (!s) return 'unknown_source';
     if (s.failureReason) return s.failureReason;
     items[s.yields] = (items[s.yields] || 0) + 1;
+    if (w.gatherIsJob) { w.agent.isPerformingJob = true; w.agent.activeAction = { kind: 'gather' }; w.agent.jobSource = s.sourceId; }
   }); break;
   case 'work': act(() => { if (!w.agent.profession) return 'no_profession'; w.agent.isPerformingJob = true; }); break;
-  case 'stop-work': act(() => { w.agent.isPerformingJob = false; }); break;
+  case 'stop-work': act(() => { w.agent.isPerformingJob = false; if (w.agent.jobSource) { w.agent.activeAction = null; delete w.agent.jobSource; } }); break;
   default: fail(`fake-city: "${cmd}" is not faked (the real helper has many more commands)`);
 }
