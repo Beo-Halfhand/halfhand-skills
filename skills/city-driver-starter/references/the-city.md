@@ -47,31 +47,32 @@ The helper keeps the lease in a file of its own and renews it before each action
 
 | Command | When | What the driver logs |
 |---|---|---|
-| `connect [agentId]` | start, after a PAUSE, once when a call says our own lease expired, and after a City-wide lease reset: once, or each tick for up to 10 minutes while the City answers it with a 5xx (never after `control_lost`) | `connected` / `reconnect` (`ok` true or false) / `connect_failed`; `skill_updated` if `connect` returned `skillUpdate.updated: true`, and the driver stops |
+| `connect [agentId]` | start, after a PAUSE, once when a call says our own lease expired, and after the City drops the lease (0.5.0: unless a real second owner shows; each tick for up to 10 minutes while the City answers with a 5xx or a time-out; never after `control_lost`) | `connected` / `reconnect` (`ok` true or false) / `connect_failed`; `skill_updated` if `connect` returned `skillUpdate.updated: true`, and the driver stops |
 | `eat` | hungry or starving and carrying food | the outcome |
 | `trade <merchant> crystal <n>` | hungry, no food, enough crystal for the cheapest food offer | the outcome |
-| `trade <merchant> <item> <n>` | load isn't `normal`, or hungry with no food and too little crystal: sells whole batches of the heaviest item that isn't food, crystal or in `keep`, to a buyer that pays crystal | the outcome |
-| `gather <sourceId>` | idle, `gather` mode: the first open source in `jobs` | the outcome |
+| `trade <merchant> <item> <n>` | load isn't `normal`, or hungry with no food and too little crystal: sells whole batches of the heaviest item that isn't food, crystal or in `keep`, to a buyer that pays crystal. With `sell` (0.5.0): any item above the line (food above `keepFood`), to the buyer that pays most per item, never a sale under 1 crystal after the 3 % fee. Also while a job runs: it sells in place | the outcome |
+| `gather <sourceId>` | idle, `gather` mode: the first open source in `jobs`; a job `progression` doesn't list at all is asked for directly, at most every 3 ticks (0.5.0) | the outcome |
 | `work` | idle, `work` mode | the outcome |
-| `stop-work` | a PAUSE arrives while the agent is working | in `paused` |
+| `stop-work` | a PAUSE arrives while the agent is working; a gather block starts during work it didn't start; the stuck check finds a job that brings nothing (0.5.0) | in `paused`, or the outcome |
 | `disconnect` | a PAUSE arrives, and at exit | `paused` / `disconnected` |
 
 For every trade, the merchant name, item id and batch size are copied from the offer's own `trade` object when `merchants` returns one (the City's rule), and from `name` and `offer` otherwise.
 
-Every action prints `submitted` and `outcome.status` (`confirmed`, `pending`, `failed` with `outcome.reason`). The driver logs those as they come. It never turns `pending` into done, and it doesn't send the same action again until the inventory changes or 3 ticks pass. An action that fails 3 times in a row is rested for 10 ticks (`backoff`).
+Every action prints `submitted` and `outcome.status` (`confirmed`, `pending`, `failed` with `outcome.reason`). The driver logs those as they come. It doesn't send the same action again until the bag shows it or 3 ticks pass. From 0.5.0 a `pending` action that the next `inventory` read shows (an item gained for a gather, the item gone or crystal gained for a sale, food gone for eating) is logged `confirmed_by_bag` and counts as done: since 2026-12-09 the City's completion event often misses the helper's 20-second wait. A back-off is lifted by its own ticks only. An action that fails 3 times in a row is rested for 10 ticks (`backoff`).
 
 ## Decision order
 
 1. An event holds the agent (`locksCommonActions`): wait. Only event actions are allowed then, and the driver doesn't do events.
-2. In the middle of an action (`activeAction` set: walking, gathering, trading): wait. Any new action would replace the running one.
-3. Hungry: eat if carrying food; else buy the cheapest food if crystal allows; else sell something to pay for it; else note it and carry on working to earn. Eating or selling may interrupt a profession job; that's on purpose, since hunger and load slow work.
+2. In the middle of one action (`activeAction` set, no job: walking, one gather, a trade on its way): wait. Any new action would replace the running one. (The stuck check is the exception: after `stuckMinutes` with nothing, the next job replaces it.)
+3. Hungry: eat if carrying food; else buy the cheapest food if crystal allows; else sell something to pay for it; else note it and carry on working to earn. Since 2026-12-08 this also happens while a profession job runs: a trade sells in place and the job keeps going.
 4. Loaded: sell, as above. If nothing is sellable: note it and carry on, or wait if `overburdened`.
-5. On a profession job (`isPerformingJob`): wait. Sending `work` or `gather` again would restart it. With a `schedule`, a gather block is the exception: it sends its `gather`, which the City lets replace the profession work ("a different accepted common action replaces it and stops the loop", in the City's SKILL.md). That is how a schedule moves from a `work` block to a gather block.
+4b. The sell rule (`sell`, 0.5.0): anything above the line is sold, one item per tick; for 3 ticks after a sale the line is half.
+5. On a profession job (`isPerformingJob`): wait. Sending `work` or `gather` again would restart it. A job the block's own `gather` started (since 2026-12-09 a gather can show as a job) is left alone. With a `schedule`, a gather block is the exception for other work: it sends its `gather`, which the City lets replace the profession work ("a different accepted common action replaces it and stops the loop", in the City's SKILL.md). That is how a schedule moves from a `work` block to a gather block.
 6. Start a job.
 
 ## What it leaves to you
 
-- Movement. `gather` and `trade` route the agent themselves. The driver never moves it.
+- Movement. `gather` and `trade` route the agent themselves. The driver never moves it. Since 2026-12-09 loggers, miners and hackers sell at their job site; fishers and scavengers walk to a buyer, so a higher sell line means fewer trips.
 - Tools. A tool can break during work. Read `inventory` yourself, or add a step that buys one, with a test.
 - Food choice. Buying picks the cheapest offer. Some foods may be better; that's a rule you can add.
 - Events, talking, fighting, quests, crafting, groups, crystal sends. Not in the starter. The City's skill documents each one. Add them one at a time, each with its own test in the fake City first.

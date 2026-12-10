@@ -61,12 +61,16 @@ These item and merchant names are made up. Use ids from your own agent's `mercha
 | `skillUpdate` | returned once by the next `connect`, e.g. `{"updated": true, "installedVersion": "…"}` |
 | `failDisconnect` | `disconnect` fails |
 | `cityResetOn` | a City-wide lease reset, as on 2026-12-04: the next use of that command (while connected) answers the gateway's 502 page, and the next action says "direct-control lease is no longer active; another controller may have claimed this agent" and drops the lease. `cityResetTimes`: that many resets (default 1) |
-| `leaseGoneOn` | the next use of that action says the lease is no longer active, with no 5xx before it (another controller took the agent). With `takeoverHere: true`, `lease-status` then shows another session |
+| `leaseGoneOn` | the next use of that action says the lease is no longer active, with no 5xx before it (another controller took the agent). With `takeoverHere: true`, `lease-status` then shows another session `leaseGoneTimes: n` repeats it on the next n uses (a kick-back after the driver's reconnect) |
 | `connect5xxAfterReset` | after a reset, this many `connect`s answer the 502 page (the City still down). With `takeoverDuringOutage: true`, `lease-status` shows another session after the first of them |
 | `connectRefuseAfterReset` | after a reset, every `connect` is refused with this text and no 5xx |
 | `leaseStatusFails` | `lease-status` fails |
 | `readNeedsConnect` | a read by agent id (`context`, `needs`, `inventory`, `progression`) answers `404 ` with no body unless a `connect` holds the agent, as the City did for an outside user's agent on 2026-12-07 |
 | `otherAgents` | more agent ids for `claimable` to list after `agent.id` (setup's agent list) |
+| `alwaysPending` | a list of first arguments (source ids, merchant names) whose action always comes back `pending` and does nothing: a stuck job |
+| `pendingDoes` | a forced `pending` still does the work, as the City since 2026-12-09: the completion event comes late, the items arrive |
+| `hiddenSources` | sources `gather` accepts but `progression` leaves out of its list (a spot not shown to this agent right now) |
+| `foodItemIds` | what `inventory` answers as the City's own food list |
 | `skillInstalled`, `skillLatest`, `noSkillVersion` | what `context` says in `latestSkillVersion` (installed, newest, and `updateAvailable` when the newest is later); `noSkillVersion` leaves the field out |
 
 `claimable` answers `{ "agentIds": [...] }`: `agent.id`, then `otherAgents`.

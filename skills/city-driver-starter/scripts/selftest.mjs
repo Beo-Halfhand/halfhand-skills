@@ -10,7 +10,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { jsonBreakAt, localImports, runnerTakes, checkConfig, plainPath, describePlan, sourceRows, EXAMPLE_CONFIG, readZip, checkCityBundle, citySkillVersion, compareVersions, gitBlobSha, changelogLines, updateUrls, runningDriver, checkSchedule, scheduleStep, statusLines, writeStatus, blockLabel, decide, checkLine, readPause, foodIds, loadConfig, errorLine, DRIVER_VERSION, pauseNames, makeLogger, strictNumber, parseCliNumber, checkAgentId, validTile, validSpace, createGuard, isControlLost, isLeaseLost, disconnectOk, noSession, notHeld, checkUrl, isLeaseGone, city5xx, resetVerdict, makeCity, windowsPathProblem, readNeedsControl, cannotReadLine, updateSkillLines } from './driver.mjs';
+import { jsonBreakAt, localImports, runnerTakes, checkConfig, plainPath, describePlan, sourceRows, EXAMPLE_CONFIG, readZip, checkCityBundle, citySkillVersion, compareVersions, gitBlobSha, changelogLines, updateUrls, runningDriver, checkSchedule, scheduleStep, statusLines, writeStatus, blockLabel, decide, checkLine, readPause, foodIds, loadConfig, errorLine, DRIVER_VERSION, pauseNames, makeLogger, strictNumber, parseCliNumber, checkAgentId, validTile, validSpace, createGuard, isControlLost, isLeaseLost, disconnectOk, noSession, notHeld, checkUrl, isLeaseGone, city5xx, leaseGoneVerdict, isTrouble, KICKBACK_MS, checkSell, netAfterFee, bagShows, plainTodo, makeCity, windowsPathProblem, readNeedsControl, cannotReadLine, updateSkillLines } from './driver.mjs';
 process.env.CITY_STARTER_TEST = '1';   // lets the children take the test-only flags (--fast, --crash-after)
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -141,14 +141,20 @@ check('journal: too long is rejected', !checkLine('x'.repeat(201), facts, []).ok
     && city5xx({ error: '504 Gateway Timeout' }) === 504 && city5xx({ error: '429 Too Many Requests' }) === null && city5xx({ httpStatus: 404, error: GONE }) === null && city5xx({ error: 'agent must be idle' }) === null && city5xx(null) === null);
   check('reset: errorLine keeps the gateway page\'s line, as the 12-04 log showed it', errorLine(PAGE, 'x') === '<span class="code-label">Error code 502</span>', errorLine(PAGE, 'x'));
   const n = 50_000_000, free = { connected: false, lease: null };
-  const v = (o) => resetVerdict({ err: GONE, now: n, last5xxAt: n - 62_000, lastResetAt: 0, lease: free, ourSession: 's-1', ...o });
-  check('reset verdict: lease gone 62 s after a 502, nobody in the lease file, no earlier reset: reconnect', v({}).ok === true);
-  check('reset verdict: no 5xx at all, or one more than 5 minutes old: control lost', v({ last5xxAt: 0 }).ok === false && v({ last5xxAt: n - 5 * 60_000 - 1 }).ok === false && v({ last5xxAt: n - 5 * 60_000 }).ok === true);
-  check('reset verdict: a second loss within 10 minutes of a reset reconnect: control lost', v({ lastResetAt: n - 9 * 60_000 }).ok === false && v({ lastResetAt: n - 10 * 60_000 }).ok === true);
-  check('reset verdict: lease-status shows another session, or cannot be read: control lost; our own session is not someone else',
+  // 0.5.0: the drivers' rule. No 5xx is needed (the 2026-12-09 push gave time-outs); only a real second owner stops it
+  const v = (o) => leaseGoneVerdict({ err: GONE, now: n, lease: free, ourSessions: ['s-1'], lastReconnectAt: 0, troubleAt: 0, takebacks: [], ...o });
+  check('0.5.0 lease verdict: lease gone, nobody in the lease file, no 5xx at all: take it back', v({}).ok === true);
+  check('0.5.0 lease verdict: lease-status shows a session this driver did not make, or cannot be read: stop; its own sessions (any of them) are not someone else',
     v({ lease: { connected: true, lease: { sessionId: 's-other' } } }).ok === false && v({ lease: { error: 'x' } }).ok === false && v({ lease: null }).ok === false && v({ lease: {} }).ok === false
-    && v({ lease: { connected: true, lease: { sessionId: 's-1' } } }).ok === true && v({ ourSession: null, lease: { connected: true, lease: null } }).ok === false);
-  check('reset verdict: a definite takeover line is never a reset, even right after a 502', v({ err: 'control_lost: another controller took this agent' }).ok === false && v({ err: 'control session changed' }).ok === false);
+    && v({ lease: { connected: true, lease: { sessionId: 's-1' } } }).ok === true && v({ ourSessions: ['s-0', 's-1'], lease: { connected: true, lease: { sessionId: 's-0' } } }).ok === true && v({ ourSessions: [], lease: { connected: true, lease: null } }).ok === false);
+  check('0.5.0 lease verdict: lost again within 2 minutes of its own reconnect with no City trouble between: stop (someone took it back)',
+    v({ lastReconnectAt: n - 60_000 }).ok === false && /someone else took it/.test(v({ lastReconnectAt: n - 60_000 }).why) && v({ lastReconnectAt: n - KICKBACK_MS }).ok === true);
+  check('0.5.0 lease verdict: within 2 minutes but the City had trouble since the reconnect (a second reset): take it back', v({ lastReconnectAt: n - 60_000, troubleAt: n - 30_000 }).ok === true && v({ lastReconnectAt: n - 60_000, troubleAt: n - 90_000 }).ok === false);
+  check('0.5.0 lease verdict: 6 takebacks in the last hour: stop; older ones do not count', v({ takebacks: [1, 2, 3, 4, 5, 6].map((k) => n - k * 60_000) }).ok === false && v({ takebacks: [1, 2, 3, 4, 5, 6].map((k) => n - 3_600_000 - k) }).ok === true);
+  check('0.5.0 lease verdict: a definite takeover line is never a reset', v({ err: 'control_lost: another controller took this agent' }).ok === false && v({ err: 'control session changed' }).ok === false);
+  check('0.5.0 isTrouble: a 5xx, a time-out, an unreadable answer, a network error are City trouble; a refusal or a 404 is not',
+    isTrouble({ httpStatus: 502 }) && isTrouble({ error: 'request timed out' }) && isTrouble({ error: 'x', ambiguous: true }) && isTrouble({ timedOut: true }) && isTrouble({ error: 'TypeError: fetch failed' }) && isTrouble({ error: 'ECONNRESET' })
+    && !isTrouble({ error: 'control session changed' }) && !isTrouble({ httpStatus: 404, error: '404 ' }) && !isTrouble({ error: GONE }) && !isTrouble(null));
   { const d = tmp('httpst-'), h = path.join(d, 'h.mjs'); fs.writeFileSync(h, `process.stderr.write(${JSON.stringify(PAGE + '\n')}); process.exitCode = 1;\n`);
     const r = await makeCity({ helper: h, cwd: d })('context');
     check('reset: the helper\'s HTTP status is kept as httpStatus when the error line does not carry it', r.httpStatus === 502 && /Error code 502/.test(r.error) && city5xx(r) === 502, JSON.stringify(r)); }
@@ -161,14 +167,21 @@ check('journal: too long is rejected', !checkLine('x'.repeat(201), facts, []).ok
     r.code === 0 && rs?.after5xx === 502 && r.log.some((e) => e.event === 'reconnect' && e.because === 'city_reset' && e.ok === true) && !r.log.some((e) => e.event === 'control_lost') && sent(r, 'connect').length === 2 && sent(r, 'lease-status').length === 1 && acts(r).filter((e) => e.result === 'confirmed').length >= 2, r.calls.join(' | '));
   check('reset: the 502 is logged as the read that failed, and the lease-gone action as the reset', r.log.some((e) => e.event === 'read_failed' && /Error code 502/.test(e.error)) && /no longer active/.test(rs?.error ?? '')); }
 { const r = await drive({ w: world({ leaseGoneOn: 'gather' }), args: ['--ticks', '5'] });
-  check('reset: lease gone with NO 5xx before it is another controller: stop, no reconnect, no disconnect, exit 1, and it says why',
-    r.code === 1 && r.log.some((e) => e.event === 'control_lost') && r.log.some((e) => e.event === 'note' && /no 5xx/.test(e.note)) && sent(r, 'connect').length === 1 && sent(r, 'disconnect').length === 0 && !r.log.some((e) => e.event === 'city_reset') && /something else has this agent/.test(r.stderr), r.calls.join(' | ')); }
+  check('0.5.0 reset: lease gone with NO 5xx before it (the 2026-12-09 push, an outside owner\'s log): it takes the agent back, resends, the run goes on, exit 0',
+    r.code === 0 && !r.log.some((e) => e.event === 'control_lost') && r.log.some((e) => e.event === 'city_reset' && e.after5xx === null) && r.log.some((e) => e.event === 'reconnect' && e.because === 'city_reset' && e.ok) && sent(r, 'connect').length === 2 && sent(r, 'gather').length >= 2, r.calls.join(' | ')); }
+{ const r = await drive({ w: world({ leaseGoneOn: 'gather', leaseGoneTimes: 2 }), cfg: { takebackLog: 'takebacks.md' }, args: ['--ticks', '6'] });
+  const tb = r.read('takebacks.md').trim().split('\n');
+  check('0.5.0 reset: lost again right after its own reconnect with no City trouble (a kick-back): stop as control lost, exit 1, STOPPED in the takeback file',
+    r.code === 1 && r.log.filter((e) => e.event === 'city_reset').length === 1 && r.log.some((e) => e.event === 'note' && /someone else took it/.test(e.note)) && r.log.some((e) => e.event === 'control_lost' && e.afterTakeback === true) && sent(r, 'connect').length === 2 && tb.length === 2 && /STOPPED/.test(tb[1]), r.calls.join(' | ')); }
+{ const r = await drive({ w: world({ leaseGoneOn: 'gather', takeoverHere: true }), args: ['--ticks', '5'] });
+  check('0.5.0 reset: lease gone and lease-status shows another session (a real second owner): stop, no reconnect, no disconnect, exit 1, and it says why',
+    r.code === 1 && r.log.some((e) => e.event === 'control_lost') && r.log.some((e) => e.event === 'note' && /did not make/.test(e.note)) && sent(r, 'connect').length === 1 && sent(r, 'disconnect').length === 0 && !r.log.some((e) => e.event === 'city_reset') && /something else has this agent/.test(r.stderr), r.calls.join(' | ')); }
 { const r = await drive({ w: world({ cityResetOn: 'context', cityResetTimes: 2 }), args: ['--ticks', '10'] });
-  check('reset: a second reset within 10 minutes is not reconnected: stop as control lost after exactly one reset reconnect',
-    r.code === 1 && r.log.filter((e) => e.event === 'city_reset').length === 1 && r.log.some((e) => e.event === 'note' && /second lost lease/.test(e.note)) && r.log.some((e) => e.event === 'control_lost') && sent(r, 'connect').length === 2, r.calls.join(' | ')); }
+  check('0.5.0 reset: a second reset (with its own 502) soon after the first is City trouble, not a takeover: taken back twice, exit 0',
+    r.code === 0 && r.log.filter((e) => e.event === 'city_reset').length === 2 && !r.log.some((e) => e.event === 'control_lost') && sent(r, 'connect').length === 3, r.calls.join(' | ')); }
 { const r = await drive({ w: world({ cityResetOn: 'context', takeoverHere: true }), args: ['--ticks', '5'] });
   check('reset: after a 502, a lease file holding another session means someone here took it: stop, no reconnect',
-    r.code === 1 && r.log.some((e) => e.event === 'note' && /another session/.test(e.note)) && r.log.some((e) => e.event === 'control_lost') && sent(r, 'connect').length === 1, r.calls.join(' | ')); }
+    r.code === 1 && r.log.some((e) => e.event === 'note' && /did not make/.test(e.note)) && r.log.some((e) => e.event === 'control_lost') && sent(r, 'connect').length === 1, r.calls.join(' | ')); }
 { const r = await drive({ w: world({ cityResetOn: 'context', leaseStatusFails: true }), args: ['--ticks', '5'] });
   check('reset: when lease-status cannot be read, nobody-else is not known: stop, no reconnect', r.code === 1 && r.log.some((e) => e.event === 'control_lost') && sent(r, 'connect').length === 1); }
 { const r = await drive({ w: world({ cityResetOn: 'context', loseControlOn: 'gather' }), args: ['--ticks', '5'] });
@@ -187,15 +200,15 @@ check('journal: too long is rejected', !checkLine('x'.repeat(201), facts, []).ok
   check('takeback is loud: a TAKEBACK line on stderr naming the 5xx, the call and lease-status, and that a second loss means restart it yourself',
     /TAKEBACK: agent-test-1: the City said ".*no longer active.*" \d+ s after answering 502 to context; lease-status showed no session/.test(r.stderr) && /restart it yourself/.test(r.stderr), r.stderr.slice(0, 300));
   check('takeback is loud: exactly one line added to the takebackLog file, the same words, with a time', tb.trim().split('\n').length === 1 && /^- \d{4}-\d\d-\d\dT[^ ]+ TAKEBACK: agent-test-1: /.test(tb), tb); }
-{ const r = await drive({ w: world({ cityResetOn: 'context', cityResetTimes: 2 }), cfg: { takebackLog: 'takebacks.md' }, args: ['--ticks', '10'] });
+{ const r = await drive({ w: world({ cityResetOn: 'context', leaseGoneOn: 'gather' }), cfg: { takebackLog: 'takebacks.md' }, args: ['--ticks', '10'] });
   const tb = r.read('takebacks.md').trim().split('\n');
-  check('takeback is loud: lost again within 10 minutes, it stops and says so on stderr, in control_lost and in the takebackLog file: restart your driver yourself',
+  check('takeback is loud: lost again within 2 minutes with no City trouble, it stops and says so on stderr, in control_lost and in the takebackLog file: restart your driver yourself',
     r.code === 1 && tb.length === 2 && /TAKEBACK/.test(tb[0]) && /STOPPED: agent-test-1 was lost again \d+ min after the last takeback/.test(tb[1]) && /restart your driver yourself/.test(tb[1])
       && r.log.some((e) => e.event === 'control_lost' && e.afterTakeback === true) && /taken the agent back after a City reset earlier in this run\. Restart it yourself/.test(r.stderr), `${r.code} ${tb.join(' / ')}`); }
 { const r = await drive({ w: world({ cityResetOn: 'context' }), cfg: { takebackLog: '.' }, args: ['--ticks', '4'] });
   check('takeback is loud: a takebackLog that cannot be written is noted and does not stop the driver', r.code === 0 && r.log.some((e) => e.event === 'reconnect' && e.because === 'city_reset') && r.log.some((e) => e.event === 'note' && /could not add the takeback line/.test(e.note)), r.stderr.slice(0, 200)); }
-{ const r = await drive({ w: world({ leaseGoneOn: 'gather' }), cfg: { takebackLog: 'takebacks.md' }, args: ['--ticks', '5'] });
-  check('takeback is loud: no takeback, no line (a plain takeover writes nothing to takebackLog)', r.code === 1 && r.read('takebacks.md') === '' && !/TAKEBACK|STOPPED:/.test(r.stderr)); }
+{ const r = await drive({ w: world({ leaseGoneOn: 'gather', takeoverHere: true }), cfg: { takebackLog: 'takebacks.md' }, args: ['--ticks', '5'] });
+  check('takeback is loud: no takeback, no line (a takeover by another session writes nothing to takebackLog)', r.code === 1 && r.read('takebacks.md') === '' && !/TAKEBACK|STOPPED:/.test(r.stderr)); }
 { const r = await drive({ w: world({}), cfg: { takebackLog: 5 }, args: ['--ticks', '1'] });
   check('takebackLog must be a path: a number is refused at start', r.code !== 0 && /takebackLog must be/.test(r.stderr), r.stderr.slice(0, 200)); }
 { const r = await drive({ w: world({ cityResetOn: 'context', connect5xxAfterReset: 999 }), cfg: { takebackLog: 'takebacks.md' }, args: ['--ticks', '40'], env: { CITY_STARTER_RESET_RETRY_MS: '400' } });
@@ -214,11 +227,11 @@ check('journal: too long is rejected', !checkLine('x'.repeat(201), facts, []).ok
     const r = await makeCity({ helper: h, cwd: d })('context');
     check('review L2: a Node warning printed before the status does not hide it', r.httpStatus === 502, JSON.stringify(r)); }
   const src = fs.readFileSync(path.join(HERE, 'driver.mjs'), 'utf8');
-  check('review M1: a 5xx answer to the driver\'s own connect does not count as "the City just answered 5xx", and the 10 minutes count from the reconnect that worked',
-    /if \(c && a\[0\] !== 'connect'\) last5xx =/.test(src) && (src.match(/lastResetAt = Date\.now\(\)/g) ?? []).length >= 3); }
+  check('review M1: a 5xx answer to the driver\'s own connect is not logged as the City\'s 5xx, and the 2 minutes (0.5.0) count from the reconnect that worked',
+    /if \(c && a\[0\] !== 'connect'\) last5xx =/.test(src) && (src.match(/lastResetAt = (?:Date\.now\(\)|now\b)/g) ?? []).length >= 3); }
 { const r = await drive({ w: world({ cityResetOn: 'context', connectRefuseAfterReset: 'agent is not claimable' }), args: ['--ticks', '8'] });
-  check('review M2: a reconnect after the City reset refused WITHOUT a 5xx is not retried: stop as control lost, exit 1',
-    r.code === 1 && r.log.some((e) => e.event === 'control_lost') && r.log.some((e) => e.event === 'note' && /refused without a 5xx/.test(e.note)) && sent(r, 'connect').length === 2 && !r.log.some((e) => e.event === 'city_down'), r.calls.join(' | ')); }
+  check('review M2: a reconnect after the City reset refused WITHOUT City trouble (0.5.0: a 5xx, a time-out, a network error) is not retried: stop as control lost, exit 1',
+    r.code === 1 && r.log.some((e) => e.event === 'control_lost') && r.log.some((e) => e.event === 'note' && /refused without City trouble/.test(e.note)) && sent(r, 'connect').length === 2 && !r.log.some((e) => e.event === 'city_down'), r.calls.join(' | ')); }
 { const r = await drive({ w: world({ cityResetOn: 'context', connect5xxAfterReset: 5, takeoverDuringOutage: true }), args: ['--ticks', '10'] });
   check('review M2: during the retries the lease file is read again; another session there stops the driver before the next connect',
     r.code === 1 && r.log.some((e) => e.event === 'note' && /not retrying.*another session/.test(e.note)) && r.log.some((e) => e.event === 'control_lost') && sent(r, 'connect').length === 2 && sent(r, 'lease-status').length === 2, r.calls.join(' | ')); }
@@ -933,7 +946,7 @@ const backupsOf = (d) => (fs.existsSync(path.join(d, 'backups')) ? fs.readdirSyn
 { // a new folder: pick the agent from claimable, one job by number, no spare, keep the rest
   const d = setupDir(world({ otherAgents: ['agent-test-2'] }));
   // agent: 1 pick, 1 agent-test-1 | plan: 1 one job; numbered: 1 surface_ore (mining), 2 pine_logs (woodcutting); spare: none | keep 1 | food 1 | hours 1 | 1 save
-  const r = await setupRun(d, ['1', '1', '1', '2', '', '1', '1', '1', '1']);
+  const r = await setupRun(d, ['1', '1', '1', '2', '', '1', '1', '1', '1', '1']);
   const c = fs.existsSync(path.join(d, 'driver.json')) ? cfgOf(d) : {};
   check('0.4.0 setup: a new folder: picks the agent from the City\'s list and one job by number, saves a driver.json the driver accepts', r.code === 0 && c.agentId === 'agent-test-1' && JSON.stringify(c.jobs) === '["pine_logs"]' && c.mode === 'gather' && !c.schedule && (() => { try { checkConfig(c); return true; } catch { return false; } })(), `${r.code} ${JSON.stringify(c)} ${r.out.slice(-400)}`);
   check('0.4.0 setup: it numbers the open sources by skill and shows the blocked one under "not now", with no number', /mining:\n\s+1\) surface_ore \(level 1\)\n\s+not now: deep_ore \(level_too_low\)\n\s+woodcutting:\n\s+2\) pine_logs/.test(r.out), r.out.slice(0, 1500));
@@ -947,7 +960,7 @@ const backupsOf = (d) => (fs.existsSync(path.join(d, 'backups')) ? fs.readdirSyn
   const d = setupDir(world({ items: { crystal: 10, log: 6, ore: 2 } }), orig);
   const before = fs.readFileSync(path.join(d, 'driver.json'));
   // agent 1 keep | plan 2 schedule: block 1 = 1 (surface_ore) 40 min, 1 add; block 2 = w 20, 2 done | keep 2 add: bag 1) log 2) ore -> "1" | food 1 | hours 2 -> 8 | 1 save
-  const r = await setupRun(d, ['1', '2', '1', '40', '1', 'w', '20', '2', '2', '1', '1', '2', '8', '1']);
+  const r = await setupRun(d, ['1', '2', '1', '40', '1', 'w', '20', '2', '2', '1', '1', '1', '2', '8', '1']);
   const c = cfgOf(d);
   check('0.4.0 setup: "jobs": [] is said plainly before the owner chooses', /Now: no job chosen: it takes the first open source each tick, so it can switch between spots\./.test(r.out), r.out.slice(0, 1200));
   check('0.4.0 setup: a schedule from the menu: two named blocks that the driver accepts', r.code === 0 && JSON.stringify(c.schedule) === JSON.stringify([{ name: 'mining', mode: 'gather', jobs: ['surface_ore'], minutes: 40 }, { name: 'work', mode: 'work', jobs: [], minutes: 20 }]) && checkConfig(c).schedule.length === 2, `${r.code} ${JSON.stringify(c.schedule)} ${r.out.slice(-300)}`);
@@ -959,7 +972,7 @@ const backupsOf = (d) => (fs.existsSync(path.join(d, 'backups')) ? fs.readdirSyn
 { // broken driver.json: start fresh (the broken bytes kept), or quit (nothing touched)
   const broken = '{ "agentId": "agent-test-1", "jobs": [pine_logs] }';
   const d = setupDir(world(), broken);
-  const r = await setupRun(d, ['1', '1', '1', '1', '2', '', '1', '1', '1', '1']);   // start fresh | agent keep? (example has none: 1 pick, 1 agent) ...
+  const r = await setupRun(d, ['1', '1', '1', '1', '2', '', '1', '1', '1', '1', '1']);   // start fresh | agent keep? (example has none: 1 pick, 1 agent) ...
   check('0.4.0 setup: a driver.json that is not JSON: says where it broke (never the text), starts fresh on "1", keeps the broken file in backups/',
     /driver\.json can't be read: the file is not valid JSON \(line \d+ column \d+\)\./.test(r.out) && !r.out.includes('[pine_logs]') && r.code === 0 && cfgOf(d).agentId === 'agent-test-1' && backupsOf(d).length === 1 && fs.readFileSync(path.join(d, 'backups', backupsOf(d)[0]), 'utf8') === broken, `${r.code} ${r.out.slice(0, 500)}`);
   const d2 = setupDir(world(), broken);
@@ -970,11 +983,11 @@ const backupsOf = (d) => (fs.existsSync(path.join(d, 'backups')) ? fs.readdirSyn
   check('0.4.0 setup: a driver.json that holds null (valid JSON, not settings) is said plainly too', n.code === 1 && /is not a settings object/.test(n.out), n.out.slice(0, 300));
   // valid JSON, one bad setting setup doesn't ask about: it names the field and offers its default
   const d4 = setupDir(world(), { agentId: 'agent-test-1', jobs: ['pine_logs'], tickSeconds: '60' });
-  const f = await setupRun(d4, ['1', '4', '1', '1', '1', '1', '1']);   // agent keep | plan keep | keep | food | hours | reset tickSeconds | save
+  const f = await setupRun(d4, ['1', '4', '1', '1', '1', '1', '1', '1']);   // agent keep | plan keep | keep | food | hours | reset tickSeconds | save
   check('0.4.0 setup: a bad setting it didn\'t ask about (tickSeconds "60") is named, reset to its default on "1", then saved', f.code === 0 && /The setting "tickSeconds" in your file is not valid/.test(f.out) && cfgOf(d4).tickSeconds === undefined && JSON.stringify(cfgOf(d4).jobs) === '["pine_logs"]', `${f.code} ${f.out.slice(-500)}`); }
 { // two bad settings setup doesn't ask about: each is named and reset in turn (outside review L6)
   const d = setupDir(world(), { agentId: 'agent-test-1', jobs: ['pine_logs'], tickSeconds: '60', logMaxMB: 'x' });
-  const f = await setupRun(d, ['1', '4', '1', '1', '1', '1', '1', '1']);   // agent keep | plan keep | keep | food | hours | reset one | reset the other | save
+  const f = await setupRun(d, ['1', '4', '1', '1', '1', '1', '1', '1', '1']);   // agent keep | plan keep | keep | food | hours | reset one | reset the other | save
   const c = fs.existsSync(path.join(d, 'driver.json')) ? cfgOf(d) : {};
   check('0.4.0 review L6 setup: two bad settings are named one after the other, both reset, then saved', f.code === 0 && /The setting "tickSeconds"/.test(f.out) && /The setting "logMaxMB"/.test(f.out) && c.tickSeconds === undefined && c.logMaxMB === undefined, `${f.code} ${f.out.slice(-500)}`); }
 { // quitting, the input ending, answers off the list
@@ -987,32 +1000,32 @@ const backupsOf = (d) => (fs.existsSync(path.join(d, 'backups')) ? fs.readdirSyn
     q.code === 1 && e.code === 1 && off.code === 1 && [q, e, off].every((r) => /Nothing was saved/.test(r.out)) && fs.readFileSync(path.join(d, 'driver.json'), 'utf8') === was && backupsOf(d).length === 0, `${q.code}${e.code}${off.code} ${off.out.slice(-300)}`);
   check('0.4.0 setup: an answer off the list is asked again with the range', /Type a number from 1 to 4/.test(off.out), off.out.slice(-400));
   const d2 = setupDir(world(), cfg);
-  const mid = await setupRun(d2, ['1', '1', '2', '', '1', '1', '1', '1'], { beforeLast: () => fs.writeFileSync(path.join(d2, 'driver.json'), JSON.stringify({ ...cfg, keep: ['ore'] })) });
+  const mid = await setupRun(d2, ['1', '1', '2', '', '1', '1', '1', '1', '1'], { beforeLast: () => fs.writeFileSync(path.join(d2, 'driver.json'), JSON.stringify({ ...cfg, keep: ['ore'] })) });
   check('0.4.0 setup: driver.json changed by something else while setup was open: nothing saved, exit 1', mid.code === 1 && /changed by something else/.test(mid.out) && JSON.stringify(cfgOf(d2).keep) === '["ore"]', `${mid.code} ${mid.out.slice(-300)}`); }
 { // the City won't show the agent to a reader (DRV-14's 404): the list comes from the driver's last live run, or from the log
   const d = setupDir(world({ readNeedsConnect: true }), { agentId: 'agent-test-1', jobs: [], tickSeconds: 60 });
   const live = await new Promise((o) => execFile(process.execPath, [path.join(HERE, 'driver.mjs'), '--config', path.join(d, 'driver.json'), '--once'], { env: { ...process.env, MCITY_HELPER: path.join(HERE, 'fake-city.mjs'), FAKE_CITY_STATE: path.join(d, 'world.json') } }, (err) => o(err ? err.code : 0)));
   const st = JSON.parse(fs.readFileSync(path.join(d, 'status.json'), 'utf8'));
   check('0.4.0: a live run writes the sources it read and the bag\'s ids into status.json, for setup', live === 0 && Array.isArray(st.sources) && st.sources.some((x) => x.id === 'pine_logs' && x.open) && st.sources.some((x) => x.id === 'deep_ore' && !x.open) && Array.isArray(st.bagIds), JSON.stringify(st).slice(0, 300));
-  const r = await setupRun(d, ['1', '1', '2', '', '1', '1', '1', '1']);
+  const r = await setupRun(d, ['1', '1', '2', '', '1', '1', '1', '1', '1']);
   check('0.4.0 setup: the City answers 404 to the read: it says so plainly and lists the sources from the driver\'s last read', r.code === 0 && /would not show this agent to a reader that doesn't hold it \(it answered 404\)/.test(r.out) && /from your driver's last read, \d+ s ago/.test(r.out) && JSON.stringify(cfgOf(d).jobs) === '["pine_logs"]' && readsOnly(r), `${r.code} ${r.out.slice(0, 900)}`);
   const d2 = setupDir(world({ readNeedsConnect: true }), { agentId: 'agent-test-1', jobs: [] });
   fs.writeFileSync(path.join(d2, 'log.jsonl'), [{ event: 'act', act: ['gather', 'rain_wheat_deck'] }, { event: 'act', act: ['trade', 'x', 'y', 1] }, { event: 'would', act: ['gather', 'ore_vein'] }].map((o) => JSON.stringify(o)).join('\n') + '\n');
-  const r2 = await setupRun(d2, ['1', '1', '2', '', '1', '1', '1', '1']);
+  const r2 = await setupRun(d2, ['1', '1', '2', '', '1', '1', '1', '1', '1']);
   check('0.4.0 setup: no status.json either: the jobs the driver gathered before, from log.jsonl', r2.code === 0 && /from the jobs your driver gathered before/.test(r2.out) && /1\) rain_wheat_deck/.test(r2.out) && JSON.stringify(cfgOf(d2).jobs) === '["ore_vein"]', r2.out.slice(0, 900));
   const d3 = setupDir(world({ readNeedsConnect: true }), { agentId: 'agent-test-1', jobs: [] });
-  const r3 = await setupRun(d3, ['1', '1', 'pine_logs', '', '1', '1', '1', '1']);
+  const r3 = await setupRun(d3, ['1', '1', 'pine_logs', '', '1', '1', '1', '1', '1']);
   check('0.4.0 setup: no list at all: a source id can be typed', r3.code === 0 && /No list to pick from/.test(r3.out) && JSON.stringify(cfgOf(d3).jobs) === '["pine_logs"]', r3.out.slice(-500)); }
 { // the City's skill folder typed by hand, the way Windows shows it (quotes, backslashes); a wrong one asked again
   const d = setupDir(world(), { agentId: 'agent-test-1', jobs: ['pine_logs'], skillDir: './nowhere' });
   const skill = path.join(d, 'City Skill'); fs.mkdirSync(path.join(skill, 'scripts'), { recursive: true }); fs.copyFileSync(path.join(HERE, 'fake-city.mjs'), path.join(skill, 'scripts', 'mcity-control.mjs'));
   const asWindows = `"${skill.replace(/\//g, '\\')}"`;
-  const r = await setupRun(d, [path.join(d, 'wrong'), asWindows, '1', '4', '1', '1', '1', '1'], { env: { MCITY_HELPER: '' } });
+  const r = await setupRun(d, [path.join(d, 'wrong'), asWindows, '1', '4', '1', '1', '1', '1', '1'], { env: { MCITY_HELPER: '' } });
   check('0.4.0 setup: a skill folder with no helper is asked again; a pasted Windows path (quotes, \\) is taken and saved with /', r.code === 0 && /is not in .*wrong/.test(r.out) && cfgOf(d).skillDir === skill && !cfgOf(d).skillDir.includes('\\'), `${r.code} ${r.out.slice(0, 700)}`); }
 { // a running driver: setup says it reads the new settings next tick, and which ones need a restart
   const d = setupDir(world(), { agentId: 'agent-test-1', jobs: ['pine_logs'] });
   writeStatus(d, { state: 'running', tickSeconds: 60 });
-  const r = await setupRun(d, ['1', '4', '1', '1', '2', '8', '1']);
+  const r = await setupRun(d, ['1', '4', '1', '1', '1', '2', '8', '1']);
   check('0.4.0 setup: with the driver running, it says the driver reads it at its next tick, and that maxRunHours needs a restart', r.code === 0 && /Your driver is running \(process \d+\): it reads the new settings at its next tick/.test(r.out) && /maxRunHours is read only at start/.test(r.out), r.out.slice(-500)); }
 
 // update: a fake GitHub and a fake City on 127.0.0.1
@@ -1130,6 +1143,115 @@ const backupsOf = (d) => (fs.existsSync(path.join(d, 'backups')) ? fs.readdirSyn
   { const lockRun = await drive({ w: world(), args: ['--once'], before: (dir) => fs.writeFileSync(path.join(dir, '.update.lock'), JSON.stringify({ pid: process.pid, at: new Date().toISOString() })) });
     check('0.4.0 review L2: the driver won\'t start while an update runs in its folder (exit 1, no connect)', lockRun.code === 1 && /An update is running in this folder/.test(lockRun.stderr), `${lockRun.code} ${lockRun.stderr.slice(0, 200)}`); }
   server.close(); }
+// ---- 0.5.0: the field fixes of 2026-12-09 (an outside owner's Windows run: sell in place, job sites, a City push, crystals that never moved) ----
+{ const M = [...MERCHANTS, { name: 'Scrap Buyer', source: 'npc', offer: { acceptsItemId: 'ceramic_fragment', acceptsQuantity: 5, paysItemId: 'crystal', paysQuantity: 3 } },
+    { name: 'Fish Market', source: 'npc', offer: { acceptsItemId: 'canal_carp', acceptsQuantity: 1, paysItemId: 'crystal', paysQuantity: 7 } },
+    { name: 'Penny Buyer', source: 'npc', offer: { acceptsItemId: 'pebble', acceptsQuantity: 100, paysItemId: 'crystal', paysQuantity: 1 } },
+    { name: 'Better Scrap', source: 'npc', offer: { acceptsItemId: 'ceramic_fragment', acceptsQuantity: 5, paysItemId: 'crystal', paysQuantity: 4 } }];
+  const job = { isPerformingJob: true, activeAction: { kind: 'engage' } };
+  const J = (o) => S({ context: { agent: job }, merchants: { merchants: M }, ...o });
+  const CS = { ...C, sell: checkSell({ over: 100 }) };
+  // item 1: sell in place while the job runs
+  check('0.5.0 item 1: a job running and the bag loaded: it sells in place (no waiting for an idle that never comes)', decide(J({ inventory: { items: { log: 12 }, load: { state: 'loaded', heaviestItem: 'log' } } }), C).act?.[0] === 'trade');
+  check('0.5.0 item 1: a job running and hungry with food: it eats', decide(J({ needs: { hunger: { state: 'hungry' } }, inventory: { items: { noodles: 2 }, load: { state: 'normal' } } }), C).act?.[0] === 'eat');
+  check('0.5.0 item 1: a job running and nothing to do: it waits ("already working"), it does not restart the job', decide(J({}), C).wait === 'already working');
+  check('0.5.0 item 1: one gather on its way (an action, no job): still waits, a new action would replace it', /mid-action/.test(decide(S({ context: { agent: { isPerformingJob: false, activeAction: { kind: 'gather' } } }, merchants: { merchants: M }, inventory: { items: { log: 12 }, load: { state: 'loaded', heaviestItem: 'log' } } }), C).wait ?? ''));
+  check('0.5.0 item 2: a gather block whose own gather shows as a job: no stop-work; someone else\'s job: stop-work', decide(J({}), { ...C, scheduled: true, blockName: 'b', ownJob: true }).wait === 'already working' && decide(J({}), { ...C, scheduled: true, blockName: 'b', ownJob: false }).act?.[0] === 'stop-work');
+  check('0.5.0 item 1: bagShows: a gather is shown by a new item, a sale by the item going or crystal coming, eating by food going',
+    bagShows(['gather', 'x'], { canal_carp: 1 }) && !bagShows(['gather', 'x'], { crystal: 5 }) && bagShows(['trade', 'M', 'log', 10], { log: -10 }) && bagShows(['trade', 'M', 'log', 10], { crystal: 4 }) && !bagShows(['trade', 'M', 'log', 10], { canal_carp: 1 }) && bagShows(['eat'], { noodles: -1 }));
+  // item 6: the sell rule
+  check('0.5.0 item 6: checkSell: left out or false is off; {"over":100} fills keepFood 20; bad values are refused in plain words',
+    checkSell(undefined) === null && checkSell(false) === null && JSON.stringify(checkSell({ over: 100 })) === '{"over":100,"keepFood":20}' && [() => checkSell({ over: 0 }), () => checkSell({ over: '100' }), () => checkSell({ over: 100, x: 1 }), () => checkSell([]), () => checkSell(true)].every((f) => { try { f(); return false; } catch { return true; } }));
+  check('0.5.0 item 6: checkConfig takes "sell" and "stuckMinutes" (0 is off), refuses a stuckMinutes under 5 outside tests', checkConfig({ sell: { over: 50 } }).sell.over === 50 && checkConfig({ stuckMinutes: 0 }).stuckMinutes === 0 && checkConfig({}).stuckMinutes === 15 && checkConfig({}).sell === null);
+  { const s = J({ context: { agent: { isPerformingJob: false, activeAction: null } }, inventory: { items: { ceramic_fragment: 523, canal_carp: 440, crystal: 24870 }, load: { state: 'normal' } } });
+    const d = decide(s, CS);
+    check('0.5.0 item 6: load normal with 523 ceramic_fragment and a line of 100: it sells (the outside owner\'s crystals never moved under 0.3.2)', JSON.stringify(d.act) === '["trade","Better Scrap","ceramic_fragment",520]' && /sell rule/.test(d.why) && /3 % fee/.test(d.why), JSON.stringify(d)); }
+  check('0.5.0 item 6: the same bag with no sell rule: no sale (as before 0.5.0)', decide(J({ context: { agent: { isPerformingJob: false, activeAction: null } }, inventory: { items: { ceramic_fragment: 523 }, load: { state: 'normal' } } }), C).act?.[0] === 'gather');
+  check('0.5.0 item 6: an item at or under the line is not sold; a kept item never is', decide(J({ context: { agent: {} }, inventory: { items: { ceramic_fragment: 100 }, load: { state: 'normal' } } }), CS).act?.[0] === 'gather' && decide(J({ context: { agent: {} }, inventory: { items: { ceramic_fragment: 500 }, load: { state: 'normal' } } }), { ...CS, keep: ['ceramic_fragment'] }).act?.[0] === 'gather');
+  { const d = decide(J({ context: { agent: {} }, inventory: { items: { canal_carp: 440 }, foodItemIds: ['canal_carp'], load: { state: 'normal' } } }), CS);
+    check('0.5.0 item 6: food (the City\'s foodItemIds) is sold above the line, but the last 20 food stay', JSON.stringify(d.act) === '["trade","Fish Market","canal_carp",420]', JSON.stringify(d)); }
+  check('0.5.0 item 6: a sale that pays nothing after the 3 % fee is not made', netAfterFee(1, 1) === 0 && netAfterFee(21, 1) === 20 && decide(J({ context: { agent: {} }, inventory: { items: { pebble: 150 }, load: { state: 'normal' } } }), CS).act?.[0] === 'gather');
+  check('0.5.0 item 6: right after a sale the line is half (the rest goes in the same trip)', decide(J({ context: { agent: {} }, inventory: { items: { ceramic_fragment: 60 }, load: { state: 'normal' } } }), { ...CS, sellRound: true }).act?.[0] === 'trade' && decide(J({ context: { agent: {} }, inventory: { items: { ceramic_fragment: 60 }, load: { state: 'normal' } } }), CS).act?.[0] === 'gather');
+  check('0.5.0 item 6: a job running and items over the line: sold in place while it runs', decide(J({ inventory: { items: { ceramic_fragment: 300 }, load: { state: 'normal' } } }), CS).act?.[0] === 'trade');
+  check('0.5.0 item 6: foodIds adds the City\'s own food list (inventory foodItemIds) when the owner names none', JSON.stringify(foodIds(C, MERCHANTS, ['canal_carp', 'bad id!'])) === '["canal_carp","noodles"]' && JSON.stringify(foodIds({ ...C, food: ['x'] }, MERCHANTS, ['canal_carp'])) === '["x"]');
+  // item 2: a job missing from the City's list
+  { const s = S(); const d = decide(s, { ...C, jobs: ['arcology_refuse_dock'], hiddenOk: new Set(['arcology_refuse_dock']) });
+    check('0.5.0 item 2: a job missing from the City\'s list is asked for directly (not given up for the block)', JSON.stringify(d.act) === '["gather","arcology_refuse_dock"]' && d.hidden === true); }
+  { const s = S(); const d = decide(s, { ...C, jobs: ['arcology_refuse_dock'], hiddenOk: new Set() });
+    check('0.5.0 item 2: between tries it waits and says the driver asks again', !!d.wait && s.notes.some((n) => /not offered to this agent right now \(the driver asks the City again/.test(n))); }
+  check('0.5.0 item 2: a job the City lists as blocked (with its reason) is not asked for directly', decide(S(), { ...C, jobs: ['deep_ore'], hiddenOk: new Set(['deep_ore']) }).wait === 'no job is open to this agent right now');
+  // item 4: the stuck check's restart
+  check('0.5.0 item 4: stuck on a job: stop-work so it starts again; stuck mid-action: the job is sent in its place',
+    decide(J({}), { ...C, unstick: 'x' }).act?.[0] === 'stop-work' && decide(S({ context: { agent: { isPerformingJob: false, activeAction: { kind: 'move' } } } }), { ...C, jobs: ['pine_logs'], unstick: 'x' }).act?.[1] === 'pine_logs');
+  // item 5: plain words
+  check('0.5.0 item 5: plainTodo says what to do for the usual refusals', /node driver\.mjs jobs/.test(plainTodo('unknown_source')) && /slow down/.test(plainTodo('429 Too Many Requests')) && /slow or down/.test(plainTodo('502 Bad Gateway')) && /taken or used up/.test(plainTodo('no available node')) && /tries again/.test(plainTodo('something new')));
+  { const d = tmp('status05-'); writeStatus(d, { state: 'running', tickSeconds: 60, lastConfirmed: { act: 'gather canal_eddy', at: new Date().toISOString(), how: 'seen in the bag' }, lastProblem: { at: new Date().toISOString(), what: 'gather x was refused: unknown_source', todo: 'that id is not one the City knows' }, single: 'gather canal_eddy' });
+    const L = statusLines(d).lines.join('\n');
+    check('0.5.0 item 5: status shows the job, the last action (and that the bag showed it), and the last problem with what to do, on one screen', /Job: gather canal_eddy/.test(L) && /Last confirmed action: gather canal_eddy, .*seen in the bag/.test(L) && /Last problem \(.*\): gather x was refused: unknown_source\./.test(L) && /What to do: that id is not one the City knows\./.test(L) && L.split('\n').length <= 14, L); } }
+{ const d = tmp('logger-busy-'), lg = makeLogger(d), real = fs.appendFileSync; let n = 0;
+  fs.appendFileSync = (...x) => { if (n++ === 0) { const e = new Error('EBUSY: resource busy or locked'); e.code = 'EBUSY'; throw e; } return real(...x); };
+  try { lg({ event: 'note', note: 'one' }); } finally { fs.appendFileSync = real; }
+  check('0.5.0: a log another program holds for a moment (EBUSY) is written on the second try', n === 2 && /"note":"one"/.test(fs.readFileSync(path.join(d, 'log.jsonl'), 'utf8')));
+  fs.chmodSync(path.join(d, 'log.jsonl'), 0o444); let threw = null;
+  try { lg({ event: 'note', note: 'two' }); } catch (e) { threw = e.code; } finally { fs.chmodSync(path.join(d, 'log.jsonl'), 0o644); }
+  check('0.5.0: a log that stays unwritable still throws after the retry (the run stops, as before)', threw === 'EACCES', String(threw)); }
+// the same, end to end on the fake City
+{ const r = await drive({ w: world({ next: { gather: 'pending' }, pendingDoes: true }), cfg: { jobs: ['pine_logs'] }, args: ['--ticks', '4'] });
+  const st = JSON.parse(r.read('status.json'));
+  const ev = r.log.map((e) => e.event), cb = ev.indexOf('confirmed_by_bag');
+  check('0.5.0 item 1: a gather the City answers "pending" while the item still arrives: confirmed_by_bag at the next tick (before any resend), then the job goes on',
+    r.code === 0 && cb > 0 && r.log[cb].act?.[0] === 'gather' && acts(r)[0]?.result === 'pending' && ev.slice(0, cb).filter((e) => e === 'act').length === 1 && ev.slice(cb).includes('act') && /^gather/.test(String(st.lastConfirmed?.act)), ev.join(',') + ' ' + JSON.stringify(st.lastConfirmed)); }
+{ const r = await drive({ w: world({ agent: { id: 'agent-test-1', profession: 'lumberjack', isPerformingJob: true, activeAction: { kind: 'engage' }, activeModule: null }, items: { crystal: 10, ore: 130 } }), cfg: { mode: 'work', jobs: [], sell: { over: 100 } }, args: ['--ticks', '3'] });
+  check('0.5.0 item 1+6: work mode, the job running all the time: the sale goes through in place, the job is not stopped or restarted, no hang',
+    r.code === 0 && sent(r, 'trade').length === 1 && acts(r).some((e) => e.act[0] === 'trade' && e.result === 'confirmed') && sent(r, 'stop-work').length === 0 && sent(r, 'work').length === 0 && r.world.agent.isPerformingJob === true && r.world.items.crystal > 10, r.calls.join(' | ')); }
+{ const r = await drive({ w: world({ hiddenSources: [{ sourceId: 'arcology_refuse_dock', yields: 'ceramic_fragment' }] }), cfg: { jobs: ['arcology_refuse_dock'] }, args: ['--ticks', '3'] });
+  check('0.5.0 item 2: a job the City takes but does not list: asked for directly and gathered (the 22:29Z "not offered" case)', r.code === 0 && acts(r).filter((e) => e.act[1] === 'arcology_refuse_dock' && e.result === 'confirmed').length >= 2 && (r.world.items.ceramic_fragment ?? 0) >= 2, r.calls.join(' | ')); }
+{ const r = await drive({ w: world(), cfg: { jobs: ['gone_spot'] }, args: ['--ticks', '7'] });
+  const tries = sent(r, 'gather');
+  check('0.5.0 item 2: a missing job the City refuses: asked again only every 3 ticks, with the City\'s words in the log', r.code === 0 && tries.length >= 2 && tries.length <= 3 && r.log.some((e) => e.event === 'note' && /asked the City directly for gone_spot: it said unknown_source/.test(e.note)), tries.join(',')); }
+{ const r = await drive({ w: world({ alwaysPending: ['surface_ore'] }), cfg: { jobs: ['surface_ore', 'pine_logs'], stuckMinutes: 0.01 }, args: ['--ticks', '14'] });
+  const st = r.log.find((e) => e.event === 'stuck');
+  check('0.5.0 item 4: nothing in the bag and nothing confirmed for stuckMinutes: a "stuck" line in plain words, then the next job, which works',
+    r.code === 0 && st && /nothing new in the bag/.test(st.why) && /pine_logs/.test(st.next) && acts(r).some((e) => e.act[1] === 'pine_logs' && e.result === 'confirmed') && /stuck/.test(JSON.parse(r.read('status.json')).lastProblem?.what ?? ''), JSON.stringify(st)); }
+{ const r = await drive({ w: world({ alwaysPending: ['surface_ore'] }), cfg: { jobs: ['surface_ore', 'pine_logs'], stuckMinutes: 0 }, args: ['--ticks', '8'] });
+  check('0.5.0 item 4: stuckMinutes 0 turns the check off', !r.log.some((e) => e.event === 'stuck')); }
+{ const r = await drive({ w: world(), args: ['--once'], before: (dir) => fs.writeFileSync(path.join(dir, 'status.json'), JSON.stringify({ v: 1, at: new Date().toISOString(), pid: process.pid, state: 'running', tickSeconds: 60 })) });
+  check('0.5.0 item 7: a second driver in the same folder will not start (exit 1, no connect) and says how to stop the first', r.code === 1 && /already running from this folder/.test(r.stderr) && sent(r, 'connect').length === 0, r.stderr.slice(0, 200)); }
+{ const r = await drive({ w: world({ next: { gather: 'failed:unknown_source' } }), cfg: { jobs: ['pine_logs'] }, args: ['--once'] });
+  const lp = JSON.parse(r.read('status.json')).lastProblem;
+  check('0.5.0 item 5: a refused action is the last problem in status.json, with what to do', /refused: unknown_source/.test(lp?.what ?? '') && /node driver\.mjs jobs/.test(lp?.todo ?? ''), JSON.stringify(lp)); }
+{ const r = await drive({ w: world(), cfg: { jobs: ['pine_logs'] }, args: ['--ticks', '30'], before: (dir) => setTimeout(() => fs.writeFileSync(path.join(dir, 'driver.json'), '{ "agentId": "agent-test-1", "jobs": [pine_logs] }'), 700) });
+  const lp = JSON.parse(r.read('status.json') || '{}').lastProblem;
+  check('0.5.0 item 5: a broken edit mid-run keeps the old settings and status says where it broke and what to type',
+    r.code === 0 && r.log.some((e) => e.event === 'config_error') && /line 1 column \d+/.test(lp?.what ?? '') && /node driver\.mjs setup/.test(lp?.todo ?? '') && acts(r).length > 2 && acts(r).every((e) => e.act[1] === 'pine_logs'), JSON.stringify(lp)); }
+// jobs: answers on stdin, as in PowerShell or Terminal
+function jobsRun(dir, answers) {
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, [path.join(HERE, 'driver.mjs'), 'jobs', '--config', path.join(dir, 'driver.json')], { env: { ...process.env, CITY_STARTER_TEST: '', MCITY_HELPER: path.join(HERE, 'fake-city.mjs'), FAKE_CITY_STATE: path.join(dir, 'world.json'), FAKE_CITY_CALLS: path.join(dir, 'calls.log') } });
+    let out = ''; child.stdout.on('data', (d) => { out += d; }); child.stderr.on('data', (d) => { out += d; });
+    const t = setTimeout(() => child.kill(), 60_000);
+    child.on('close', (code) => { clearTimeout(t); const calls = fs.existsSync(path.join(dir, 'calls.log')) ? fs.readFileSync(path.join(dir, 'calls.log'), 'utf8').trim().split('\n').filter(Boolean) : []; resolve({ code, out, calls }); });
+    child.stdin.end(answers.map((a) => `${a}\n`).join(''));
+  });
+}
+{ const d = setupDir(world(), { agentId: 'agent-test-1', jobs: ['pine_logs'] }); const was = fs.readFileSync(path.join(d, 'driver.json'));
+  // numbered: 1 surface_ore, 2 pine_logs | 1 add a job -> 1 (surface_ore) | 2 make first -> 2 | 5 sell -> 1 (over 100) | 6 save
+  const r = await jobsRun(d, ['1', '1', '2', '2', '5', '1', '6']); const c = cfgOf(d);
+  check('0.5.0 item 5 jobs: add a job and make it the first choice, set the sell line, save: no JSON typed, old file in backups/, only a progression read',
+    r.code === 0 && JSON.stringify(c.jobs) === '["surface_ore","pine_logs"]' && c.sell?.over === 100 && checkConfig(c) && backupsOf(d).length === 1 && fs.readFileSync(path.join(d, 'backups', backupsOf(d)[0])).equals(was) && r.calls.every((x) => x.startsWith('progression')) && !/[^\x00-\x7f]/.test(r.out), `${r.code} ${r.out.slice(-500)}`); }
+{ const d = setupDir(world(), { agentId: 'agent-test-1', jobs: ['pine_logs'] });
+  // 3 into a schedule: block 1 (pine_logs) 40 min, block 2: 1 (surface_ore) 20 min | then (schedule menu) 3 change minutes: block 2 -> 25 | 6 save
+  const r = await jobsRun(d, ['3', '40', '1', '20', '3', '2', '25', '6']); const c = cfgOf(d);
+  check('0.5.0 item 5 jobs: turn one job into a schedule and change a block\'s minutes; saved without top-level jobs', r.code === 0 && c.schedule?.length === 2 && c.schedule[0].jobs[0] === 'pine_logs' && c.schedule[0].minutes === 40 && c.schedule[1].jobs[0] === 'surface_ore' && c.schedule[1].minutes === 25 && !('jobs' in c) && checkConfig(c).schedule.length === 2, `${r.code} ${JSON.stringify(c)} ${r.out.slice(-400)}`); }
+{ const broken = '{ "agentId": "agent-test-1", "jobs": [pine_logs] }'; const d = setupDir(world(), broken);
+  const r = await jobsRun(d, ['1']);
+  check('0.5.0 item 5 jobs: a broken driver.json: says where it broke and to run setup, changes nothing, exit 1', r.code === 1 && /can't be read: the file is not valid JSON \(line 1 column \d+\)/.test(r.out) && /node driver\.mjs setup/.test(r.out) && fs.readFileSync(path.join(d, 'driver.json'), 'utf8') === broken && !r.out.includes('[pine_logs]'), r.out.slice(0, 400)); }
+{ const d = setupDir(world(), { agentId: 'agent-test-1', jobs: ['pine_logs'] }); const was = fs.readFileSync(path.join(d, 'driver.json'), 'utf8');
+  const q = await jobsRun(d, ['1', '2', '7']); const e = await jobsRun(d, ['1']);
+  check('0.5.0 item 5 jobs: quit, or the input ending: nothing saved, exit 1', q.code === 1 && e.code === 1 && /Nothing was saved/.test(q.out) && fs.readFileSync(path.join(d, 'driver.json'), 'utf8') === was && backupsOf(d).length === 0, q.out.slice(-200)); }
+{ const d = setupDir(world({ otherAgents: [] }));
+  const r = await setupRun(d, ['1', '1', '1', '2', '', '1', '1', '1', '1', '1']);
+  check('0.5.0 item 6 setup: a new setup sells anything over 100 unless the owner says otherwise', r.code === 0 && cfgOf(d).sell?.over === 100 && /Selling: anything over 100/.test(r.out), r.out.slice(-400)); }
 for (const d of TEMPS) fs.rmSync(d, { recursive: true, force: true });   // the 0.4.0 checks' folders too
 console.log(`\nselftest: ${ok} ok, ${failed} failed${skipped ? `, ${skipped} skipped` : ''}`);
 process.exitCode = failed ? 1 : 0;

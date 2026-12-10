@@ -23,9 +23,10 @@ You answer with a number and Enter. `q` quits at any question. Nothing is saved 
 | 1 | The City's skill folder | Keep the one in `driver.json` if the City's helper (`scripts/mcity-control.mjs`) is there; otherwise paste the path. Quotes and `\` are fine (PowerShell's "Copy as path" adds quotes); a path to the City's `SKILL.md` or its `scripts` folder means the skill folder. It is saved with `/`. Skipped when `MCITY_HELPER` or `MCITY_SKILL_DIR` is set |
 | 2 | Your agent | Keep it, pick from the agents your City token can drive (the helper's `claimable`), or type it |
 | 3 | What the agent does | One job all the time (with an optional spare for when it is closed), a schedule that loops (blocks of a job or profession work, 1 to 1440 minutes each, up to 24 blocks; each block is named after its skill, like `mining`), profession work all the time, or keep what is set |
-| 4 | Items never to sell | Keep the list, add (by number from what is in the bag, or by id), take off, or empty it. Food and crystal are never sold anyway, but crystal is **spent** on food when the agent is hungry: the keep list doesn't stop that |
-| 5 | Food | Keep it, automatic (whatever the City's food stalls sell), or only items you name. There is no "off": a hungry agent stops working, so the driver always eats and buys food |
-| 6 | How long one run lasts | Keep it, or a number of hours from 0.5 to 720 (`maxRunHours`) |
+| 4 | Items never to sell | Keep the list, add (by number from what is in the bag, or by id), take off, or empty it. Crystal is never sold, and food only above the last 20, but crystal is **spent** on food when the agent is hungry: the keep list doesn't stop that |
+| 5 | Selling for crystal (0.5.0) | Keep it, sell anything over 100 (right for most agents), over a number you choose (2 to 1,000,000), or only when the bag is full (as before 0.5.0). A new `driver.json` gets over 100 |
+| 6 | Food | Keep it, automatic (the City's own food list and whatever its food stalls sell), or only items you name. There is no "off": a hungry agent stops working, so the driver always eats and buys food |
+| 7 | How long one run lasts | Keep it, or a number of hours from 0.5 to 720 (`maxRunHours`) |
 | end | Save, start over, or quit | A summary in plain words, and the names of the settings that changed |
 
 Before step 3 it says what the agent does now. `"jobs": []` (the example's) is said as "no job chosen: it takes the first open source each tick, so it can switch between spots". That is what made one owner's agent go back and forth between two gather spots on 2026-12-09: pick one job.
@@ -58,6 +59,25 @@ Every save keeps the file it replaced in `backups/driver.json.<time>` (the time 
 The file setup saves for a schedule has no top-level `jobs`: the schedule's blocks say what to do.
 
 Exit codes: 0 saved; 1 nothing saved (you quit, the input ended, five answers in a row weren't on the list, or the file changed meanwhile); 2 bad usage.
+
+## jobs (0.5.0)
+
+`node driver.mjs jobs` changes only what the agent does, and the sell line. It reads your agent's job list from the City (`progression`; it never connects or takes control), or from your driver's last live run when the City won't show it. Numbered menu, `q` quits. Nothing is saved until you choose **Save**: it is checked and saved the same way as setup, and the old file goes to `backups/`.
+
+With one job (no schedule):
+
+| Choice | What it does |
+|---|---|
+| 1 Add a job | Pick from the list (by skill) or type an id. It goes at the end, as a spare |
+| 2 Make a job first | The driver tries the first job first |
+| 3 Turn this into a schedule | The jobs become the first block; you give its minutes, then add blocks |
+| 4 Take a job off | |
+| 5 Sell line | As setup's step 5 |
+| 6 Save / 7 Quit | |
+
+With a schedule: 1 add a job to a block, 2 add a block, 3 change a block's minutes, 4 take a job or a block off, 5 sell line, 6 save, 7 quit.
+
+If `driver.json` can't be read, `jobs` says where it broke (line and column) and to run `node driver.mjs setup`, and changes nothing (exit 1). A running driver picks up the saved file at its next tick (`config_changed` in the log).
 
 ## update
 

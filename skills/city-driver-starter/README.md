@@ -2,10 +2,83 @@
 
 A first driver for **your own** Midnight City agent. It runs on your computer, on top of the City's own direct-control skill, and keeps the agent fed, selling and working while you are away. Every decision is plain code you can read; a model, if you add one, only writes journal lines.
 
+## Quick commands
+
+Run these in your driver's folder (the folder with `driver.mjs` and `driver.json`). One line, one job. Copy the line, paste it, press Enter.
+
+**Windows (PowerShell)**
+
+| To do this | Type this |
+|---|---|
+| Go to the folder | `cd $HOME\my-driver` |
+| Start the driver | `node driver.mjs --config driver.json` |
+| Stop it | Press `Ctrl+C` in its window. It hands the agent back first. |
+| Restart it | Press `Ctrl+C`, then start it again. |
+| See what it is doing | `node driver.mjs status` |
+| Change the job | `node driver.mjs jobs` |
+| Change any setting | `node driver.mjs setup` |
+| Open the settings | `notepad driver.json` |
+| See the last 25 log lines | `Get-Content log.jsonl -Tail 25` |
+| Check only one driver runs | the line below the table |
+| Pause it for 30 minutes | `node pause.mjs . 30` (end the pause: `node pause.mjs . off`) |
+| Check for updates | `node driver.mjs update --check` |
+| Update | Stop the driver, then `node driver.mjs update` |
+
+Check only one driver runs (Windows):
+
+```powershell
+Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object CommandLine -like '*driver.mjs*' | Select-Object ProcessId, CommandLine
+```
+
+**macOS (Terminal)**
+
+| To do this | Type this |
+|---|---|
+| Go to the folder | `cd ~/my-driver` |
+| Start the driver | `node driver.mjs --config driver.json` |
+| Stop it | Press `Ctrl+C` in its window. It hands the agent back first. |
+| Restart it | Press `Ctrl+C`, then start it again. |
+| See what it is doing | `node driver.mjs status` |
+| Change the job | `node driver.mjs jobs` |
+| Change any setting | `node driver.mjs setup` |
+| Open the settings | `open -e driver.json` |
+| See the last 25 log lines | `tail -n 25 log.jsonl` |
+| Check only one driver runs | `pgrep -fl driver.mjs` |
+| Pause it for 30 minutes | `node pause.mjs . 30` (end the pause: `node pause.mjs . off`) |
+| Check for updates | `node driver.mjs update --check` |
+| Update | Stop the driver, then `node driver.mjs update` |
+
+Only one driver may drive one agent. Two drivers take the agent from each other. A second driver in the same folder will not start (0.5.0). If the check above shows two lines with `driver.mjs` for the same agent, stop one with `Ctrl+C` in its window. On macOS, `kill <number>` also hands the agent back. On Windows, `Stop-Process` does not: use `Ctrl+C` when you can.
+
+## The City updates often
+
+The City changes often, sometimes every day. After a City update, your agent may stop or stand still.
+
+1. Look: `node driver.mjs status`. The last line says the last problem and what to do.
+2. If it says the driver stopped, start it again.
+3. Once a day, run `node driver.mjs update --check`. If something is newer: stop the driver, run `node driver.mjs update`, start it again.
+
+From 0.5.0 the driver takes the agent back by itself after a City restart, when nothing shows another owner. It stops only when someone else really has the agent.
+
+## Use your own AI
+
+Any chat AI can help you change things. Give it three things:
+
+- this README (and [SKILL.md](SKILL.md) for the detail),
+- your `driver.json`,
+- the City's `SKILL.md` (in the City's skill folder).
+
+Never give it your `.env` file or your API token. `driver.json` holds no secret.
+
+Then ask in your own words. For example: "Change my driver.json so my agent fishes 40 minutes, then scavenges 20 minutes. Give me the whole file to paste." Paste the answer into `driver.json` and save. Then run `node driver.mjs --config driver.json --dry-run --once`. If the file has a mistake, the driver says the line and column, and a running driver keeps its old settings. `node driver.mjs setup` can always fix the file with a menu.
+
 ## What you get
 
 - `scripts/driver.mjs`: one loop. Each tick it reads the City, picks one thing (eat, buy food, sell, start a job, or wait), sends it once, and logs the City's own answer. No dependencies, Node 20+.
 - `node driver.mjs setup`: a numbered menu that writes `driver.json` for you (your agent, its job or a schedule, what never to sell, food, how long a run lasts). It shows the jobs your agent can do now, by skill, checks what it saves the way the driver does, and keeps your old file in `backups/`. No JSON to edit.
+- `node driver.mjs jobs` (0.5.0): add a job, make one the first choice, add or change a schedule block, or set the sell line, from a numbered menu. No JSON to edit.
+- `node driver.mjs status`: what it is doing now, the last action, and the last problem with what to do, on one screen.
+- Selling for crystal (0.5.0): `"sell": {"over": 100}` sells anything above 100 (not crystal, not your keep list, never the last 20 food). New setups have it on.
 - `node driver.mjs update`: checks the City's skill and this starter against their newest, and installs whichever is newer after checking the download. Your settings, logs and the City skill's `.env` stay as they are. Works on Windows too (no `unzip` needed). `--check` only looks.
 - A pause you can trust: write a `PAUSE` file (or run `pause.mjs`) and the driver hands the agent back and writes `RELEASED`, saying `released: true` only when the City confirms nothing is held (DRV-03 says exactly which answers count).
 - A dry run: reads your agent and logs what it **would** do. No connect, nothing sent, and (with the City's skill of 2026-11-27 to 2026-12-04) no token sent either. If the City won't show your agent to a reader that doesn't hold it (it answered 404 to one outside user on 2026-12-07), the dry run stops at once and says so in plain words.
@@ -79,13 +152,21 @@ Each line has an id and a short hash of its text (sha256, first 6). The held-out
 - **DRV-09** `142475` A read answered "429 Too Many Requests" is logged as `rate_limited`, and the next read waits at least a minute.
 - **DRV-10** `682995` A bad setting (a string, `"Infinity"`, out of range) is refused with exit 2 before anything connects.
 - **DRV-11** `eb000f` The self-test needs no account and no network.
-- **DRV-12** `8fd3bb` After "lease is no longer active" it reconnects once only when the City answered one of its calls other than `connect` with a 5xx in the 5 minutes before, the City helper's local `lease-status` shows no other session, and no reconnect of this kind worked in the last 10 minutes; otherwise it stops as in DRV-07. A reconnect the City answers with a 5xx is tried each tick for up to 10 minutes, reading `lease-status` first each time, then it stops with exit 1 (`city_down`); a reconnect refused without a 5xx, or another session in `lease-status`, stops it as in DRV-07.
-- **DRV-13** `750fc1` Every takeback after a City reset is loud. When the driver decides to take the agent back (before its reconnect), it writes a `city_reset` line in `log.jsonl` with `takeback: true`, the error seen, the 5xx code, the call that got it and how many seconds before, and what `lease-status` showed; a line starting `TAKEBACK:` on stderr; and, when `takebackLog` names a file, the same line with the time in front, added to that file. If, after a takeback, the agent is lost again and the driver does not take it back (DRV-12: within 10 minutes it never does), or the City never takes the reconnect (`city_down`), it stops, with a line starting `STOPPED:` on stderr and the same line with the time in front in that file, and the owner restarts their own driver.
+- **DRV-12** `70022a` After "lease is no longer active" it takes the agent back (it reconnects and sends the action again), with no 5xx needed, unless one of these shows a real second owner: the City helper's local `lease-status` cannot be read in 3 tries, or shows a session this driver did not make; the loss comes within 2 minutes of its own reconnect with no City trouble (a 5xx, a time-out or a network error) since; or it already took the agent back 6 times in the last hour. Then it stops as in DRV-07. A reconnect the City answers with City trouble is tried each tick for up to 10 minutes, reading `lease-status` first each time, then it stops with exit 1 (`city_down`); a reconnect refused without City trouble, or another session in `lease-status`, stops it as in DRV-07.
+- **DRV-13** `b33b98` Every takeback after a City reset is loud. When the driver decides to take the agent back (before its reconnect), it writes a `city_reset` line in `log.jsonl` with `takeback: true`, the error seen, the City's last 5xx in the 5 minutes before (`after5xx`, `call5xx`, `secondsAfter5xx`; each `null` when there was none) and what `lease-status` showed; a line starting `TAKEBACK:` on stderr; and, when `takebackLog` names a file, the same line with the time in front, added to that file. If, after a takeback, the agent is lost again and the driver does not take it back (DRV-12), or the City never takes the reconnect (`city_down`), it stops, with a line starting `STOPPED:` on stderr and the same line with the time in front in that file, and the owner restarts their own driver.
 - **DRV-14** `3f4e59` When a dry run or `sources` reads the agent and the City answers 404, or says the read needs control, it stops at once with exit 1 and a line on stderr starting `dry run stopped:` or `sources stopped:` that names the read and says what to check; it never connects to find out.
 - **DRV-15** `a8198e` `setup` never connects to the agent and never sends an action: the only City helper commands it runs are `claimable`, `progression` and `inventory`. It writes `driver.json` only after the owner chooses Save and the settings pass the check the driver makes at start; it first copies the file it replaces to `backups/driver.json.<time>` and writes the new one whole. If the owner quits, the input ends, or `driver.json` changed while setup was open, `driver.json` is left as it was and it exits 1.
 - **DRV-16** `ac7d68` `update --check` changes no file. `update` installs a newer City skill or starter only after the download passes its checks (the City's: every file's checksum in the zip, a `SKILL.md` for `midnight-city-direct-control` with a version, and the helper's code; the starter's: each file's git id against GitHub's record of the newest release, and the new driver's `--version`). It never changes `driver.json`, `log.jsonl`, `status.json`, `PAUSE`, `RELEASED` or the City skill's `.env`, and it keeps the files it replaces in `backups/`. Offline, or when a download fails a check, it changes nothing in that part and exits 1. It refuses to install while a driver runs from its folder.
 - **DRV-17** `d85266` `update --undo` puts back the starter files of the last update only if they are still as that update left them; otherwise it changes nothing and exits 1.
 
+- **DRV-18** `c3a10e` An action the City answers `pending` counts as done when a later `inventory` read shows its effect (a `gather`: an item other than crystal gained; a `trade`: the sold item fewer or crystal more; `eat`: an item fewer): it logs `confirmed_by_bag` with the action, and it does not send that action again before that or before 3 ticks pass.
+- **DRV-19** `eb973c` While a profession job runs (`isPerformingJob` true), it still eats and sells, where the agent stands, and it never sends `stop-work` or `work` to do so; with nothing to eat or sell it waits and sends nothing. A schedule's gather block does not stop a job that its own `gather` started.
+- **DRV-20** `79c173` A job in `jobs` (or in a block's `jobs`) that the City's `progression` does not list at all is not given up: when no job before it is open, it sends `gather` for it, at most once every 3 ticks, and logs the City's answer. A job that `progression` lists with a reason it is closed is skipped.
+- **DRV-21** `dcb51e` With `stuckMinutes` (default 15; 0 turns it off), when the driver holds the agent and no `inventory` read has changed and no action was confirmed for that long, it logs `stuck` with what it was doing and its last try in plain words, and what it does next: it moves to the next job in the list; on a running profession job it sends `stop-work` so the job starts again. Paused time, and time when the City's reads fail or a reconnect is waited for, does not count.
+- **DRV-22** `07bca6` With `"sell": {"over": N}` it sells whole batches of any item it holds more than N of, to the buyer that pays the most crystal per item; never crystal, never an item in `keep`, never food (its `food` list, or the City's `foodItemIds` and what food stalls sell) below `keepFood` food items in all (default 20), and never a sale that pays less than 1 crystal after the City's 3 % fee. Without `sell` it sells only when the bag is loaded or the agent is hungry with no food, as before 0.5.0, and never food.
+- **DRV-23** `3e9400` `jobs` changes the job list, the schedule's blocks and the sell line from a numbered menu. It never connects and never sends an action (the only City helper command it runs is `progression`); it writes `driver.json` only after the owner chooses Save and the settings pass the driver's check, keeps the old file in `backups/driver.json.<time>`, and on a quit, the end of input, a `driver.json` that is not valid settings, or one changed while it was open, leaves `driver.json` as it was and exits 1 (a file that is not JSON: it says the line and column, never the text).
+- **DRV-24** `7ebe0a` `status` reads only `status.json` and `PAUSE` and prints, in plain words: whether the driver runs, the job or block now, the last confirmed action (and when the bag showed it), and the last problem with what to do. A refused action, a `stuck` line, a takeback, control lost and a `driver.json` it can't read each become the last problem.
+- **DRV-25** `bf0bf6` A real run (not `--dry-run`) will not start while `status.json` in its folder names another live driver process that wrote within 3 ticks plus 2 minutes: it exits 1 without connecting.
 ## What's deliberately left out
 
 - Talking, fighting, crafting, quests, groups, events, crystal sends and the owner allowance. The driver refuses any action outside its short list.

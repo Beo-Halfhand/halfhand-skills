@@ -37,12 +37,16 @@ const act = (fn) => {
   if (!w.connected) fail('not connected; run connect <agentId> first');
   if (w.loseControlOn === cmd) fail('control_lost: another controller took this agent');
   if (w.leaseDropped) { delete w.leaseDropped; w.connected = false; if (w.takeoverHere) w.otherLease = true; fail(GONE); }   // after a City reset: the heartbeat finds the session gone
-  if (w.leaseGoneOn === cmd) { delete w.leaseGoneOn; w.connected = false; if (w.takeoverHere) w.otherLease = true; fail(GONE); }   // a test: another controller took it, with no 5xx (takeoverHere: from this same skill folder)   // a test can make another controller take the agent on one command
+  if (w.leaseGoneOn === cmd) { if (!(--w.leaseGoneTimes > 0)) { delete w.leaseGoneOn; delete w.leaseGoneTimes; } w.connected = false; if (w.takeoverHere) w.otherLease = true; fail(GONE); }   // a test: another controller took it, with no 5xx (takeoverHere: from this same skill folder)   // a test can make another controller take the agent on one command
   if (w.expireOn === cmd) { delete w.expireOn; w.leaseExpired = true; if (w.pauseOnExpiry) writePause(w.pauseOnExpiry); }   // a test can expire the lease on one command (and have a PAUSE land at that moment)
   if (w.leaseExpired) fail('direct-control lease expired; run connect <agentId> again');
-  const forced = w.next?.[cmd];                      // a test can force the next outcome: "pending" or "failed:<reason>"
+  // a test can force the next outcome: "pending" or "failed:<reason>"; alwaysPending: these first arguments are always "pending" (nothing
+  // happens); pendingDoes: a forced "pending" still does the work, as the City since 2026-12-09 (the event comes late, the items arrive)
+  const forced = w.next?.[cmd] ?? ((w.alwaysPending || []).includes(args[0]) ? 'pending-idle' : null);
+  if (forced === 'pending-idle') return out({ submitted: true, outcome: { status: 'pending', reason: 'no matching completion or action_failed event within 20000ms' } });
   if (forced) {
     delete w.next[cmd]; const [status, reason] = forced.split(':');
+    if (status === 'pending' && w.pendingDoes) { fn(); return out({ submitted: true, outcome: { status, reason: 'no matching completion or action_failed event within 20000ms' } }); }
     if (status === 'pending') { w.agent.activeAction = { kind: cmd }; w.agent.activeActionReads = w.pendingReads ?? 1; }   // still going for N context reads
     return out({ submitted: true, outcome: { status, ...(reason ? { reason } : {}) } });
   }
@@ -83,7 +87,7 @@ switch (cmd) {
     out({ agent, ...(w.noSkillVersion ? {} : { latestSkillVersion: { version: latest, installedVersion: inst, updateAvailable: Date.parse(latest) > Date.parse(inst), bundleUrl: w.bundleUrl ?? 'https://www.midnight.city/observer/api/skill/midnight-city-direct-control.zip' } }) }); break;
   }
   case 'needs': agentFor(args[0]); out({ hunger: w.hunger || { state: 'normal', value: 0 } }); break;
-  case 'inventory': agentFor(args[0]); out({ items, load: { state: carried() >= (w.loadAt ?? 999) ? 'loaded' : 'normal', heaviestItem: heavy(), workSpeedPercent: carried() >= (w.loadAt ?? 999) ? 80 : 100 } }); break;
+  case 'inventory': agentFor(args[0]); out({ items, ...(w.foodItemIds ? { foodItemIds: w.foodItemIds } : {}), load: { state: carried() >= (w.loadAt ?? 999) ? 'loaded' : 'normal', heaviestItem: heavy(), workSpeedPercent: carried() >= (w.loadAt ?? 999) ? 80 : 100 } }); break;
   case 'progression': agentFor(args[0]); out({ capabilities: { sources: w.sources || [] } }); break;
   case 'merchants': out({ merchants: (w.merchants || []).map((m) => ({ ...m, trade: { merchantName: m.name, itemId: m.offer.acceptsItemId, quantity: m.offer.acceptsQuantity } })) }); break;
   case 'eat': act(() => {
@@ -100,7 +104,8 @@ switch (cmd) {
     items[itemId] -= qty; items[m.offer.paysItemId] = (items[m.offer.paysItemId] || 0) + (qty / m.offer.acceptsQuantity) * m.offer.paysQuantity;
   }); break;
   case 'gather': act(() => {
-    const s = (w.sources || []).find((x) => x.sourceId === args[0]);
+    // hiddenSources: spots the City takes a gather for but leaves out of progression's list (since 2026-12-09, a test)
+    const s = (w.sources || []).find((x) => x.sourceId === args[0]) ?? (w.hiddenSources || []).find((x) => x.sourceId === args[0]);
     if (!s) return 'unknown_source';
     if (s.failureReason) return s.failureReason;
     items[s.yields] = (items[s.yields] || 0) + 1;
