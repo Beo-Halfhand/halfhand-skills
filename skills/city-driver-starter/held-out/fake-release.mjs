@@ -107,11 +107,14 @@ export function installCity(parent, version) {
 }
 
 const SHIPPED = (f) => fs.readFileSync(path.join(SCRIPTS, f));
-// A newer starter, made from the shipped files without reading them: every "0.4.0" in
-// driver.mjs becomes "0.4.1" (blind byte replace), and pause.mjs / race-kit.mjs get one
+// The shipped starter's version (SKILL.md "Version 0.5.0"; it was 0.4.0 until 2026-12-09).
+export const SHIPPED_VERSION = '0.5.0';
+export const NEXT_VERSION = '0.5.1';
+// A newer starter, made from the shipped files without reading them: every "0.5.0" in
+// driver.mjs becomes "0.5.1" (blind byte replace), and pause.mjs / race-kit.mjs get one
 // comment line at the end, so the new files differ from the old ones.
-export function newerStarter(to = '0.4.1') {
-  const drv = Buffer.from(SHIPPED('driver.mjs').toString('latin1').split('0.4.0').join(to), 'latin1');
+export function newerStarter(to = NEXT_VERSION) {
+  const drv = Buffer.from(SHIPPED('driver.mjs').toString('latin1').split(SHIPPED_VERSION).join(to), 'latin1');
   return {
     'driver.mjs': drv,
     'pause.mjs': Buffer.concat([SHIPPED('pause.mjs'), Buffer.from('\n// held-out: newer release\n')]),
@@ -119,8 +122,8 @@ export function newerStarter(to = '0.4.1') {
   };
 }
 export const sameStarter = () => ({ 'driver.mjs': SHIPPED('driver.mjs'), 'pause.mjs': SHIPPED('pause.mjs'), 'race-kit.mjs': SHIPPED('race-kit.mjs') });
-export const CHANGELOG_LEAD = 'Held-out headline for 0.4.1';
-export const changelog = (to = '0.4.1') => `# Changelog: city-driver-starter\n\n## ${to} (2026-12-10)\n\n- **${CHANGELOG_LEAD}**: words after the lead.\n\n## 0.4.0 (2026-12-09)\n\n- **Old headline for 0.4.0**: not new to an owner on 0.4.0.\n`;
+export const CHANGELOG_LEAD = `Held-out headline for ${NEXT_VERSION}`;
+export const changelog = (to = NEXT_VERSION) => `# Changelog: city-driver-starter\n\n## ${to} (2026-12-10)\n\n- **${CHANGELOG_LEAD}**: words after the lead.\n\n## ${SHIPPED_VERSION} (2026-12-09)\n\n- **Old headline for ${SHIPPED_VERSION}**: not new to an owner on ${SHIPPED_VERSION}.\n`;
 
 // The fake GitHub + raw + City zip server. rel: { tag, files: {name: Buffer}, sha: {name: override},
 // raw: {name: Buffer served instead}, zip, hold: [names of raw files not answered until releaseHeld()] }. Everything it was asked is in `asked`.

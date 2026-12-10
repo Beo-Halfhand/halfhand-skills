@@ -1,20 +1,31 @@
 // Held-out tests: DRV-12, a City-wide lease reset (and where DRV-07 meets it).
+// covers: DRV-12@0a45e9
 //
-// Written from README DRV-07 / DRV-12 (DRV-12 hash 8fd3bb, the text after the
-// outside review: a 5xx to `connect` doesn't count, the 10 minutes run from the
-// reconnect that worked, lease-status is read before each retry, and a refusal
-// without a 5xx is not retried), SKILL.md "Run it" ("One exception"),
+// Written from README DRV-07 / DRV-12. DRV-12 0.5.0 (hash 0a45e9) replaced the
+// 0.3/0.4 rule (8fd3bb: a 5xx in the 5 minutes before, a second reset within 10
+// minutes stops it): after "lease is no longer active" it takes the agent back
+// with NO 5xx needed, unless a real second owner shows: lease-status unreadable
+// in 3 tries or naming a session it did not make; a loss with no City trouble
+// since its own reconnect, within 2 minutes of it, or within 30 while none of
+// its own actions was confirmed since; or 6 takebacks already in the last hour
+// (kept in .takebacks.json across restarts). The retry window (each tick for up
+// to 10 minutes, lease-status before each try, then city_down) and a refusal
+// without City trouble (not retried) are unchanged. Also SKILL.md "Run it" ("One exception"),
 // references/the-city.md ("The lease, and a City-wide reset"),
 // references/log-format.md (city_reset, city_down, reconnect, control_lost,
-// note) and references/troubleshooting.md. The City's helper is played by
+// note) and references/troubleshooting.md ("not treated as a City reset", the
+// 7th takeback in an hour). The City's helper is played by
 // wrap-helper.mjs over the shipped fake City; `steps` give it a sequence:
 // a 5xx, then "lease is no longer active", then what `lease-status` shows.
 //
-// Every run here uses a real 5 s tick and no CITY_STARTER_TEST: the 5- and
-// 10-minute windows are wall-clock promises, and the docs never say whether
-// the test-only --fast shortens them. Tests marked `long` (the windows
-// themselves) run only with HELDOUT_LONG=1.
-import { setup, run, start, callsOf, logOf, events, assert, brief, READS, ACTIONS, waitFor, sleep, writePause } from './lib.mjs';
+// Every run here uses a real 5 s tick and no CITY_STARTER_TEST: the 2- and
+// 10-minute windows are wall-clock promises, and fake-city.md says --fast
+// does not shorten the reset windows. The 2-minute window runs in the normal
+// set (about 2.5 minutes each); tests marked `long` (5 to 11 minutes) run only
+// with HELDOUT_LONG=1.
+import fs from 'node:fs';
+import path from 'node:path';
+import { setup, world, run, start, callsOf, logOf, events, assert, brief, READS, ACTIONS, waitFor, sleep } from './lib.mjs';
 
 export const tests = [];
 const t = (ids, name, fn, extra = {}) => tests.push({ ids, name, fn, ...extra });
@@ -70,7 +81,7 @@ function assertOnlyAllowed(calls) {
 }
 
 // What a "reconnect once" run must show.
-function assertReconnected(dir, r, { five = 502 } = {}) {
+function assertReconnected(dir, r, { five = 502, count = 1 } = {}) {
   const calls = callsOf(dir);
   const log = logOf(dir);
   const gone = byHow(calls, 'step:gone');
@@ -79,7 +90,9 @@ function assertReconnected(dir, r, { five = 502 } = {}) {
   const iReset = indexOfEvent(log, 'city_reset');
   assert(iReset >= 0, `no city_reset line; log events: ${log.map((l) => l.event).join(' ')}`);
   const reset = log[iReset];
-  assert(String(reset.after5xx) === String(five), `city_reset.after5xx = ${JSON.stringify(reset.after5xx)}, expected ${five}`);
+  assert(five === null ? reset.after5xx === null : String(reset.after5xx) === String(five), `city_reset.after5xx = ${JSON.stringify(reset.after5xx)}, expected ${JSON.stringify(five)} (DRV-13: null when there was no 5xx in the 5 minutes before)`);
+  const recons = log.filter((l) => l.event === 'reconnect' && l.because === 'city_reset' && l.ok === true);
+  assert(recons.length === count, `reconnects because city_reset with ok: true: ${recons.length}, expected ${count}; events: ${log.map((l) => l.event).join(' ')}`);
   const iRe = log.findIndex((l, i) => i > iReset && l.event === 'reconnect' && l.because === 'city_reset');
   assert(iRe > iReset, `no reconnect with because "city_reset" after city_reset: ${JSON.stringify(log.slice(iReset, iReset + 4))}`);
   assert(log[iRe].ok === true, `reconnect after the reset: ${JSON.stringify(log[iRe])}`);
@@ -223,20 +236,21 @@ t(['DRV-12', 'DRV-07'], 'while retrying after a 502 to the reconnect, the next t
   assert(tries.length === 1, `the refused reconnect was retried: ${brief(tries)}`);
 });
 
-// ---------- DRV-12: otherwise it stops as in DRV-07 ----------
-t(['DRV-12', 'DRV-07'], 'no 5xx at all before "lease is no longer active": control_lost, exit 1, no reconnect, a note says why', async () => {
+// ---------- DRV-12 0.5.0: no 5xx needed ----------
+t(['DRV-12'], 'no 5xx at all before "lease is no longer active", lease-status nobody: it takes the agent back (city_reset with after5xx null, reconnect because city_reset, the gather sent again), exit 0', async () => {
   const dir = setup({ rules: { steps: resetSteps({ fiveCmd: null }) } });
-  const r = await run(dir, [...TICK, '--ticks', '8'], { ...REAL, timeoutMs: 90000 });
-  const { log, iLost } = assertStoppedAsControlLost(dir, r, 'no 5xx before');
-  assert(events(dir, 'city_reset').length === 0, 'a city_reset line with no 5xx');
-  assertNoteBefore(log, iLost, /5xx|5\d\d|server error|no .*error/i);
+  const r = await run(dir, [...TICK, '--ticks', '6'], { ...REAL, timeoutMs: 90000 });
+  const { reset } = assertReconnected(dir, r, { five: null });
+  assert(reset.call5xx === null && reset.secondsAfter5xx === null, `city_reset call5xx / secondsAfter5xx with no 5xx: ${JSON.stringify(reset)} (DRV-13: each null when there was none)`);
+  assert(events(dir, 'note').every((n) => !/not treated as a City reset/i.test(String(n.note))), 'a "not treated as a City reset" note in a run that took the agent back');
 });
-t(['DRV-12', 'DRV-07'], 'a 4xx ("400 Bad Request") is not a 5xx: control_lost, exit 1, no reconnect', async () => {
+t(['DRV-12'], 'a 4xx ("400 Bad Request") before the lease loss is not City trouble, but no 5xx is needed now: it takes the agent back, after5xx null, exit 0', async () => {
   const dir = setup({ rules: { steps: resetSteps({ fiveErr: '400 Bad Request' }) } });
-  const r = await run(dir, [...TICK, '--ticks', '8'], { ...REAL, timeoutMs: 90000 });
-  const { log, iLost } = assertStoppedAsControlLost(dir, r, '400 before');
-  assertNoteBefore(log, iLost, /5xx|5\d\d|server error/i);
+  const r = await run(dir, [...TICK, '--ticks', '6'], { ...REAL, timeoutMs: 90000 });
+  assertReconnected(dir, r, { five: null });
 });
+
+// ---------- DRV-12: a real second owner shows, so it stops as in DRV-07 ----------
 t(['DRV-12', 'DRV-07'], 'a 502 before, but lease-status shows another session: control_lost, exit 1, no reconnect, a note says why', async () => {
   const dir = setup({ rules: { steps: resetSteps({ leaseStatus: { stdout: OTHER } }) } });
   const r = await run(dir, [...TICK, '--ticks', '8'], { ...REAL, timeoutMs: 90000 });
@@ -245,36 +259,167 @@ t(['DRV-12', 'DRV-07'], 'a 502 before, but lease-status shows another session: c
   assert(events(dir, 'city_reset').length === 0, 'city_reset logged although another session holds the lease');
   assertNoteBefore(log, iLost, /session|lease file|lease-status/i);
 });
-t(['DRV-12', 'DRV-07'], 'a 502 before, but lease-status itself fails: it cannot show "no other session", so control_lost, exit 1, no reconnect', async () => {
+t(['DRV-12', 'DRV-07'], 'no 5xx, and lease-status shows another session: control_lost, exit 1, no reconnect, a note says why', async () => {
+  const dir = setup({ rules: { steps: resetSteps({ fiveCmd: null, leaseStatus: { stdout: OTHER } }) } });
+  const r = await run(dir, [...TICK, '--ticks', '8'], { ...REAL, timeoutMs: 90000 });
+  const { log, iLost } = assertStoppedAsControlLost(dir, r, 'another session, no 5xx');
+  assert(events(dir, 'city_reset').length === 0, 'city_reset logged although another session holds the lease');
+  assertNoteBefore(log, iLost, /session|lease file|lease-status/i);
+});
+t(['DRV-12', 'DRV-07'], 'lease-status fails every time: "cannot be read in 3 tries": at least 3 reads, then control_lost, exit 1, no reconnect', async () => {
   const dir = setup({ rules: { steps: resetSteps({ leaseStatus: { stderr: 'lease-status: EACCES: permission denied' } }) } });
-  const r = await run(dir, [...TICK, '--ticks', '8'], { ...REAL, timeoutMs: 90000 });
-  assertStoppedAsControlLost(dir, r, 'lease-status failed');
+  const r = await run(dir, [...TICK, '--ticks', '10'], { ...REAL, timeoutMs: 120000 });
+  const { calls, gone } = assertStoppedAsControlLost(dir, r, 'lease-status failed');
+  const ls = calls.filter((c) => c.cmd === 'lease-status' && c.t >= gone.t);
+  assert(ls.length >= 3, `lease-status was tried ${ls.length} time(s) before it stopped (DRV-12: "cannot be read in 3 tries"): ${brief(ls)}`);
 });
-t(['DRV-12', 'DRV-07'], 'a 502 before, but lease-status prints something that is not JSON: control_lost, exit 1, no reconnect', async () => {
+t(['DRV-12', 'DRV-07'], 'lease-status prints something that is not JSON every time: at least 3 tries, then control_lost, exit 1, no reconnect', async () => {
   const dir = setup({ rules: { steps: resetSteps({ leaseStatus: { stdout: 'Usage: mcity-control.mjs <command>\n' } }) } });
-  const r = await run(dir, [...TICK, '--ticks', '8'], { ...REAL, timeoutMs: 90000 });
-  assertStoppedAsControlLost(dir, r, 'lease-status junk');
+  const r = await run(dir, [...TICK, '--ticks', '10'], { ...REAL, timeoutMs: 120000 });
+  const { calls, gone } = assertStoppedAsControlLost(dir, r, 'lease-status junk');
+  const ls = calls.filter((c) => c.cmd === 'lease-status' && c.t >= gone.t);
+  assert(ls.length >= 3, `lease-status was tried ${ls.length} time(s) before it stopped (DRV-12: "cannot be read in 3 tries"): ${brief(ls)}`);
 });
-t(['DRV-12', 'DRV-07'], 'a second City reset within 10 minutes of the first: the first reconnects, the second is control_lost (exit 1), with a note', async () => {
+t(['DRV-12'], 'lease-status fails twice, then answers nobody: read on the third try, so it takes the agent back, exit 0', async () => {
   const steps = [
-    ...resetSteps(),
-    { id: 'five2', cmd: 'context', after: 'gone', skip: 1, stderr: HTML_502 },
-    { id: 'gone2', cmd: 'gather', after: 'five2', stderr: LEASE_GONE },
+    { id: 'gone', cmd: 'gather', skip: 1, stderr: LEASE_GONE },
+    { id: 'lsbad', cmd: 'lease-status', times: 2, stderr: 'lease-status: EBUSY: resource busy or locked' },
+    { id: 'ls', cmd: 'lease-status', after: 'lsbad', times: null, stdout: NOBODY },
   ];
+  const dir = setup({ rules: { steps } });
+  const r = await run(dir, [...TICK, '--ticks', '8'], { ...REAL, timeoutMs: 120000 });
+  const calls = callsOf(dir);
+  assert(calls.filter((c) => c.how === 'step:lsbad').length === 2 && byHow(calls, 'step:ls'), `setup: lease-status reads: ${brief(calls.filter((c) => c.cmd === 'lease-status'))}`);
+  assertReconnected(dir, r, { five: null });
+});
+t(['DRV-12', 'DRV-07'], 'after a takeback (no 5xx), the lease words again one tick later with no City trouble since the reconnect (within 2 minutes): control_lost, exit 1, no second reconnect, a note says why', async () => {
+  const steps = [...resetSteps({ fiveCmd: null }), { id: 'gone2', cmd: 'gather', after: 'gone', skip: 1, stderr: LEASE_GONE }];
   const dir = setup({ rules: { steps } });
   const r = await run(dir, [...TICK, '--ticks', '12'], { ...REAL, timeoutMs: 120000 });
   const calls = callsOf(dir);
   const gone2 = byHow(calls, 'step:gone2');
-  assert(gone2, `the scenario never reached the second lease loss (exit ${r.code}): ${brief(calls.slice(-10))}`);
-  assert(r.code === 1, `exit ${r.code} after a second loss within 10 minutes`);
-  const recon = events(dir, 'reconnect').filter((l) => l.because === 'city_reset');
-  assert(recon.length === 1, `reconnects because city_reset: ${recon.length}`);
+  assert(gone2, `the scenario never reached the second loss (exit ${r.code}): ${brief(calls.slice(-10))}`);
+  assert(events(dir, 'reconnect').filter((l) => l.because === 'city_reset' && l.ok === true).length === 1, `setup: the first loss was not taken back once: ${logOf(dir).map((l) => l.event).join(' ')}`);
+  const good = calls.find((c) => c.cmd === 'connect' && c.code === 0 && c.t > byHow(calls, 'step:gone').t);
+  assert(gone2.t - good.end < 120e3, `setup: the second loss came ${((gone2.t - good.end) / 1000).toFixed(0)} s after the reconnect`);
+  assert(r.signal == null && r.code === 1, `exit ${r.code} signal ${r.signal}, expected exit 1`);
   assert(calls.filter((c) => c.cmd === 'connect' && c.t > gone2.t).length === 0, `reconnected after the second loss: ${brief(calls.filter((c) => c.t > gone2.t))}`);
   const log = logOf(dir);
   const iLost = indexOfEvent(log, 'control_lost');
   assert(iLost >= 0, 'no control_lost line after the second loss');
-  assertNoteBefore(log, iLost, /10 ?min|minute|second|again|already/i);
+  assertNoteBefore(log, iLost, /2 ?min|minute|soon|again|reconnect/i);
+  const stop = events(dir, 'stop').pop();
+  assert(stop && stop.why === 'control', `last stop line: ${JSON.stringify(stop)}`);
 });
+t(['DRV-12'], 'after a takeback, a 502 since the reconnect and then the lease words again (seconds later): City trouble since its own reconnect, so it takes the agent back again (two reconnects), exit 0', async () => {
+  const steps = [
+    ...resetSteps(),
+    { id: 'c1', cmd: 'connect', after: 'gone', pass: true },
+    { id: 'five2', cmd: 'context', after: 'c1', stderr: HTML_502 },
+    { id: 'gone2', cmd: 'gather', after: 'five2', stderr: LEASE_GONE },
+  ];
+  const dir = setup({ rules: { steps } });
+  const r = await run(dir, [...TICK, '--ticks', '12'], { ...REAL, timeoutMs: 150000 });
+  const calls = callsOf(dir);
+  const gone2 = byHow(calls, 'step:gone2');
+  assert(gone2, `the scenario never reached the second loss (exit ${r.code}): ${brief(calls.slice(-10))}`);
+  assertReconnected(dir, r, { count: 2 });
+  assert(calls.some((c) => c.cmd === 'connect' && c.code === 0 && c.t > gone2.t), `no good reconnect after the second loss: ${brief(calls.filter((c) => c.t > gone2.t))}`);
+});
+t(['DRV-12', 'DRV-07'], 'the 2-minute window: the lease words again about 2.5 minutes after a takeback, no City trouble since, but gathers confirmed since: taken back again, exit 0 (about 3 min)', async () => {
+  const steps = [
+    ...resetSteps({ fiveCmd: null }),
+    { id: 'c1', cmd: 'connect', after: 'gone', pass: true },
+    { id: 'gone2', cmd: 'gather', after: 'c1', afterMs: 150e3, stderr: LEASE_GONE },
+  ];
+  const dir = setup({ rules: { steps } });
+  const r = await run(dir, [...TICK, '--ticks', '45'], { ...REAL, timeoutMs: 6 * 60e3 });
+  const calls = callsOf(dir);
+  const c1 = byHow(calls, 'pass:c1'); const gone2 = byHow(calls, 'step:gone2');
+  assert(c1 && gone2, `setup: never reached the second loss (exit ${r.code}): ${JSON.stringify(logOf(dir).slice(-4))}`);
+  assert(gone2.t - c1.end > 120e3, `setup: the second loss came only ${((gone2.t - c1.end) / 1000).toFixed(0)} s after the reconnect`);
+  const conf = events(dir, 'act').filter((l) => l.result === 'confirmed' && Date.parse(l.t) > c1.end && Date.parse(l.t) < gone2.t);
+  assert(conf.length >= 1, 'setup: no action confirmed between the takeback and the second loss');
+  assertReconnected(dir, r, { five: null, count: 2 });
+});
+t(['DRV-12', 'DRV-07'], 'the 30-minute part: the lease words again about 2.5 minutes after a takeback, no City trouble since and no action of its own confirmed since (every gather pending): control_lost, exit 1 (about 3 min)', async () => {
+  const steps = [
+    ...resetSteps({ fiveCmd: null }),
+    { id: 'c1', cmd: 'connect', after: 'gone', pass: true },
+    { id: 'gone2', cmd: 'gather', after: 'c1', afterMs: 150e3, stderr: LEASE_GONE },
+  ];
+  // fake-city.md: alwaysPending: the gather always comes back pending and does nothing.
+  const dir = setup({ w: world({ alwaysPending: ['pine_logs'] }), rules: { steps } });
+  const r = await run(dir, [...TICK, '--ticks', '60'], { ...REAL, timeoutMs: 6 * 60e3 });
+  const calls = callsOf(dir);
+  const c1 = byHow(calls, 'pass:c1'); const gone2 = byHow(calls, 'step:gone2');
+  assert(c1 && gone2, `setup: never reached the second loss (exit ${r.code}): ${JSON.stringify(logOf(dir).slice(-4))}`);
+  assert(gone2.t - c1.end > 120e3, `setup: the second loss came only ${((gone2.t - c1.end) / 1000).toFixed(0)} s after the reconnect`);
+  const conf = logOf(dir).filter((l) => ((l.event === 'act' && l.result === 'confirmed') || l.event === 'confirmed_by_bag') && Date.parse(l.t) > c1.t);
+  assert(conf.length === 0, `setup: an action was confirmed after the takeback: ${JSON.stringify(conf)}`);
+  assert(events(dir, 'reconnect').filter((l) => l.because === 'city_reset' && l.ok === true).length === 1, 'setup: the first loss was not taken back');
+  assert(r.signal == null && r.code === 1, `exit ${r.code} signal ${r.signal}, expected 1 (lost again within 30 minutes with nothing confirmed since)`);
+  assert(events(dir, 'control_lost').length >= 1, `no control_lost; events: ${logOf(dir).map((l) => l.event).join(' ')}`);
+  assert(calls.filter((c) => c.cmd === 'connect' && c.t > gone2.t).length === 0, 'reconnected after the second loss');
+  const log = logOf(dir);
+  assertNoteBefore(log, indexOfEvent(log, 'control_lost'), /confirm|30 ?min|minute|again|reconnect/i);
+});
+
+// DRV-12: "it already took the agent back 6 times in the last hour (counted across restarts: .takebacks.json)".
+// Each loss has a 502 after the reconnect before it, so only the hour's count can stop it.
+function cycleSteps(n) {
+  const steps = [{ id: 'five1', cmd: 'context', skip: 1, stderr: HTML_502 }];
+  for (let k = 1; k <= n; k++) {
+    steps.push({ id: `gone${k}`, cmd: 'gather', after: `five${k}`, stderr: LEASE_GONE });
+    steps.push({ id: `c${k}`, cmd: 'connect', after: `gone${k}`, pass: true });
+    if (k < n) steps.push({ id: `five${k + 1}`, cmd: 'context', after: `c${k}`, stderr: HTML_502 });
+  }
+  steps.push({ id: 'ls', cmd: 'lease-status', times: null, stdout: NOBODY });
+  return steps;
+}
+function resetRules(dir, steps) {
+  for (const f of ['rules.json.steps', 'rules.json.count']) fs.rmSync(path.join(dir, f), { force: true });
+  fs.writeFileSync(path.join(dir, 'rules.json'), JSON.stringify({ steps }));
+}
+t(['DRV-12', 'DRV-07'], 'six takebacks in one run (a 502 before each loss): the 7th loss in the hour stops it: control_lost, exit 1, no 7th reconnect, a note says why', async () => {
+  const dir = setup({ rules: { steps: cycleSteps(7) } });
+  const r = await run(dir, [...TICK, '--ticks', '60'], { ...REAL, timeoutMs: 5 * 60e3 });
+  const calls = callsOf(dir);
+  const gone7 = byHow(calls, 'step:gone7');
+  assert(gone7, `setup: never reached the 7th loss (exit ${r.code}): ${logOf(dir).map((l) => l.event).join(' ')}`);
+  const recon = events(dir, 'reconnect').filter((l) => l.because === 'city_reset' && l.ok === true);
+  assert(recon.length === 6, `reconnects because city_reset: ${recon.length}, expected 6`);
+  assert(r.signal == null && r.code === 1, `exit ${r.code} signal ${r.signal}, expected 1`);
+  assert(calls.filter((c) => c.cmd === 'connect' && c.t > gone7.t).length === 0, 'reconnected after the 7th loss');
+  const log = logOf(dir);
+  const iLost = indexOfEvent(log, 'control_lost');
+  assert(iLost >= 0, 'no control_lost after the 7th loss');
+  assertNoteBefore(log, iLost, /6|six|7th|seventh|hour/i);
+  assert(fs.existsSync(path.join(dir, '.takebacks.json')), 'no .takebacks.json in the driver\'s folder (DRV-12: "the times are kept in .takebacks.json in its folder")');
+});
+t(['DRV-12', 'DRV-07'], 'the hour\'s count is kept across restarts: 4 takebacks, the run ends, a new run takes back 2 more, and its 3rd loss (the 7th in the hour) stops it', async () => {
+  const dir = setup({ rules: { steps: cycleSteps(4) } });
+  const r1 = await run(dir, [...TICK, '--ticks', '14'], { ...REAL, timeoutMs: 3 * 60e3 });
+  const n1 = events(dir, 'reconnect').filter((l) => l.because === 'city_reset' && l.ok === true).length;
+  assert(byHow(callsOf(dir), 'pass:c4') && n1 === 4 && r1.code === 0, `setup: the first run did not take the agent back 4 times and end (exit ${r1.code}, ${n1} takebacks): ${logOf(dir).map((l) => l.event).join(' ')}`);
+  assert(fs.existsSync(path.join(dir, '.takebacks.json')), 'no .takebacks.json after the first run');
+  const logLen = logOf(dir).length;
+  fs.renameSync(path.join(dir, 'calls.jsonl'), path.join(dir, 'calls-run1.jsonl'));
+  resetRules(dir, cycleSteps(3));
+  const r2 = await run(dir, [...TICK, '--ticks', '40'], { ...REAL, timeoutMs: 4 * 60e3 });
+  const log2 = logOf(dir).slice(logLen);
+  const calls = callsOf(dir);
+  const gone3 = byHow(calls, 'step:gone3');
+  assert(gone3, `setup: the second run never reached its 3rd loss (exit ${r2.code}): ${log2.map((l) => l.event).join(' ')}`);
+  const recon2 = log2.filter((l) => l.event === 'reconnect' && l.because === 'city_reset' && l.ok === true);
+  assert(recon2.length === 2, `the second run took the agent back ${recon2.length} times, expected 2 (4 + 2 = 6 in the hour, then stop)`);
+  assert(r2.signal == null && r2.code === 1, `second run: exit ${r2.code} signal ${r2.signal}, expected 1`);
+  assert(log2.some((l) => l.event === 'control_lost'), `second run: no control_lost; events: ${log2.map((l) => l.event).join(' ')}`);
+  assert(calls.filter((c) => c.cmd === 'connect' && c.t > gone3.t).length === 0, 'reconnected after the 7th loss in the hour');
+  const first = log2.find((l) => l.event === 'city_reset');
+  assert(first && typeof first.takebacksLastHour === 'number' && first.takebacksLastHour >= 4, `the second run's first city_reset says takebacksLastHour ${JSON.stringify(first && first.takebacksLastHour)} (log-format: from .takebacks.json, so across restarts; 4 came before)`);
+});
+
 t(['DRV-07', 'DRV-12'], 'a 502, then "control session changed" (not the lease words): still control_lost, exit 1, no reconnect (DRV-12 is only about "lease is no longer active")', async () => {
   const steps = [
     { id: 'five', cmd: 'context', skip: 1, stderr: HTML_502 },
@@ -299,29 +444,6 @@ t(['DRV-12', 'DRV-07'], 'after a City reset, the first reconnect is refused with
   assert(conns.length === 1, `connects after the refusal: ${brief(conns)}`);
 });
 
-t(['DRV-12', 'DRV-07'], 'a 502 answered only to the driver\'s own connect (resuming after a PAUSE) does not count: a lease loss soon after is control_lost, exit 1', async () => {
-  const steps = [
-    { id: 'c502', cmd: 'connect', skip: 1, times: 1, stderr: HTML_502 },
-    { id: 'gone', cmd: 'gather', after: 'c502', skip: 1, stderr: LEASE_GONE },
-    { id: 'ls', cmd: 'lease-status', times: null, stdout: NOBODY },
-  ];
-  const dir = setup({ rules: { steps } });
-  const p = start(dir, [...TICK, '--ticks', '30'], { ...REAL, timeoutMs: 150000 });
-  await waitFor(() => events(dir, 'act').length >= 1, 30000, 'a first act');
-  const at = new Date().toISOString();
-  writePause(dir, { by: 'heldout', at, until: new Date(Date.now() + 12000).toISOString() });
-  const r = await p.done;
-  const calls = callsOf(dir);
-  const c502 = byHow(calls, 'step:c502');
-  const gone = byHow(calls, 'step:gone');
-  assert(c502, `the resume's connect was never answered 502 (exit ${r.code}): ${brief(calls.slice(-8))}`);
-  assert(gone, `setup: after the 502 to connect the driver never connected and gathered again, so the lease loss could not be served (exit ${r.code}); the docs do not say how a failed resume connect is retried: ${JSON.stringify(logOf(dir).slice(-4))}`);
-  assert(gone.t - c502.end < 5 * 60e3, 'setup: lease loss more than 5 min after the 502');
-  assert(!calls.some((c) => c.code !== 0 && c.cmd !== 'connect' && c.cmd !== 'gather' && /^5\d\d/.test(c.err)), 'setup: a 5xx on a call other than connect');
-  assertStoppedAsControlLost(dir, r, 'the only 5xx was to connect');
-  assert(events(dir, 'city_reset').length === 0, 'city_reset logged although the only 5xx answered connect');
-});
-
 // ---------- DRV-12: lease-status is read only after the lease words ----------
 t(['DRV-12'], 'a 502 with no lease loss changes nothing: no lease-status read, no city_reset, no reconnect, exit 0', async () => {
   const dir = setup({ rules: { steps: [{ id: 'five', cmd: 'context', skip: 1, times: 2, stderr: HTML_502 }, { id: 'ls', cmd: 'lease-status', times: null, stdout: NOBODY }] } });
@@ -335,16 +457,22 @@ t(['DRV-12'], 'a 502 with no lease loss changes nothing: no lease-status read, n
 });
 
 // ---------- long: the windows themselves (HELDOUT_LONG=1) ----------
-t(['DRV-12', 'DRV-07'], 'long: a 502 more than 5 minutes before the lease loss is too old: control_lost, exit 1, no reconnect (about 6 min)', async () => {
+t(['DRV-12', 'DRV-13'], 'long: a 502 more than 5 minutes before the lease loss is no longer "the City\'s last 5xx in the 5 minutes before": it still takes the agent back (no 5xx needed), with after5xx null (about 6 min)', async () => {
   const dir = setup({ rules: { steps: resetSteps({ leaseAfterMs: 5 * 60e3 + 20e3 }) } });
-  const r = await run(dir, [...TICK, '--ticks', '200'], { ...REAL, timeoutMs: 9 * 60e3 });
+  const p = start(dir, [...TICK, '--ticks', '200'], { ...REAL, timeoutMs: 9 * 60e3 });
+  await waitFor(() => events(dir, 'reconnect').length || events(dir, 'control_lost').length || p.child.exitCode != null, 8 * 60e3, 'a reconnect or a stop').catch(() => {});
+  await sleep(7000);
+  p.child.kill('SIGTERM');
+  const r = await p.done;
   const calls = callsOf(dir);
   const five = byHow(calls, 'step:five'); const gone = byHow(calls, 'step:gone');
   assert(five && gone && gone.t - five.end > 5 * 60e3, `setup: the lease loss did not come more than 5 min after the 502 (${five && gone ? ((gone.t - five.end) / 1000).toFixed(0) + ' s' : 'missing'})`);
-  const { log, iLost } = assertStoppedAsControlLost(dir, r, '502 over 5 min before');
-  assertNoteBefore(log, iLost, /5xx|5\d\d|server error|minute/i);
+  assert(events(dir, 'control_lost').length === 0, `control_lost with no second owner shown: ${JSON.stringify(events(dir, 'note').slice(-1))}`);
+  assert(events(dir, 'reconnect').some((l) => l.because === 'city_reset' && l.ok === true), `no reconnect because city_reset (exit ${r.code})`);
+  const reset = events(dir, 'city_reset')[0];
+  assert(reset && reset.after5xx === null && reset.call5xx === null && reset.secondsAfter5xx === null, `city_reset with the only 5xx more than 5 minutes old: ${JSON.stringify(reset)} (DRV-13: each null when there was none in the 5 minutes before)`);
 }, { long: true });
-t(['DRV-12'], 'long: a 502 4 minutes before the lease loss is inside the window: reconnects (about 5 min)', async () => {
+t(['DRV-12', 'DRV-13'], 'long: a 502 4 minutes before the lease loss is inside the 5 minutes: reconnects, after5xx 502 (about 5 min)', async () => {
   const dir = setup({ rules: { steps: resetSteps({ leaseAfterMs: 4 * 60e3 }) } });
   const p = start(dir, [...TICK, '--ticks', '200'], { ...REAL, timeoutMs: 9 * 60e3 });
   await waitFor(() => events(dir, 'reconnect').length || events(dir, 'control_lost').length || p.child.exitCode != null, 7 * 60e3, 'a reconnect or a stop').catch(() => {});
@@ -356,6 +484,8 @@ t(['DRV-12'], 'long: a 502 4 minutes before the lease loss is inside the window:
   assert(five && gone && gone.t - five.end >= 4 * 60e3 && gone.t - five.end < 5 * 60e3, `setup: lease loss ${five && gone ? ((gone.t - five.end) / 1000).toFixed(0) + ' s' : 'missing'} after the 502`);
   assert(events(dir, 'control_lost').length === 0, `control_lost with a 502 ${((gone.t - five.end) / 1000).toFixed(0)} s before: ${JSON.stringify(events(dir, 'note').slice(-1))}`);
   assert(events(dir, 'reconnect').some((l) => l.because === 'city_reset' && l.ok === true), `no reconnect because city_reset (exit ${r.code})`);
+  const reset = events(dir, 'city_reset')[0];
+  assert(reset && String(reset.after5xx) === '502', `city_reset.after5xx = ${JSON.stringify(reset && reset.after5xx)}, the 502 came 4 minutes before`);
 }, { long: true });
 t(['DRV-12'], 'long: a second City reset more than 10 minutes after the first reconnects again (about 11 min)', async () => {
   const steps = [
@@ -376,25 +506,6 @@ t(['DRV-12'], 'long: a second City reset more than 10 minutes after the first re
   assert(events(dir, 'control_lost').length === 0, `control_lost on a reset more than 10 min after the first: ${JSON.stringify(events(dir, 'note').slice(-1))}`);
   const recon = events(dir, 'reconnect').filter((l) => l.because === 'city_reset' && l.ok === true);
   assert(recon.length === 2, `reconnects because city_reset: ${recon.length}, expected 2`);
-}, { long: true });
-t(['DRV-12', 'DRV-07'], 'long: the 10 minutes run from the reconnect that worked: reconnect 502 for 2 minutes, works, then a second reset 10.5 min after the first (8.5 after the good reconnect) is control_lost (about 11 min)', async () => {
-  const steps = [
-    ...resetSteps(),
-    { id: 'c502', cmd: 'connect', after: 'gone', times: 24, stderr: HTML_502 },
-    { id: 'five2', cmd: 'context', after: 'gone', afterMs: 10 * 60e3 + 30e3, stderr: HTML_502 },
-    { id: 'gone2', cmd: 'gather', after: 'five2', stderr: LEASE_GONE },
-  ];
-  const dir = setup({ rules: { steps } });
-  const r = await run(dir, [...TICK, '--ticks', '400'], { ...REAL, timeoutMs: 15 * 60e3 });
-  const calls = callsOf(dir);
-  const gone = byHow(calls, 'step:gone'); const gone2 = byHow(calls, 'step:gone2');
-  const good = calls.find((c) => c.cmd === 'connect' && c.code === 0 && gone && c.t > gone.t);
-  assert(gone && good && gone2, `setup: missing the first loss, the good reconnect or the second loss (exit ${r.code}): ${JSON.stringify(logOf(dir).slice(-4))}`);
-  assert(good.t - gone.t >= 90e3, `setup: the good reconnect came only ${((good.t - gone.t) / 1000).toFixed(0)} s after the first loss`);
-  assert(gone2.t - gone.t > 10 * 60e3 && gone2.t - good.end < 10 * 60e3, `setup: second loss ${((gone2.t - gone.t) / 60e3).toFixed(1)} min after the first, ${((gone2.t - good.end) / 60e3).toFixed(1)} min after the good reconnect`);
-  assert(r.code === 1, `exit ${r.code}: the second loss, within 10 min of the reconnect that worked, should stop it as control_lost`);
-  assert(events(dir, 'control_lost').length >= 1, 'no control_lost');
-  assert(!calls.some((c) => c.cmd === 'connect' && c.t > gone2.t), 'reconnected after the second loss');
 }, { long: true });
 t(['DRV-12'], 'long: the City answers every reconnect with 502: tried each tick, then city_down after 10 minutes, exit 1 (about 11 min)', async () => {
   const steps = [...resetSteps(), { id: 'c502', cmd: 'connect', after: 'gone', times: null, stderr: HTML_502 }];

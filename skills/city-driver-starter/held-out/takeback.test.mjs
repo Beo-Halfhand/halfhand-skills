@@ -1,7 +1,12 @@
 // Held-out tests: DRV-13, every takeback after a City reset is loud (and where
 // DRV-07, DRV-10 and DRV-12 meet it).
 //
-// Written from README DRV-13 (hash 750fc1; b0c437 settled DRV-12 against the
+// covers: DRV-13@b33b98
+//
+// Written from README DRV-13 (now hash b33b98, 0.5.0: the 5xx fields are each
+// null when there was no 5xx in the 5 minutes before, and STOPPED: follows a
+// loss after a takeback that DRV-12 does not take back, or city_down; before
+// that 750fc1; b0c437 settled DRV-12 against the
 // earlier 9d4a33: a new reset more than 10 minutes after a takeback is taken
 // back again; TAKEBACK is written at the decision, before the reconnect; the
 // file's line has the time in front; 750fc1 says the same of STOPPED: lines and
@@ -31,9 +36,11 @@
 //   after whatever the file already held. STOPPED: lines are read the same way
 //   (DRV-13 750fc1: "a line starting STOPPED: on stderr and the same line with
 //   the time in front in that file").
-// - "lost again after a takeback and the driver does not take it back": any
-//   later loss within 10 minutes (a second reset, plain lease words with no 5xx,
-//   a `control_lost` answer) gives STOPPED; so does city_down (DRV-13 names it).
+// - "lost again after a takeback and the driver does not take it back (DRV-12)":
+//   plain lease words with no City trouble since the reconnect, a `control_lost`
+//   answer, or the 7th loss in an hour give STOPPED; so does city_down (DRV-13
+//   names it). A second reset with a 502 since the reconnect is taken back
+//   again (DRV-12 0a45e9), so it gives a second TAKEBACK:, not STOPPED:.
 // - "when the driver decides ... (before its reconnect)": the `city_reset` line
 //   is in log.jsonl before the helper sees the reconnect's `connect`.
 // - "a bad takebackLog": a value that isn't a string (a number, true, an object,
@@ -103,7 +110,7 @@ function assertStoppedAfter(dir, r, lossStep, why) {
   const lost = events(dir, 'control_lost');
   assert(lost.length >= 1, `no control_lost line (${why}); events: ${logOf(dir).map((l) => l.event).join(' ')}`);
   const after = calls.filter((c) => c.cmd === 'connect' && c.t > loss.t);
-  assert(after.length === 0, `connected again after the loss that followed a takeback (DRV-12/13: lost again within 10 minutes of a takeback, it stops and does not take it back): ${brief(after)}`);
+  assert(after.length === 0, `connected again after the loss that followed a takeback (DRV-12/13: lost again with no City trouble since the reconnect, it stops and does not take it back): ${brief(after)}`);
   const stop = events(dir, 'stop').pop();
   assert(stop && stop.why === 'control', `last stop line: ${JSON.stringify(stop)} (log-format: stop why "control")`);
   assert(lost.some((l) => l.afterTakeback === true), `control_lost after a takeback without afterTakeback: true (log-format.md): ${JSON.stringify(lost)}`);
@@ -172,7 +179,7 @@ t(['DRV-13'], 'a "503 Service Unavailable" on a gather, lease-status naming our 
   assert(c.leaseStatus && c.leaseStatus.connected === true && c.leaseStatus.session === 'ours', `city_reset.leaseStatus = ${JSON.stringify(c.leaseStatus)}; lease-status named the session our own connect got (log-format: session "ours")`);
   const tb = linesStarting(r.err, 'TAKEBACK:');
   assert(tb.length === 1, `stderr lines starting "TAKEBACK:" without a takebackLog: ${tb.length}, expected 1; stderr: ${show(r.err)}`);
-  const added = fs.readdirSync(dir).filter((f) => !before.has(f) && /takeback/i.test(f));
+  const added = fs.readdirSync(dir).filter((f) => !before.has(f) && /takeback/i.test(f) && f !== '.takebacks.json'); // .takebacks.json is DRV-12's own count, kept whatever takebackLog says
   assert(added.length === 0, `a takeback file appeared with no takebackLog set: ${added.join(', ')}`);
 });
 
@@ -196,18 +203,28 @@ t(['DRV-13', 'DRV-12'], 'a takeback whose reconnect is answered 502 twice before
 });
 
 // ---------- lost again after a takeback: STOPPED, and it stops as in DRV-07 ----------
-t(['DRV-13', 'DRV-07'], 'a second City reset after a takeback: STOPPED: on stderr and in takebackLog (after the TAKEBACK: line), control_lost afterTakeback, exit 1, no connect after', async () => {
+t(['DRV-13', 'DRV-12'], 'a second City reset after a takeback (a 502 since the reconnect, then the lease words): taken back again: two TAKEBACK: lines on stderr and in takebackLog, two city_reset with takeback, no STOPPED:, exit 0', async () => {
   const steps = [
     ...resetSteps(),
-    { id: 'five2', cmd: 'context', after: 'gone', skip: 1, stderr: HTML_502 },
+    { id: 'c1', cmd: 'connect', after: 'gone', pass: true },
+    { id: 'five2', cmd: 'context', after: 'c1', stderr: HTML_502 },
     { id: 'gone2', cmd: 'gather', after: 'five2', stderr: LEASE_GONE },
   ];
   const dir = setup({ rules: { steps } });
   setCfg(path.join(dir, 'driver.json'), { takebackLog: 'takebacks.log' });
   const r = await run(dir, [...TICK, '--ticks', '14'], { ...REAL, timeoutMs: 150000 });
-  assert(events(dir, 'reconnect').filter((l) => l.because === 'city_reset' && l.ok === true).length === 1, `setup: the first reset was not taken back once: ${logOf(dir).map((l) => l.event).join(' ')}`);
-  assertStoppedAfter(dir, r, 'step:gone2', 'second reset after a takeback');
-  assertTakebackThenStopped(r, path.join(dir, 'takebacks.log'));
+  assert(byHow(callsOf(dir), 'step:gone2'), `setup: never reached the second loss (exit ${r.code}): ${logOf(dir).map((l) => l.event).join(' ')}`);
+  assert(r.code === 0, `exit ${r.code}, expected 0 (the second reset is taken back too): ${show(r.out)}`);
+  const recon = events(dir, 'reconnect').filter((l) => l.because === 'city_reset' && l.ok === true);
+  assert(recon.length === 2, `reconnects because city_reset: ${recon.length}, expected 2`);
+  const resets = events(dir, 'city_reset');
+  assert(resets.length === 2 && resets.every((l) => l.takeback === true), `city_reset lines: ${JSON.stringify(resets)}`);
+  assert(resets.every((l) => String(l.after5xx) === '502'), `city_reset after5xx: ${resets.map((l) => l.after5xx).join(', ')}, both losses had a 502 just before`);
+  const tb = linesStarting(r.err, 'TAKEBACK:');
+  assert(tb.length === 2, `stderr TAKEBACK: lines: ${tb.length}, expected 2; stderr: ${show(r.err)}`);
+  assert(linesStarting(r.err, 'STOPPED:').length === 0, `STOPPED: although the second reset was taken back: ${show(r.err)}`);
+  const lines = fileLines(path.join(dir, 'takebacks.log'));
+  assert(lines && lines.length === 2 && carries(lines[0], tb[0]) && carries(lines[1], tb[1]), `takebackLog: ${JSON.stringify(lines)} (expected the two TAKEBACK: lines with the time in front)`);
 });
 
 t(['DRV-13', 'DRV-07'], 'after a takeback, a call answered "control_lost": STOPPED: on stderr and in takebackLog, exit 1, no reconnect (literal "lost again")', async () => {
@@ -237,13 +254,34 @@ t(['DRV-13', 'DRV-07'], 'after a takeback, the lease words again with no 5xx bef
 });
 
 // ---------- no takeback: nothing in takebackLog ----------
-t(['DRV-13', 'DRV-07'], 'a plain takeover (lease gone, no 5xx before): no city_reset, no TAKEBACK:, nothing in takebackLog, control_lost without afterTakeback: true', async () => {
+t(['DRV-13', 'DRV-12'], 'the lease gone with no 5xx before (the 12-09 push gave time-outs, not a 5xx), lease-status nobody: a takeback all the same: city_reset with takeback, the error, after5xx / call5xx / secondsAfter5xx null, leaseStatus; one TAKEBACK: on stderr and in takebackLog', async () => {
   const dir = setup({ rules: { steps: resetSteps({ fiveCmd: null }) } });
   setCfg(path.join(dir, 'driver.json'), { takebackLog: 'takebacks.log' });
   const r = await run(dir, [...TICK, '--ticks', '8'], { ...REAL, timeoutMs: 90000 });
+  const log = logOf(dir);
+  const { calls, gone } = assertTookBack(dir, r, log);
+  assert(r.code === 0, `exit ${r.code}: ${show(r.out)}`);
+  const c = log.find((l) => l.event === 'city_reset');
+  assert(c && c.takeback === true, `city_reset: ${JSON.stringify(c)}`);
+  assert(typeof c.error === 'string' && /no longer active/.test(c.error), `city_reset.error = ${JSON.stringify(c.error)}`);
+  for (const k of ['after5xx', 'call5xx', 'secondsAfter5xx']) assert(k in c && c[k] === null, `city_reset.${k} = ${JSON.stringify(c[k])}, expected null (DRV-13: each null when there was none)`);
+  assert(c.leaseStatus && c.leaseStatus.connected === false && c.leaseStatus.session === null, `city_reset.leaseStatus = ${JSON.stringify(c.leaseStatus)}`);
+  const reconn = calls.find((x) => x.cmd === 'connect' && x.t > gone.t);
+  assert(reconn && Date.parse(c.t) <= reconn.t, 'city_reset was not logged before the reconnect\'s connect');
+  const tb = linesStarting(r.err, 'TAKEBACK:');
+  assert(tb.length === 1, `stderr TAKEBACK: lines: ${tb.length}; stderr: ${show(r.err)}`);
+  assert(linesStarting(r.err, 'STOPPED:').length === 0, `STOPPED: with no second loss: ${show(r.err)}`);
+  const lines = fileLines(path.join(dir, 'takebacks.log'));
+  assert(lines && lines.length === 1 && carries(lines[0], tb[0]), `takebackLog: ${JSON.stringify(lines)}`);
+});
+
+t(['DRV-13', 'DRV-12'], 'lease-status cannot be read (fails every time): no takeback, so no city_reset, no TAKEBACK: and nothing in takebackLog; control_lost without afterTakeback', async () => {
+  const dir = setup({ rules: { steps: resetSteps({ leaseStatus: { stderr: 'lease-status: EACCES: permission denied' } }) } });
+  setCfg(path.join(dir, 'driver.json'), { takebackLog: 'takebacks.log' });
+  const r = await run(dir, [...TICK, '--ticks', '10'], { ...REAL, timeoutMs: 120000 });
   assert(byHow(callsOf(dir), 'step:gone'), `setup: never reached the lease loss (exit ${r.code})`);
-  assert(r.code === 1, `exit ${r.code}, expected 1 (control lost)`);
-  assert(events(dir, 'city_reset').length === 0, 'city_reset logged for a takeover with no 5xx');
+  assert(r.code === 1, `exit ${r.code}, expected 1`);
+  assert(events(dir, 'city_reset').length === 0, 'city_reset logged although lease-status could not be read');
   const lost = events(dir, 'control_lost');
   assert(lost.length >= 1 && lost.every((l) => l.afterTakeback !== true), `control_lost: ${JSON.stringify(lost)} (no takeback happened)`);
   assert(linesStarting(r.err, 'TAKEBACK:').length === 0, `TAKEBACK: on stderr with no takeback: ${show(r.err)}`);
@@ -261,6 +299,29 @@ t(['DRV-13', 'DRV-12'], 'a 502, then the lease gone, but lease-status shows anot
   assert(linesStarting(r.err, 'TAKEBACK:').length === 0, `TAKEBACK: on stderr with no takeback: ${show(r.err)}`);
   const lines = fileLines(path.join(dir, 'takebacks.log'));
   assert(lines === null || lines.length === 0, `takebackLog got lines with no takeback: ${JSON.stringify(lines)}`);
+});
+
+t(['DRV-13', 'DRV-12', 'DRV-07'], 'six takebacks, then a 7th loss in the hour that DRV-12 does not take back: six TAKEBACK: lines, then one STOPPED:, on stderr and in takebackLog in that order; control_lost afterTakeback, exit 1', async () => {
+  const steps = [{ id: 'five1', cmd: 'context', skip: 1, stderr: HTML_502 }];
+  for (let k = 1; k <= 7; k++) {
+    steps.push({ id: k === 7 ? 'gone7' : `gone${k}`, cmd: 'gather', after: `five${k}`, stderr: LEASE_GONE });
+    steps.push({ id: `c${k}`, cmd: 'connect', after: `gone${k}`, pass: true });
+    if (k < 7) steps.push({ id: `five${k + 1}`, cmd: 'context', after: `c${k}`, stderr: HTML_502 });
+  }
+  steps.push({ id: 'ls', cmd: 'lease-status', times: null, stdout: NOBODY });
+  const dir = setup({ rules: { steps } });
+  setCfg(path.join(dir, 'driver.json'), { takebackLog: 'takebacks.log' });
+  const r = await run(dir, [...TICK, '--ticks', '60'], { ...REAL, timeoutMs: 5 * 60e3 });
+  assert(events(dir, 'reconnect').filter((l) => l.because === 'city_reset' && l.ok === true).length === 6, `setup: not six takebacks: ${logOf(dir).map((l) => l.event).join(' ')}`);
+  assertStoppedAfter(dir, r, 'step:gone7', '7th loss in the hour');
+  const tb = linesStarting(r.err, 'TAKEBACK:');
+  const st = linesStarting(r.err, 'STOPPED:');
+  assert(tb.length === 6 && st.length === 1, `stderr: ${tb.length} TAKEBACK: and ${st.length} STOPPED: lines, expected 6 and 1: ${show(r.err)}`);
+  assert(r.err.lastIndexOf(tb[5]) < r.err.indexOf(st[0]), 'STOPPED: came before the last TAKEBACK: on stderr');
+  const lines = fileLines(path.join(dir, 'takebacks.log'));
+  assert(lines && lines.length === 7, `takebackLog lines: ${JSON.stringify(lines)}; expected six TAKEBACK: lines then the STOPPED: line`);
+  for (let k = 0; k < 6; k++) assert(carries(lines[k], tb[k]), `takebackLog line ${k + 1} is not stderr's TAKEBACK: line ${k + 1} with the time in front: ${JSON.stringify(lines[k])}`);
+  assert(carries(lines[6], st[0]), `takebackLog's last line is not the STOPPED: line with the time in front: ${JSON.stringify(lines[6])}`);
 });
 
 // ---------- where the file is, and when it is read ----------

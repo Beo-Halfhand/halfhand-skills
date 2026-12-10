@@ -14,6 +14,17 @@
 //     last good `connect` answered with. Steps are checked first, in order;
 //     the first one waiting on this command decides. Fired steps are recorded
 //     in WRAP_RULES + '.steps' ({ fired: { id: { n, t } }, seen: { id: n } }).
+//     A step with `pass: true` only marks the moment (it fires, then the call is
+//     forwarded as usual), so a later step can wait `after` it. A step with
+//     `patch` also edits the fake City's world file before forwarding, as an
+//     owner editing world.json would (references/fake-city.md): `items` adds to
+//     the bag (item -> change), `agent` and `hunger` are merged in, `world` is
+//     merged in at the top.
+//   gatherSetsJob: true  -> after a forwarded gather the fake City confirms, the
+//     world's agent.isPerformingJob is set true (since 2026-12-09 a gather can
+//     show as a job; CHANGELOG 0.5.0). The fake City's own stop-work ends it.
+//   WRAP_WATCH (env): a file path; every logged call records whether it exists
+//     at that moment (`watch`), e.g. driver.lock when the connect arrives.
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -44,12 +55,25 @@ function hit(r) {
   return n < skip + r.times;
 }
 
+const watchPath = process.env.WRAP_WATCH || null;
+const watchAtStart = watchPath ? fs.existsSync(watchPath) : undefined;
 function finish(code, stdout, stderr, how) {
-  if (logPath) fs.appendFileSync(logPath, JSON.stringify({ t, end: Date.now(), cmd, args, code, how, out: String(stdout || '').slice(0, 2000), err: String(stderr || '').slice(0, 300) }) + '\n');
+  if (logPath) fs.appendFileSync(logPath, JSON.stringify({ t, end: Date.now(), cmd, args, code, how, watch: watchAtStart, out: String(stdout || '').slice(0, 2000), err: String(stderr || '').slice(0, 300) }) + '\n');
   if (stdout) process.stdout.write(stdout);
   if (stderr) process.stderr.write(stderr);
   process.exit(code);
 }
+
+function patchWorld(p) {
+  const wp = process.env.FAKE_CITY_STATE;
+  const w = JSON.parse(fs.readFileSync(wp, 'utf8'));
+  if (p.items) { w.items = w.items || {}; for (const [k, v] of Object.entries(p.items)) w.items[k] = (w.items[k] || 0) + v; }
+  if (p.agent) w.agent = { ...w.agent, ...p.agent };
+  if (p.hunger) w.hunger = { ...w.hunger, ...p.hunger };
+  if (p.world) Object.assign(w, p.world);
+  fs.writeFileSync(wp, JSON.stringify(w, null, 2));
+}
+let passedBy = null;
 
 if (Array.isArray(rules.steps) && rulesPath) {
   const sp = rulesPath + '.steps';
@@ -69,6 +93,8 @@ if (Array.isArray(rules.steps) && rulesPath) {
     if (st.seen[id] <= (s.skip || 0)) break; // this step decides: let the call through
     st.fired[id] = { n: fired + 1, t: st.fired[id]?.t || t, last: t };
     fs.writeFileSync(sp, JSON.stringify(st));
+    if (s.patch) patchWorld(s.patch);
+    if (s.pass || s.patch) { passedBy = 'pass:' + id; break; }
     if (s.stderr != null) finish(1, '', s.stderr.endsWith('\n') ? s.stderr : s.stderr + '\n', 'step:' + id);
     if (s.own) {
       let sessionId = null;
@@ -94,4 +120,7 @@ let out = res.stdout || '';
 if (cmd === 'context' && res.status === 0 && rules.contextMerge) {
   try { out = JSON.stringify({ ...JSON.parse(out), ...rules.contextMerge }, null, 2) + '\n'; } catch {}
 }
-finish(res.status ?? 1, out, res.stderr || '', 'fwd');
+if (cmd === 'gather' && rules.gatherSetsJob && res.status === 0) {
+  try { if (JSON.parse(out).outcome?.status === 'confirmed') patchWorld({ agent: { isPerformingJob: true } }); } catch {}
+}
+finish(res.status ?? 1, out, res.stderr || '', passedBy || 'fwd');

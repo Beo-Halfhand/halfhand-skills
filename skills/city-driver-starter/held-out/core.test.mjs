@@ -215,7 +215,7 @@ t(['DRV-11'], 'selftest.mjs passes with no account (no MCITY_* env, empty HOME) 
   const r = await new Promise((res) => {
     const c = spawn(cmd, args, { cwd: dir, env: e, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = ''; c.stdout.on('data', (d) => (out += d)); c.stderr.on('data', (d) => (out += d));
-    const tm = setTimeout(() => c.kill('SIGKILL'), 240000);
+    const tm = setTimeout(() => c.kill('SIGKILL'), 600000); // 0.5.0's self-test (447 checks) can take over 4 minutes beside the other held-out runs
     c.on('close', (code) => { clearTimeout(tm); res({ code, out }); });
   });
   const m = r.out.match(/selftest: (\d+) ok, (\d+) failed/);

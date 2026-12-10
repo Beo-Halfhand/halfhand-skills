@@ -1,5 +1,8 @@
 // Held-out tests for `node driver.mjs setup` and `node driver.mjs update` (0.4.0): DRV-15, DRV-16, DRV-17.
 // Written from README "What it guarantees", references/setup-and-update.md, SKILL.md and CHANGELOG 0.4.0 only.
+// 0.5.0: setup has 7 steps (a new step 5, "selling for crystal"), so every answer script waits for
+// "Step N of 7"; the starter is 0.5.0, so the fake newer release is 0.5.1 (0.6.0 for one that a
+// race runner taking 0.3.x, 0.4.x or 0.5.x refuses, PIG-09 6b2a68).
 // The setup menu is driven through stdin: each answer waits for its question and picks an option by
 // its words, not by a fixed number. update runs against fake-release.mjs (a fake GitHub, raw files and
 // City zip on 127.0.0.1, CITY_STARTER_TEST=1 + CITY_STARTER_UPDATE_*), never the internet.
@@ -31,7 +34,7 @@ const setupWorld = (over = {}) => world({ sources: sources2, items: { crystal: 9
 // steps: [{ wait: RegExp, say: string | (ctx) => string, before: async () => {} }]. Each step waits until
 // the output since the last answer matches `wait` and the program has gone quiet at a prompt, then
 // answers. After the last step stdin is closed (end of input).
-function converse(dir, steps, { args = ['setup'], extraEnv = {}, envOverride = null, timeoutMs = 60000, quietMs = 150 } = {}) {
+export function converse(dir, steps, { args = ['setup'], extraEnv = {}, envOverride = null, timeoutMs = 60000, quietMs = 150 } = {}) {
   const e = envOverride || libEnv(dir, { extra: extraEnv });
   const child = spawn(process.execPath, ['driver.mjs', ...args], { cwd: dir, env: e, stdio: ['pipe', 'pipe', 'pipe'] });
   let out = '';
@@ -74,7 +77,7 @@ function converse(dir, steps, { args = ['setup'], extraEnv = {}, envOverride = n
 
 // The number of the option whose words match `re`, in the last numbered menu of the text
 // (`all`: anywhere in the whole output so far, last match wins: the job list is printed before "Which job?").
-function numberOf(text, re, { all = false } = {}) {
+export function numberOf(text, re, { all = false } = {}) {
   const lines = text.split('\n');
   if (all) {
     for (let k = lines.length - 1; k >= 0; k--) {
@@ -93,21 +96,22 @@ function numberOf(text, re, { all = false } = {}) {
   }
   throw new Error(`no option matching ${re} in the menu: ${short(menu.join(' | '), 400)}`);
 }
-const pick = (re, opts) => ({ pending, out }) => numberOf(opts?.all ? out : pending, re, opts);
+export const pick = (re, opts) => ({ pending, out }) => numberOf(opts?.all ? out : pending, re, opts);
 
 const S = {
-  agentPick: [{ wait: /Step 2 of 6/, say: pick(/^Pick from the agents/) }, { wait: /Agents your token can drive/, say: pick(/^agent-test-1$/) }],
-  agentKeep: [{ wait: /Step 2 of 6/, say: pick(/^Keep it/) }],
+  agentPick: [{ wait: /Step 2 of 7/, say: pick(/^Pick from the agents/) }, { wait: /Agents your token can drive/, say: pick(/^agent-test-1$/) }],
+  agentKeep: [{ wait: /Step 2 of 7/, say: pick(/^Keep it/) }],
   oneJob: (id) => [
-    { wait: /Step 3 of 6/, say: pick(/^One job/) },
+    { wait: /Step 3 of 7/, say: pick(/^One job/) },
     { wait: /Which job/, say: pick(new RegExp(`^${id}$`), { all: true }) },
     { wait: /spare/i, say: '' },
   ],
-  keepJob: [{ wait: /Step 3 of 6/, say: pick(/^Keep what is set/) }],
+  keepJob: [{ wait: /Step 3 of 7/, say: pick(/^Keep what is set/) }],
   keepRest: [
-    { wait: /Step 4 of 6/, say: pick(/^Keep the list/) },
-    { wait: /Step 5 of 6/, say: pick(/^Keep it/) },
-    { wait: /Step 6 of 6/, say: pick(/^Keep it/) },
+    { wait: /Step 4 of 7/, say: pick(/^Keep the list/) },
+    { wait: /Step 5 of 7/, say: pick(/^Keep it/) },
+    { wait: /Step 6 of 7/, say: pick(/^Keep it/) },
+    { wait: /Step 7 of 7/, say: pick(/^Keep it/) },
   ],
   save: [{ wait: /What will be saved/, say: pick(/^Save/) }],
 };
@@ -156,13 +160,56 @@ t(['DRV-15'], 'setup in a new folder: menu answers by stdin write a driver.json 
   assert(events(dir, 'would').some((l) => JSON.stringify(l.act).includes('oak_logs')), `dry run would not gather oak_logs: ${short(d.out)}`);
 });
 
+t(['DRV-15', 'DRV-22'], 'setup in a new folder, step 5 kept as it is: the new driver.json sells over 100 (setup-and-update.md: "A new driver.json gets over 100")', async () => {
+  const dir = newFolder();
+  const r = await converse(dir, standard('oak_logs'));
+  assert(!r.problem && r.code === 0, `setup: exit ${r.code} ${r.problem || ''}: ${short(r.out)}`);
+  const c = cfgOf(dir);
+  assert(c.sell && c.sell.over === 100, `sell saved as ${JSON.stringify(c.sell)}, want {"over": 100}`);
+  onlySetupCalls(dir);
+  await dryRunOk(dir);
+});
+
+t(['DRV-15', 'DRV-22'], 'setup step 5: "over a number I choose" with 250 saves "sell": {"over": 250}; "only when the bag is full" saves no sell line; each passes --dry-run --once', async () => {
+  const before = JSON.stringify(exampleish, null, 2) + '\n';
+  const dir = newFolder({ config: before });
+  const head = [...S.agentKeep, ...S.keepJob, { wait: /Step 4 of 7/, say: pick(/^Keep the list/) }];
+  const tail = [{ wait: /Step 6 of 7/, say: pick(/^Keep it/) }, { wait: /Step 7 of 7/, say: pick(/^Keep it/) }, ...S.save];
+  const r = await converse(dir, [...head, { wait: /Step 5 of 7/, say: pick(/over a number I choose/) }, { wait: /how many/i, say: '250' }, ...tail]);
+  assert(!r.problem && r.code === 0, `exit ${r.code} ${r.problem || ''}: ${short(r.out)}`);
+  assert(cfgOf(dir).sell && cfgOf(dir).sell.over === 250, `sell saved as ${JSON.stringify(cfgOf(dir).sell)}`);
+  onlySetupCalls(dir);
+  await dryRunOk(dir);
+  fs.renameSync(path.join(dir, 'calls.jsonl'), path.join(dir, 'calls-dry.jsonl'));
+  const r2 = await converse(dir, [...head, { wait: /Step 5 of 7/, say: pick(/^Only when the bag is full/) }, ...tail]);
+  assert(!r2.problem && r2.code === 0, `exit ${r2.code} ${r2.problem || ''}: ${short(r2.out)}`);
+  const sl = cfgOf(dir).sell;
+  assert(sl == null || sl.over == null, `"only when the bag is full" saved sell ${JSON.stringify(sl)}`);
+  onlySetupCalls(dir);
+  await dryRunOk(dir);
+});
+
+t(['setup-sell-range'], 'setup-and-update.md step 5: "over a number you choose (2 to 1,000,000)": 1 is not taken (asked again), then 250 is saved', async () => {
+  const before = JSON.stringify(exampleish, null, 2) + '\n';
+  const dir = newFolder({ config: before });
+  const r = await converse(dir, [...S.agentKeep, ...S.keepJob, { wait: /Step 4 of 7/, say: pick(/^Keep the list/) },
+    { wait: /Step 5 of 7/, say: pick(/over a number I choose/) }, { wait: /how many/i, say: '1' },
+    // asked again: 250; taken (it went on to step 6): quit, nothing saved
+    { wait: /how many|Step 6 of 7/i, say: ({ pending }) => (/Step 6 of 7/.test(pending) ? 'q' : '250') },
+    { wait: /Step 6 of 7/, say: pick(/^Keep it/) }, { wait: /Step 7 of 7/, say: pick(/^Keep it/) }, ...S.save]);
+  const prompt = (r.out.match(/[^\n]*how many[^\n]*/i) || [''])[0].trim();
+  assert(r.said[r.said.length - 1] !== 'q' && r.said.includes('250'), `setup took 1 as the sell line and went on to step 6 (setup-and-update.md: 2 to 1,000,000; the prompt says ${JSON.stringify(prompt)})`);
+  const sl = cfgOf(dir).sell;
+  assert(sl && sl.over === 250, `sell saved as ${JSON.stringify(sl)} (exit ${r.code} ${r.problem || ''})`);
+});
+
 t(['DRV-15'], 'setup on the example\'s "jobs": [] says it can switch spots, saves exactly one chosen job, keeps every setting it did not ask about, old file byte for byte in backups/', async () => {
   const before = JSON.stringify(exampleish, null, 2) + '\n';
   const dir = newFolder({ config: before });
   const r = await converse(dir, [...S.agentKeep, ...S.oneJob('pine_logs'), ...S.keepRest, ...S.save]);
   assert(!r.problem, `${r.problem}: ${short(r.out)}`);
   assert(r.code === 0, `exit ${r.code}: ${short(r.out)}`);
-  const step3 = r.out.slice(r.out.indexOf('Step 3 of 6'));
+  const step3 = r.out.slice(r.out.indexOf('Step 3 of 7'));
   assert(/no job chosen/i.test(step3) && /switch between spots/i.test(step3), `before step 3's choice it does not say "no job chosen ... switch between spots": ${short(step3.slice(0, 900))}`);
   const c = cfgOf(dir);
   assert(Array.isArray(c.jobs) && c.jobs.length === 1 && c.jobs[0] === 'pine_logs', `jobs ${JSON.stringify(c.jobs)}, want ["pine_logs"]`);
@@ -270,7 +317,7 @@ t(['DRV-15'], 'five answers in a row not on the list: exit 1 and nothing saved, 
   const before = JSON.stringify(exampleish, null, 2) + '\n';
   const dir = newFolder({ config: before });
   const rest = [...S.agentKeep, ...S.oneJob('pine_logs'), ...S.keepRest, ...S.save];
-  const bad5 = Array.from({ length: 5 }, () => ({ wait: /Step 2 of 6|not on the list|again|choose|number/i, say: '97' }));
+  const bad5 = Array.from({ length: 5 }, () => ({ wait: /Step 2 of 7|not on the list|again|choose|number/i, say: '97' }));
   const r = await converse(dir, [...bad5, ...rest]);
   assert(r.code === 1, `exit ${r.code}, want 1: ${short(r.out)}`);
   assert(read(path.join(dir, 'driver.json')).equals(Buffer.from(before)), 'driver.json changed');
@@ -291,17 +338,18 @@ t(['DRV-15'], 'driver.json changed by someone else while setup was open: Save wr
 t(['DRV-15'], 'a schedule of two blocks (picked by number) and a keep item picked from the bag: only claimable/progression/inventory run, no top-level jobs, the saved file passes --dry-run --once', async () => {
   const dir = newFolder({ config: JSON.stringify({ ...exampleish, keep: [] }, null, 2) + '\n' });
   const r = await converse(dir, [...S.agentKeep,
-    { wait: /Step 3 of 6/, say: pick(/schedule/i) },
+    { wait: /Step 3 of 7/, say: pick(/schedule/i) },
     { wait: /Block 1: which job/, say: pick(/^pine_logs$/, { all: true }) },
     { wait: /How many minutes/, say: '30' },
     { wait: /Add another block/, say: pick(/^Add another block/) },
     { wait: /Block 2: which job/, say: pick(/^oak_logs$/, { all: true }) },
     { wait: /How many minutes/, say: '20' },
     { wait: /Add another block/, say: pick(/^Done/) },
-    { wait: /Step 4 of 6/, say: pick(/^Add items/) },
+    { wait: /Step 4 of 7/, say: pick(/^Add items/) },
     { wait: /Numbers or item ids/, say: pick(/^copper_ore$/) },
-    { wait: /Step 5 of 6/, say: pick(/^Keep it/) },
-    { wait: /Step 6 of 6/, say: pick(/^Keep it/) },
+    { wait: /Step 5 of 7/, say: pick(/^Keep it/) },
+    { wait: /Step 6 of 7/, say: pick(/^Keep it/) },
+    { wait: /Step 7 of 7/, say: pick(/^Keep it/) },
     ...S.save]);
   assert(!r.problem, `${r.problem}: ${short(r.out, 900)}`);
   assert(r.code === 0, `exit ${r.code}: ${short(r.out, 900)}`);
@@ -362,7 +410,7 @@ t(['DRV-15'], 'step 1 with no MCITY_HELPER: a quoted path to the City\'s SKILL.m
   const e = libEnv(dir);
   delete e.MCITY_HELPER; delete e.MCITY_SKILL_DIR;
   const r = await converse(dir, [
-    { wait: /Step 1 of 6[\s\S]*Paste the full path/, say: `"${path.join(skill, 'SKILL.md')}"` },
+    { wait: /Step 1 of 7[\s\S]*Paste the full path/, say: `"${path.join(skill, 'SKILL.md')}"` },
     ...S.agentKeep, ...S.keepJob, ...S.keepRest, ...S.save,
   ], { envOverride: e });
   assert(!r.problem, `${r.problem}: ${short(r.out, 900)}`);
@@ -439,15 +487,15 @@ t(['DRV-16'], 'update --check with a newer City skill and a newer starter: says 
     const before = snap(f);
     const r = await upd(f, ['--check'], srv.env);
     assert(r.code === 0, `exit ${r.code}: ${short(r.out)}`);
-    assert(r.out.includes(NEW_CITY) && r.out.includes('0.4.1'), `does not name the newer City skill and starter: ${short(r.out)}`);
-    assert(r.out.includes(F.CHANGELOG_LEAD), `does not print the CHANGELOG lead of 0.4.1: ${short(r.out)}`);
+    assert(r.out.includes(NEW_CITY) && r.out.includes(F.NEXT_VERSION), `does not name the newer City skill and starter: ${short(r.out)}`);
+    assert(r.out.includes(F.CHANGELOG_LEAD), `does not print the CHANGELOG lead of ${F.NEXT_VERSION}: ${short(r.out)}`);
     const d = F.treeDiff(before, snap(f));
     assert(d.length === 0, `--check changed files: ${d.join(', ')}`);
     noConnect(f);
   } finally { await srv.close(); }
 });
 
-t(['DRV-16'], 'update installs the newer City skill and starter: owned files and .env byte-identical, old files in backups/, new bytes as published, --version says 0.4.1', async () => {
+t(['DRV-16'], 'update installs the newer City skill and starter: owned files and .env byte-identical, old files in backups/, new bytes as published, --version says the new version (' + F.NEXT_VERSION + ')', async () => {
   const f = await updFolder();
   const rel = release();
   const srv = await F.serve(rel);
@@ -464,7 +512,7 @@ t(['DRV-16'], 'update installs the newer City skill and starter: owned files and
     assert(read(path.join(f.dir, 'pause.mjs')).equals(rel.files['pause.mjs']), 'pause.mjs is not the published bytes');
     assert(!exists(path.join(f.dir, 'race-kit.mjs')), 'race-kit.mjs was added to a folder that did not have it');
     const v = await run(f.dir, ['--version'], { test: false });
-    assert(/0\.4\.1/.test(v.out), `new driver --version: ${short(v.out)}`);
+    assert(v.out.includes(F.NEXT_VERSION), `new driver --version (want ${F.NEXT_VERSION}): ${short(v.out)}`);
     const files = F.cityFiles(NEW_CITY);
     for (const [n, body] of Object.entries(files)) assert(read(path.join(f.city, n)).equals(Buffer.from(body)), `City skill ${n} is not the downloaded bytes`);
     assert(read(path.join(f.city, 'my-notes.txt')).toString() === 'the owner wrote this\n', 'the owner\'s own file in the City skill folder was not carried across');
@@ -574,7 +622,7 @@ t(['DRV-16'], `a City download that fails a check changes nothing in the City sk
   const bad = [];
   for (const [label, mk] of Object.entries(badZips)) {
     const f = F.updateFolder({ cityVersion: OLD_CITY });
-    const srv = await F.serve({ tag: 'v0.16.0', files: { ...F.sameStarter(), 'CHANGELOG.md': Buffer.from(F.changelog('0.4.0')) }, zip: mk() });
+    const srv = await F.serve({ tag: 'v0.16.0', files: { ...F.sameStarter(), 'CHANGELOG.md': Buffer.from(F.changelog(F.SHIPPED_VERSION)) }, zip: mk() });
     try {
       const before = snap(f);
       const r = await upd(f, [], srv.env);
@@ -590,7 +638,7 @@ t(['DRV-16'], `a City download that fails a check changes nothing in the City sk
 
 t(['DRV-16'], 'nothing newer anywhere: update exits 0 and changes no file', async () => {
   const f = await updFolder();
-  const srv = await F.serve({ tag: 'v0.16.0', files: { ...F.sameStarter(), 'CHANGELOG.md': Buffer.from(F.changelog('0.4.0')) }, zip: F.cityZip(F.cityFiles(OLD_CITY)) });
+  const srv = await F.serve({ tag: 'v0.16.0', files: { ...F.sameStarter(), 'CHANGELOG.md': Buffer.from(F.changelog(F.SHIPPED_VERSION)) }, zip: F.cityZip(F.cityFiles(OLD_CITY)) });
   try {
     const before = snap(f);
     const r = await upd(f, [], srv.env);
@@ -735,15 +783,15 @@ function newerAs(to) {
   const s = F.newerStarter(to);
   return { ...s, 'CHANGELOG.md': Buffer.from(F.changelog(to)) };
 }
-t(['DRV-16'], 'a chase.mjs beside the driver (pig-chase-starter takes 0.3.x or 0.4.x): a 0.5.0 starter is not installed (starter files unchanged, exit 1) while the City part still goes ahead; 0.4.1 installs', async () => {
+t(['DRV-16'], 'a chase.mjs beside the driver (PIG-09: pig-chase-starter takes 0.3.x, 0.4.x or 0.5.x): a 0.6.0 starter is not installed (starter files unchanged, exit 1) while the City part still goes ahead; 0.5.1 installs', async () => {
   assert(exists(CHASE), `precondition: no pig-chase-starter chase.mjs at ${CHASE}`);
   const f = await updFolder({ raceKit: true });
   fs.copyFileSync(CHASE, path.join(f.dir, 'chase.mjs'));
-  const srv = await F.serve({ tag: 'v0.16.0', files: newerAs('0.5.0'), zip: F.cityZip(F.cityFiles(NEW_CITY)) });
+  const srv = await F.serve({ tag: 'v0.16.0', files: newerAs('0.6.0'), zip: F.cityZip(F.cityFiles(NEW_CITY)) });
   try {
     const before = snap(f);
     const r = await upd(f, [], srv.env);
-    assert(r.code === 1, `0.5.0 beside chase.mjs: exit ${r.code}, want 1: ${short(r.out)}`);
+    assert(r.code === 1, `0.6.0 beside chase.mjs: exit ${r.code}, want 1: ${short(r.out)}`);
     const d = F.treeDiff(before, snap(f));
     const starter = d.filter((x) => /^my-driver\/(driver|pause|race-kit|chase)\.mjs$/.test(x.split(' ')[1]));
     assert(starter.length === 0, `starter files changed: ${starter.join(', ')}`);
@@ -752,12 +800,12 @@ t(['DRV-16'], 'a chase.mjs beside the driver (pig-chase-starter takes 0.3.x or 0
   } finally { await srv.close(); }
   const g = await updFolder({ raceKit: true });
   fs.copyFileSync(CHASE, path.join(g.dir, 'chase.mjs'));
-  const rel = { tag: 'v0.16.0', files: newerAs('0.4.1'), zip: F.cityZip(F.cityFiles(OLD_CITY)) };
+  const rel = { tag: 'v0.16.0', files: newerAs(F.NEXT_VERSION), zip: F.cityZip(F.cityFiles(OLD_CITY)) };
   const srv2 = await F.serve(rel);
   try {
     const r = await upd(g, [], srv2.env);
-    assert(r.code === 0, `0.4.1 beside chase.mjs: exit ${r.code}, want 0: ${short(r.out)}`);
-    assert(read(path.join(g.dir, 'driver.mjs')).equals(rel.files['driver.mjs']), '0.4.1 not installed beside chase.mjs');
+    assert(r.code === 0, `${F.NEXT_VERSION} beside chase.mjs: exit ${r.code}, want 0: ${short(r.out)}`);
+    assert(read(path.join(g.dir, 'driver.mjs')).equals(rel.files['driver.mjs']), `${F.NEXT_VERSION} not installed beside chase.mjs`);
   } finally { await srv2.close(); }
 });
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Runs every held-out test (held-out/*.test.mjs), a few at a time, and prints
 // one line per test in file order, then "held-out: N ok, M failed". Exit 1 on any failure.
-// DRV-09, 11, 12 and 13 run real ticks, so they start first.
+// Runs with real ticks start first (the 6-minute stuck runs before all).
 // Tests marked `long` (DRV-12's real 5- and 10-minute windows, 5 to 11 minutes
 // each) run only with HELDOUT_LONG=1; without it each prints one "skip" line.
 import fs from 'node:fs';
@@ -20,8 +20,9 @@ const LONG = process.env.HELDOUT_LONG === '1';
 const matched = only ? all.filter((t) => only.test(t.ids.join(' ') + ' ' + t.name)) : all;
 const skipped = matched.filter((t) => t.long && !LONG);
 const list = matched.filter((t) => !t.long || LONG);
-const slow = (t) => t.long || t.ids.includes('DRV-11') || t.ids.includes('DRV-09') || t.ids.includes('DRV-12') || t.ids.includes('DRV-13');
-const order = [...list.filter(slow), ...list.filter((t) => !slow(t))];
+// The longest first: the stuck runs (DRV-21, about 6 minutes), then the other real-tick runs.
+const rank = (t) => (t.ids.includes('DRV-21') && /about 6 min/.test(t.name) ? 0 : (t.long || /about \d+(\.\d+)? ?min/.test(t.name)) ? 1 : ['DRV-09', 'DRV-11', 'DRV-12', 'DRV-13', 'DRV-25'].some((id) => t.ids.includes(id)) || /about \d+ s\b/.test(t.name) ? 2 : 3);
+const order = [...list].sort((a, b) => rank(a) - rank(b));
 const POOL = Number(process.env.HELDOUT_POOL || 6);
 const t0 = Date.now();
 const results = new Map();
