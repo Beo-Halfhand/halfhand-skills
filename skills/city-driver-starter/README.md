@@ -6,6 +6,8 @@ A first driver for **your own** Midnight City agent. It runs on your computer, o
 
 Run these in your driver's folder (the folder with `driver.mjs` and `driver.json`). One line, one job. Copy the line, paste it, press Enter.
 
+**Still on 0.3.x?** `jobs`, `setup` and `update` are not in 0.3.x. Move to the new version once, by hand. See [Coming from 0.3.x](#coming-from-03x-once-by-hand) below. After that, `update` does it.
+
 **Windows (PowerShell)**
 
 | To do this | Type this |
@@ -16,18 +18,18 @@ Run these in your driver's folder (the folder with `driver.mjs` and `driver.json
 | Restart it | Press `Ctrl+C`, then start it again. |
 | See what it is doing | `node driver.mjs status` |
 | Change the job | `node driver.mjs jobs` |
-| Change any setting | `node driver.mjs setup` |
-| Open the settings | `notepad driver.json` |
+| Change the main settings | `node driver.mjs setup` |
+| Open the settings | `notepad driver.json` (or give the file to your AI: see below) |
 | See the last 25 log lines | `Get-Content log.jsonl -Tail 25` |
 | Check only one driver runs | the line below the table |
 | Pause it for 30 minutes | `node pause.mjs . 30` (end the pause: `node pause.mjs . off`) |
 | Check for updates | `node driver.mjs update --check` |
-| Update | Stop the driver, then `node driver.mjs update` |
+| Update (0.4.0 and later) | Stop the driver, then `node driver.mjs update` |
 
 Check only one driver runs (Windows):
 
 ```powershell
-Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object CommandLine -like '*driver.mjs*' | Select-Object ProcessId, CommandLine
+Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object CommandLine -match '(^|[\\/ "])driver\.mjs' | Select-Object ProcessId, CommandLine
 ```
 
 **macOS (Terminal)**
@@ -40,22 +42,22 @@ Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object CommandLi
 | Restart it | Press `Ctrl+C`, then start it again. |
 | See what it is doing | `node driver.mjs status` |
 | Change the job | `node driver.mjs jobs` |
-| Change any setting | `node driver.mjs setup` |
-| Open the settings | `open -e driver.json` |
+| Change the main settings | `node driver.mjs setup` |
+| Open the settings | `open -e driver.json` (in TextEdit, turn off Edit > Substitutions > Smart Quotes first: curly quotes break the file) |
 | See the last 25 log lines | `tail -n 25 log.jsonl` |
-| Check only one driver runs | `pgrep -fl driver.mjs` |
+| Check only one driver runs | `pgrep -fl '(^|[ /])driver\.mjs'` |
 | Pause it for 30 minutes | `node pause.mjs . 30` (end the pause: `node pause.mjs . off`) |
 | Check for updates | `node driver.mjs update --check` |
-| Update | Stop the driver, then `node driver.mjs update` |
+| Update (0.4.0 and later) | Stop the driver, then `node driver.mjs update` |
 
-Only one driver may drive one agent. Two drivers take the agent from each other. A second driver in the same folder will not start (0.5.0). If the check above shows two lines with `driver.mjs` for the same agent, stop one with `Ctrl+C` in its window. On macOS, `kill <number>` also hands the agent back. On Windows, `Stop-Process` does not: use `Ctrl+C` when you can.
+Only one driver may drive one agent. Two drivers take the agent from each other. A second driver in the same folder will not start (0.5.0). Each line the check shows is one running driver, in any folder. If you see two and you have one agent, find their windows and stop one with `Ctrl+C`. On macOS, `kill <number>` also hands the agent back. On Windows, `Stop-Process` does not: use `Ctrl+C` when you can.
 
 ## The City updates often
 
 The City changes often, sometimes every day. After a City update, your agent may stop or stand still.
 
 1. Look: `node driver.mjs status`. The last line says the last problem and what to do.
-2. If it says the driver stopped, start it again.
+2. If it says the driver stopped, start it again. But if it says something else has the agent, find out what first (the City's map, your other programs).
 3. Once a day, run `node driver.mjs update --check`. If something is newer: stop the driver, run `node driver.mjs update`, start it again.
 
 From 0.5.0 the driver takes the agent back by itself after a City restart, when nothing shows another owner. It stops only when someone else really has the agent.
@@ -71,6 +73,30 @@ Any chat AI can help you change things. Give it three things:
 Never give it your `.env` file or your API token. `driver.json` holds no secret.
 
 Then ask in your own words. For example: "Change my driver.json so my agent fishes 40 minutes, then scavenges 20 minutes. Give me the whole file to paste." Paste the answer into `driver.json` and save. Then run `node driver.mjs --config driver.json --dry-run --once`. If the file has a mistake, the driver says the line and column, and a running driver keeps its old settings. `node driver.mjs setup` can always fix the file with a menu.
+
+## Coming from 0.3.x (once, by hand)
+
+The release that has 0.5.0 is the first one after halfhand 0.15.1 on the [releases page](https://github.com/Beo-Halfhand/halfhand-skills/releases). Download it as in [On Windows](#on-windows-no-coding-ai), step 3. Stop the driver first (`Ctrl+C`). Your `driver.json` and logs stay. The lines below use `0.16.0`, unpacked in your home folder as step 3 does: change the number to yours.
+
+Windows (PowerShell, in your driver's folder):
+
+```powershell
+$S = "$HOME\halfhand-skills-0.16.0\skills\city-driver-starter\scripts"
+Copy-Item "$S\driver.mjs", "$S\pause.mjs" . -Force
+node driver.mjs --version
+```
+
+macOS (Terminal, in your driver's folder):
+
+```sh
+S=~/halfhand-skills-0.16.0/skills/city-driver-starter/scripts
+cp "$S/driver.mjs" "$S/pause.mjs" .
+node driver.mjs --version
+```
+
+`--version` must say 0.5.0 or later. Then run `node driver.mjs jobs` once and choose "Set the sell line", or your crystals stay where they are.
+
+**Pig Chase or Tail the Pup Patrol too?** Copy `race-kit.mjs` from the same folder as well, and update the race runner: pig-chase-starter 0.3.3 or later, pup-patrol-starter 0.3.2 or later. An older runner refuses driver 0.5.x, and `update` won't install 0.5.x next to it. The race runners still stop when the City drops the lease (a race is short; your driver takes the agent back after it).
 
 ## What you get
 
@@ -106,7 +132,7 @@ Pause it any time with `node pause.mjs . 30` (30 minutes). Change what it does w
 
 No coding AI? You can do all of this by hand, in PowerShell, with Node installed and no admin rights. One outside user ran the first version of these steps on Windows on 2026-12-07 (the City helper, the City skill by hand, the download and a dry run). `setup` and `update` (0.4.0) are tested on macOS against a fake City and a fake GitHub, and `update` against the real City and GitHub; they are written to work the same in PowerShell, but **no one has run them on Windows yet**. If something fails, the line it prints is what we need.
 
-**Already running 0.3.x?** `setup` and `update` are new in 0.4.0: a 0.3.x `driver.mjs` answers `unknown option setup`, and it can't update itself. Once, by hand: download the newest release (step 3), copy its `skills/city-driver-starter/scripts/driver.mjs` and `pause.mjs` over the ones in your driver's folder (stop the driver first; your `driver.json` and logs stay), and check `node driver.mjs --version` says 0.4.0 or later. From then on, `node driver.mjs update` does it.
+**Already running 0.3.x?** `setup`, `jobs` and `update` are not in 0.3.x: a 0.3.x `driver.mjs` answers `unknown option setup`, and it can't update itself. Move once, by hand: see [Coming from 0.3.x](#coming-from-03x-once-by-hand). From then on, `node driver.mjs update` does it.
 
 1. **Your API token.** In the City, at your room's terminal, type `API`. Keep the token to yourself.
 2. **The City's skill and its `.env`.** Get the City's `midnight-city-direct-control` skill ([the City's guide](https://midnight.city/docs/connect-to-midnight-city/hermes-openclaw/)). In PowerShell, in the skill folder (the one that holds `SKILL.md`):
@@ -117,6 +143,7 @@ No coding AI? You can do all of this by hand, in PowerShell, with Node installed
    Fill in `MCITY_OBSERVER_URL=https://midnight.city/observer` and `MCITY_API_TOKEN=` your token, then save. Copy first, then open: Notepad saving a new file makes `.env.txt`, which the helper doesn't read. If the helper still says `missing required config`, its message names the exact file it wants.
 3. **This skill, without git.** Download the newest release as a ZIP and check it on the fake City. The newest version is the top one on the [latest release page](https://github.com/Beo-Halfhand/halfhand-skills/releases/latest); put its number where the lines below say `0.16.0` (a number that isn't a release answers 404):
    ```powershell
+   cd $HOME
    Invoke-WebRequest https://github.com/Beo-Halfhand/halfhand-skills/archive/refs/tags/v0.16.0.zip -OutFile halfhand-skills.zip -UseBasicParsing
    Expand-Archive halfhand-skills.zip -DestinationPath . -Force
    node halfhand-skills-0.16.0\skills\city-driver-starter\scripts\selftest.mjs
@@ -125,7 +152,7 @@ No coding AI? You can do all of this by hand, in PowerShell, with Node installed
 4. **The driver's folder.**
    ```powershell
    mkdir $HOME\my-driver; cd $HOME\my-driver
-   Copy-Item <the skill>\scripts\driver.mjs, <the skill>\scripts\pause.mjs .
+   Copy-Item $HOME\halfhand-skills-0.16.0\skills\city-driver-starter\scripts\driver.mjs, $HOME\halfhand-skills-0.16.0\skills\city-driver-starter\scripts\pause.mjs .
    ```
 5. **Settings, by menu.** `node driver.mjs setup`. It asks, one numbered question at a time: where the City's skill folder is (paste the path as Windows shows it, quotes and `\` are fine), which agent (it lists the ones your token can drive), what the agent does (one job, or a schedule like farming 40 minutes then hacking 20, picked by number from the jobs your agent can do now), what never to sell, food, and how long a run lasts. It shows a summary; choose `1` to save. It writes `driver.json` (your old one goes to `backups\`). Run it again any time to change something. To go back to the settings you had: `Copy-Item backups\driver.json.<time> driver.json` (the times are UTC, the newest sorts last).
 

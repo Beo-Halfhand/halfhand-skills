@@ -286,7 +286,7 @@ export function statusLines(dir, now = Date.now(), { alive = pidAlive } = {}) {
   if (!st || typeof st !== 'object' || Array.isArray(st)) return { code: 1, lines: [`No status in ${dir} yet: the driver writes status.json after its first tick of a real run (a dry run writes none). Is it running from this folder?`] };
   const L = [], at = Date.parse(st.at), tick = (Number(st.tickSeconds) || 60) * 1000;
   const p = readPause(dir, now);
-  if (st.state === 'stopped') L.push(`Driver: stopped ${ago(at, now)}${st.why ? ` (${st.why})` : ''}. ${st.held === false ? 'It holds nothing.' : st.held === true ? 'Its last hand-back FAILED: check the City before you connect by hand.' : ''} Start it again to go on.`.replace(/\s+/g, ' ').trim());
+  if (st.state === 'stopped') L.push(`Driver: stopped ${ago(at, now)}${st.why ? ` (${st.why})` : ''}. ${st.held === false ? 'It holds nothing.' : st.held === true ? 'Its last hand-back FAILED: check the City before you connect by hand.' : ''} ${/something else took/.test(st.why ?? '') ? 'Something else has the agent: find out what (the City\'s map, your other programs), then start the driver again.' : 'Start it again to go on.'}`.replace(/\s+/g, ' ').trim());
   else if (!alive(st.pid)) L.push(`Driver: NOT running. It last wrote ${ago(at, now)} and its process is gone, so it stopped without saying so. Read the end of log.jsonl, then start it again.`);
   else if (now - at > 3 * tick + 120_000) L.push(`Driver: running, but nothing written for ${span(now - at)}: it may be stuck on a slow City call. Read the end of log.jsonl.`);
   else L.push(`Driver: ${st.state === 'dry-run' ? 'dry run (reads only, sends nothing)' : 'running'}, last update ${ago(at, now)}.`);
@@ -408,7 +408,7 @@ export function cannotReadLine(who, what, id, r) {
 
 // ---------- strict numbers: finite, really a number (not the string "Infinity"), inside a sane range ----------
 export function strictNumber(name, v, { min = -Infinity, max = Infinity, int = false } = {}) {
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${name} must be a finite number, not ${JSON.stringify(v)}`);
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${name} must be a finite number, not ${JSON.stringify(v)}${typeof v === 'string' && /^\s*-?\d+(\.\d+)?\s*$/.test(v) ? ` (write it without quotes: ${v.trim()})` : ''}`);
   if (v < min || v > max) throw new Error(`${name} must be between ${min} and ${max}, not ${v}`);
   if (int && !Number.isInteger(v)) throw new Error(`${name} must be a whole number, not ${v}`);
   return v;
@@ -1089,7 +1089,9 @@ export async function runJobs({ cfgFile, ask, out = (l) => console.log(l), env =
         numbered = await listSources({ city: cityIn ?? makeCity({ helper, cwd: path.dirname(path.dirname(helper)), timeoutMs: 60_000 }), agentId, dir, now, out });
       } else out('\nNo agentId in the settings, so there is no list: you can type a source id. ("node driver.mjs setup" sets the agent.)');
     } else out(`\nThe City's helper is not where "skillDir" says (${plainOut(c.skillDir, 80) || 'not set'}), so there is no list: you can type a source id. ("node driver.mjs setup" fixes the folder.)`);
-    const pickJob = jobPicker(numbered, askUntil);
+    const pick = jobPicker(numbered, askUntil);
+    // the list is shown again before every pick, so a second "Add a job" doesn't ask "Which job?" with nothing on screen (cold start, 12-09)
+    const pickJob = (q, o) => { numbered.forEach((r, n) => out(`    ${n + 1}) ${r.id}${r.skill ? ` (${r.skill})` : ''}`)); return pick(q, o); };
     const minutesQ = (q) => askUntil(q, (a) => { try { return { ok: true, value: parseCliNumber('minutes', a, { min: 1, max: 1440 }) }; } catch { return { ok: false, why: 'Type a number of minutes from 1 to 1440, like 40.' }; } });
     const blockName = (j, taken) => {
       let nm = (j.work ? 'work' : j.skill && !['other', 'gathered before'].includes(j.skill) ? j.skill : j.id).replace(/[^A-Za-z0-9 _.-]/g, '-').replace(/^[^A-Za-z0-9]+/, '').slice(0, 30) || 'block';
@@ -1125,10 +1127,11 @@ export async function runJobs({ cfgFile, ask, out = (l) => console.log(l), env =
           if (jobs.includes(j.id)) { out(`  ${j.id} is already on the list.`); continue; }
           c.mode = 'gather'; c.jobs = [...jobs, j.id]; out(`  Added ${j.id}${jobs.length ? ` after ${jobs.join(', ')}` : ''}.`);
         } else if (i === 1) {
-          if (!jobs.length) { out('  There are no jobs on the list yet: add one first.'); continue; }
-          jobs.forEach((id, n) => out(`    ${n + 1}) ${id}`));
-          const n = await choose(jobs, { prompt: '  Which one first? ' });
-          c.jobs = [jobs[n], ...jobs.filter((_, k) => k !== n)]; c.mode = 'gather';
+          // a job not on the list yet can be made first in one go (cold start, 12-09: "add mining, make it first")
+          const n = await choose([...jobs, 'Another job, not on the list yet'], { prompt: '  Which one first? ' });
+          if (n === jobs.length) { const j = await pickJob('  Which job? '); c.jobs = [j.id, ...jobs.filter((id) => id !== j.id)]; }
+          else c.jobs = [jobs[n], ...jobs.filter((_, k) => k !== n)];
+          c.mode = 'gather'; out(`  First now: ${c.jobs[0]}.`);
         } else if (i === 2) {
           const blocks = [], taken = new Set();
           const firstJob = c.mode === 'work' ? { work: true } : jobs.length ? { id: jobs[0], skill: numbered.find((r) => r.id === jobs[0])?.skill ?? 'other' } : null;
@@ -1805,7 +1808,7 @@ export async function run(argv = process.argv.slice(2)) {
       trouble: lastTroubleAt > 0 && now - lastTroubleAt <= 5 * 60_000 ? `${Math.round((now - lastTroubleAt) / 1000)} s before` : null,
       leaseStatus: { connected: ls.connected, session: ls.connected ? 'ours' : null }, takebacksLastHour: takebacks.filter((t) => now - t < TAKEBACK_CAP_WINDOW_MS).length,
       note: 'TAKEBACK: the City dropped the lease and nothing shows another owner: reconnecting. Lost again with no City trouble within 2 minutes (30 while nothing of ours is confirmed), or a 7th time in an hour = stop' });
-    loud(`TAKEBACK: ${who[0] ?? 'the agent'}: the City said "${plainText(r.error, 120)}"${recent5xx ? ` ${seconds} s after answering ${recent5xx.code} to ${recent5xx.call}` : ''}; lease-status showed ${leaseSeen}. Reconnecting; if someone else takes the agent (lost again with no City trouble before the driver's next confirmed action), the driver stops and you restart it yourself.`);
+    loud(`TAKEBACK: ${who[0] ?? 'the agent'}: the City said "${plainText(String(r.error).split(/[;.]/)[0], 120)}"${recent5xx ? ` ${seconds} s after answering ${recent5xx.code} to ${recent5xx.call}` : ''}; lease-status showed ${leaseSeen}. Reconnecting; if someone else takes the agent (lost again with no City trouble before the driver's next confirmed action), the driver stops and you restart it yourself.`);
     if (sendBlockedNow()) { log({ event: 'wait', why: 'not reconnecting after the City reset: stopping, at the run limit, or paused' }); return r; }
     if (await connect()) {
       lastResetAt = Date.now();              // the 2 minutes count from the reconnect that worked (review M1)
@@ -2037,7 +2040,7 @@ export async function run(argv = process.argv.slice(2)) {
       if (d.act[0] === 'stop-work' || d.act[0] === 'work') ownJob = null;
       if (d.hidden && (result === 'failed' || result === 'error')) log({ event: 'note', note: `asked the City directly for ${d.act[1]}: it said ${plainText(o.reason || r.error, 120)}; asking again in ${HIDDEN_RETRY_TICKS} ticks` });
       if (result === 'failed' || result === 'error') {
-        problem(`${key} ${result === 'error' ? 'got an error' : 'was refused'}: ${o.reason || r.error}`, plainTodo(o.reason || r.error));
+        if (stopping !== 'control') problem(`${key} ${result === 'error' ? 'got an error' : 'was refused'}: ${o.reason || r.error}`, plainTodo(o.reason || r.error));   // "something else took the agent" stays the last problem (cold start, 12-09)
         const n = (fails.get(key) || 0) + 1; fails.set(key, n);
         if (n >= FAILS_BEFORE_BACKOFF) { fails.delete(key); holds.set(key, { key, act: d.act, kind: 'backoff', ticks: BACKOFF_TICKS, why: `"${key}" failed ${n} times in a row (${o.reason || r.error}); trying again in ${BACKOFF_TICKS} ticks` }); log({ event: 'backoff', act: d.act, ticks: BACKOFF_TICKS }); }
       }

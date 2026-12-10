@@ -4,17 +4,6 @@
 
 ## Try your own driver.json against it
 
-On Windows, in PowerShell, the same as the lines below: write the world file with Notepad (`notepad world.json`, paste the JSON, save), then
-
-```powershell
-$env:CITY_STARTER_TEST = '1'; $env:MCITY_HELPER = "$PWD\fake-city.mjs"; $env:FAKE_CITY_STATE = "$PWD\world.json"
-node driver.mjs --config driver.json --ticks 4 --fast
-Get-Content log.jsonl
-Remove-Item Env:CITY_STARTER_TEST, Env:MCITY_HELPER, Env:FAKE_CITY_STATE   # before any real run
-```
-
-In PowerShell these variables stay set for the rest of the window: a later real run (or `setup`) in that window would still talk to the fake City. Remove them as on the last line, or close the window. `FAKE_CITY_CALLS=<file>` (below) records every call, which shows a dry run sent nothing.
-
 First set `"agentId": "agent-test-1"` in your `driver.json` (put your real id back afterwards). Then:
 
 ```sh
@@ -38,6 +27,19 @@ JSON
 CITY_STARTER_TEST=1 MCITY_HELPER=$PWD/fake-city.mjs FAKE_CITY_STATE=$PWD/world.json node driver.mjs --config driver.json --ticks 4 --fast
 cat log.jsonl
 ```
+
+On Windows, in PowerShell, do the same steps: first `"agentId": "agent-test-1"` in `driver.json`, then `Copy-Item <this skill>\scripts\fake-city.mjs .`, then write the world file above with Notepad (`notepad world.json`, paste the JSON, save), then
+
+```powershell
+$env:CITY_STARTER_TEST = '1'; $env:MCITY_HELPER = "$PWD\fake-city.mjs"; $env:FAKE_CITY_STATE = "$PWD\world.json"
+node driver.mjs --config driver.json --ticks 4 --fast
+Get-Content log.jsonl
+Remove-Item Env:CITY_STARTER_TEST, Env:MCITY_HELPER, Env:FAKE_CITY_STATE   # before any real run
+```
+
+In PowerShell these variables stay set for the rest of the window: a later real run (or `setup`) in that window would still talk to the fake City. Remove them as on the last line, or close the window. `FAKE_CITY_CALLS=<file>` (below) records every call, which shows a dry run sent nothing.
+
+Remove the variables (or close the window) before `update` too: with `MCITY_HELPER` pointing into your driver's folder, `update` thinks the driver folder is inside the City's skill folder and refuses.
 
 Give both paths in full (`$PWD/…`): the driver runs the helper from another folder, so a relative `FAKE_CITY_STATE` isn't found.
 

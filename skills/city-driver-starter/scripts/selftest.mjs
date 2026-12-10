@@ -1314,6 +1314,24 @@ function jobsRun(dir, answers) {
   check('review 8 of 0.5.0: reads failing every third tick don\'t keep the stuck check from firing', r.log.some((e) => e.event === 'read_failed') && r.log.some((e) => e.event === 'stuck'), r.log.map((e) => e.event).slice(0, 30).join(',')); }
 { const r = await drive({ w: world({ agent: { id: 'agent-test-1', profession: 'lumberjack', isPerformingJob: false, activeAction: null, activeModule: { locksCommonActions: true } } }), cfg: { jobs: ['pine_logs'], stuckMinutes: 0.01 }, args: ['--ticks', '25'] });
   check('review 8 of 0.5.0: an event holding the agent for longer than stuckMinutes is not "stuck"', r.code === 0 && !r.log.some((e) => e.event === 'stuck') && r.log.some((e) => e.event === 'wait' && /event/.test(e.why))); }
+// ---- 0.5.0 cold start (a fresh agent as a Windows owner on 0.3.2, 2026-12-09): what it hit, fixed and tested ----
+{ const d = setupDir(world(), { agentId: 'agent-test-1', jobs: ['pine_logs'] });
+  // 2 make first -> 2 (another job, not on the list) -> 1 (surface_ore) | 6 save
+  const r = await jobsRun(d, ['2', '2', '1', '6']); const c = cfgOf(d);
+  check('cold start 0.5.0: "add mining and make it first" in one go: a job not on the list can be made first', r.code === 0 && JSON.stringify(c.jobs) === '["surface_ore","pine_logs"]' && /First now: surface_ore/.test(r.out), r.out.slice(-400)); }
+{ const d = setupDir(world(), { agentId: 'agent-test-1', jobs: ['pine_logs'] });
+  const r = await jobsRun(d, ['1', '1', '1', '2', '7']);
+  const asks = r.out.split('Which job?').length - 1, lists = (r.out.match(/1\) surface_ore/g) ?? []).length;
+  check('cold start 0.5.0: every "Which job?" in jobs comes after the list (a second "Add a job" shows it again)', asks === 2 && lists >= 2, r.out.slice(-600)); }
+{ let m = ''; try { checkConfig({ tickSeconds: '20' }); } catch (e) { m = e.message; }
+  check('cold start 0.5.0: a number in quotes is refused with how to write it ("without quotes: 20")', /finite number/.test(m) && /without quotes: 20\)/.test(m), m); }
+{ const r = await drive({ w: world({ leaseGoneOn: 'gather', takeoverHere: true }), args: ['--ticks', '5'] });
+  const st = JSON.parse(r.read('status.json')), L = statusLines(r.dir).lines.join('\n');
+  check('cold start 0.5.0: after a real second owner took the agent, status says so and what to do (not the action\'s error, not "start it again")',
+    r.code === 1 && /something else took the agent/.test(st.lastProblem?.what ?? '') && /check who has the agent/.test(st.lastProblem?.todo ?? '') && /Something else has the agent: find out what/.test(L) && !/Start it again to go on/.test(L), L); }
+{ const r = await drive({ w: world({ leaseGoneOn: 'gather' }), cfg: { jobs: ['pine_logs'] }, args: ['--ticks', '3'] });
+  const t = r.stderr.split('\n').find((l) => l.startsWith('TAKEBACK:')) ?? '';
+  check('cold start 0.5.0: the TAKEBACK line quotes the City\'s first clause only (not a sentence cut in the middle)', /the City said "direct-control lease is no longer active"/.test(t) && !/supervisor/.test(t), t); }
 for (const d of TEMPS) fs.rmSync(d, { recursive: true, force: true });   // the 0.4.0 checks' folders too
 console.log(`\nselftest: ${ok} ok, ${failed} failed${skipped ? `, ${skipped} skipped` : ''}`);
 process.exitCode = failed ? 1 : 0;
