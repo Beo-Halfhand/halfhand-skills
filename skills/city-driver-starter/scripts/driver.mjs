@@ -1806,7 +1806,7 @@ export async function run(argv = process.argv.slice(2)) {
     const now = Date.now();
     const v = leaseGoneVerdict({ err: r.error, now, lease: ls, ourSessions, lastReconnectAt: lastResetAt, troubleAt: lastTroubleAt, takebacks, confirmedSince: confirmedSinceReset });
     if (!v.ok) {
-      log({ event: 'note', note: `not taking the agent back: ${v.why}` }); lose(r);
+      log({ event: 'note', note: `not treated as a City reset, so not taking the agent back: ${v.why}` }); lose(r);
       return r;
     }
     takebacks.push(now); takebacks.splice(0, takebacks.length - 20); confirmedSinceReset = false;
