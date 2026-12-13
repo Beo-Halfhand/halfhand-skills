@@ -107,7 +107,7 @@ cp "$S/driver.mjs" "$S/pause.mjs" .
 node driver.mjs --version
 ```
 
-`--version` must say 0.5.0 or later. Then run `node driver.mjs jobs` once and choose "Set the sell line", or your crystals stay where they are.
+`--version` must say 0.5.0 or later. Then run `node driver.mjs jobs` once and choose "Set the sell line", or what it gathers is never sold for crystal.
 
 **Pig Chase or Tail the Pup Patrol too?** Copy `race-kit.mjs` from the same folder as well, and update the race runner: pig-chase-starter 0.3.3 or later, pup-patrol-starter 0.3.2 or later. An older runner refuses driver 0.5.x, and `update` won't install 0.5.x next to it. The race runners still stop when the City drops the lease (a race is short; your driver takes the agent back after it).
 
