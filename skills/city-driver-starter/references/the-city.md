@@ -8,6 +8,14 @@ The 2026-12-04 check, against `2026-12-04T08:08:36Z` and the version between (`2
 
 The 2026-12-09 check, against `2026-12-04T15:18:53Z`: `mcity-control.mjs` and the other helper files the driver's commands go through (`progression-actions.mjs`, `leaderboards.mjs`, `group-commands.mjs`, `building-model.mjs`) are byte for byte the same as in `2026-12-04T08:08:36Z`. The changes are in the City's food and selling behaviours, and `inventory` now also answers `foodItemIds`, the items an agent can eat (the driver still finds food from what the food stalls sell, or your `food` list). From 0.4.0 the driver logs `2026-12-04T15:18:53Z` as the version it was checked against, and `node driver.mjs update` installs the City's newest skill without `unzip`.
 
+The 2026-12-13 reread, against `2026-12-12T12:10:42Z` (the City's download that day). The helper changed twice since `2026-12-04T15:18:53Z`:
+
+- `2026-12-10T03:09:04Z` added agent-to-agent trade offers (`trade-offers`, `offer-trade`, `accept-trade`, `cancel-trade`). The driver sends none of them. `trade` with a merchant is still there, as before. No read field the driver uses was added, removed or retyped. (The `2026-12-04T15:18:53Z` helper was not kept, so this step is read from a record of the change, not a file comparison.)
+- `2026-12-12T12:10:42Z` changed how the helper keeps a lease (compared file to file with `2026-12-11T20:14:54Z`). After a City release or restart, the helper claims the agent again by itself, with the same client, inside the call that found the session gone, and sends the action once more; the City refuses that claim while another controller holds the agent. If the claim is refused, the helper deletes its lease file and answers "lease is no longer active", as before. So a City restart mostly never reaches the driver now; when it does, `lease-status` shows no session and the driver's takeback (DRV-12) runs as written: its reconnect is refused if someone else holds the agent, and it stops. `lease-status` only shows `connected: true` with a session the driver did not make when a second program in the same skill folder wrote the lease file, which is the case DRV-12 stops for.
+- `SKILL.md` says, as before, that "a different accepted common action replaces" profession work. Since 2026-12-08 a `trade` during a job is answered in place (seen on one of our own agents on the 12-12 helper: a sale confirmed while `isPerformingJob` was true). Whether the job keeps running after the sale, the driver doesn't depend on: if the sale stopped it, the next tick finds no job and sends `work` again (tried on the fake City with a sale that ends the job: `trade`, then `work`, one tick apart).
+
+`testedWith` stays `2026-12-04T15:18:53Z`: DRV-08 names that version, and the held-out tests check it, so moving it waits for the held-out reviewer.
+
 ### What changed since the 11-06 skill, and what it means here
 
 | Change in the City's skill | Effect on the driver |

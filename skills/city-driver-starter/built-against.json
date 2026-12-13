@@ -2,7 +2,7 @@
   "_what": "What this skill was last measured on. tools/freshness.mjs compares it with what is current; update it after every measured run.",
   "skill": "city-driver-starter",
   "version": "0.5.0",
-  "measured": "2026-12-09",
+  "measured": "2026-12-13",
   "platform": "macOS arm64 (Darwin 27.2)",
   "runtime": {
     "node": "26.14.0"
@@ -12,28 +12,31 @@
   "github": {},
   "city": {
     "skill": "2026-12-04T15:18:53Z",
-    "note": "0.5.0 (2026-12-09): same City skill 2026-12-04T15:18:53Z (the City served the same bundle at 02:16 UTC on 12-10); the City's server changes of 12-08 and 12-09 (sales in place, completion events late, spots per agent, a push at 20:58 UTC) are handled in the driver; inventory foodItemIds is now read as food. 0.4.0 checked on 2026-12-09 against 2026-12-04T15:18:53Z (the bundle the City served that day): mcity-control.mjs and the other helper files are byte-identical to 2026-12-04T08:08:36Z; only the City's food and selling behaviours changed, and inventory now answers foodItemIds. command names and fields read from the City skill of 2026-11-27T20:32:10Z; rechecked on 2026-12-04 against 2026-12-04T03:44:57Z and 2026-12-04T08:08:36Z: the helper (mcity-control.mjs) and every file it imports are byte-identical, and only the City's run behaviours changed (none loaded by the driver). On 2026-12-07 the City still served 2026-12-04T08:08:36Z (bundle downloaded and compared: identical to the installed copy). 0.3.2 logs 2026-12-04T08:08:36Z as testedWith. The self-test runs against a fake City, 310/310 on Node 26.14.0, held-out 115/115 (and with the 0.3.2 symlink check 301 ok, 1 skipped with win32 and a symlink EPERM simulated). On 2026-12-07 a 0.3.2 dry run and sources read a live agent on the 2026-12-04T08:08:36Z skill (5 reads, nothing sent), and an unknown agent id got the City's bare 404 and the plain dry-run stop. 0.3.0 ran a live agent from 2026-12-03 16:00 PT for 6 h 12 min, until the City reset every lease at 06:11 UTC on 12-04; a 24-hour run of the final 0.3.1 started 2026-12-04 22:24 UTC"
+    "note": "2026-12-13 (release prep for halfhand 0.16.0): reread against the City skill 2026-12-12T12:10:42Z (downloaded that day): no command or read field the driver uses changed; the helper now claims a lease again by itself after a City restart (compared file to file with 2026-12-11T20:14:54Z), which needs no driver change (references/the-city.md); 2026-12-10T03:09:04Z added trade offers the driver doesn't send (read from a record of the change; the 2026-12-04T15:18:53Z helper was not kept). testedWith stays 2026-12-04T15:18:53Z because DRV-08 and the held-out tests name it. 0.5.0 (2026-12-09): same City skill 2026-12-04T15:18:53Z (the City served the same bundle at 02:16 UTC on 12-10); the City's server changes of 12-08 and 12-09 (sales in place, completion events late, spots per agent, a push at 20:58 UTC) are handled in the driver; inventory foodItemIds is now read as food. 0.4.0 checked on 2026-12-09 against 2026-12-04T15:18:53Z (the bundle the City served that day): mcity-control.mjs and the other helper files are byte-identical to 2026-12-04T08:08:36Z; only the City's food and selling behaviours changed, and inventory now answers foodItemIds. command names and fields read from the City skill of 2026-11-27T20:32:10Z; rechecked on 2026-12-04 against 2026-12-04T03:44:57Z and 2026-12-04T08:08:36Z: the helper (mcity-control.mjs) and every file it imports are byte-identical, and only the City's run behaviours changed (none loaded by the driver). On 2026-12-07 the City still served 2026-12-04T08:08:36Z (bundle downloaded and compared: identical to the installed copy). 0.3.2 logs 2026-12-04T08:08:36Z as testedWith. The self-test runs against a fake City, 310/310 on Node 26.14.0, held-out 115/115 (and with the 0.3.2 symlink check 301 ok, 1 skipped with win32 and a symlink EPERM simulated). On 2026-12-07 a 0.3.2 dry run and sources read a live agent on the 2026-12-04T08:08:36Z skill (5 reads, nothing sent), and an unknown agent id got the City's bare 404 and the plain dry-run stop. 0.3.0 ran a live agent from 2026-12-03 16:00 PT for 6 h 12 min, until the City reset every lease at 06:11 UTC on 12-04; a 24-hour run of the final 0.3.1 started 2026-12-04 22:24 UTC"
   },
   "other": {},
   "tests": [
     {
       "run": "node scripts/selftest.mjs",
-      "passed": 386,
-      "total": 386
+      "passed": 457,
+      "total": 457
     },
     {
       "run": "node held-out/run.mjs",
-      "passed": 146,
-      "total": 146,
-      "note": "6 long DRV-12/13 tests skipped without HELDOUT_LONG=1"
+      "passed": 209,
+      "total": 209,
+      "note": "8 long tests skipped without HELDOUT_LONG=1"
     }
   ],
   "notMeasured": [
+    "0.4.0 and 0.5.0 on a live agent: only the fake City (and update once against the real City download and GitHub)",
+    "a 24-hour run on a live agent: 0.3.0 stopped at 6 h 12 min (a City-wide lease reset); the final 0.3.1 at 2 h 54 min (a lease dropped with no City error first, read as another controller)",
+    "Windows: an outside owner ran the City helper, the skill update by hand, the download, a dry run and a clean --once on 0.3.1 (2026-12-07), then 0.3.2 on their agent (2026-12-08 and 12-09); the full self-test, setup, jobs, update and 0.5.0 have not run on Windows",
+    "the 8 long held-out tests (HELDOUT_LONG=1) on this release",
+    "the City helper's own lease re-claim of 2026-12-12 against the driver: read from the code and reasoned, not run (the fake City has no such mode)",
     "setup and update on Windows (written for PowerShell, run only on macOS: setup against the fake City by piped answers, update against a fake GitHub and City and once against the real City download and the real GitHub release v0.15.1)",
     "setup typed at an interactive terminal by a person (the self-test pipes its answers)",
-    "a 24-hour run on a live agent (the final 0.3.1's started 2026-12-04 22:24 UTC; 0.3.0's stopped at 6 h 12 min on a City-wide lease reset)",
     "a real City-wide lease reset with 0.3.1 or 0.3.2 (only the fake City's)",
-    "Windows: one outside user ran the City helper, the skill update by hand, the download and a 0.3.1 dry run on 2026-12-07; the full self-test, a 0.3.2 dry run and a live run on Windows are not run",
     "a live agent the City answers 404 for while nobody holds it (only an unknown id, and the fake City's readNeedsConnect)"
   ]
 }

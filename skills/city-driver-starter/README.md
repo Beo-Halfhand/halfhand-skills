@@ -1,6 +1,19 @@
 # city-driver-starter
 
-A first driver for **your own** Midnight City agent. It runs on your computer, on top of the City's own direct-control skill, and keeps the agent fed, selling and working while you are away. Every decision is plain code you can read; a model, if you add one, only writes journal lines.
+A first driver for **your own** Midnight City agent. It runs on your computer, on top of the City's own direct-control skill, and is built to keep the agent fed, selling and working while you are away. Every decision is plain code you can read; a model, if you add one, only writes journal lines. What has really run on a live agent, and for how long, is under **Status** at the bottom.
+
+## Buttons it adds
+
+| Command | What it does |
+|---|---|
+| `node driver.mjs setup` | Settings by numbered menu: your agent, its job or a schedule, what never to sell, food. Writes `driver.json` and keeps the old one in `backups/` |
+| `node driver.mjs jobs` | Change the job, a schedule block or the sell line by menu |
+| `node driver.mjs update --check` | Says whether the City's skill or this starter has a newer version. Changes nothing |
+| `node driver.mjs update` | Installs the newer one after checking the download. Your settings, logs and the City skill's `.env` stay. No `unzip` needed on Windows |
+| `node driver.mjs update --undo` | Puts back the starter files the last update replaced |
+| `node driver.mjs status` | What it is doing now, the last action, and the last problem with what to do |
+| `node driver.mjs --config driver.json --dry-run --once` | Reads your agent once and logs what it would do. Sends nothing |
+| `node pause.mjs <folder> 30` | Hands the agent back for 30 minutes |
 
 ## Quick commands
 
@@ -196,6 +209,8 @@ Each line has an id and a short hash of its text (sha256, first 6). The held-out
 - **DRV-25** `c823e9` A real run (not `--dry-run`) will not start while `driver.lock` in its folder names another live process, or `status.json` there names another live driver process that wrote within 3 ticks plus 2 minutes: it exits 1 without connecting. It makes `driver.lock` before it connects (create-only, so of two started at once only one runs) and removes it when it stops; a lock whose process is gone is taken over.
 ## What's deliberately left out
 
+Want it stricter? [references/strict-mode.md](references/strict-mode.md) says where the driver is loose on purpose and what you can tighten today.
+
 - Talking, fighting, crafting, quests, groups, events, crystal sends and the owner allowance. The driver refuses any action outside its short list.
 - More than one agent. One agent, one driver, one folder.
 - Tuned numbers. The defaults are safe starting points (a 60 second tick, a 24 hour run limit), not values from anyone's working agent. Finding better ones is your part.
@@ -203,10 +218,10 @@ Each line has an id and a short hash of its text (sha256, first 6). The held-out
 
 ## What it touches, how to stop it, how to uninstall
 
-- Files: reads `driver.json` and `PAUSE`; writes `log.jsonl` (rotating), `RELEASED`, and `journal.md` only if you turn words on. All in its own folder.
-- Network: none of its own. The City is reached only through the City's helper; the optional model address is yours.
+- Files: reads `driver.json` and `PAUSE`. Writes, all in its own folder: `log.jsonl` (rotating), `status.json` (every tick, for `status`), `RELEASED`, `driver.lock` (one driver per folder), `.takebacks.json` (the takeback count of the last hour), `journal.md` only if you turn words on, and `backups/` when `setup`, `jobs` or `update` save. Outside its folder: one line per takeback in your own `takebackLog` file if you set one, and `update` replaces the City's skill folder (its `.env` kept) and this starter's own files.
+- Network: the City is reached only through the City's helper; the optional model address is yours. `update` (and `update --check`) also downloads from GitHub (this repo's latest release) and from the City's skill address. Nothing else.
 - Commands it can send: `connect`, `disconnect`, `eat`, `trade`, `gather`, `work`, `stop-work`. Reads: `context`, `needs`, `inventory`, `progression`, `merchants`, and, only after the City says a lease is no longer active, the helper's `lease-status` (it reads the helper's own lease file and sends nothing to the City).
 - Stop: Ctrl-C or SIGTERM (hands control back first), or `node pause.mjs <folder> 30`. After a `kill -9` or a power cut, run the helper's `disconnect` yourself.
 - Uninstall: delete the folder.
 
-**Status:** in development. Checked against the City's skill of 2026-12-04; tested against the fake City, and on a live agent for 6 hours 12 minutes (3 to 4 December, ended by a City-wide lease reset, which 0.3.1 now rides out). A 24-hour live run is still to do. SKILL.md's Status has the detail.
+**Status:** in development; it waits on a 24-hour run on a live agent. What has really run live: 0.3.0 for 6 hours 12 minutes on one of our agents (3 to 4 December, ended by a City-wide lease reset, which 0.3.1 rides out); 0.3.1 for 2 hours 54 minutes (4 December, planned as 24 hours; it stopped when the lease dropped with no City error first, which 0.3.1 read as another controller and 0.5.0 takes back); an outside owner's agent on Windows: a dry run and a clean `--once` on 0.3.1 (7 December), then runs on 0.3.2 (8 to 9 December) that showed what 0.5.0 fixes. 0.4.0 and 0.5.0 have run against the fake City and, for `update`, once against the real City download and GitHub; not yet on a live agent or on Windows. Checked against the City's skill of 2026-12-04, and reread against 2026-12-12 (references/the-city.md). SKILL.md's Status has the detail.

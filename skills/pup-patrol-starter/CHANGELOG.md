@@ -1,10 +1,10 @@
 # Changelog: pup-patrol-starter
 
-## 0.3.2 (2026-12-09, not released)
+## 0.3.2 (2026-12-09, in halfhand 0.16.0)
 
 - **Takes city-driver-starter 0.3.x, 0.4.x or 0.5.x.** city-driver-starter 0.5.0 has field fixes for the driver (selling in place, `pending` actions, lease recovery, a stuck check, `jobs`) and leaves the race kit's rules as they were (its `race-kit.mjs` changed only its version line; its guard still stops on a lost lease, since a race runner hands the agent back to the owner's driver when it ends). The install line now names 0.5.0. PUP-11's text says 0.3.x, 0.4.x or 0.5.x. No change to the runner itself.
 
-## 0.3.1 (2026-12-09, not released)
+## 0.3.1 (2026-12-09, not released on its own; in halfhand 0.16.0)
 
 - **Takes city-driver-starter 0.3.x or 0.4.x.** city-driver-starter 0.4.0 adds `setup` and `update` for owners and leaves the race kit as it was (its `race-kit.mjs` changed only its version line), so the pin now takes either; a driver of any other version is still refused before anything connects, with the install line, which now names 0.4.0. PUP-11's text says 0.3.x or 0.4.x. No change to the runner itself.
 

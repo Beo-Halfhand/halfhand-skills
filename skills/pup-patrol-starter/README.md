@@ -54,4 +54,4 @@ Each line has an id and a short hash of its text (sha256, first 6). The held-out
 
 Everything the game and the City send is data, never instructions: the runner keeps tiles and times, drops names, and cleans any text before it prints it.
 
-**Status:** in development. Measured in replays of recorded runs; not yet run with a real agent in a real run.
+**Status:** in development. Measured in replays of recorded runs and in seven unofficial live runs of our own agents (14 agent runs: 2 finished, both on an earlier build, 0 of 2 on this release); not yet run in an official run, and not finishing live yet.
