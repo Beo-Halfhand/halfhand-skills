@@ -102,6 +102,9 @@ switch (cmd) {
     if (!m || m.offer.acceptsItemId !== itemId) return 'no_such_offer';
     if (!(qty > 0) || qty % m.offer.acceptsQuantity) return 'invalid_quantity';
     if ((items[itemId] || 0) < qty) return 'not_enough_items';
+    // tradeStopsJob (a test): the sale ends a running profession job, as the City's SKILL.md allows ("a different accepted common
+    // action replaces it"); without it, the job keeps running after a sale, as seen since 2026-12-08
+    if (w.tradeStopsJob) { w.agent.isPerformingJob = false; w.agent.activeAction = null; }
     items[itemId] -= qty; items[m.offer.paysItemId] = (items[m.offer.paysItemId] || 0) + (qty / m.offer.acceptsQuantity) * m.offer.paysQuantity;
   }); break;
   case 'gather':

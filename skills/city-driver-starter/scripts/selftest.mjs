@@ -1349,6 +1349,15 @@ function jobsRun(dir, answers) {
   check('held-out DRV-25: two drivers started at the same moment, 5 rounds: each time one runs, the other exits 1 and never connects', both === 0, `${both} bad rounds`); }
 { const d = tmp('lock-young-'), f = path.join(d, 'driver.lock'); fs.writeFileSync(f, '');
   check('held-out DRV-25: a lock just made and not readable yet is someone starting now, not an old lock', takeDriverLock(f) === 'another driver' && fs.existsSync(f) && fs.readdirSync(d).length === 1); }
+// 2026-12-13, the City skill of 2026-12-12: its SKILL.md still says another accepted action replaces profession work. If a sale in
+// place ends the job, the next tick starts it again; if the job keeps running, nothing more is sent. covers: DRV-19@1d121e
+for (const stops of [false, true]) {
+  const r = await drive({ w: world({ agent: { ...world().agent, isPerformingJob: true, activeAction: { kind: 'work' } }, items: { crystal: 10, log: 400 }, tradeStopsJob: stops }),
+    cfg: { mode: 'work', jobs: [] }, args: ['--ticks', '4'] });
+  const seq = r.calls.map((c) => c.split(' ')[0]).filter((c) => ['trade', 'work', 'stop-work', 'gather'].includes(c));
+  check(`2026-12-12 City: a sale during a profession job${stops ? ' that ends the job: the next tick sends work again, once' : ' that leaves the job running: no work, no stop-work'}`,
+    stops ? seq.join(' ') === 'trade work' && r.world.agent.isPerformingJob === true : seq.join(' ') === 'trade' && r.world.agent.isPerformingJob === true, seq.join(' '));
+}
 for (const d of TEMPS) fs.rmSync(d, { recursive: true, force: true });   // the 0.4.0 checks' folders too
 console.log(`\nselftest: ${ok} ok, ${failed} failed${skipped ? `, ${skipped} skipped` : ''}`);
 process.exitCode = failed ? 1 : 0;
