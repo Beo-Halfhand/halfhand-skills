@@ -1016,7 +1016,7 @@ export async function runSetup({ cfgFile, ask, out = (l) => console.log(l), env 
       } else if (kp === 3) c.keep = [];
       // 5. selling (0.5.0): crystal comes only from selling
       out('\nStep 5 of 7: selling for crystal');
-      out('  Crystal comes from selling. With a sell line, the driver sells any item it has more of than the line (never crystal, never the never-sell list, never the last 20 food), in whole batches, to the buyer that pays the most. The City keeps 3 % of each sale.');
+      out('  Crystal comes from selling. With a sell line, once the agent has more of an item than the line, the driver sells all of it, in whole batches, to the buyer that pays the most (never crystal, never the never-sell list, never the last 20 food). The line is when it sells, not what it keeps. Without one, it sells only when the bag is full. The City keeps 3 % of each sale.');
       out('  Loggers, miners and hackers sell at their job site; fishers and scavengers walk to a buyer, so a higher line means fewer trips. With no line, it sells only when the bag is full.');
       let sellNow = null; try { sellNow = checkSell(c.sell); } catch { sellNow = undefined; }
       out(`  Now: ${describeSell(sellNow)}`);

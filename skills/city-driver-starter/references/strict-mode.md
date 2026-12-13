@@ -8,11 +8,12 @@ An outside builder's agent read these skills on 2026-12-08. It took most of the 
 
 **Why it is loose.** A late "done" can arrive after the hold ends. Then the same kind of action may go twice: two gathers, or two sales.
 
-**How bad that can get.** Only gather, trade and eat wait out the full 3 ticks; any other `pending` action is let go as soon as the bag changes. A second sale is worked out from the bag as it is at that moment, and the City refuses to sell what the agent doesn't have, so it can't sell the same items twice. With `"sell": {"over": 100}`, it never goes below the line. A second gather is one more trip.
+**How bad that can get.** Only gather, trade and eat wait out the full 3 ticks; any other `pending` action is let go as soon as the bag changes. A second sale is worked out from the bag as it is at that moment, and the City refuses to sell what the agent doesn't have, so it can't sell the same items twice. The sell line is when it sells, not what it keeps: once an item passes the line, the driver sells all of it in whole batches, and for 3 ticks after a sale the line is half, so the rest of the bag goes on the same trip. Only `keep` (and the food reserve, `keepFood`) keeps things. A second gather is one more trip.
 
 **Strict today.**
 - Make a tick longer (`"tickSeconds": 180` gives a 9-minute hold). The hold is counted in ticks.
-- Turn selling off (no `sell`), and put everything you care about in `keep`.
+- Put everything you care about in `keep`. That is the only list selling never touches.
+- Leave out `sell` ("Only when the bag is full" in `setup` or `jobs`). Then it sells only when the bag is full, or when the agent is hungry with no food and no crystal to buy any. There is no setting that never sells.
 
 **Not offered yet.** A setting that holds a `pending` action until the bag shows it, with no time limit. It would also need a rule for an action that never shows up.
 
@@ -51,6 +52,6 @@ This one is in **agent-owner-controls**, not in this driver.
 
 | Loose spot | Strict today | Not offered yet |
 |---|---|---|
-| `pending` held 3 ticks | longer `tickSeconds`; no `sell`; a full `keep` list | hold until the bag shows it |
+| `pending` held 3 ticks | longer `tickSeconds`; a full `keep` list; no `sell` (fewer sales, not none) | hold until the bag shows it; a never-sell switch |
 | takeback on a lost lease | one program per agent, `takebackLog`, `PAUSE` | a switch that turns takebacks off |
 | limits in shadow mode | `"mode": "on"` from day one, `doctor` passing | (n/a) |

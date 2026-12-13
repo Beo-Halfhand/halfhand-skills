@@ -74,7 +74,7 @@ Every action prints `submitted` and `outcome.status` (`confirmed`, `pending`, `f
 2. In the middle of one action (`activeAction` set, no job: walking, one gather, a trade on its way): wait. Any new action would replace the running one. (The stuck check is the exception: after `stuckMinutes` with nothing, the next job replaces it.)
 3. Hungry: eat if carrying food; else buy the cheapest food if crystal allows; else sell something to pay for it; else note it and carry on working to earn. Since 2026-12-08 this also happens while a profession job runs: a trade sells in place and the job keeps going.
 4. Loaded: sell, as above. If nothing is sellable: note it and carry on, or wait if `overburdened`.
-4b. The sell rule (`sell`, 0.5.0): anything above the line is sold, one item per tick; for 3 ticks after a sale the line is half.
+4b. The sell rule (`sell`, 0.5.0): once an item is over the line, all of it is sold in whole batches, one item per tick; for 3 ticks after a sale the line is half. Without `sell`, it sells only when the bag is loaded or the agent is hungry, has no food and can't buy any.
 5. On a profession job (`isPerformingJob`): wait. Sending `work` or `gather` again would restart it. A job the block's own `gather` started (since 2026-12-09 a gather can show as a job) is left alone. With a `schedule`, a gather block is the exception for other work: it sends its `gather`, which the City lets replace the profession work ("a different accepted common action replaces it and stops the loop", in the City's SKILL.md). That is how a schedule moves from a `work` block to a gather block.
 6. Start a job.
 

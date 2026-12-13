@@ -2,7 +2,7 @@
   "_what": "What this skill was last measured on. tools/freshness.mjs compares it with what is current; update it after every measured run.",
   "skill": "pup-patrol-starter",
   "version": "0.3.2",
-  "measured": "2026-12-04",
+  "measured": "2026-12-13",
   "platform": "macOS arm64 (Darwin 27.2)",
   "runtime": {
     "node": "26.14.0"

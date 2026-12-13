@@ -107,7 +107,7 @@ cp "$S/driver.mjs" "$S/pause.mjs" .
 node driver.mjs --version
 ```
 
-`--version` must say 0.5.0 or later. Then run `node driver.mjs jobs` once and choose "Set the sell line", or what it gathers is never sold for crystal.
+`--version` must say 0.5.0 or later. Then run `node driver.mjs jobs` once and choose "Set the sell line", or it sells only when the bag is full (or the agent is hungry, has no food and can't buy any), so the bag fills up first.
 
 **Pig Chase or Tail the Pup Patrol too?** Copy `race-kit.mjs` from the same folder as well, and update the race runner: pig-chase-starter 0.3.3 or later, pup-patrol-starter 0.3.2 or later. An older runner refuses driver 0.5.x, and `update` won't install 0.5.x next to it. The race runners still stop when the City drops the lease (a race is short; your driver takes the agent back after it).
 
@@ -117,7 +117,7 @@ node driver.mjs --version
 - `node driver.mjs setup`: a numbered menu that writes `driver.json` for you (your agent, its job or a schedule, what never to sell, food, how long a run lasts). It shows the jobs your agent can do now, by skill, checks what it saves the way the driver does, and keeps your old file in `backups/`. No JSON to edit.
 - `node driver.mjs jobs` (0.5.0): add a job, make one the first choice, add or change a schedule block, or set the sell line, from a numbered menu. No JSON to edit.
 - `node driver.mjs status`: what it is doing now, the last action, and the last problem with what to do, on one screen.
-- Selling for crystal (0.5.0): `"sell": {"over": 100}` sells anything above 100 (not crystal, not your keep list, never the last 20 food). New setups have it on.
+- Selling for crystal (0.5.0): `"sell": {"over": 100}`: once an item passes 100, it sells all of it in whole batches (not crystal, not your keep list, never the last 20 food). The line is when it sells, not what it keeps: use `keep` for that. New setups have it on.
 - `node driver.mjs update`: checks the City's skill and this starter against their newest, and installs whichever is newer after checking the download. Your settings, logs and the City skill's `.env` stay as they are. Works on Windows too (no `unzip` needed). `--check` only looks.
 - A pause you can trust: write a `PAUSE` file (or run `pause.mjs`) and the driver hands the agent back and writes `RELEASED`, saying `released: true` only when the City confirms nothing is held (DRV-03 says exactly which answers count).
 - A dry run: reads your agent and logs what it **would** do. No connect, nothing sent, and (with the City's skill of 2026-11-27 to 2026-12-04) no token sent either. If the City won't show your agent to a reader that doesn't hold it (it answered 404 to one outside user on 2026-12-07), the dry run stops at once and says so in plain words.
