@@ -21,7 +21,7 @@ Run these in the driver's folder. Each one checks what you typed, keeps your old
 
 | Command | What it does |
 |---|---|
-| `node driver.mjs schedule farming 40 hacking 20` | A plan that loops: farm 40 minutes, hack 20 minutes, then farm again. It picks the best open place for each skill and prints which one. `work` is the agent's own profession |
+| `node driver.mjs schedule farming 40 hacking 20` | A plan that loops: farm 40 minutes, hack 20 minutes, then farm again. It picks the best open place for each skill and prints which one (it takes about 10 seconds when the driver has not run here yet). `work` is the agent's own profession |
 | `node driver.mjs schedule mining` | One job, all the time |
 | `node driver.mjs block hacking 30` | That block now lasts 30 minutes. Use the block's name or its number in the plan (`block 2 30`) |
 | `node driver.mjs blocks 20 40` | The minutes of every block, in order. Give one number for each block |
@@ -256,6 +256,7 @@ Want it stricter? [references/strict-mode.md](references/strict-mode.md) says wh
 
 - Files: reads `driver.json` and `PAUSE`. Writes, all in its own folder: `log.jsonl` (rotating), `status.json` (every tick, for `status`), `RELEASED`, `driver.lock` (one driver per folder), `.takebacks.json` (the takeback count of the last hour), `journal.md` only if you turn words on, and `backups/` when `setup`, `jobs` or `update` save. Outside its folder: one line per takeback in your own `takebackLog` file if you set one, and `update` replaces the City's skill folder (its `.env` kept) and this starter's own files.
 - Network: the City is reached only through the City's helper; the optional model address is yours. `update` (and `update --check`) also downloads from GitHub (this repo's latest release) and from the City's skill address. Nothing else.
+- Files the plain commands write: `driver.json`, a copy of the old one in `backups/` (the newest 10 stay), and `.settings.lock` for a moment while they save.
 - Commands it can send: `connect`, `disconnect`, `eat`, `trade`, `gather`, `work`, `stop-work`. Reads: `context`, `needs`, `inventory`, `progression`, `merchants`, and, only after the City says a lease is no longer active, the helper's `lease-status` (it reads the helper's own lease file and sends nothing to the City).
 - Stop: Ctrl-C or SIGTERM (hands control back first), or `node pause.mjs <folder> 30`. After a `kill -9` or a power cut, run the helper's `disconnect` yourself.
 - Uninstall: delete the folder.

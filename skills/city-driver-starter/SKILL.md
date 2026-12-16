@@ -69,7 +69,9 @@ An AI (or you) can also edit `driver.json` directly: `cp <this skill>/scripts/dr
 | `mode` | `"gather"`: gather a source from `jobs`. `"work"`: the agent's profession work (`work`). Not used while `schedule` is set |
 | `jobs` | Source ids in order of preference. `node driver.mjs --config driver.json sources` lists them by skill (farming, mining, hacking, …) for your agent, now. The driver picks the first one with no `failureReason`. Empty list: the first open source. Not used while `schedule` is set |
 | `schedule` | Optional. A list of blocks that loops: `{"name": "farming", "mode": "gather", "jobs": [...], "minutes": 40}`. `name` is yours (it is how an edit finds the block), `mode` defaults to `"gather"`, `minutes` is 1 to 1440, at most 24 blocks. Leave it out for one job all the time |
-| `sell` | Optional (0.5.0; new setups have it). `{"over": 100}`: once the agent holds more than 100 of an item, it sells all of it in whole batches (the line is when it sells, not what it keeps), to the buyer that pays the most crystal per item. Never crystal, never `keep`, never food below `keepFood` food items in all (`{"over": 100, "keepFood": 20}`, 20 if left out), never a sale that pays under 1 crystal after the City's 3 % fee. Right after a sale the line is half for 3 ticks, so the rest of the bag goes in the same trip. Left out: it sells only when the bag is loaded (as before), and never food |
+| `sell` | Optional (0.5.0; new setups have it). `{"over": 100}`: once the agent holds more than 100 of an item, it sells all of it in whole batches (the line is when it sells, not what it keeps), to the buyer that pays the most crystal per item. Never crystal, never `keep`, never food below `keepFood` food items in all (`{"over": 100, "keepFood": 20}`, 20 if left out), never a sale that pays under 1 crystal after the City's 3 % fee. Right after a sale the line is half for 3 ticks, so the rest of the bag goes in the same trip. `"never"` (0.6.0): it sells nothing at all; crystal then comes in from nowhere, so in the end it can't buy food. Left out: it sells only when the bag is loaded (as before), and never food |
+| `keepAtLeast` | 0.6.0. `{"fish": 20}`: never sells below 20 of that item, in any sale. Works together with `keep` and `keepFood`; the strictest one wins |
+| `spend`, `tools`, `quests`, `takeback` | 0.6.0. Checked, but **they do nothing yet**: the driver says so at start. `{"crystalFloor": 100, "foodPerDay": 10}`, `{"buy": [], "perDay": 1, "maxCrystal": 0}`, `"ask"` or `"auto"`, `true` or `false` |
 | `stuckMinutes` | 0.5.0. If nothing new reaches the bag and no action is confirmed for this long (default 15, 5 to 1440; 0 turns it off), the driver logs `stuck` in plain words and moves to the next job in the list (on a running profession job: `stop-work`, so the job starts again). Paused time and City outages don't count |
 | `keep` | Item ids never to sell (recipe inputs, tools). Crystal is never sold; food only above the sell rule's `keepFood`. **If your job's own yield is in `keep`, the agent fills up and then waits when overburdened** |
 | `food` | Item ids that count as food. Empty: the City's own list (`foodItemIds` in `inventory`, from 0.5.0) and whatever the City's food outlets sell |
@@ -84,38 +86,35 @@ Every field except `skillDir`, `agentId`, `maxRunHours`, `logMaxMB` and `takebac
 
 **Editing it while it runs.** The driver finds the block it is in by its `name`, so you can change minutes, jobs or the order, or add blocks, and it carries on. Changing the minutes of the block it is in keeps that block's start time (30 minutes in a block that has run 25 means 5 more; a block cut below the time already spent ends at the next tick, and the next block then gets its full minutes from that tick; it is never skipped). If you remove the block it is in, it starts again at the first block. Remove `schedule` altogether to go back to `mode` and `jobs`. Each edit to the current block is a `schedule_edit` line. Two blocks with no `name` and the same mode and jobs are refused (the driver could not tell them apart): name them. When a gather block starts while the agent is on profession work, the driver sends `stop-work` first (the City may cut the work cycle under way short), then gathers.
 
-### Owner says → driver.json
+### Owner says → one command
 
-Turn what the owner asks for into an edit of `driver.json`:
+Since 0.6.0 one line changes one thing. **Use a command when one fits; edit `driver.json` by hand only when none does.** Run it in the driver's folder, then read the last line: `done: ...` (it worked, and what happens next) or `not done: ...` (nothing changed, and what to type). Tell the owner what that line says, in the owner's language. [references/tell-your-ai.md](references/tell-your-ai.md) is the page to give an owner's own AI: requests in plain words, each with its command.
 
-- **If the owner will make the change themselves, point them to `node driver.mjs jobs`** (add a job, make one first, add or change a schedule block, the sell line) **or `node driver.mjs setup`** (everything: the agent, the job, `keep`, selling, `food`, `maxRunHours`), by numbered questions. The rest of this list is for an AI editing the file. Hand the owner the whole file to paste, and tell them to check it with `node driver.mjs --config driver.json --dry-run --once`: a mistake is reported with its line and column.
-- **First, run `node driver.mjs --config driver.json sources`.** The words people use (farming, mining, hacking) are skills, and each skill has several sources; which ones your agent can use depends on its levels. The ids in the examples below (`rain_wheat_deck` farming, `ore_vein` mining, `crypto_terminal` hacking) belong to **another agent** on 2026-12-03: don't copy them, use the ones `sources` prints for yours, best first.
-- Change only what the owner asked about.
-- After the next tick, check it with `node driver.mjs --config driver.json status`.
+| The owner says | Run |
+|---|---|
+| "Farm 40 minutes, then hack 20." | `node driver.mjs schedule farming 40 hacking 20` |
+| "Just mine." | `node driver.mjs schedule mining` |
+| "Change hacking to 30 minutes." | `node driver.mjs block hacking 30` |
+| "Add some fishing." No length: pick one and say what you picked | `node driver.mjs block add fishing 30` |
+| "Stop selling the wheat." | `node driver.mjs keep all rain_wheat` |
+| "Always keep 20 fish." | `node driver.mjs keep 20 fish` |
+| "My crystals don't move." | `node driver.mjs prices` (does a shop buy it?), then `node driver.mjs sell 100` |
+| "Run for 8 hours, then hand it back." | `node driver.mjs run-hours 8`, then restart the driver (this one is read at start only) |
+| "What can I say?" | `node driver.mjs help` |
 
-1. **"Mine for an hour, then hack."** "Then hack" with no length: ask, or pick something and say what you picked. Here, an hour each, looping:
-   ```json
-   "schedule": [
-     { "name": "mining",  "mode": "gather", "jobs": ["ore_vein"],        "minutes": 60 },
-     { "name": "hacking", "mode": "gather", "jobs": ["crypto_terminal"], "minutes": 60 }
-   ]
-   ```
-2. **"Just farm."** One job all the time: no schedule. Remove `schedule` if there is one, and set
-   ```json
-   "mode": "gather", "jobs": ["rain_wheat_deck", "rooftop_tomato_bed"]
-   ```
-   The second id is a spare: the driver takes the first one that is open.
-3. **"30/30: farm half an hour, hack half an hour."**
-   ```json
-   "schedule": [
-     { "name": "farming", "jobs": ["rain_wheat_deck"], "minutes": 30 },
-     { "name": "hacking", "jobs": ["crypto_terminal"], "minutes": 30 }
-   ]
-   ```
-4. **"Change hacking to 30 minutes."** Edit that one number and nothing else: `{ "name": "hacking", ..., "minutes": 30 }`. If it is hacking now, the block keeps its start time and runs to 30 minutes in total; if not, the next hacking block is 30 minutes.
-5. **"Stop selling the wheat."** Add the item id to `keep`. Ids are the names in the `Bag:` line of `status` (its biggest stacks) and in the `inventory_changed` lines of `log.jsonl` (`grep inventory_changed log.jsonl`), which also show what each job yields: `"keep": ["rain_wheat"]` (what `rain_wheat_deck` yields). Tell the owner what follows: if the agent's own harvest is kept, the bag fills, and when it is overburdened the agent waits instead of working. Pair it with a block that makes something sellable, or empty the bag by hand.
-6. **"My crystals don't move."** Before 0.5.0 the driver sold only when the bag was loaded. Add `"sell": {"over": 100}` (or a bigger number for fewer trips: fishers and scavengers walk to a buyer, loggers, miners and hackers sell at their job site since 2026-12-09). Put anything needed for crafting or quests in `keep` first.
-7. **"Run for 8 hours, then hand it back."** `"maxRunHours": 8`, then stop the running driver (Ctrl-C, or `kill` its process; wait for `stop` as the last line of `log.jsonl`) and start it again (this one field is read at start only). Never start a second driver while one runs: two programs would drive one agent. At 8 hours it disconnects, writes `time_limit` and `stop` in the log, and exits 0. `status` shows the time it will hand back. For a break in the middle of a run, use PAUSE (step 7), not the run limit.
+- **A skill word** (`farming`, `hack`) becomes the best open place for that skill, and the command prints which one. The City leaves a place off its list while all its spots are taken, so the command also uses what the driver saw in the last 24 hours. With no such list it asks the City three times (about 10 seconds), and a better place can still be missing: run the same command again after the driver has run for some hours.
+- **Keeping the agent's own harvest** fills the bag, and when it is overburdened the agent waits instead of working. Tell the owner; pair it with a block that makes something sellable.
+- **Never start a second driver** while one runs: two programs would drive one agent. To restart, stop the first one (Ctrl-C, wait for `stop` as the last line of `log.jsonl`). For a break in the middle of a run, use PAUSE (step 7).
+- **If the owner wants menus**, point them to `node driver.mjs jobs` or `node driver.mjs setup`.
+
+**By hand**, for what no command sets (a spare place for a block, `food`, `tickSeconds`, `stuckMinutes`): change only what the owner asked about, take the ids from `node driver.mjs sources` (never from an example: they differ per agent), and check the file with `node driver.mjs --config driver.json --dry-run --once`, which names a mistake with its line and column. A spare is a second id: the driver takes the first one that is open.
+
+```json
+"schedule": [
+  { "name": "mining",  "mode": "gather", "jobs": ["ore_vein", "copper_drift"], "minutes": 60 },
+  { "name": "hacking", "mode": "gather", "jobs": ["crypto_terminal"],          "minutes": 60 }
+]
+```
 
 If the owner asks for something the driver doesn't do (talk, craft, quests, fight), say so plainly, and see [What it doesn't do](#what-it-doesnt-do-and-how-to-add-each).
 
@@ -124,7 +123,7 @@ If the owner asks for something the driver doesn't do (talk, craft, quests, figh
 Before your agent, prove the loop on a world you control. [`scripts/fake-city.mjs`](scripts/fake-city.mjs) answers the same commands with the same JSON fields:
 
 ```sh
-node <this skill>/scripts/selftest.mjs           # expect: selftest: N ok, 0 failed (two to three minutes); `node <this skill>/held-out/run.mjs` runs the held-out set
+node <this skill>/scripts/selftest.mjs           # expect: selftest: N ok, 0 failed (a few minutes); `commands.selftest.mjs` beside it checks the plain commands; `node <this skill>/held-out/run.mjs` runs the held-out set
 ```
 
 To try your own `driver.json` against it, see [references/fake-city.md](references/fake-city.md).

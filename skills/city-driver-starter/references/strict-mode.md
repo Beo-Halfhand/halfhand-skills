@@ -13,7 +13,7 @@ An outside builder's agent read these skills on 2026-12-08. It took most of the 
 **Strict today.**
 - Make a tick longer (`"tickSeconds": 180` gives a 9-minute hold). The hold is counted in ticks.
 - Put everything you care about in `keep`. That is the only list selling never touches.
-- Leave out `sell` ("Only when the bag is full" in `setup` or `jobs`). Then it sells only when the bag is full, or when the agent is hungry with no food and no crystal to buy any. There is no setting that never sells.
+- Leave out `sell` ("Only when the bag is full" in `setup` or `jobs`). Then it sells only when the bag is full, or when the agent is hungry with no food and no crystal to buy any. For no sales at all, `node driver.mjs sell never` (0.6.0); the agent then earns no crystal and in the end can't buy food. `node driver.mjs keep 20 fish` sets a floor for one item.
 
 **Not offered yet.** A setting that holds a `pending` action until the bag shows it, with no time limit. It would also need a rule for an action that never shows up.
 
@@ -52,6 +52,6 @@ This one is in **agent-owner-controls**, not in this driver.
 
 | Loose spot | Strict today | Not offered yet |
 |---|---|---|
-| `pending` held 3 ticks | longer `tickSeconds`; a full `keep` list; no `sell` (fewer sales, not none) | hold until the bag shows it; a never-sell switch |
+| `pending` held 3 ticks | longer `tickSeconds`; a full `keep` list; no `sell` (fewer sales, not none) | `"sell": "never"` (0.6.0) sends no sale at all; hold until the bag shows it |
 | takeback on a lost lease | one program per agent, `takebackLog`, `PAUSE` | a switch that turns takebacks off |
 | limits in shadow mode | `"mode": "on"` from day one, `doctor` passing | (n/a) |

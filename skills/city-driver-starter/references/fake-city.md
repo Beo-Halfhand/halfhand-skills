@@ -71,6 +71,8 @@ These item and merchant names are made up. Use ids from your own agent's `mercha
 | `otherAgents` | more agent ids for `claimable` to list after `agent.id` (setup's agent list) |
 | `tradeLate` | 0.5.1: `{"times": 1, "reads": 3}`: that many trades answer the 502 page, and each one still happens after that many `context` reads (a sale the City took but answered with an error) |
 | `alwaysPending` | a list of first arguments (source ids, merchant names) whose action always comes back `pending` and does nothing: a stuck job |
+| `knownItems` | 0.6.0: more item ids that `definition item <id>` knows, besides the bag, what shops take or give, and what sources give. `definitionFails: true`: that read fails |
+| `areas` | 0.6.0: what `areas` returns; left out: the seven named places, all open |
 | `pendingDoes` | a forced `pending` still does the work, as the City since 2026-12-09: the completion event comes late, the items arrive |
 | `hiddenSources` | sources `gather` accepts but `progression` leaves out of its list (a spot not shown to this agent right now) |
 | `foodItemIds` | what `inventory` answers as the City's own food list |

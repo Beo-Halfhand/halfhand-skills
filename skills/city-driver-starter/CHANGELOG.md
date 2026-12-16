@@ -1,5 +1,15 @@
 # Changelog: city-driver-starter
 
+## 0.6.0 (in progress, not released)
+
+Round 1: plain commands. `node driver.mjs --version` still says 0.5.0 until the release.
+
+- **One line changes one thing**: `schedule`, `block`, `blocks`, `keep`, `sell`, `run-hours`; and to look: `prices`, `places`, `holds`, `help`. Each is checked before it is saved, keeps the old file in `backups/`, and ends with one line, `done: ...` or `not done: ...` with what to type (DRV-26). Two commands at the same moment take turns.
+- **Skill words** (DRV-27): `farming`, `farm`, `hack`... become the best open place. Seen live on 2026-12-16: the City leaves a place off `progression` while every spot of it is taken (ten scavenging places came and went within a minute), so `status.json` now remembers every source the driver saw in the last 24 hours, and the commands use that too.
+- **`keepAtLeast`** (never sell below a number) and **`"sell": "never"`** (DRV-31).
+- `spend`, `tools`, `quests`, `takeback` are checked but do nothing yet, and the driver says so at start. DRV-37 replaces DRV-02: it names the three actions that later rounds add, and when they may be sent.
+- `status.json`: `settings`, `agentId`, `notActive`, `bagCounts`, `bagAt`, and `at` for each source. fake City: `definition item`, `areas`.
+
 ## 0.5.1 (2026-12-16, in halfhand 0.16.2)
 
 One fix. No setting changes, and nothing to do after the update but a restart of the driver.
