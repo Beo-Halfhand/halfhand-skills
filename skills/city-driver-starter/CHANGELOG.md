@@ -19,6 +19,9 @@ Round 3: the agent makes things, hands in quests, and buys food and tools, insid
 - `status.json`: `settings` is 4; new: `spend`, `quests`, `plan`, `lastRequest`, and `connecting` for a moment. `notActive` is gone.
 - `status` shows how your last request ended. `tools on` says when it buys at once. `spend day` says what the limit blocks.
 - A lock from before the computer started never blocks a new driver.
+- When `driver.lock` names another driver, this one stops and sends nothing more. That can happen when the clock of the computer jumps forward.
+- **Stranger test** (two fresh agents, docs only, simple English and Spanish, 9 wishes each). From it: `status` shows how the last request ended, `tools on` and the quest commands say what they cost before you are surprised, and the README says what happens when you close the window.
+- **Outside review** (fresh agents, finecomb checklist). Of the last fixes of round 2: 2 High, 4 Medium, 5 Low. Of round 3: no High, 5 Medium, 6 Low; a second look found 2 Medium and 3 Low more. All are fixed, each with a test, except one: a meal has no highest price of its own (`spend day` is the limit). What stays open is in [strict-mode.md](references/strict-mode.md).
 
 Round 2: do it now, then back to the plan.
 

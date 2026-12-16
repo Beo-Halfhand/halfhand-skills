@@ -55,6 +55,7 @@ The README says what the driver may spend (DRV-32 to 35, 39, 40). These are the 
 - **After 3 minutes it may send the same thing again.** When the City never shows how an action ended, the driver waits 3 minutes and then decides again. If the first one still happens after that, you paid twice. Both count in your limits, so `spend day` is the strict answer.
 - **A meal has no highest price.** It takes the most food for the crystal. With `spend day 100` no meal can cost more than 100.
 - **A clock that is a day ahead** gives one more day of limits, once. After the clock is right again, the driver buys nothing until the next UTC day.
+- **A clock that jumps forward** while a driver runs can let a second driver start from the same folder. The first one sees it within about 5 seconds, or before its next action, and stops. When the clock jumps while no driver runs, something that was on its way waits only 3 ticks after the start.
 - **The driver counts only what it spends itself.** What you or another program buys with the same agent is not in `spend`.
 - **Two folders are two counts.** One agent, one folder.
 - **`skillDir` changed between two runs after the driver was killed:** the old folder can still have the agent. Use `stop`, not a kill, before you change it.

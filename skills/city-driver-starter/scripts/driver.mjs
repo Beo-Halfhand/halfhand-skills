@@ -368,7 +368,7 @@ export function statusLines(dir, now = Date.now(), { alive = pidAlive } = {}) {
   if (w) L.push(`What you asked for: ${w.kind === 'go' ? `go to ${plainOut(w.label, 40)}${w.phase === 'there' ? ', it is there' : ', it walks there now'}` : w.kind === 'craft' ? `make ${plainOut(w.label, 40)}: ${Number(w.made) || 0} of ${Number(w.batches) || 0} batches are made` : `focus on ${plainOut(w.label, 40)}`}${w.kind === 'craft' ? '' : w.endsAt ? `, ${span(Date.parse(w.endsAt) - now)} left (until ${hhmm(Date.parse(w.endsAt))})` : `, then it stays ${w.minutes} min`}. Then back to the plan.`);
   if (Array.isArray(st.waiting) && st.waiting.length && st.state !== 'stopped' && alive(st.pid)) L.push(`Waiting: ${st.waiting.map((q) => (q.kind === 'sell-now' || q.kind === 'hand-in' ? { 'sell-now': 'sell-now', 'hand-in': 'quests hand-in' }[q.kind] : `${plainOut(q.kind, 20)} ${plainOut(q.label, 40)}`)).join(', ')}.`);
   const q = st.lastRequest, qAt = Date.parse(q?.at);
-  if (q && now - qAt < 86_400_000) L.push(`Your last request: ${q.kind === 'hand-in' ? 'quests hand-in' : q.kind === 'sell-now' ? 'sell-now' : `${plainOut(q.kind, 20)} ${plainOut(q.label, 40)}`}: ${q.state === 'done' ? '' : `${plainOut(q.state, 20)}, `}${plainOut(q.why, 500)} (${ago(qAt, now)}).`);
+  if (q && ['kind', 'label', 'state', 'why'].every((k) => typeof q[k] === 'string') && now - qAt < 86_400_000) L.push(`Your last request: ${q.kind === 'hand-in' ? 'quests hand-in' : q.kind === 'sell-now' ? 'sell-now' : `${plainOut(q.kind, 20)} ${plainOut(q.label, 40)}`}: ${q.state === 'done' ? '' : `${plainOut(q.state, 20)}, `}${plainOut(q.why, 500)} (${ago(qAt, now)}).`);
   if (b && w) L.push(`The plan waits: block ${b.index} of ${b.of}, ${b.label}, ${span(Date.parse(b.endsAt) - at)} left.`);
   else if (b && st.state !== 'stopped') {
     L.push(`Block now: ${b.index} of ${b.of}, ${b.label}, ${span(Date.parse(b.endsAt) - now)} left (until ${hhmm(Date.parse(b.endsAt))}).`);
@@ -710,7 +710,10 @@ export function makeSpend(dir, { dryRun = false, wayMs = () => 180_000, countedB
   let text = null, why = null;
   try { text = fs.readFileSync(file, 'utf8'); } catch (e) { if (e.code !== 'ENOENT') why = `can't be read (${e.code})`; else if (countedBefore) why = 'is gone'; }
   const old = text === null ? null : parseSpend(text); if (text !== null && !old) why = 'is broken';
-  if (old) { way = old.way.map(({ leftMs, at, ...w }) => ({ ...w, ticks: isCount(w.ticks) ? Math.min(w.ticks, WAY_TICKS) : WAY_TICKS, until: performance.now() + Math.min(Math.max(0, leftMs - Math.max(0, Date.now() - (Number.isFinite(at) ? at : Date.now()))), Math.max(wayMs(), 0)) })); day = { day: old.day, crystal: old.crystal, food: old.food, tools: old.tools, usedUp: old.usedUp }; }
+  if (old) { way = old.way.map(({ leftMs, at, ...w }) => {
+    const left = Math.min(Math.max(0, leftMs - Math.max(0, Date.now() - (Number.isFinite(at) ? at : Date.now()))), Math.max(wayMs(), 0));   // the clock may have jumped while no driver ran: then three looks at the bag come first, for a sale too (N3)
+    return { ...w, ticks: isCount(w.ticks) && !(leftMs > 0 && left === 0 && w.kind === 'sale') ? Math.min(w.ticks, WAY_TICKS) : WAY_TICKS, until: performance.now() + left };
+  }); day = { day: old.day, crystal: old.crystal, food: old.food, tools: old.tools, usedUp: old.usedUp }; }
   else { day = fresh(why !== null); if (why) log({ event: 'spend_unknown', why: `.spend.json ${why}: today's limits count as used up` }); save(); }
   // a new day starts the counts again. A clock that was set back never does; a date more than a day ahead was a wrong clock: that day is used up
   const roll = () => { const t = utcDay(); if (t > day.day) { day = fresh(false); save(); } else if (day.day > dayAfter(t)) { day = fresh(true); log({ event: 'spend_unknown', why: 'the date in .spend.json is far in the future: today\'s limits count as used up' }); save(); } };
@@ -2255,7 +2258,7 @@ const COMMANDS = {
       const { crystalFloor, crystalPerDay, foodPerDay } = cfg.spend;
       ctx.out(`  Limits: ${crystalPerDay === null ? 'no limit for a day' : `at most ${num(crystalPerDay)} crystal a day for everything`}, at most ${foodPerDay} pieces of food a day, at most ${cfg.tools.perDay} tool${cfg.tools.perDay === 1 ? '' : 's'} a day.`);
       ctx.out(`  Tools, crafts and quests leave at least ${num(crystalFloor)} crystal. A hungry agent with no food may go below that for a meal.`);
-      ctx.out(`  Tools it may buy: ${cfg.tools.buy.length ? `${cfg.tools.buy.join(', ')}, for at most ${num(cfg.tools.maxCrystal)} crystal${crystalPerDay !== null && crystalPerDay < cfg.tools.maxCrystal ? `. But your limit for a day is ${num(crystalPerDay)}, so it buys only one that costs less than that` : ''}` : 'none'}.`);
+      ctx.out(`  Tools it may buy: ${cfg.tools.buy.length ? `${cfg.tools.buy.join(', ')}, for at most ${num(cfg.tools.maxCrystal)} crystal${crystalPerDay !== null && crystalPerDay < cfg.tools.maxCrystal ? `. But your limit for a day is ${num(crystalPerDay)}, so it buys only one that costs at most that` : ''}` : 'none'}.`);
       if (!lost && crystalPerDay !== null && t.crystal >= crystalPerDay) ctx.out(`  The limit of today is used up: nothing that costs crystal is bought before ${newDay(ctx)}, not even a meal.`);
       if (lost) return `it is not known what was spent today (the file .spend.json is gone or broken), so the driver buys nothing until 00:00 UTC (${dayTime(Date.parse(`${day}T00:00:00Z`) + 86_400_000, ctx.now())} here). Nothing was changed.`;
       return `today the driver spent ${num(t.crystal)} crystal. It bought ${t.food} of ${foodPerDay} pieces of food and ${t.tools} of ${cfg.tools.perDay} tool${cfg.tools.perDay === 1 ? '' : 's'}. A new day starts at 00:00 UTC (${dayTime(Date.parse(`${day}T00:00:00Z`) + 86_400_000, ctx.now())} here).`;
@@ -2970,13 +2973,21 @@ export async function run(argv = process.argv.slice(2)) {
   let connecting = false, lastRequest = isMap(statusBefore?.lastRequest) ? statusBefore.lastRequest : null;   // how the owner's last request ended: `status` shows it for a day
   const statusBase = () => ({ settings: SETTINGS_SHAPE, ...(lastRequest ? { lastRequest } : {}), config: path.basename(cfgFile), ...(agentId ? { agentId } : {}), ...(cfg.keep ? { rules: sellRules(cfg) } : {}), ...(spend ? { spend: { ...spend.today(), floor: cfg.spend.crystalFloor, crystalPerDay: cfg.spend.crystalPerDay, foodPerDay: cfg.spend.foodPerDay, toolsPerDay: cfg.tools.perDay, buy: cfg.tools.buy } } : {}), quests: { mode: cfg.quests, ready: questsReady }, ...(planNow() ? { plan: planNow() } : {}), state: opt.dryRun ? 'dry-run' : 'running', tickSeconds: cfg.tickSeconds, endAt: Number.isFinite(endAt) ? new Date(endAt).toISOString() : null, lastConfirmed, lastTry, lastProblem, ...lastSeen,
     ...(want ? { want: { id: want.id, kind: want.kind, label: want.label, minutes: want.minutes, phase: want.phase, ...(want.kind === 'go' || want.kind === 'craft' ? { sent: want.sent } : {}), ...(want.kind === 'craft' ? { made: want.made, batches: want.batches } : {}), startedAt: new Date(want.startedAt).toISOString(), endsAt: want.endsAt ? new Date(Date.now() + leftOf(want)).toISOString() : null } } : {}),
-    ...(round ? { selling: round.q.id } : {}), held: connected || connecting || !!oldMark, ...(connecting && !connected ? { connecting: true } : {}), ...(connected ? (nowSession ? { session: sessionMark(nowSession) } : {}) : oldMark && oldMark !== UNKNOWN ? { session: oldMark } : {}), ...(waiting.length ? { waiting: waiting.map((q) => ({ id: q.id, kind: q.kind, label: q.label })) } : {}) });
-  const status = (extra = {}) => !opt.dryRun && writeStatus(dir, { ...statusBase(), ...(sched?.block ? {
+    ...(round ? { selling: round.q.id } : {}), held: connected || connecting || !!oldMark, ...(!connected && (connecting || (midConnect && oldMark)) ? { connecting: true } : {}), ...(connected ? (nowSession ? { session: sessionMark(nowSession) } : {}) : oldMark && oldMark !== UNKNOWN ? { session: oldMark } : {}), ...(waiting.length ? { waiting: waiting.map((q) => ({ id: q.id, kind: q.kind, label: q.label })) } : {}) });
+  const status = (extra = {}) => !opt.dryRun && !displaced && writeStatus(dir, { ...statusBase(), ...(sched?.block ? {
     block: { index: sched.index + 1, of: cfg.schedule?.length ?? 1, label: blockLabel(sched.block, sched.index), endsAt: new Date(sched.endsAt).toISOString() },
     next: { label: blockLabel(sched.next, sched.nextIndex), minutes: sched.next.minutes } } : cfg.schedule ? { single: 'a schedule is set; the driver finds its block when it next reads the City (after the pause, if paused)' } : { single: cfg.mode === 'work' ? 'profession work' : `gather ${cfg.jobs.length ? cfg.jobs.join(' or ') : 'the first open source'}` }), ...extra });
   // `node driver.mjs stop` (0.6.0): a file that names this very driver, by the id in its driver.lock. One for another driver is never ours
   let lockId = null; const stopFile = path.join(dir, '.stop');
-  const stopAsked = () => { if (!stopping && lockId) { try { if (JSON.parse(fs.readFileSync(stopFile, 'utf8'))?.id === lockId) stopping = 'stop'; } catch { /* none */ } } return stopping; };
+  // driver.lock names another driver: that one took this one for dead (a clock that jumped), so this one stops and leaves the agent to it (second look of round 3, N2)
+  let displaced = false;
+  const lockLost = () => {
+    let l = null; try { l = JSON.parse(fs.readFileSync(path.join(dir, 'driver.lock'), 'utf8')); } catch { return; }   // gone or half written: nobody else is named
+    if (typeof l?.id !== 'string' || l.id === lockId) return;
+    displaced = true; stopping = 'second driver'; connected = false; oldMark = null; exitCode = 1; log({ event: 'control_lost', error: 'driver.lock names another driver', note: 'a second driver runs from this folder: this one stops and sends nothing more' });
+    console.error('Stopped: a second driver was started from this folder, so this one sends nothing more. Only one may run.');
+  };
+  const stopAsked = () => { if (!stopping && lockId) lockLost(); if (!stopping && lockId) { try { if (JSON.parse(fs.readFileSync(stopFile, 'utf8'))?.id === lockId) stopping = 'stop'; } catch { /* none */ } } return stopping; };
   const sendBlockedNow = () => stopAsked() || Date.now() >= endAt || readHeld(dir) !== null;   // a stop, the run limit, or a pause or hold that arrived while reading
   const fails = new Map();                   // action key -> consecutive failures
   // 0.5.0: whose job is running; how long a sale keeps the sell line at half; jobs missing from the City's list (id -> tick last asked);
@@ -3181,7 +3192,7 @@ export async function run(argv = process.argv.slice(2)) {
   // ---- requests (focus/) ----
   const finish = (q, state, why, extra = {}) => {   // the result file; when it can't be written now, it is tried again every tick, and the request never runs twice
     const args = [q, state, why, Date.now(), extra]; finished.set(q.id, args);
-    lastRequest = { kind: q.kind, label: plainOut(q.label, 40), state, why: plainOut(why, 500), at: new Date().toISOString() };
+    if (q.kind !== 'back' || !lastRequest) lastRequest = { kind: q.kind, label: plainOut(q.label, 40), state, why: plainOut(why, 500), at: new Date().toISOString() };
     log({ event: 'request_end', id: q.id, kind: q.kind, state, why, ...(extra.sold ? { sold: extra.sold } : {}), ...(extra.made !== undefined ? { made: extra.made } : {}), ...(extra.handedIn ? { handedIn: extra.handedIn } : {}) });
     try { writeResult(dir, ...args); finished.set(q.id, null); } catch (e) { log({ event: 'note', note: `could not write the result of ${q.id} (${e.code ?? plainText(e.message, 60)}): trying again at the next tick` }); }
   };
@@ -3707,7 +3718,7 @@ export async function run(argv = process.argv.slice(2)) {
   }
   if (!opt.dryRun) {   // what was asked for and is not done: said now, after the agent was handed back, so no command waits for a driver that is gone
     const why = `the driver stopped${typeof stopping === 'string' ? ` (${stopping === 'time' ? 'the run limit' : stopping === 'signal' ? 'Ctrl+C or the system' : stopping === 'stop' ? 'you typed stop' : stopping === 'control' ? 'it lost the agent' : stopping})` : ''}`;
-    try { if (round) { const { q, ...got } = round; round = null; finish(q, 'interrupted', why, got); } if (want) endWant('interrupted', why); for (const q of readRequests(dir)) if (!finished.has(q.id)) finish(q, q.kind === 'back' ? 'done' : 'interrupted', why); } catch (e) { log({ event: 'note', note: `the requests that wait could not be closed (${plainText(e.message, 80)}); the next start does it` }); }
+    try { if (round) { const { q, ...got } = round; round = null; finish(q, 'interrupted', why, got); } if (want) endWant('interrupted', why); if (!displaced) for (const q of readRequests(dir)) if (!finished.has(q.id)) finish(q, q.kind === 'back' ? 'done' : 'interrupted', why); } catch (e) { log({ event: 'note', note: `the requests that wait could not be closed (${plainText(e.message, 80)}); the next start does it` }); }
     waiting = [];
   }
   if (stopping === 'time') console.error(`The driver ran for its time limit (${cfg.maxRunHours} hours, "maxRunHours" in driver.json) and handed control back. Start it again, or run it from a scheduler.`);
@@ -3726,7 +3737,7 @@ export async function run(argv = process.argv.slice(2)) {
   status({ state: 'stopped', why: { time: 'the run limit', signal: 'stopped by a signal (Ctrl-C or the system)', stop: 'you typed stop', control: lostMine ? 'it lost the agent, and "takeback" is false' : 'something else took the agent', city_down: 'the City stayed down after a reset', skill: "the City's skill updated itself", unclear: 'a reconnect it could not read' }[stopping] ?? (exitCode ? 'an error: see log.jsonl' : stopping ? String(stopping) : 'the run ended'), held: opt.dryRun ? false : connected || !!oldMark, doing: null });
   if (!opt.dryRun) dropDriverLock(driverLock);
   try { if (lockId && JSON.parse(fs.readFileSync(stopFile, 'utf8'))?.id === lockId) fs.rmSync(stopFile, { force: true }); } catch { /* none */ }
-  if (says) console.log(`stopped: ${{ time: `the run time is over (${cfg.maxRunHours} hours)`, signal: 'Ctrl+C, or the system ended it', stop: 'you typed stop', control: lostMine ? 'it lost the agent, and "takeback" is false' : 'something else has the agent', skill: "the City's skill updated itself" }[stopping] ?? (exitCode ? 'an error, see above' : 'the run ended')}. ${connected || oldMark ? 'The City did NOT take the agent back: do not connect by hand yet' : 'The driver holds nothing now'}. To start it again, type: node driver.mjs --config ${quoted(opt.config)}`);
+  if (says) console.log(`stopped: ${{ time: `the run time is over (${cfg.maxRunHours} hours)`, signal: 'Ctrl+C, or the system ended it', stop: 'you typed stop', control: lostMine ? 'it lost the agent, and "takeback" is false' : 'something else has the agent', skill: "the City's skill updated itself", 'second driver': 'a second driver runs from this folder' }[stopping] ?? (exitCode ? 'an error, see above' : 'the run ended')}. ${connected || oldMark ? 'The City did NOT take the agent back: do not connect by hand yet' : 'The driver holds nothing now'}. To start it again, type: node driver.mjs --config ${quoted(opt.config)}`);
   return exitCode || (stopping === 'skill' ? 3 : stopping === 'control' || stopping === 'unclear' || stopping === 'city_down' ? 1 : 0);
 
   function notBack(error) { exitCode = 1; log({ event: 'disconnect_failed', while: 'finishing', error }); console.error(`Could NOT hand control back (${error}). Don't connect by hand until you have checked the City.`); }

@@ -46,6 +46,7 @@ Start with the last lines of `log.jsonl` (`tail -20 log.jsonl`; in PowerShell `G
 | `note: skipped X: not offered to this agent right now` | The City's list of jobs (`progression`) doesn't show X now. Since 2026-12-09 each agent keeps its own spot, so a job can be missing for a while | Nothing: the driver asks the City for X directly every 3 ticks. If the City answers "unknown source", the id is wrong: `node driver.mjs jobs` |
 | `act` … `pending`, then `confirmed_by_bag` | The City's "done" message came after the helper's 20-second wait; the bag shows the action happened | Nothing. That is normal since 2026-12-09 |
 | `A driver is already running from this folder (process N)` | A second copy of the driver was started in the same folder (`driver.lock` or `status.json` names a live one). Two drivers would fight over one agent | Use the one that runs. To restart: Ctrl+C in its window, wait for it to say it stopped, start it again |
+| `Stopped: a second driver was started from this folder` | The clock of the computer jumped forward, so a second driver took the first one for dead. The first one stops within about 5 seconds and sends nothing more | Nothing: the second one goes on. If you started it by mistake, stop it with `node driver.mjs stop` |
 | Crystals don't go up, the bag is full of fish or fragments at load `normal` | Before 0.5.0 the driver sold only when the bag was loaded | `node driver.mjs jobs`, then "sell line"; or add `"sell": {"over": 100}` to `driver.json`. Put anything you craft with in `keep` first |
 
 ## setup and update
