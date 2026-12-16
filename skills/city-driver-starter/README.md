@@ -15,6 +15,36 @@ A first driver for **your own** Midnight City agent. It runs on your computer, o
 | `node driver.mjs --config driver.json --dry-run --once` | Reads your agent once and logs what it would do. Sends nothing |
 | `node pause.mjs <folder> 30` | Hands the agent back for 30 minutes |
 
+## Change the plan in one line (new in 0.6.0)
+
+Run these in the driver's folder. Each one checks what you typed, keeps your old settings in `backups/`, and ends with one line: `done: ...` or `not done: ...` with what to type. A running driver reads the new settings at its next tick.
+
+| Command | What it does |
+|---|---|
+| `node driver.mjs schedule farming 40 hacking 20` | A plan that loops: farm 40 minutes, hack 20 minutes, then farm again. It picks the best open place for each skill and prints which one. `work` is the agent's own profession |
+| `node driver.mjs schedule mining` | One job, all the time |
+| `node driver.mjs block hacking 30` | That block now lasts 30 minutes. Use the block's name or its number in the plan (`block 2 30`) |
+| `node driver.mjs blocks 20 40` | The minutes of every block, in order. Give one number for each block |
+| `node driver.mjs block add fishing 30` | A new block at the end of the plan, named after the skill. `block add lunch fishing 30` gives it your own name. Needs a plan with blocks: with one job all the time it says to use `schedule` |
+| `node driver.mjs block off fishing` | Takes that block out, by name or number. The only block left can't be taken out: use `schedule` for a new plan |
+| `node driver.mjs keep 20 fish` | Never sells below 20 fish (`"keepAtLeast": {"fish": 20}`). A name of two words is fine: `keep 20 copper ore` |
+| `node driver.mjs keep all copper_ore` | Never sells that item (`"keep": ["copper_ore"]`). For one item, the last `keep` command wins: `keep 20 fish` after `keep all fish` means 20 |
+| `node driver.mjs keep off fish` | Ends both kinds of keep for that item. Refused when nothing is kept for it |
+| `node driver.mjs sell 200` | Sells an item once the agent has more than 200 of it (2 to 1000000). A food reserve you set (`keepFood`) stays |
+| `node driver.mjs sell full` | Sells only when the bag is full |
+| `node driver.mjs sell never` | Sells nothing (`"sell": "never"`) |
+| `node driver.mjs run-hours 8` | How long one run lasts (0.5 to 720). Read at the next start |
+| `node driver.mjs prices` | What the items in the bag sell for now, and where |
+| `node driver.mjs places` | The seven places with a short name |
+| `node driver.mjs holds` | Who holds the agent now (the files in `holds/`) |
+| `node driver.mjs help` | Every command, one line each |
+
+A block is named after its skill (also when you type `farm` or a source id); the second block of one skill is `farming-2`. The short words `farm`, `hack`, `fish`, `mine`, `scavenge` and `wood` work in `block` and `block off` too. Minutes are whole numbers from 1 to 1440; `keep` and `sell` take whole numbers from 1 and from 2. An item the City can't confirm is refused, so a typing mistake never looks like a kept item. With another settings file, add `--config other.json`. A settings file with one bad value is repaired when the command sets that value; any other bad value is named and nothing is saved.
+
+Not in this build yet (they answer `not done:` and exit 1): `focus`, `go`, `back`, `sell-now`, `craft`, `hold`, `release`, `pause`, `resume`, `tools`, `quests`. The settings `spend`, `tools`, `quests` and `takeback` are accepted in `driver.json`, but do nothing yet, and the driver says so at start.
+
+Your AI can run these for you: give it [references/tell-your-ai.md](references/tell-your-ai.md).
+
 ## Quick commands
 
 Run these in your driver's folder (the folder with `driver.mjs` and `driver.json`). One line, one job. Copy the line, paste it, press Enter.
@@ -182,7 +212,6 @@ No coding AI? You can do all of this by hand, in PowerShell, with Node installed
 Each line has an id and a short hash of its text (sha256, first 6). The held-out tests in `held-out/`, written from these lines by a reviewer who never saw the code, name the ids they cover (`node held-out/run.mjs`); a changed line gets a new hash, so a test written for the old text shows up.
 
 - **DRV-01** `4943d1` `--dry-run` never sends `connect` or any action: it only reads (`context`, `needs`, `inventory`, `merchants`, `progression`).
-- **DRV-02** `156434` The only actions it ever sends are `connect`, `disconnect`, `eat`, `trade`, `gather`, `work` and `stop-work`.
 - **DRV-03** `cdcef1` A `PAUSE` file makes it hand control back and write `RELEASED`; `RELEASED` says `released: true` only when the City's disconnect answered `released: true`, or answered `disconnected: true` with `released: false` (the City has no session for this agent), or answered "not connected" while the driver itself held nothing. Any other answer, an error, or an answer with no `released` gives `false`.
 - **DRV-04** `ebc6e8` Every way out that still holds the agent (the run limit, Ctrl-C or SIGTERM, a crash) ends in one disconnect, and a failed final disconnect exits 1.
 - **DRV-05** `862501` It stops by itself after `maxRunHours`, hands control back and exits 0.
@@ -207,6 +236,13 @@ Each line has an id and a short hash of its text (sha256, first 6). The held-out
 - **DRV-23** `3e9400` `jobs` changes the job list, the schedule's blocks and the sell line from a numbered menu. It never connects and never sends an action (the only City helper command it runs is `progression`); it writes `driver.json` only after the owner chooses Save and the settings pass the driver's check, keeps the old file in `backups/driver.json.<time>`, and on a quit, the end of input, a `driver.json` that is not valid settings, or one changed while it was open, leaves `driver.json` as it was and exits 1 (a file that is not JSON: it says the line and column, never the text).
 - **DRV-24** `7ebe0a` `status` reads only `status.json` and `PAUSE` and prints, in plain words: whether the driver runs, the job or block now, the last confirmed action (and when the bag showed it), and the last problem with what to do. A refused action, a `stuck` line, a takeback, control lost and a `driver.json` it can't read each become the last problem.
 - **DRV-25** `c823e9` A real run (not `--dry-run`) will not start while `driver.lock` in its folder names another live process, or `status.json` there names another live driver process that wrote within 3 ticks plus 2 minutes: it exits 1 without connecting. It makes `driver.lock` before it connects (create-only, so of two started at once only one runs) and removes it when it stops; a lock whose process is gone is taken over.
+- **DRV-26** `544186` A command that changes settings (`schedule`, `block`, `blocks`, `keep`, `sell`, `tools`, `quests`, `run-hours`) never connects and never sends an action: the only City helper commands it runs are the reads `progression`, `inventory`, `merchants` and `definition`. It writes `driver.json` only when the new settings pass the driver's start check and the file is as it was when the command read it; it first copies the old file to `backups/driver.json.<time>` and writes the new one whole, then its last line starts with `done:` and it exits 0. When the settings already say what was asked, it writes nothing and its last line starts with `done:`. Otherwise it changes nothing, its last line starts with `not done:` and says why and what to type, and it exits 1. Commands run at the same moment never undo each other: what a command that said `done:` set is in the file. A command that only looks (`help`, `prices`, `places`, `holds`) changes no file, never connects and sends no action, and ends with the same one line.
+- **DRV-27** `b4e56e` In `schedule` and `block add`, a skill word is the name of a skill as the City's `progression` lists it (`farming`), or a short form the driver knows (`farm`, `hack`, `fish`, `mine`, `scavenge`, and `wood` for `woodcutting`). It becomes the open source (no `failureReason`) of that skill with the highest `requiredLevel` (more than one at that level: the first one listed) in the agent's `progression`, or, when that read fails, in the driver's own `status.json` if its list of sources is under 24 hours old; the id it chose is printed. A source id typed in place of a word is taken only when the same list shows it open. A skill with no open source, a source with a `failureReason`, and a word that is neither a skill nor a source on the list are refused, and nothing is written.
+- **DRV-31** `e6ef24` With `keepAtLeast` (`{"<item id>": n}`) it never sells an item below n, in any sale: a sale takes whole batches only from what is above n. `keep` and `sell.keepFood` hold at the same time, and the strictest one wins; for one item the last `keep` command typed replaces the one before. With `"sell": "never"` it sends no sale at all; food is still bought with crystal when the agent is hungry.
+- **DRV-37** `9bfdc7` The only actions it ever sends are `connect`, `disconnect`, `eat`, `trade`, `gather`, `work`, `stop-work`, `move-area`, `craft` and `deliver-quest`; it refuses any other in code. It sends `move-area` only for `go`, `craft` only for a craft block or the `craft` command, and `deliver-quest` only for `quests hand-in` or with `"quests": "auto"`; when none of those is asked for, it sends only the first seven. This line replaces DRV-02 from 0.6.0.
+
+DRV-02 is gone: DRV-37 took its place in 0.6.0. The commands `go`, `craft`, `quests` and `tools` that these lines name come in a later round of 0.6.0; until then they answer `not done:`.
+
 ## What's deliberately left out
 
 Want it stricter? [references/strict-mode.md](references/strict-mode.md) says where the driver is loose on purpose and what you can tighten today.

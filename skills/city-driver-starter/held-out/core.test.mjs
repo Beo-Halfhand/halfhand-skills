@@ -47,7 +47,11 @@ t(['DRV-01'], '--dry-run with a PAUSE file arriving mid-run still sends no conne
   assert(bad.length === 0, `dry run sent: ${brief(bad)}`);
 });
 
-// ---------- DRV-02 ----------
+// ---------- DRV-37 (DRV-02 before 0.6.0) ----------
+// covers: DRV-37@9bfdc7
+// None of the runs up to the quest-and-recipe test asks for `go`, a craft or a quest, so each may send only the
+// first seven actions of DRV-37 (ACTIONS in lib.mjs) besides the reads.
+const CLOSED = [{ sourceId: 'pine_logs', failureReason: 'level_too_low', yields: 'log' }];
 const liveScenarios = {
   'gather idle': [world(), {}],
   'hungry, buys food': [world({ hunger: { state: 'hungry', value: 70 } }), {}],
@@ -56,9 +60,11 @@ const liveScenarios = {
   'blocked source': [world({ sources: [{ sourceId: 'pine_logs', failureReason: 'no_tool', yields: 'log' }] }), { jobs: ['pine_logs'] }],
   'failing gathers (backoff)': [world({ next: { gather: 'failed:not_enough_items' } }), {}],
   'pending gather': [world({ next: { gather: 'pending' }, pendingReads: 2 }), {}],
+  'sell never, hungry, no crystal, nothing open': [world({ hunger: { state: 'hungry', value: 70 }, items: { crystal: 0, log: 30 }, sources: CLOSED }), { sell: 'never' }],
+  'keepAtLeast, loaded, nothing open': [world({ items: { crystal: 2, log: 30 }, sources: CLOSED }), { keepAtLeast: { log: 22 } }],
 };
 for (const [label, [w, cfg]] of Object.entries(liveScenarios)) {
-  t(['DRV-02'], `live run (${label}) sends only connect/disconnect/eat/trade/gather/work/stop-work besides the reads`, async () => {
+  t(['DRV-37'], `live run (${label}) sends only connect/disconnect/eat/trade/gather/work/stop-work besides the reads`, async () => {
     const dir = setup({ w, config: cfg });
     const r = await run(dir, ['--config', 'driver.json', '--ticks', '6', '--fast']);
     const calls = callsOf(dir);
@@ -67,7 +73,7 @@ for (const [label, [w, cfg]] of Object.entries(liveScenarios)) {
     assert(bad.length === 0, `sent outside the list: ${brief(bad)}`);
   });
 }
-t(['DRV-02'], 'a PAUSE while the agent works (stop-work path) still sends only listed commands', async () => {
+t(['DRV-37'], 'a PAUSE while the agent works (stop-work path) still sends only listed commands', async () => {
   const dir = setup({ w: world({ agent: { id: 'agent-test-1', profession: 'lumberjack', isPerformingJob: true, activeAction: null, activeModule: null } }), config: { mode: 'work' } });
   const p = start(dir, ['--config', 'driver.json', '--ticks', '99999', '--fast']);
   await waitFor(() => events(dir, 'connected').length, 15000, 'connected');
@@ -79,6 +85,61 @@ t(['DRV-02'], 'a PAUSE while the agent works (stop-work path) still sends only l
   await p.done;
   const bad = callsOf(dir).filter((c) => !READS.includes(c.cmd) && !ACTIONS.includes(c.cmd));
   assert(bad.length === 0, `sent outside the list: ${brief(bad)}`);
+});
+
+// covers: DRV-37@9bfdc7
+t(['DRV-37'], 'a quest ready to hand in and a recipe ready to craft in progression, but no "quests", no craft block and no command: no deliver-quest, craft or move-area, in a gather plan and in a plan with nothing open', async () => {
+  for (const failureReason of [null, 'level_too_low']) {
+    const capabilities = {
+      sources: [{ sourceId: 'pine_logs', skill: 'woodcutting', requiredLevel: 1, failureReason, yields: 'log' }],
+      recipes: [{ recipeId: 'plank', skill: 'crafting', requiredLevel: 1, failureReason: null, craftableBatches: 3 }],
+      quests: [{ questId: 'first_logs', failureReason: null }],
+    };
+    const dir = setup({ w: world({ items: { crystal: 9, log: 30 }, loadAt: 1000 }), config: { jobs: ['pine_logs'] }, rules: { reply: { progression: { stdout: { capabilities } } } } });
+    const r = await run(dir, ['--config', 'driver.json', '--ticks', '6', '--fast']);
+    const calls = callsOf(dir);
+    assert(calls.some((c) => c.cmd === 'progression' && c.how === 'reply'), `setup: the driver never read the list with the quest and the recipe (exit ${r.code}): ${brief(calls)}`);
+    const bad = calls.filter((c) => !READS.includes(c.cmd) && !ACTIONS.includes(c.cmd));
+    assert(bad.length === 0, `sent what nobody asked for (pine_logs ${failureReason || 'open'}): ${brief(bad)}`);
+  }
+});
+
+// The commands page (0.6.0): "The settings spend, tools, quests and takeback are accepted in driver.json,
+// but do nothing yet, and the driver says so at start." A later build that hands quests in with
+// "quests": "auto" (DRV-37 allows it) changes the next test.
+// covers: DRV-37@9bfdc7
+t(['DRV-37'], '"quests": "auto" in this build: accepted, and a running driver with a quest ready to hand in still sends no deliver-quest, with or without an open job', async () => {
+  for (const failureReason of [null, 'level_too_low']) {
+    const capabilities = { sources: [{ sourceId: 'pine_logs', skill: 'woodcutting', requiredLevel: 1, failureReason, yields: 'log' }], quests: [{ questId: 'first_logs', failureReason: null }] };
+    const dir = setup({ config: { jobs: ['pine_logs'], quests: 'auto' }, rules: { reply: { progression: { stdout: { capabilities } } } } });
+    const r = await run(dir, ['--config', 'driver.json', '--ticks', '6', '--fast']);
+    const calls = callsOf(dir);
+    assert(r.code === 0 && calls.some((c) => c.cmd === 'connect') && calls.some((c) => c.cmd === 'progression'), `it did not run with "quests": "auto" (exit ${r.code}): ${r.out.slice(0, 300)}; ${brief(calls)}`);
+    const bad = calls.filter((c) => !READS.includes(c.cmd) && !ACTIONS.includes(c.cmd));
+    assert(bad.length === 0, `sent (pine_logs ${failureReason || 'open'}): ${brief(bad)}`);
+  }
+});
+// The docs give a value only for quests ("auto"). For the other three, the first of these values the
+// driver starts with will do: "accepted" means at least one is.
+// covers: DRV-37@9bfdc7
+t(['DRV-37'], 'the settings spend, tools, quests and takeback are accepted, the driver names each at start as doing nothing yet, and it sends only the first seven actions', async () => {
+  const bad = [];
+  for (const key of ['spend', 'tools', 'quests', 'takeback']) {
+    const tried = [];
+    let ok = null;
+    for (const value of key === 'quests' ? ['auto'] : ['auto', 'never', 'off', 'on', 'ask', false, true, 10, {}, []]) {
+      const dir = setup({ config: { jobs: ['pine_logs'], [key]: value } });
+      const r = await run(dir, ['--config', 'driver.json', '--once'], { test: false, timeoutMs: 45000 });
+      if (r.code === 0 && callsOf(dir).some((c) => c.cmd === 'connect')) { ok = { dir, r, value }; break; }
+      tried.push(`${JSON.stringify(value)}: exit ${r.code} ${r.out.trim().slice(0, 120)}`);
+    }
+    if (!ok) { bad.push(`${key}: no value accepted (${tried.join(' / ')})`); continue; }
+    const said = ok.r.out + '\n' + logOf(ok.dir).map((l) => JSON.stringify(l)).join('\n');
+    if (!new RegExp(`\\b${key}\\b`).test(said)) bad.push(`${key} ${JSON.stringify(ok.value)}: neither the screen nor log.jsonl names it at start: ${ok.r.out.slice(0, 200)}`);
+    const sent = callsOf(ok.dir).filter((c) => !READS.includes(c.cmd) && !ACTIONS.includes(c.cmd));
+    if (sent.length) bad.push(`${key} ${JSON.stringify(ok.value)}: sent ${brief(sent)}`);
+  }
+  assert(bad.length === 0, bad.join('; '));
 });
 
 // ---------- DRV-06 ----------
