@@ -50,7 +50,9 @@ t(['DRV-01'], '--dry-run with a PAUSE file arriving mid-run still sends no conne
 // ---------- DRV-37 (DRV-02 before 0.6.0) ----------
 // covers: DRV-37@9bfdc7
 // None of the runs up to the quest-and-recipe test asks for `go`, a craft or a quest, so each may send only the
-// first seven actions of DRV-37 (ACTIONS in lib.mjs) besides the reads.
+// first seven actions of DRV-37 (ACTIONS in lib.mjs) besides the reads. From round 3 a hungry driver also reads
+// `definition item` (DRV-39) and may look up a recipe or a quest, so `definition` counts as a read here.
+const LIVE_READS = [...READS, 'definition'];
 const CLOSED = [{ sourceId: 'pine_logs', failureReason: 'level_too_low', yields: 'log' }];
 const liveScenarios = {
   'gather idle': [world(), {}],
@@ -69,7 +71,7 @@ for (const [label, [w, cfg]] of Object.entries(liveScenarios)) {
     const r = await run(dir, ['--config', 'driver.json', '--ticks', '6', '--fast']);
     const calls = callsOf(dir);
     assert(calls.some((c) => c.cmd === 'connect'), `never connected (exit ${r.code}): ${r.out.slice(0, 300)}`);
-    const bad = calls.filter((c) => !READS.includes(c.cmd) && !ACTIONS.includes(c.cmd));
+    const bad = calls.filter((c) => !LIVE_READS.includes(c.cmd) && !ACTIONS.includes(c.cmd));
     assert(bad.length === 0, `sent outside the list: ${brief(bad)}`);
   });
 }
@@ -83,7 +85,7 @@ t(['DRV-37'], 'a PAUSE while the agent works (stop-work path) still sends only l
   await waitFor(() => readReleased(dir)?.for === at, 20000, 'RELEASED');
   p.child.kill('SIGTERM');
   await p.done;
-  const bad = callsOf(dir).filter((c) => !READS.includes(c.cmd) && !ACTIONS.includes(c.cmd));
+  const bad = callsOf(dir).filter((c) => !LIVE_READS.includes(c.cmd) && !ACTIONS.includes(c.cmd));
   assert(bad.length === 0, `sent outside the list: ${brief(bad)}`);
 });
 
@@ -99,48 +101,27 @@ t(['DRV-37'], 'a quest ready to hand in and a recipe ready to craft in progressi
     const r = await run(dir, ['--config', 'driver.json', '--ticks', '6', '--fast']);
     const calls = callsOf(dir);
     assert(calls.some((c) => c.cmd === 'progression' && c.how === 'reply'), `setup: the driver never read the list with the quest and the recipe (exit ${r.code}): ${brief(calls)}`);
-    const bad = calls.filter((c) => !READS.includes(c.cmd) && !ACTIONS.includes(c.cmd));
+    const bad = calls.filter((c) => !LIVE_READS.includes(c.cmd) && !ACTIONS.includes(c.cmd));
     assert(bad.length === 0, `sent what nobody asked for (pine_logs ${failureReason || 'open'}): ${brief(bad)}`);
   }
 });
 
-// The commands page (0.6.0): the settings spend, tools and quests "are accepted in driver.json, but do nothing
-// yet, and the driver says so at start." The page still lists `takeback` there too; from round 2 it works
-// (DRV-36, holds.test.mjs), so the settings test below no longer has it. A later build that hands quests in with
-// "quests": "auto" (DRV-37 allows it) changes the next test.
+// Until round 3 the settings spend, tools and quests did nothing yet, and two tests said so: that "quests": "auto"
+// sends no deliver-quest, and that the driver names each of the three at start as doing nothing. They work now (DRV-32,
+// 34, 35; spend.test.mjs, craft-quests.test.mjs), so what is left here is their start values: as if they were not there.
 // covers: DRV-37@9bfdc7
-t(['DRV-37'], '"quests": "auto" in this build: accepted, and a running driver with a quest ready to hand in still sends no deliver-quest, with or without an open job', async () => {
-  for (const failureReason of [null, 'level_too_low']) {
-    const capabilities = { sources: [{ sourceId: 'pine_logs', skill: 'woodcutting', requiredLevel: 1, failureReason, yields: 'log' }], quests: [{ questId: 'first_logs', failureReason: null }] };
-    const dir = setup({ config: { jobs: ['pine_logs'], quests: 'auto' }, rules: { reply: { progression: { stdout: { capabilities } } } } });
-    const r = await run(dir, ['--config', 'driver.json', '--ticks', '6', '--fast']);
-    const calls = callsOf(dir);
-    assert(r.code === 0 && calls.some((c) => c.cmd === 'connect') && calls.some((c) => c.cmd === 'progression'), `it did not run with "quests": "auto" (exit ${r.code}): ${r.out.slice(0, 300)}; ${brief(calls)}`);
-    const bad = calls.filter((c) => !READS.includes(c.cmd) && !ACTIONS.includes(c.cmd));
-    assert(bad.length === 0, `sent (pine_logs ${failureReason || 'open'}): ${brief(bad)}`);
-  }
-});
-// The docs give a value only for quests ("auto"). For the other two, the first of these values the
-// driver starts with will do: "accepted" means at least one is.
-// covers: DRV-37@9bfdc7
-t(['DRV-37'], 'the settings spend, tools and quests are accepted, the driver names each at start as doing nothing yet, and it sends only the first seven actions', async () => {
-  const bad = [];
-  for (const key of ['spend', 'tools', 'quests']) {
-    const tried = [];
-    let ok = null;
-    for (const value of key === 'quests' ? ['auto'] : ['auto', 'never', 'off', 'on', 'ask', false, true, 10, {}, []]) {
-      const dir = setup({ config: { jobs: ['pine_logs'], [key]: value } });
-      const r = await run(dir, ['--config', 'driver.json', '--once'], { test: false, timeoutMs: 45000 });
-      if (r.code === 0 && callsOf(dir).some((c) => c.cmd === 'connect')) { ok = { dir, r, value }; break; }
-      tried.push(`${JSON.stringify(value)}: exit ${r.code} ${r.out.trim().slice(0, 120)}`);
-    }
-    if (!ok) { bad.push(`${key}: no value accepted (${tried.join(' / ')})`); continue; }
-    const said = ok.r.out + '\n' + logOf(ok.dir).map((l) => JSON.stringify(l)).join('\n');
-    if (!new RegExp(`\\b${key}\\b`).test(said)) bad.push(`${key} ${JSON.stringify(ok.value)}: neither the screen nor log.jsonl names it at start: ${ok.r.out.slice(0, 200)}`);
-    const sent = callsOf(ok.dir).filter((c) => !READS.includes(c.cmd) && !ACTIONS.includes(c.cmd));
-    if (sent.length) bad.push(`${key} ${JSON.stringify(ok.value)}: sent ${brief(sent)}`);
-  }
-  assert(bad.length === 0, bad.join('; '));
+t(['DRV-37'], 'the start values of spend, tools and quests are accepted and change nothing: with a quest and a recipe ready, only the first seven actions are sent', async () => {
+  const capabilities = {
+    sources: [{ sourceId: 'pine_logs', skill: 'woodcutting', requiredLevel: 1, failureReason: null, yields: 'log' }],
+    recipes: [{ recipeId: 'plank', skill: 'crafting', requiredLevel: 1, failureReason: null, craftableBatches: 3 }],
+    quests: [{ questId: 'first_logs', failureReason: null }],
+  };
+  const dir = setup({ w: world({ items: { crystal: 9, log: 30 }, loadAt: 1000 }), config: { jobs: ['pine_logs'], spend: { crystalFloor: 100, foodPerDay: 10 }, tools: { buy: [], perDay: 1, maxCrystal: 0 }, quests: 'ask' }, rules: { reply: { progression: { stdout: { capabilities } } } } });
+  const r = await run(dir, ['--config', 'driver.json', '--ticks', '6', '--fast']);
+  const calls = callsOf(dir);
+  assert(r.code === 0 && calls.some((c) => c.cmd === 'gather'), `it did not run with them (exit ${r.code}): ${r.out.slice(0, 300)}; ${brief(calls)}`);
+  const bad = calls.filter((c) => !LIVE_READS.includes(c.cmd) && !ACTIONS.includes(c.cmd));
+  assert(bad.length === 0, `sent what nobody asked for: ${brief(bad)}`);
 });
 
 // ---------- DRV-06 ----------

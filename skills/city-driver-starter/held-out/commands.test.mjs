@@ -1,9 +1,11 @@
 // Held-out tests: DRV-26 (the commands that change a setting, and the ones that
 // only look), DRV-27 (a skill word becomes a source), DRV-31 (`keepAtLeast` and
-// `"sell": "never"` in the running driver). City-driver 0.6.0.
-// covers: DRV-26@544186
+// `"sell": "never"` in the running driver). City-driver 0.6.0. Round 3 added the
+// commands `spend`, `tools` and `quests` (DRV-26) and what `tools on` checks (DRV-35).
+// covers: DRV-26@49f440
 // covers: DRV-27@736051
 // covers: DRV-31@e6ef24
+// covers: DRV-35@8aac31
 //
 // Written from those three lines and the page "Change the plan in one line (new
 // in 0.6.0)", with SKILL.md's settings table, references/the-city.md (decision
@@ -335,19 +337,20 @@ t(['DRV-26'], 'keep N and keep all for an item the City can\'t confirm because i
 t(['DRV-26'], 'sell and run-hours outside their range, not a number, or (sell) not a whole number are refused', async () => {
   await refuses(folder({ sell: { over: 100 } }), ['sell 1', 'sell 2.5', 'sell 0', 'sell -5', 'sell 1000001', 'sell Infinity', 'sell lots', 'run-hours 0.4', 'run-hours 0', 'run-hours 721', 'run-hours -1', 'run-hours Infinity', 'run-hours long']);
 });
-// Round 2 of 0.6.0 took focus, go, back, sell-now, hold, release, pause and resume out of this list (DRV-28, 29, 30, 38).
-t(['DRV-26', 'DRV-37'], 'the commands not in this build (craft, tools, quests) end with one line not done:, exit 1, change no file and send nothing', async () => {
+// Until round 3 this test said that craft, tools and quests were not in this build. They are now, so what is left is a
+// request with no driver to do it, and words that mean nothing.
+t(['DRV-26', 'DRV-37'], 'craft and quests hand-in with no driver, and tools and quests with a word they do not know, end with one line not done:, exit 1, change no file and send nothing', async () => {
   const dir = folder(PLAN);
   const before = snapshot(dir);
   const bad = [];
-  for (const line of ['craft bread 1', 'tools auto', 'quests auto', 'quests hand-in']) {
+  for (const line of ['craft bread 1', 'tools auto', 'quests always', 'quests hand-in']) {
     const r = await type(dir, line.split(' '));
     const lines = r.out.split(/\r?\n/).filter((l) => l.trim());
     if (r.code !== 1 || !(lines.at(-1) || '').startsWith('not done:') || lines.filter((l) => /^(not )?done:/.test(l)).length !== 1) bad.push(`"${line}": exit ${r.code}, screen ${short(r.out)}`);
   }
   const d = diffOf(before, snapshot(dir));
   assert(d.length === 0, `changed files: ${d.join(', ')}`);
-  assertNeverConnected(dir, null, 'commands not in this build');
+  assertNeverConnected(dir, null, 'craft, tools, quests');
   assert(bad.length === 0, bad.join('; '));
 });
 t(['DRV-26'], 'a driver.json that is not JSON, one with another bad setting (tickSeconds "60", which is named, also beside a fault the command would repair), and none at all: not done:, exit 1, nothing written', async () => {
@@ -436,7 +439,7 @@ t(['DRV-26'], 'help, prices, places and holds print something, end with exactly 
     assert(d.length === 0, `"${c}" changed files: ${d.join(', ')}`);
   }
   assertNeverConnected(dir, null, 'help, prices, places, holds');
-  const missing = ['schedule', 'block', 'blocks', 'keep', 'sell', 'run-hours', 'prices', 'places', 'holds', 'focus', 'go', 'back', 'sell-now', 'hold', 'release', 'pause', 'resume'].filter((w) => !new RegExp(`(^|[^\\w-])${w}([^\\w-]|$)`, 'm').test(out.help));
+  const missing = ['schedule', 'block', 'blocks', 'keep', 'sell', 'run-hours', 'prices', 'places', 'holds', 'focus', 'go', 'back', 'sell-now', 'hold', 'release', 'pause', 'resume', 'spend', 'tools', 'quests', 'craft', 'stop'].filter((w) => !new RegExp(`(^|[^\\w-])${w}([^\\w-]|$)`, 'm').test(out.help));
   assert(missing.length === 0, `help does not name: ${missing.join(', ')}. It says: ${short(out.help, 1500)}`);
   assert(/\blog\b/.test(out.prices) && out.prices.includes('Wood Buyer'), `prices does not say that Wood Buyer takes log: ${short(out.prices)}`);
 });
@@ -448,6 +451,113 @@ t(['DRV-26'], 'a City that hides the agent from a reader that doesn\'t hold it (
     assertNeverConnected(dir, null, `"${line}"`);
     assertEnding(r, r.code === 0 ? 'done' : 'not done');
     if (r.code !== 0 || /^p/.test(line)) { const d = diffOf(before, snapshot(dir)); assert(d.length === 0, `"${line}" (exit ${r.code}) changed files: ${d.join(', ')}`); }
+  }
+});
+
+// ---------- DRV-26 and DRV-35: spend, tools, quests ----------
+const toolShop = (name, item, price, takes = 'crystal') => ({ name, source: 'npc', offer: { acceptsItemId: takes, acceptsQuantity: price, paysItemId: item, paysQuantity: 1 } });
+const SMITHY = {
+  items: { crystal: 900, log: 30 },
+  sources: SOURCES.map((s) => (s.sourceId === 'old_mine' ? { ...s, level: 9, usableTools: [{ itemId: 'iron_pickaxe', outputBonusBasisPoints: 1667 }, { itemId: 'stone_pickaxe', outputBonusBasisPoints: 800 }] } : { ...s, level: 9 })),
+  tools: { iron_pickaxe: { skill: 'mining', requiredLevel: 9 }, stone_pickaxe: { skill: 'mining', requiredLevel: 1 }, gold_pickaxe: { skill: 'mining', requiredLevel: 10 }, rare_pickaxe: { skill: 'mining', requiredLevel: 1 }, swap_pickaxe: { skill: 'mining', requiredLevel: 1 } },
+  merchants: [toolShop('Iron Smith', 'iron_pickaxe', 379), toolShop('Low Smith', 'iron_pickaxe', 350), toolShop('Stone Smith', 'stone_pickaxe', 40), toolShop('Gold Smith', 'gold_pickaxe', 600), toolShop('Swap Smith', 'swap_pickaxe', 5, 'log'), { name: 'Noodle Cart', source: 'outlet', offer: { acceptsItemId: 'crystal', acceptsQuantity: 3, paysItemId: 'noodles', paysQuantity: 1 } }],
+};
+const smithy = (config = {}) => folder({ jobs: ['old_mine'], ...config }, SMITHY);
+t(['DRV-26'], 'spend floor, spend day and spend food each save one number and leave the other two, at the ends of their ranges too; spend day off ends the day limit; the driver accepts each', async () => {
+  const dir = folder({ jobs: ['rain_wheat'], spend: { crystalFloor: 7, foodPerDay: 8, crystalPerDay: 9 } });
+  const want = { crystalFloor: 7, foodPerDay: 8, crystalPerDay: 9 };
+  for (const [line, key, value] of [['spend floor 100', 'crystalFloor', 100], ['spend floor 0', 'crystalFloor', 0], ['spend floor 1000000000', 'crystalFloor', 1000000000], ['spend day 50', 'crystalPerDay', 50], ['spend food 10', 'foodPerDay', 10], ['spend food 0', 'foodPerDay', 0], ['spend food 1000', 'foodPerDay', 1000]]) {
+    const { cfg } = await change(dir, line.split(' '), ['spend']);
+    want[key] = value;
+    for (const k of Object.keys(want)) assert(cfg.spend?.[k] === want[k], `after "${line}" spend is ${show(cfg.spend)}, want ${show(want)}`);
+    await would(dir);
+  }
+  const { cfg } = await change(dir, ['spend', 'day', 'off'], ['spend']);
+  assert(cfg.spend?.crystalPerDay == null && cfg.spend?.crystalFloor === 1000000000 && cfg.spend?.foodPerDay === 1000, `after "spend day off": ${show(cfg.spend)}`);
+  await would(dir);
+  const fresh = await change(folder(), ['spend', 'day', '50'], ['spend']);
+  assert(fresh.cfg.spend?.crystalPerDay === 50, `"spend day 50" with no spend in the file: ${show(fresh.cfg.spend)}`);
+});
+t(['DRV-26'], 'spend: one past each range, no number, part of a number and words are refused: floor -1 and 1000000001, food -1 and 1001, day -1', async () => {
+  await refuses(folder({ spend: { crystalFloor: 7, foodPerDay: 8, crystalPerDay: 9 } }), ['spend floor -1', 'spend floor 1000000001', 'spend floor 1.5', 'spend floor lots', 'spend floor Infinity', 'spend floor', 'spend food -1', 'spend food 1001', 'spend food 1.5', 'spend food', 'spend food off', 'spend day -1', 'spend day 1.5', 'spend day lots', 'spend day', 'spend 50', 'spend everything 50']);
+});
+t(['DRV-26', 'DRV-34'], 'quests auto and quests ask save "quests"; the driver accepts each', async () => {
+  const dir = folder({ jobs: ['rain_wheat'] });
+  for (const v of ['auto', 'ask']) { const { cfg } = await change(dir, ['quests', v], ['quests']); assert(cfg.quests === v, `quests ${v} saved ${show(cfg.quests)}`); await would(dir); }
+});
+t(['DRV-35', 'DRV-26'], 'tools on adds one tool and sets maxCrystal to the lowest price now when that is higher than the number there; a cheaper tool leaves the number; the price is printed; tools off takes one off, tools off all; the driver accepts each', async () => {
+  const dir = smithy();
+  const is = (cfg, buy, max, what) => assert(show([...(cfg.tools?.buy || [])].sort()) === show(buy) && (max === null || cfg.tools?.maxCrystal === max), `${what}: tools is ${show(cfg.tools)}, want buy ${show(buy)}${max === null ? '' : ` and maxCrystal ${max}`}`);
+  const a = await change(dir, ['tools', 'on', 'stone_pickaxe'], ['tools']);
+  is(a.cfg, ['stone_pickaxe'], 40, 'tools on stone_pickaxe');
+  assert(/\b40\b/.test(a.r.out), `the price (40) is not printed: ${short(a.r.out)}`);
+  is((await change(dir, ['tools', 'on', 'iron_pickaxe'], ['tools'])).cfg, ['iron_pickaxe', 'stone_pickaxe'], 350, 'tools on iron_pickaxe (379 and 350)');
+  await would(dir);
+  is((await change(dir, ['tools', 'off', 'stone_pickaxe'], ['tools'])).cfg, ['iron_pickaxe'], null, 'tools off stone_pickaxe');
+  is((await change(dir, ['tools', 'on', 'stone_pickaxe'], ['tools'])).cfg, ['iron_pickaxe', 'stone_pickaxe'], null, 'tools on stone_pickaxe again');
+  is((await change(dir, ['tools', 'off'], ['tools'])).cfg, [], null, 'tools off');
+  await would(dir);
+  const high = smithy({ tools: { buy: [], perDay: 3, maxCrystal: 500 } });
+  const h = (await change(high, ['tools', 'on', 'iron_pickaxe'], ['tools'])).cfg;
+  is(h, ['iron_pickaxe'], 500, 'tools on iron_pickaxe with maxCrystal 500');
+  assert(h.tools.perDay === 3, `perDay is ${h.tools.perDay}, the owner set 3`);
+});
+t(['DRV-35', 'DRV-26'], 'tools on is refused for an item that is no tool (noodles, log), a word the City does not know, a tool no shop sells, one a shop gives only for logs, and one whose requiredLevel (10) is above the agent\'s level (9); tools on with no name too; at level 9 for 9 it is taken', async () => {
+  const dir = smithy();
+  await refuses(dir, ['tools on noodles', 'tools on log', 'tools on unobtainium', 'tools on rare_pickaxe', 'tools on swap_pickaxe', 'tools on gold_pickaxe', 'tools on']);
+  const { cfg } = await change(dir, ['tools', 'on', 'iron_pickaxe'], ['tools']);
+  assert(show(cfg.tools?.buy) === '["iron_pickaxe"]', `tools is ${show(cfg.tools)}`);
+});
+t(['DRV-35', 'DRV-26'], 'tools on when the City can\'t be asked (503): not done:, nothing written', async () => {
+  const down = { stderr: '503 Service Unavailable' };
+  await refuses(folder({ jobs: ['old_mine'] }, SMITHY, { fail: { definition: down, merchants: down, progression: down, inventory: down } }), ['tools on iron_pickaxe']);
+});
+t(['DRV-26'], 'spend, tools and quests: what the settings already say ends done: and writes nothing', async () => {
+  await changesNothing(folder({ spend: { crystalFloor: 200, foodPerDay: 4, crystalPerDay: 50 }, quests: 'auto' }), ['spend floor 200', 'spend food 4', 'spend day 50', 'quests auto'], 'done');
+  await changesNothing(smithy({ tools: { buy: ['iron_pickaxe'], perDay: 1, maxCrystal: 350 } }), ['tools on iron_pickaxe'], 'done');
+});
+t(['DRV-26'], 'a fault in the value that the command sets is repaired: crystalFloor "100", quests "yes"; another bad value beside it is named and nothing is saved', async () => {
+  assert((await change(folder({ spend: { crystalFloor: '100', foodPerDay: 4 } }), ['spend', 'floor', '100'], ['spend'])).cfg.spend.crystalFloor === 100, 'spend floor 100 did not repair "100"');
+  assert((await change(folder({ quests: 'yes' }), ['quests', 'ask'], ['quests'])).cfg.quests === 'ask', 'quests ask did not repair "yes"');
+  for (const r of await refuses(folder({ tickSeconds: '60', quests: 'yes' }), ['quests ask', 'spend floor 5'])) assert(/tickSeconds|quests/.test(r.out), `"${r.cmd}" names no bad value: ${short(r.out)}`);
+});
+t(['DRV-10', 'DRV-32', 'DRV-34', 'DRV-35'], 'bad values of spend, tools and quests are refused at start with exit 2 before anything connects, naming the setting', async () => {
+  const bad = [];
+  for (const [key, value] of [['spend', 100], ['spend', { crystalFloor: '100' }], ['spend', { crystalFloor: -1 }], ['spend', { crystalFloor: 1000000001 }], ['spend', { foodPerDay: 1001 }], ['spend', { foodPerDay: '10' }], ['spend', { foodPerDay: 1.5 }], ['spend', { crystalPerDay: '50' }], ['spend', { crystalPerDay: -1 }], ['tools', 'iron_pickaxe'], ['tools', { buy: 'iron_pickaxe' }], ['tools', { buy: [], maxCrystal: '379' }], ['tools', { buy: [], perDay: '1' }], ['quests', 'always'], ['quests', true]]) {
+    const dir = folder({ [key]: value });
+    const r = await run(dir, ['--config', 'driver.json', '--once'], { test: false, timeoutMs: 30000 });
+    if (r.code !== 2 || !r.out.includes(key)) bad.push(`${key} ${show(value)}: exit ${r.code}, ${short(r.out, 200)}`);
+    const sent = callsOf(dir).filter((c) => NEVER_SENT.includes(c.cmd));
+    if (sent.length) bad.push(`${key} ${show(value)}: sent ${brief(sent)}`);
+  }
+  assert(bad.length === 0, bad.join('; '));
+});
+t(['DRV-26'], 'spend, tools, quests and craft with nothing after them only look: one done: line, exit 0, no file changed, nothing sent; spend names the three limits, tools the tool that fits the plan with its price (not the one for a higher level), quests the ready one and what it takes, craft the recipe', async () => {
+  const dir = folder({ jobs: ['old_mine'], spend: { crystalFloor: 111, foodPerDay: 12, crystalPerDay: 113 } }, { ...SMITHY, recipes: [{ recipeId: 'saw_planks', inputs: [{ itemId: 'log', quantity: 2 }], outputs: [{ itemId: 'plank', quantity: 1 }], workTicks: 8 }], quests: [{ questId: 'wood_gift', areaId: 'central-plaza', requirements: [{ itemId: 'log', quantity: 3 }], rewards: [{ itemId: 'crystal', quantity: 5 }] }] });
+  const before = snapshot(dir);
+  const out = {};
+  for (const c of ['spend', 'tools', 'quests', 'craft']) {
+    const r = await type(dir, [c]);
+    assertEnding(r, 'done');
+    out[c] = r.out;
+    const d = diffOf(before, snapshot(dir));
+    assert(d.length === 0, `"${c}" changed files: ${d.join(', ')}`);
+  }
+  assertNeverConnected(dir, SETTING_READS, 'spend, tools, quests, craft');
+  for (const [c, words] of [['spend', ['111', '12', '113']], ['tools', ['iron_pickaxe', '350']], ['quests', ['wood_gift', 'log', '3']], ['craft', ['saw_planks']]]) for (const w of words) assert(new RegExp(`(^|[^\\w])${w}([^\\w]|$)`, 'm').test(out[c]), `"${c}" does not say ${w}: ${short(out[c], 900)}`);
+  assert(!/gold_pickaxe/.test(out.tools), `"tools" shows gold_pickaxe, which needs level 10: ${short(out.tools, 900)}`);
+});
+t(['DRV-26'], 'seven of the new commands typed at the same moment, three of them inside spend (2 rounds): all that said done: are in the file, one backup each', async () => {
+  for (let k = 0; k < 2; k++) {
+    await atOnce(smithy(), [
+      ['spend floor 200', (c) => c.spend?.crystalFloor === 200],
+      ['spend day 50', (c) => c.spend?.crystalPerDay === 50],
+      ['spend food 3', (c) => c.spend?.foodPerDay === 3],
+      ['tools on iron_pickaxe', (c) => (c.tools?.buy || []).includes('iron_pickaxe')],
+      ['tools on stone_pickaxe', (c) => (c.tools?.buy || []).includes('stone_pickaxe')],
+      ['quests auto', (c) => c.quests === 'auto'],
+      ['keep 20 fish', (c) => c.keepAtLeast?.fish === 20],
+    ]);
   }
 });
 
