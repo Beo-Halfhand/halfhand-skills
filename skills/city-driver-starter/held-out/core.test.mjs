@@ -104,8 +104,9 @@ t(['DRV-37'], 'a quest ready to hand in and a recipe ready to craft in progressi
   }
 });
 
-// The commands page (0.6.0): "The settings spend, tools, quests and takeback are accepted in driver.json,
-// but do nothing yet, and the driver says so at start." A later build that hands quests in with
+// The commands page (0.6.0): the settings spend, tools and quests "are accepted in driver.json, but do nothing
+// yet, and the driver says so at start." The page still lists `takeback` there too; from round 2 it works
+// (DRV-36, holds.test.mjs), so the settings test below no longer has it. A later build that hands quests in with
 // "quests": "auto" (DRV-37 allows it) changes the next test.
 // covers: DRV-37@9bfdc7
 t(['DRV-37'], '"quests": "auto" in this build: accepted, and a running driver with a quest ready to hand in still sends no deliver-quest, with or without an open job', async () => {
@@ -119,12 +120,12 @@ t(['DRV-37'], '"quests": "auto" in this build: accepted, and a running driver wi
     assert(bad.length === 0, `sent (pine_logs ${failureReason || 'open'}): ${brief(bad)}`);
   }
 });
-// The docs give a value only for quests ("auto"). For the other three, the first of these values the
+// The docs give a value only for quests ("auto"). For the other two, the first of these values the
 // driver starts with will do: "accepted" means at least one is.
 // covers: DRV-37@9bfdc7
-t(['DRV-37'], 'the settings spend, tools, quests and takeback are accepted, the driver names each at start as doing nothing yet, and it sends only the first seven actions', async () => {
+t(['DRV-37'], 'the settings spend, tools and quests are accepted, the driver names each at start as doing nothing yet, and it sends only the first seven actions', async () => {
   const bad = [];
-  for (const key of ['spend', 'tools', 'quests', 'takeback']) {
+  for (const key of ['spend', 'tools', 'quests']) {
     const tried = [];
     let ok = null;
     for (const value of key === 'quests' ? ['auto'] : ['auto', 'never', 'off', 'on', 'ask', false, true, 10, {}, []]) {

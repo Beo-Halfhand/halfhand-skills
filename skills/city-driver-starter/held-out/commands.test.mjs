@@ -335,11 +335,12 @@ t(['DRV-26'], 'keep N and keep all for an item the City can\'t confirm because i
 t(['DRV-26'], 'sell and run-hours outside their range, not a number, or (sell) not a whole number are refused', async () => {
   await refuses(folder({ sell: { over: 100 } }), ['sell 1', 'sell 2.5', 'sell 0', 'sell -5', 'sell 1000001', 'sell Infinity', 'sell lots', 'run-hours 0.4', 'run-hours 0', 'run-hours 721', 'run-hours -1', 'run-hours Infinity', 'run-hours long']);
 });
-t(['DRV-26', 'DRV-37'], 'the commands not in this build (focus, go, back, sell-now, craft, hold, release, pause, resume, tools, quests) end with one line not done:, exit 1, change no file and send nothing', async () => {
+// Round 2 of 0.6.0 took focus, go, back, sell-now, hold, release, pause and resume out of this list (DRV-28, 29, 30, 38).
+t(['DRV-26', 'DRV-37'], 'the commands not in this build (craft, tools, quests) end with one line not done:, exit 1, change no file and send nothing', async () => {
   const dir = folder(PLAN);
   const before = snapshot(dir);
   const bad = [];
-  for (const line of ['focus farming 30', 'go market', 'back', 'sell-now', 'craft bread 1', 'hold 30', 'release', 'pause 30', 'resume', 'tools auto', 'quests auto', 'quests hand-in']) {
+  for (const line of ['craft bread 1', 'tools auto', 'quests auto', 'quests hand-in']) {
     const r = await type(dir, line.split(' '));
     const lines = r.out.split(/\r?\n/).filter((l) => l.trim());
     if (r.code !== 1 || !(lines.at(-1) || '').startsWith('not done:') || lines.filter((l) => /^(not )?done:/.test(l)).length !== 1) bad.push(`"${line}": exit ${r.code}, screen ${short(r.out)}`);
@@ -435,7 +436,7 @@ t(['DRV-26'], 'help, prices, places and holds print something, end with exactly 
     assert(d.length === 0, `"${c}" changed files: ${d.join(', ')}`);
   }
   assertNeverConnected(dir, null, 'help, prices, places, holds');
-  const missing = ['schedule', 'block', 'blocks', 'keep', 'sell', 'run-hours', 'prices', 'places', 'holds'].filter((w) => !new RegExp(`(^|[^\\w-])${w}([^\\w-]|$)`, 'm').test(out.help));
+  const missing = ['schedule', 'block', 'blocks', 'keep', 'sell', 'run-hours', 'prices', 'places', 'holds', 'focus', 'go', 'back', 'sell-now', 'hold', 'release', 'pause', 'resume'].filter((w) => !new RegExp(`(^|[^\\w-])${w}([^\\w-]|$)`, 'm').test(out.help));
   assert(missing.length === 0, `help does not name: ${missing.join(', ')}. It says: ${short(out.help, 1500)}`);
   assert(/\blog\b/.test(out.prices) && out.prices.includes('Wood Buyer'), `prices does not say that Wood Buyer takes log: ${short(out.prices)}`);
 });
