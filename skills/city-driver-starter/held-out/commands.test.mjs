@@ -2,7 +2,7 @@
 // only look), DRV-27 (a skill word becomes a source), DRV-31 (`keepAtLeast` and
 // `"sell": "never"` in the running driver). City-driver 0.6.0.
 // covers: DRV-26@544186
-// covers: DRV-27@b4e56e
+// covers: DRV-27@736051
 // covers: DRV-31@e6ef24
 //
 // Written from those three lines and the page "Change the plan in one line (new
@@ -56,11 +56,12 @@ const PLAN = { schedule: [{ name: 'farming', mode: 'gather', jobs: ['rain_wheat'
 const folder = (config = {}, over = {}, rules = {}) => setup({ w: cityWorld(over), config, rules });
 
 // Run one command; `out` is what the owner's screen shows, in order.
-async function type(dir, args, { extraEnv = {}, timeoutMs = 45000 } = {}) {
+// CITY_STARTER_TEST=1 shortens the pause between the three reads of progression (DRV-27); one test runs the real pause.
+async function type(dir, args, { extraEnv = {}, timeoutMs = 45000, test = true } = {}) {
   const od = fs.mkdtempSync(path.join(os.tmpdir(), 'drv-heldout-out-'));
   const f = path.join(od, 'screen.txt');
   const fd = fs.openSync(f, 'a');
-  const child = spawn(process.execPath, ['driver.mjs', ...args], { cwd: dir, env: libEnv(dir, { test: false, extra: extraEnv }), stdio: ['ignore', fd, fd] });
+  const child = spawn(process.execPath, ['driver.mjs', ...args], { cwd: dir, env: libEnv(dir, { test, extra: extraEnv }), stdio: ['ignore', fd, fd] });
   const timer = setTimeout(() => child.kill('SIGKILL'), timeoutMs);
   const [code, signal] = await new Promise((res) => child.on('close', (c, s) => res([c, s])));
   clearTimeout(timer);
@@ -99,15 +100,17 @@ function snapshot(dir) {
 }
 const diffOf = (a, b) => [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => a[k] !== b[k]).map((k) => (!(k in a) ? `${k} (new)` : !(k in b) ? `${k} (gone)` : `${k} (changed)`));
 
-function assertNeverConnected(dir, allowed, what) {
-  const calls = callsOf(dir);
+// `from`: how many calls the log held before the command started, so a dry run or a live tick the test made
+// earlier in the same folder is not charged to the command.
+function assertNeverConnected(dir, allowed, what, from = 0) {
+  const calls = callsOf(dir).slice(from);
   const bad = calls.filter((c) => (allowed ? !allowed.includes(c.cmd) : NEVER_SENT.includes(c.cmd)));
   assert(bad.length === 0, `${what}: ran ${brief(bad)}${allowed ? ` (allowed: ${allowed.join(', ')})` : ''}`);
   assert(!worldOf(dir).connected, `${what}: the fake City says the agent is connected`);
 }
 // A change that worked: done, exit 0, the old file byte for byte in one new backup, nothing else touched. Returns the new settings.
 async function change(dir, args, touched, opts) {
-  const before = bytes(dir); const had = backupsOf(dir);
+  const before = bytes(dir); const had = backupsOf(dir); const from = callsOf(dir).length;
   const r = await type(dir, args, opts);
   assertEnding(r, 'done');
   const now = cfgOf(dir); const old = JSON.parse(before);
@@ -118,12 +121,12 @@ async function change(dir, args, touched, opts) {
   for (const k of new Set([...Object.keys(old), ...Object.keys(now)])) if (!touched.includes(k)) assert(show(now[k]) === show(old[k]), `"${r.cmd}" also changed ${k}: ${show(old[k])} -> ${show(now[k])}`);
   const left = fs.readdirSync(dir).filter((n) => /\.tmp|~$|\.new$/.test(n));
   assert(left.length === 0, `"${r.cmd}" left beside driver.json: ${left.join(', ')}`);
-  assertNeverConnected(dir, SETTING_READS, `"${r.cmd}"`);
+  assertNeverConnected(dir, SETTING_READS, `"${r.cmd}"`, from);
   return { cfg: now, r };
 }
 // Each of these lines must change no file at all and end as `want`. One folder: nothing may change between them.
 async function changesNothing(dir, lines, want) {
-  const bad = []; const screens = [];
+  const bad = []; const screens = []; const from = callsOf(dir).length;
   const before = snapshot(dir);
   for (const line of lines) {
     const r = await type(dir, Array.isArray(line) ? line : line.split(' '));
@@ -133,7 +136,7 @@ async function changesNothing(dir, lines, want) {
     const d = diffOf(before, snapshot(dir));
     if (d.length) { bad.push(`"${r.cmd}" changed files: ${d.join(', ')}`); break; }
   }
-  assertNeverConnected(dir, SETTING_READS, lines.map(String).join(' / ').slice(0, 120));
+  assertNeverConnected(dir, SETTING_READS, lines.map(String).join(' / ').slice(0, 120), from);
   assert(bad.length === 0, bad.join('\n       '));
   return screens;
 }
@@ -448,11 +451,11 @@ t(['DRV-26'], 'a City that hides the agent from a reader that doesn\'t hold it (
 });
 
 // ---------- DRV-27: which source a word becomes ----------
-const oneBlock = async (dir, word) => { const { cfg, r } = await change(dir, ['schedule', word, '40', 'work', '20'], ['schedule', 'jobs', 'mode']); return { jobs: cfg.schedule?.[0]?.jobs, name: cfg.schedule?.[0]?.name, r }; };
-async function becomes(dir, word, id) {
-  const { jobs, name, r } = await oneBlock(dir, word);
+const oneBlock = async (dir, word, opts) => { const { cfg, r } = await change(dir, ['schedule', word, '40', 'work', '20'], ['schedule', 'jobs', 'mode'], opts); return { jobs: cfg.schedule?.[0]?.jobs, name: cfg.schedule?.[0]?.name, r }; };
+async function becomes(dir, word, id, opts) {
+  const { jobs, name, r } = await oneBlock(dir, word, opts);
   assert(show(jobs) === show([id]), `"${r.cmd}": ${word} became ${show(jobs)}, want ${show([id])}`);
-  const skill = worldOf(dir).sources.find((x) => x.sourceId === id).skill;
+  const skill = [...worldOf(dir).sources, ...SOURCES].find((x) => x.sourceId === id).skill;
   assert(name === skill, `"${r.cmd}": the block is named ${show(name)}, want its skill, ${skill}`);
   assert(r.out.includes(id), `"${r.cmd}": the id it chose (${id}) is not printed: ${short(r.out)}`);
 }
@@ -476,6 +479,17 @@ t(['DRV-27'], 'refused, nothing written: a skill with no open source, a closed s
   for (const w of ['smithing', 'sky_orchard', 'juggling', 'no_such_spot']) lines.push(`schedule ${w}`, `schedule farming 40 ${w} 20`, `block add ${w} 30`, `block add lunch ${w} 30`);
   await refuses(folder(PLAN), lines);
 });
+const without = (...ids) => SOURCES.filter((s) => !ids.includes(s.sourceId));
+const shut = (id) => SOURCES.map((s) => (s.sourceId === id ? { ...s, failureReason: 'level_too_low' } : s));
+const setSources = (dir, sources) => fs.writeFileSync(path.join(dir, 'world.json'), JSON.stringify({ ...worldOf(dir), sources }, null, 2));
+const hoursAgo = (h) => new Date(Date.now() - h * 3600e3).toISOString();
+const statusOf = (dir) => JSON.parse(fs.readFileSync(path.join(dir, 'status.json'), 'utf8'));
+// Edit the driver's own list. A source's `at` is when it was last seen; without it, the file's `sourcesAt` counts.
+function editList(dir, fn) { const st = statusOf(dir); fn(st); fs.writeFileSync(path.join(dir, 'status.json'), JSON.stringify(st, null, 2)); }
+const reads = (dir) => callsOf(dir).filter((c) => c.cmd === 'progression');
+// The City's answers to progression, one list after the other (the last one stays).
+const inTurn = (...lists) => ({ steps: lists.map((sources, i) => ({ id: `r${i + 1}`, cmd: 'progression', ...(i ? { after: `r${i}` } : {}), patch: { world: { sources } } })) });
+const served = (dir, n) => { const k = reads(dir).filter((c) => /^pass:r\d/.test(c.how)).length; assert(k === n, `${k} of the ${n} answers were served (DRV-27: with no driver list it reads progression three times): ${brief(reads(dir))}`); };
 // A folder whose driver has run one live tick (so it wrote its list of sources), after which progression fails.
 async function afterLiveTick({ breakRead = true, ageHours = null, config = {} } = {}) {
   const dir = folder(config);
@@ -483,7 +497,7 @@ async function afterLiveTick({ breakRead = true, ageHours = null, config = {} } 
   const sf = path.join(dir, 'status.json');
   let s = null; try { s = JSON.parse(fs.readFileSync(sf, 'utf8')); } catch {}
   assert(r.code === 0 && Array.isArray(s?.sources) && s.sources.length === SOURCES.length && Date.parse(s.sourcesAt), `setup: status.json has no list of sources after a live tick (exit ${r.code}): ${short(show(s))}`);
-  if (ageHours != null) fs.writeFileSync(sf, JSON.stringify({ ...s, sourcesAt: new Date(Date.now() - ageHours * 3600e3).toISOString() }, null, 2));
+  if (ageHours != null) editList(dir, (st) => { st.sourcesAt = hoursAgo(ageHours); for (const x of st.sources) delete x.at; });
   if (breakRead) fs.writeFileSync(path.join(dir, 'rules.json'), JSON.stringify({ fail: { progression: { stderr: '404 ' } } }));
   fs.rmSync(path.join(dir, 'calls.jsonl'), { force: true });
   return dir;
@@ -500,13 +514,97 @@ t(['DRV-27'], 'progression fails and the driver\'s list is 25 hours old (the fil
   await refuses(await afterLiveTick({ ageHours: 25, config: PLAN }), lines);
   await refuses(folder(PLAN, {}, { fail: { progression: { stderr: '404 ' } } }), lines);
 });
-t(['DRV-27'], 'progression answers: it decides, not the driver\'s own fresh list (the best source has closed since, a skill has gone)', async () => {
+t(['DRV-27'], 'the driver\'s list and progression now: a source closed now is not taken although the list has it open, and one open now is taken although the list has it closed (the newest counts)', async () => {
+  const closed = await afterLiveTick({ breakRead: false });
+  setSources(closed, shut('roof_tomato'));
+  await refuses(closed, ['schedule roof_tomato']);
+  await becomes(closed, 'farming', 'shed_bean');
+  const opened = await afterLiveTick({ breakRead: false });
+  setSources(opened, SOURCES.map((s) => (s.sourceId === 'sky_orchard' ? { ...s, failureReason: null } : s)));
+  await becomes(opened, 'farming', 'sky_orchard');
+});
+t(['DRV-27'], 'a source the driver saw that progression leaves out now is still taken: the best of its skill, the only one of its skill, and a typed id; one the list has closed is still refused', async () => {
   const dir = await afterLiveTick({ breakRead: false });
-  const w = worldOf(dir);
-  w.sources = w.sources.filter((s) => s.skill !== 'hacking').map((s) => (s.sourceId === 'roof_tomato' ? { ...s, failureReason: 'level_too_low' } : s));
-  fs.writeFileSync(path.join(dir, 'world.json'), JSON.stringify(w, null, 2));
-  await refuses(dir, ['schedule hacking', 'schedule roof_tomato']);
-  await becomes(dir, 'farming', 'shed_bean');
+  setSources(dir, without('roof_tomato', 'node_rack', 'old_mine', 'hot_forge', 'sky_orchard'));
+  await refuses(dir, ['schedule smithing', 'schedule sky_orchard', 'schedule juggling']);
+  await becomes(dir, 'farming', 'roof_tomato');
+  await becomes(dir, 'hack', 'node_rack');
+  await becomes(dir, 'old_mine', 'old_mine');
+});
+t(['DRV-27'], 'a source progression leaves out now counts for 24 hours after the driver last saw it: its own "at" 23 hours old is used, 25 hours old is not, though the list itself is fresh', async () => {
+  for (const [age, best] of [[23, 'roof_tomato'], [25, 'shed_bean']]) {
+    const dir = await afterLiveTick({ breakRead: false });
+    editList(dir, (st) => { st.sourcesAt = hoursAgo(0); for (const x of st.sources) x.at = hoursAgo(x.id === 'roof_tomato' ? age : 0); });
+    setSources(dir, without('roof_tomato'));
+    if (age > 24) await refuses(dir, ['schedule roof_tomato']);
+    await becomes(dir, 'farming', best);
+  }
+});
+t(['DRV-27'], 'the running driver keeps a source through the ticks where progression leaves it out, with the time it last saw it, and schedule then takes it', async () => {
+  const dir = folder({}, {}, inTurn(SOURCES, without('roof_tomato')));
+  const r = await run(dir, ['--config', 'driver.json', '--ticks', '5', '--fast'], { timeoutMs: 60000 });
+  assert(r.code === 0, `the driver: exit ${r.code}: ${short(r.out)}`);
+  const all = reads(dir); const gone = all.find((c) => c.how === 'pass:r2');
+  assert(gone && all.length >= 3, `setup: progression was not read after the source went: ${brief(all)}`);
+  const st = statusOf(dir);
+  const seen = (id) => { const x = (st.sources || []).find((y) => y.id === id); return x ? Date.parse(x.at ?? st.sourcesAt) : null; };
+  assert(seen('roof_tomato') != null, `status.json forgot roof_tomato after ${all.length - 1} reads without it: ${show((st.sources || []).map((x) => x.id))}`);
+  assert(seen('roof_tomato') <= gone.t && seen('rain_wheat') > gone.t, `last seen: roof_tomato ${new Date(seen('roof_tomato')).toISOString()}, rain_wheat ${new Date(seen('rain_wheat') ?? 0).toISOString()}; roof_tomato was gone from ${new Date(gone.t).toISOString()}`);
+  await becomes(dir, 'farming', 'roof_tomato');
+});
+t(['DRV-27'], 'another agent\'s list is not used: not when progression answers, not when it fails, and not after the driver has run for the new agent in the same folder', async () => {
+  const other = async (breakRead) => {
+    const dir = await afterLiveTick({ breakRead });
+    const w = worldOf(dir);
+    fs.writeFileSync(path.join(dir, 'world.json'), JSON.stringify({ ...w, agent: { ...w.agent, id: 'agent-test-2' }, sources: without('roof_tomato') }, null, 2));
+    fs.writeFileSync(cfgPath(dir), JSON.stringify({ ...cfgOf(dir), agentId: 'agent-test-2' }, null, 2));
+    return dir;
+  };
+  const a = await other(false);
+  await refuses(a, ['schedule roof_tomato']);
+  await becomes(a, 'farming', 'shed_bean');
+  await refuses(await other(true), ['schedule farming', 'schedule rain_wheat']);
+  const b = await other(false);
+  const r = await run(b, ['--config', 'driver.json', '--ticks', '1', '--fast'], { timeoutMs: 45000 });
+  assert(r.code === 0 && reads(b).length >= 1, `setup: no live tick for agent-test-2 (exit ${r.code}): ${short(r.out)}`);
+  await becomes(b, 'farming', 'shed_bean');
+});
+t(['DRV-27'], 'no driver list: a source in only one of the three answers is found, whichever one it is, by its skill and by its id', async () => {
+  const some = without('roof_tomato');
+  for (const word of ['farming', 'roof_tomato']) {
+    for (const lists of [[SOURCES, some, some], [some, SOURCES, some], [some, some, SOURCES]]) {
+      const dir = folder({}, {}, inTurn(...lists));
+      await becomes(dir, word, 'roof_tomato');
+      served(dir, 3);
+    }
+  }
+});
+t(['DRV-27'], 'no driver list, the three answers differ on a source: the newest one that shows it counts (open then closed: no; closed then open: yes; open, closed, left out: no)', async () => {
+  const gone = without('roof_tomato'); const closed = shut('roof_tomato');
+  for (const [lists, best] of [[[SOURCES, SOURCES, closed], 'shed_bean'], [[closed, closed, SOURCES], 'roof_tomato'], [[SOURCES, closed, gone], 'shed_bean']]) {
+    const dir = folder({}, {}, inTurn(...lists));
+    await becomes(dir, 'farming', best);
+    served(dir, 3);
+  }
+});
+t(['DRV-27'], 'two sources at the highest level on different answers: the one on the newest answer is taken, with the driver\'s list and with three reads', async () => {
+  const a = src('zeta_plot', 'farming', 12, 'wheat'); const b = src('alpha_plot', 'farming', 12, 'tomato');
+  const three = folder({}, { sources: [b] }, inTurn([a], [a], [b]));
+  await becomes(three, 'farming', 'alpha_plot');
+  served(three, 3);
+  const dir = folder({}, { sources: [a, b] });
+  const r = await run(dir, ['--config', 'driver.json', '--ticks', '1', '--fast'], { timeoutMs: 45000 });
+  assert(r.code === 0 && statusOf(dir).sources?.length === 2, `setup: no list after a live tick (exit ${r.code})`);
+  setSources(dir, [b]);
+  await becomes(dir, 'farming', 'alpha_plot');
+});
+t(['DRV-27'], 'the pause an owner gets (no CITY_STARTER_TEST): three reads of progression, 1 to 15 s apart, and the source only the first one shows is found (about 10 s)', async () => {
+  const some = without('roof_tomato');
+  const dir = folder({}, {}, inTurn(SOURCES, some, some));
+  await becomes(dir, 'farming', 'roof_tomato', { test: false, timeoutMs: 60000 });
+  const c = reads(dir);
+  const gaps = c.slice(1).map((x, i) => x.t - c[i].end);
+  assert(c.length === 3 && gaps.every((g) => g >= 1000 && g <= 15000), `${c.length} reads, ${gaps.join(' and ')} ms between them; want 3, a few seconds apart`);
 });
 
 // ---------- DRV-31: keepAtLeast and "sell": "never" in the running driver ----------
