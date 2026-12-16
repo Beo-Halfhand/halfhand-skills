@@ -811,7 +811,7 @@ for (const d of TEMPS) fs.rmSync(d, { recursive: true, force: true });
   const dry = await drive({ w: world(), args: ['--once', '--dry-run'] });
   check('0.3.2 W7: a dry run --once prints one summary line: reads ok, what it would do, 0 sent', dry.code === 0 && /^dry run: 5 reads ok, would gather pine_logs, 0 sent\. See .*log\.jsonl$/m.test(dry.stdout) && dry.stdout.trim().split('\n').length === 1, dry.stdout);
   const long = await drive({ w: world(), args: ['--ticks', '3'] });
-  check('0.3.2 W7: a longer run prints no summary line (the console stays quiet, as before)', long.code === 0 && long.stdout.trim() === '', long.stdout);
+  check('0.3.2 W7: a longer run prints no summary line, only one line at the start and one at the end (0.6.0)', long.code === 0 && /^started: .*\nstopped: .*$/.test(long.stdout.trim()), long.stdout);
   const refused = await drive({ w: world({ connectRefuse: 'agent is not claimable' }), args: ['--once'] });
   check('0.3.2 W7: a failed connect prints the City\'s reason, not only "see log.jsonl"', refused.code === 1 && /^connect failed: agent is not claimable; see /m.test(refused.stderr), refused.stderr.slice(0, 200));
   // W6: Windows paths in driver.json

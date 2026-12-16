@@ -4,6 +4,20 @@
 
 `node driver.mjs --version` still says 0.5.0 until the release.
 
+Round 3: the agent makes things, hands in quests, and buys food and tools, inside your limits.
+
+- **`craft saw_planks 5`** and a craft block, `block add craft saw_planks 20` (DRV-33). A few batches at a time, so the agent eats in between and `back` is quick. What a craft block needs is never sold.
+- **`quests`, `quests hand-in`, `quests auto`** (DRV-34). Never a quest that takes what you keep; one that costs crystal only when you type it yourself.
+- **`tools`, `tools on <tool>`, `tools off`** (DRV-35). It buys only a tool you named, when the agent has none, at most one a day, never above the price of the day you said yes.
+- **`spend`, `spend day 50`, `spend food 10`, `spend floor 100`** (DRV-32). One place counts everything in `.spend.json`, before it is sent. When that file is gone or broken, the day counts as used up, never as zero.
+- **Meals** (DRV-39): the most food for the crystal, not the lowest price, and at most 10 pieces a day (`foodPerDay`). An item that restores no hunger is never bought.
+- **Nobody saw the end** (DRV-40): a sale, a meal, a tool, a craft or a quest with a lost answer is not sent twice, also not after a hold or a restart. What is on its way counts as gone already, so one food on its way never lets the driver sell the last of another food.
+- **An answer with a part missing** (DRV-41) is unknown, never empty or zero: `read_incomplete`, and nothing is sent in that tick.
+- **Saved state** (DRV-42): a restart within an hour goes on in the block where it was. Copies of the places and of `.takebacks.json`.
+- **`stop`** (DRV-43) from any window, and one line on the screen at the start and at the end.
+- The hand-back: when the first `disconnect` worked but its answer was lost, `RELEASED` becomes `true` at the next look. A killed driver's session that can't be handed back ends with exit 1. "Too many requests" to a reconnect is tried again; before, the driver stopped and blamed another program.
+- `status.json`: `settings` is 4; new: `spend`, `quests`, `plan`. `notActive` is gone.
+
 Round 2: do it now, then back to the plan.
 
 - **`focus hacking 30`, `go central 10`, `sell-now`, `back`** (DRV-28, 29, 38). The command writes a small file in `focus/`; the running driver does the work, says how it ended, and goes on with the plan. The block that was running keeps the minutes it had left.
@@ -21,7 +35,7 @@ Round 1: plain commands.
 - **One line changes one thing**: `schedule`, `block`, `blocks`, `keep`, `sell`, `run-hours`; and to look: `prices`, `places`, `holds`, `help`. Each is checked before it is saved, keeps the old file in `backups/`, and ends with one line, `done: ...` or `not done: ...` with what to type (DRV-26). Two commands at the same moment take turns.
 - **Skill words** (DRV-27): `farming`, `farm`, `hack`... become the best open place. Seen live on 2026-12-16: the City leaves a place off `progression` while every spot of it is taken (ten scavenging places came and went within a minute), so `status.json` now remembers every source the driver saw in the last 24 hours, and the commands use that too.
 - **`keepAtLeast`** (never sell below a number) and **`"sell": "never"`** (DRV-31).
-- `spend`, `tools`, `quests` are checked but do nothing yet, and the driver says so at start. DRV-37 replaces DRV-02: it names the three actions that later rounds add, and when they may be sent.
+- DRV-37 replaces DRV-02: it names the three actions that later rounds add, and when they may be sent.
 - **Stranger test** (three fresh agents, docs only, simple English and Spanish; no file edited by hand; the one request refused was "go to the forest", which comes later): `prices` now says how much your settings let the driver sell, and the crystal you have; `status` shows the selling rules, and the day of the run limit; `pause.mjs` prints the end time on this computer's clock; a new plan says which plan it replaces.
 - **Outside review** (a fresh agent, finecomb checklist; 2 High, 7 Medium, 10 Low; all fixed or answered): (H1) after a command was killed while saving, two commands at once could both say `done:` and one change was lost: a dead lock is now broken by one process only, and the file is read back before `done:`; `driver.lock` uses the same code. (H2) `update --undo` to a version before 0.6.0 refuses while `keepAtLeast` or `"sell": "never"` is set, and says what to type. (M1) the selling settings are read again right before a sale. (M3) a floor close to the sell line gives a warning: sales get small, and some agents walk for each one. (M4) a setting name in the wrong case, or there twice, is said at start and in commands. A food shop that would take another item than crystal is never used. Two more looks by the same reviewer found 5 Medium in those fixes, all fixed: a sale is not sent again after a reconnect when the selling settings changed meanwhile; the half sell line of one trip no longer sells item by item above a floor or the food reserve; a saved file that is busy for a moment is not called `not done:`; the driver in work mode reads the list of sources now and every 15 minutes, with the same care for a lost lease as any read. Known limits: after a start killed while it removes an old `driver.lock`, the next start waits up to a minute; a file name with `$` or a backtick is changed by PowerShell in the line to copy.
 - `status.json`: `config`, `rules`, `settings`, `agentId`, `notActive`, `bagCounts`, `bagAt`, and `at` for each source. fake City: `definition item`, `areas`.

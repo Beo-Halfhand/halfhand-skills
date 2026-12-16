@@ -8,7 +8,7 @@ An outside builder's agent read these skills on 2026-12-08. It took most of the 
 
 **Why it is loose.** A late "done" can arrive after the hold ends. Then the same kind of action may go twice: two gathers, or two sales.
 
-**How bad that can get.** Only gather, trade and eat wait out the full 3 ticks; any other `pending` action is let go as soon as the bag changes. A second sale is worked out from the bag as it is at that moment, and the City refuses to sell what the agent doesn't have, so it can't sell the same items twice. The sell line is when it sells, not what it keeps: once an item passes the line, the driver sells all of it in whole batches, and for 3 ticks after a sale the line is half, so the rest of the bag goes on the same trip. Only `keep` (and the food reserve, `keepFood`) keeps things. A second gather is one more trip.
+**How bad that can get.** Only gather, trade and eat wait out the full 3 ticks; any other `pending` action is let go as soon as the bag changes. From 0.6.0 a sale, a meal, a tool, a craft or a quest whose end nobody saw waits at least 3 minutes, also after a restart (DRV-40). A second sale is worked out from the bag as it is at that moment, and the City refuses to sell what the agent doesn't have, so it can't sell the same items twice. The sell line is when it sells, not what it keeps: once an item passes the line, the driver sells all of it in whole batches, and for 3 ticks after a sale the line is half, so the rest of the bag goes on the same trip. Only `keep` (and the food reserve, `keepFood`) keeps things. A second gather is one more trip.
 
 **Strict today.**
 - Make a tick longer (`"tickSeconds": 180` gives a 9-minute hold). The hold is counted in ticks.

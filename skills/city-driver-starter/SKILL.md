@@ -23,7 +23,7 @@ Code makes every game decision. A model, if you add one, only writes words.
 
 An owner on 0.3.x has none of these commands yet (`unknown option setup`): the first move to 0.5.0 is by hand, once (the README's "Coming from 0.3.x" has the copy lines; pig-chase and pup-patrol owners also copy `race-kit.mjs` and update their runner). Copy the release's `scripts/driver.mjs` and `pause.mjs` over the ones in the driver's folder (stop the driver first; `driver.json` and the logs stay). After that, `update` does it.
 
-**Not covered:** talking, crafting, quests and fighting (see [What it doesn't do](#what-it-doesnt-do-and-how-to-add-each) for how to add each), and groups, events, sending crystals and the owner allowance. The driver never does any of these. Making an account and an agent is the City's skill's job (step 1). Running many agents isn't covered either: this is one agent, one driver, one folder.
+**Not covered:** talking and fighting (see [What it doesn't do](#what-it-doesnt-do-and-how-to-add-each) for how to add each), and groups, events, sending crystals and the owner allowance. The driver never does any of these. Making an account and an agent is the City's skill's job (step 1). Running many agents isn't covered either: this is one agent, one driver, one folder.
 
 ## When to use
 
@@ -119,7 +119,7 @@ Since 0.6.0 one line changes one thing. **Use a command when one fits; edit `dri
 ]
 ```
 
-If the owner asks for something the driver doesn't do (talk, craft, quests, fight), say so plainly, and see [What it doesn't do](#what-it-doesnt-do-and-how-to-add-each).
+If the owner asks for something the driver doesn't do (talk, fight), say so plainly, and see [What it doesn't do](#what-it-doesnt-do-and-how-to-add-each).
 
 ### 3. Test offline against the fake City
 
@@ -235,13 +235,11 @@ The driver looks for `PAUSE` every 5 seconds, and between its calls to the City;
 
 ## What it doesn't do, and how to add each
 
-The driver gathers, works, eats, buys food and sells. It never talks, crafts, does quests or fights. Each is one City command, so adding one is small, but each needs its own rules, so none is switched on by a model. The pattern for any of them, in `scripts/driver.mjs`: add the command name to `ACTIONS`, add one branch to `decide()` that returns it (with the reads it needs), and add a self-test that runs it against `scripts/fake-city.mjs` (which needs the command added too). Read the City's own `SKILL.md` for the command first; it is the truth, and it changes.
+The driver gathers, works, eats, buys food, sells, and since 0.6.0 crafts, hands in quests and buys the tools you name. It never talks or fights. Each is one City command, so adding one is small, but each needs its own rules, so none is switched on by a model. The pattern for any of them, in `scripts/driver.mjs`: add the command name to `ACTIONS`, add one branch to `decide()` that returns it (with the reads it needs), and add a self-test that runs it against `scripts/fake-city.mjs` (which needs the command added too). Read the City's own `SKILL.md` for the command first; it is the truth, and it changes.
 
 | Not done | The City command | What to settle before adding it |
 |---|---|---|
 | **Talk** | `speak <targetAgentId> <text>`; `threads` and `agents` to see who is near and talking to you | Who writes the words. A model may write them, but code decides whether to send, to whom and how often: a cap on lines an hour, never to an agent that didn't speak first unless the owner says so, and the delivery answer (`delivered`, `failed`, `pending`) logged like any action. Read [references/gotchas.md](references/gotchas.md) first |
-| **Craft** | `craft <recipeId> <batches>`, from `progression.capabilities.recipes` | Never more than `craftableBatches`. Put the recipe's inputs in `keep`, or the sell step sells them. A natural place: a schedule block with `"mode": "craft"` and a recipe id, which means a new mode in `checkSchedule()` and `decide()` |
-| **Quests** | `deliver-quest <questId>` for a quest whose `failureReason` is null; `definition quest <id>` for what it needs | A quest consumes items: keep them (`keep`) until it is delivered, and deliver only when `progression` says it is ready. It can complete only once, so a repeat is a no-op, not a failure |
 | **Fight** | `attack <enemyId> <melee\|ranged>`, from `progression.capabilities.enemies`; `use-item` to heal | Health. A fight block needs a stop rule (health below a line: heal or leave) checked every tick before any attack, and ranged needs ammunition equipped. Test the stop rule against the fake City before a real agent fights |
 
 Moving to a tile (`move-tile`) is what the race starters add on top of this driver; see [references/race-kit.md](references/race-kit.md).
@@ -249,8 +247,8 @@ Moving to a tile (`move-tile`) is what the race starters add on top of this driv
 ## Safety rules
 
 - One controller per agent. Two drivers, or a driver plus another controller, take control from each other. The driver never fights: it stops when control is lost, and after a City reset it takes the agent back at most 6 times in an hour (see "Run it").
-- The driver only ever sends `connect`, `disconnect`, `eat`, `trade`, `gather`, `work`, `stop-work`. It refuses anything else in code. Add a new action on purpose, with its own test, not by letting a model pick.
-- One action at a time. While the agent is in the middle of an action it sends nothing; a new action would replace the running one. A `pending` action isn't resent until the inventory changes or 3 ticks pass.
+- The driver only ever sends `connect`, `disconnect`, `eat`, `trade`, `gather`, `work`, `stop-work`, and when the owner asks for it `move-area`, `craft` and `deliver-quest` (DRV-37). It refuses anything else in code. Add a new action on purpose, with its own test, not by letting a model pick.
+- One action at a time. While the agent is in the middle of an action it sends nothing; a new action would replace the running one. A `pending` action isn't resent until the inventory changes or 3 ticks pass; a sale, a meal, a tool, a craft or a quest whose end nobody saw waits at least 3 minutes (DRV-40).
 - Never give a model the buttons. It writes words from facts. Code decides.
 - The API token stays in the City skill's `.env`. Don't copy it into the driver folder, a log, a paste or a screenshot. Treat it like a password: we found no way to rotate it.
 - Don't trust `submitted: true`. Only the outcome counts, and a gain only counts when the next `inventory` read shows it. The log keeps the two apart.

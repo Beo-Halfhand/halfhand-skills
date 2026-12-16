@@ -57,7 +57,7 @@ The helper keeps the lease in a file of its own and renews it before each action
 |---|---|---|
 | `connect [agentId]` | start, after a PAUSE, once when a call says our own lease expired, and after the City drops the lease (0.5.0: unless a real second owner shows; each tick for up to 10 minutes while the City answers with a 5xx or a time-out; never after `control_lost`) | `connected` / `reconnect` (`ok` true or false) / `connect_failed`; `skill_updated` if `connect` returned `skillUpdate.updated: true`, and the driver stops |
 | `eat` | hungry or starving and carrying food | the outcome |
-| `trade <merchant> crystal <n>` | hungry, no food, enough crystal for the cheapest food offer | the outcome |
+| `trade <merchant> crystal <n>` | hungry, no food, enough crystal: the offer with the most food for the crystal, inside the owner's limits (DRV-39) | the outcome |
 | `trade <merchant> <item> <n>` | load isn't `normal`, or hungry with no food and too little crystal: sells whole batches of the heaviest item that isn't food, crystal or in `keep`, to a buyer that pays crystal. With `sell` (0.5.0): any item above the line (food above `keepFood`), to the buyer that pays most per item, never a sale under 1 crystal after the 3 % fee. Also while a job runs: it sells in place | the outcome |
 | `gather <sourceId>` | idle, `gather` mode: the first open source in `jobs`; a job `progression` doesn't list at all is asked for directly, at most every 3 ticks (0.5.0) | the outcome |
 | `work` | idle, `work` mode | the outcome |
@@ -72,7 +72,7 @@ Every action prints `submitted` and `outcome.status` (`confirmed`, `pending`, `f
 
 1. An event holds the agent (`locksCommonActions`): wait. Only event actions are allowed then, and the driver doesn't do events.
 2. In the middle of one action (`activeAction` set, no job: walking, one gather, a trade on its way): wait. Any new action would replace the running one. (The stuck check is the exception: after `stuckMinutes` with nothing, the next job replaces it.)
-3. Hungry: eat if carrying food; else buy the cheapest food if crystal allows; else sell something to pay for it; else note it and carry on working to earn. Since 2026-12-08 this also happens while a profession job runs: a trade sells in place and the job keeps going.
+3. Hungry: eat if carrying food; else buy the food that gives the most for the crystal, if the crystal and the owner's limits allow it; else sell something to pay for it; else note it and carry on working to earn. Since 2026-12-08 this also happens while a profession job runs: a trade sells in place and the job keeps going.
 4. Loaded: sell, as above. If nothing is sellable: note it and carry on, or wait if `overburdened`.
 4b. The sell rule (`sell`, 0.5.0): once an item is over the line, all of it is sold in whole batches, one item per tick; for 3 ticks after a sale the line is half. Without `sell`, it sells only when the bag is loaded or the agent is hungry, has no food and can't buy any.
 5. On a profession job (`isPerformingJob`): wait. Sending `work` or `gather` again would restart it. A job the block's own `gather` started (since 2026-12-09 a gather can show as a job) is left alone. With a `schedule`, a gather block is the exception for other work: it sends its `gather`, which the City lets replace the profession work ("a different accepted common action replaces it and stops the loop", in the City's SKILL.md). That is how a schedule moves from a `work` block to a gather block.

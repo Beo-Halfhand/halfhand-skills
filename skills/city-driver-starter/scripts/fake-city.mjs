@@ -22,7 +22,7 @@ const PART = { context: 'agent', needs: 'hunger', inventory: 'items', merchants:
 const out = (v) => { if (w.incompleteReads?.[cmd] > 0 && PART[cmd]) { w.incompleteReads[cmd]--; v = { ...v }; delete v[PART[cmd]]; } saveWorld(); process.stdout.write(JSON.stringify(v, null, 2) + '\n'); };
 const fail = (m) => { saveWorld(); process.stderr.write(m + '\n'); process.exit(1); };
 const items = (w.items ||= {});
-const food = () => [...new Set([...(w.merchants || []).filter((m) => m.source === 'outlet').map((m) => m.offer.paysItemId), ...(w.foodItemIds || [])])];
+const food = () => [...new Set([...(w.merchants || []).filter((m) => m.source === 'outlet').map((m) => m.offer.paysItemId), ...(w.foodItemIds || []), ...Object.entries(w.foods || {}).filter(([, n]) => n > 0).map(([id]) => id)])];
 const heavy = () => Object.entries(items).filter(([id, n]) => id !== 'crystal' && n > 0).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
 const carried = () => Object.entries(items).filter(([id]) => id !== 'crystal').reduce((n, [, q]) => n + q, 0);
 const agentFor = (id) => {

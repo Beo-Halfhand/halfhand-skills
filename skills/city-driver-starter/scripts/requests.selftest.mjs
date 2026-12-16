@@ -111,7 +111,7 @@ const GROUPS = {
   async 'focus: start, end, and the plan again'() {
     const f = folder({ cfg: { schedule: [{ name: 'farming', mode: 'gather', jobs: ['wheat'], minutes: 40 }, { name: 'wood', mode: 'gather', jobs: ['pine'], minutes: 20 }] } });
     await f.start(); await until(() => f.acts().includes('gather wheat'));
-    const before = Date.parse(f.json('status.json').block.endsAt), t0 = Date.now();
+    await until(() => f.json('status.json').block); const before = Date.parse(f.json('status.json').block.endsAt), t0 = Date.now();
     const r = await f.run('focus hack 0.08'); check('focus: done once the driver has started it, with the end and how to end it earlier', good(r) && /hacking/.test(r.last) && /Until \d\d:\d\d/.test(r.last) && /type: .*back/.test(r.last), show(r));
     const st = await f.run('status'); check('status says what was asked for, and that the plan waits', /What you asked for: focus on hacking/.test(st.out) && /The plan waits: block 1 of 2/.test(st.out), st.out);
     const res = await until(() => f.results().find((x) => x.kind === 'focus'));
