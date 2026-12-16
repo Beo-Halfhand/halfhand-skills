@@ -54,6 +54,18 @@ const act = (fn) => {
   out({ submitted: true, outcome: reason ? { status: 'failed', reason } : { status: 'confirmed' } });
 };
 
+function trade(name, itemId, qtyS) {
+    const qty = Number(qtyS);
+    const m = (w.merchants || []).find((x) => x.name === name);
+    if (!m || m.offer.acceptsItemId !== itemId) return 'no_such_offer';
+    if (!(qty > 0) || qty % m.offer.acceptsQuantity) return 'invalid_quantity';
+    if ((items[itemId] || 0) < qty) return 'not_enough_items';
+    // tradeStopsJob (a test): the sale ends a running profession job, as the City's SKILL.md allows ("a different accepted common
+    // action replaces it"); without it, the job keeps running after a sale, as seen since 2026-12-08
+    if (w.tradeStopsJob) { w.agent.isPerformingJob = false; w.agent.activeAction = null; }
+    items[itemId] -= qty; items[m.offer.paysItemId] = (items[m.offer.paysItemId] || 0) + (qty / m.offer.acceptsQuantity) * m.offer.paysQuantity;
+}
+
 switch (cmd) {
   case 'connect': {
     if (args[0] && args[0] !== w.agent.id) fail('agent is not claimable');
@@ -79,6 +91,7 @@ switch (cmd) {
   case 'disconnect': if (!w.connected) fail('not connected; run connect <agentId> first'); if (w.failDisconnect) fail('Error: disconnect refused'); if (w.failDisconnectTimes > 0) { w.failDisconnectTimes--; fs.writeFileSync(file, JSON.stringify(w, null, 2)); fail('Error: disconnect refused (once)'); } if (w.disconnectNotReleased) { out({ released: false }); break; } if (w.disconnectNoSession) { w.connected = false; out({ disconnected: true, released: false }); break; } w.connected = false; out({ disconnected: true, released: true }); break;
   case 'context': {
     agentFor(args[0]);
+    if (w.lateTrades) w.lateTrades = w.lateTrades.filter((t) => (--t.reads > 0 ? true : (trade(...t.args), false)));
     if (w.failContextEvery > 0 && (w.contextReads = (w.contextReads ?? 0) + 1) % w.failContextEvery === 0) { fs.writeFileSync(file, JSON.stringify(w, null, 2)); fail('500 Internal Server Error'); }   // a test: a read that fails now and then
     if (w.rateLimitReads > 0) { w.rateLimitReads--; fs.writeFileSync(file, JSON.stringify(w, null, 2)); fail('429 Too Many Requests {"error":"rate_limited","retryAfterMs":60000}'); }   // a test: the City says slow down
     const agent = { id: w.agent.id, profession: w.agent.profession ?? null, isPerformingJob: !!w.agent.isPerformingJob, activeAction: w.agent.activeAction ?? null, activeModule: w.agent.activeModule ?? null, position: { spaceId: 'plaza' } };
@@ -96,17 +109,8 @@ switch (cmd) {
     if (!f) return 'no_food';
     items[f] -= 1; w.hunger = { state: 'normal', value: 0 };
   }); break;
-  case 'trade': act(() => {
-    const [name, itemId, qtyS] = args, qty = Number(qtyS);
-    const m = (w.merchants || []).find((x) => x.name === name);
-    if (!m || m.offer.acceptsItemId !== itemId) return 'no_such_offer';
-    if (!(qty > 0) || qty % m.offer.acceptsQuantity) return 'invalid_quantity';
-    if ((items[itemId] || 0) < qty) return 'not_enough_items';
-    // tradeStopsJob (a test): the sale ends a running profession job, as the City's SKILL.md allows ("a different accepted common
-    // action replaces it"); without it, the job keeps running after a sale, as seen since 2026-12-08
-    if (w.tradeStopsJob) { w.agent.isPerformingJob = false; w.agent.activeAction = null; }
-    items[itemId] -= qty; items[m.offer.paysItemId] = (items[m.offer.paysItemId] || 0) + (qty / m.offer.acceptsQuantity) * m.offer.paysQuantity;
-  }); break;
+  // tradeLate (a test, 0.5.1): {times, reads}: that many trades answer the 502 page (or `says`), and each still happens after that many context reads
+  case 'trade': if (w.connected && w.tradeLate?.times > 0) { w.tradeLate.times--; (w.lateTrades ||= []).push({ args, reads: w.tradeLate.reads ?? 1 }); fail(w.tradeLate.says ?? PAGE_502); } act(() => trade(...args)); break;
   case 'gather':
     // tests: hungryAfterGather makes the agent hungry after the next gather; gatherIsJob makes a gather show as a running job (since 2026-12-09)
     if (w.hungryAfterGather) { delete w.hungryAfterGather; w.hunger = { state: 'hungry', value: 60 }; }

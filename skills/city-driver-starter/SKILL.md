@@ -284,7 +284,7 @@ The helper's `released: true` is the server's own acknowledgement of the release
 
 ## Version and licence
 
-Version **0.5.0** (`node scripts/driver.mjs --version`). Apache-2.0: see [LICENSE](LICENSE). What changed: [CHANGELOG.md](CHANGELOG.md). Programs that build on this driver (pig-chase-starter, pup-patrol-starter) take a **0.3.x, 0.4.x or 0.5.x** `driver.mjs` and the `race-kit.mjs` next to it (pig-chase-starter 0.3.3 and pup-patrol-starter 0.3.2 on).
+Version **0.5.1** (`node scripts/driver.mjs --version`). Apache-2.0: see [LICENSE](LICENSE). What changed: [CHANGELOG.md](CHANGELOG.md). Programs that build on this driver (pig-chase-starter, pup-patrol-starter) take a **0.3.x, 0.4.x or 0.5.x** `driver.mjs` and the `race-kit.mjs` next to it (pig-chase-starter 0.3.3 and pup-patrol-starter 0.3.2 on).
 
 ## Status
 

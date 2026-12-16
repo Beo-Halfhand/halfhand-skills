@@ -23,7 +23,7 @@ import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 
-export const DRIVER_VERSION = '0.5.0';
+export const DRIVER_VERSION = '0.5.1';
 /** The City direct-control skill version this release was checked against (the City's published bundle, read 2026-12-09; its helper
  *  is byte for byte the one in 2026-12-04T08:08:36Z and 2026-11-27T20:32:10Z). */
 export const TESTED_SKILL_VERSION = '2026-12-04T15:18:53Z';
@@ -91,6 +91,8 @@ export function bagShows(act, delta, { yieldOf = null, bought = null } = {}) {
   if (k === 'eat') return Object.values(delta).some((n) => n < 0);
   return Object.keys(delta).length > 0;
 }
+/** A trade on its way is held by its item (one sale of fish, one buy with crystal at a time); null for every other action (0.5.1). */
+export const tradeKey = (act) => (act?.[0] === 'trade' ? `trade ${act[2]}` : null);
 const home = (p) => (typeof p === 'string' && /^~[\\/]/.test(p) ? path.join(os.homedir(), p.slice(2)) : p);   // ~/ and, on Windows, ~\ (0.5.0)
 
 // ---------- config (hot reload: a bad edit keeps the last good config) ----------
@@ -1980,7 +1982,7 @@ export async function run(argv = process.argv.slice(2)) {
     for (const h of [...holds.values()]) {
       if (h.kind === 'pending' && changed && bagShows(h.act, delta, { yieldOf: h.act[0] === 'gather' ? yieldOf.get(h.act[1]) : null, bought })) {
         log({ event: 'confirmed_by_bag', act: h.act, note: 'the City sent no completion in time, but the bag shows it happened' });
-        lastConfirmed = { act: h.key, at: new Date().toISOString(), how: 'seen in the bag' }; fails.delete(h.key); confirmedSinceReset = true;
+        lastConfirmed = { act: h.act.join(' '), at: new Date().toISOString(), how: 'seen in the bag' }; fails.delete(h.act.join(' ')); confirmedSinceReset = true;
         if (h.act[0] === 'trade' && h.act[2] !== 'crystal') sellRoundTicks = SELL_ROUND_TICKS;
         if (h.act[0] === 'gather' && !yieldOf.has(h.act[1]) && gained.length === 1) yieldOf.set(h.act[1], gained[0]);
         holds.delete(h.key);
@@ -2017,11 +2019,11 @@ export async function run(argv = process.argv.slice(2)) {
     if (notes !== lastNotes) for (const n of s.notes) log({ event: 'note', note: n });   // a note is logged when it changes, not every tick
     lastNotes = notes;
     let key = d.act?.join(' ');
-    const held = key ? holds.get(key) : null;
+    const held = key ? holds.get(key) ?? holds.get(tradeKey(d.act)) : null;
     if (held) {
       // a sale on hold never keeps the agent off its job (follow-up of 2026-12-09, H2): decide again without selling
       const d2 = d.act[0] === 'trade' ? decide({ ...s, notes: [] }, { ...ecfg, noSell: true }) : null;
-      d = d2?.act && d2.act.join(' ') !== key && !holds.has(d2.act.join(' ')) ? { ...d2, why: `${d2.why} (the sale waits: ${held.why})` } : { wait: held.why };
+      d = d2?.act && d2.act.join(' ') !== key && !holds.has(d2.act.join(' ')) && !holds.has(tradeKey(d2.act)) ? { ...d2, why: `${d2.why} (the sale waits: ${held.why})` } : { wait: held.why };
       key = d.act?.join(' ');
     }
     if (d.adopt && ownJob) ownJob.here = here;   // the job running is still the plan: it is this block's (or this list's) own now
@@ -2044,7 +2046,11 @@ export async function run(argv = process.argv.slice(2)) {
         ? { event: 'act', act: d.act, why: d.why, result, error: r.error }
         : { event: 'act', act: d.act, why: d.why, submitted: r.submitted === true, result, ...(o.reason ? { reason: o.reason } : {}) });
       if (d.buys && result !== 'failed' && result !== 'error') bought = d.buys;
-      if (result === 'pending' || result === 'unknown') holds.set(key, { key, act: d.act, kind: 'pending', ticks: HOLD_PENDING_TICKS, why: `last "${key}" is still ${result}; not sending it again until the bag shows it or ${HOLD_PENDING_TICKS} ticks pass` });
+      // a trade the City answered with a 5xx or a time-out may still go through: it waits like a `pending` one (0.5.1), or the same items are
+      // sold twice and the same meal is paid twice. A trade is held by its item, not its number: a job can change the number in between
+      const unseen = d.act[0] === 'trade' && result === 'error' && (isTrouble(r) || /\b(?:terminated|other side closed|aborted|unexpected end of JSON|EPIPE|socket)\b/i.test(r.error));   // the answer was lost on the way
+      const holdKey = tradeKey(d.act) ?? key;
+      if (result === 'pending' || result === 'unknown' || unseen) holds.set(holdKey, { key: holdKey, act: d.act, kind: 'pending', ticks: HOLD_PENDING_TICKS, why: `last "${key}" ${unseen ? 'got a City error, so it may still go through' : `is still ${result}`}; not sending it again until the bag shows it or ${HOLD_PENDING_TICKS} ticks pass` });
       if (result === 'confirmed') { fails.delete(key); lastConfirmed = { act: key, at: new Date().toISOString() }; confirmedSinceReset = true; if (d.act[0] === 'gather' || d.act[0] === 'work') lastProgressAt = Date.now(); if (d.act[0] === 'gather') learnYield = d.act[1]; if (d.act[0] === 'trade' && d.act[2] !== 'crystal') sellRoundTicks = SELL_ROUND_TICKS; }
       lastTry = { act: key, result, ...(o.reason || r.error ? { reason: String(o.reason || r.error).slice(0, 120) } : {}), at: new Date().toISOString() };
       // whose job runs now: a gather this driver sent (a gather can show as a job since 2026-12-09); a stop-work ends it

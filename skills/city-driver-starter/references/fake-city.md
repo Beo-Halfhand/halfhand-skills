@@ -69,6 +69,7 @@ These item and merchant names are made up. Use ids from your own agent's `mercha
 | `leaseStatusFails` | `lease-status` fails |
 | `readNeedsConnect` | a read by agent id (`context`, `needs`, `inventory`, `progression`) answers `404 ` with no body unless a `connect` holds the agent, as the City did for an outside user's agent on 2026-12-07 |
 | `otherAgents` | more agent ids for `claimable` to list after `agent.id` (setup's agent list) |
+| `tradeLate` | 0.5.1: `{"times": 1, "reads": 3}`: that many trades answer the 502 page, and each one still happens after that many `context` reads (a sale the City took but answered with an error) |
 | `alwaysPending` | a list of first arguments (source ids, merchant names) whose action always comes back `pending` and does nothing: a stuck job |
 | `pendingDoes` | a forced `pending` still does the work, as the City since 2026-12-09: the completion event comes late, the items arrive |
 | `hiddenSources` | sources `gather` accepts but `progression` leaves out of its list (a spot not shown to this agent right now) |

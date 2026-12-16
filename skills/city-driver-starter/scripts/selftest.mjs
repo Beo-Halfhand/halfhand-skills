@@ -1358,6 +1358,22 @@ for (const stops of [false, true]) {
   check(`2026-12-12 City: a sale during a profession job${stops ? ' that ends the job: the next tick sends work again, once' : ' that leaves the job running: no work, no stop-work'}`,
     stops ? seq.join(' ') === 'trade work' && r.world.agent.isPerformingJob === true : seq.join(' ') === 'trade' && r.world.agent.isPerformingJob === true, seq.join(' '));
 }
+// 0.5.1: a trade the City answers with a 5xx may still go through (tradeLate: it happens 2 context reads later). covers: DRV-22@07bca6
+{ const sold = (r) => sent(r, 'trade').filter((c) => c.split(' ')[0] === 'trade' && / fish \d+$/.test(c));
+  const FISH = [{ name: 'Fish Market', source: 'npc', offer: { acceptsItemId: 'fish', acceptsQuantity: 1, paysItemId: 'crystal', paysQuantity: 7 } }], STALL = [{ name: 'Smoothies', source: 'outlet', offer: { acceptsItemId: 'crystal', acceptsQuantity: 70, paysItemId: 'smoothie', paysQuantity: 1 } }];
+  const go = (o, ticks = 5, cfg = {}) => drive({ w: world({ foodItemIds: ['fish', 'smoothie'], merchants: [...FISH, ...STALL], tradeLate: { times: 3, reads: 3 }, ...o }), cfg: { sell: { over: 100 }, ...cfg }, args: ['--ticks', String(ticks)] });
+  const a = await go({ items: { crystal: 100, fish: 30 }, loadAt: 25 });
+  check('0.5.1: a sale answered 502 that goes through later is sent once: the last 20 food stay', sold(a).length === 1 && a.world.items.fish === 20, `${sold(a)} ${JSON.stringify(a.world.items)}`);
+  check('0.5.1: the job goes on meanwhile, and the bag confirms the sale', sent(a, 'gather').length >= 3 && a.log.some((e) => e.event === 'confirmed_by_bag' && e.act?.[0] === 'trade'), a.calls.join(' | '));
+  const b = await go({ items: { crystal: 500 }, hunger: { state: 'hungry', value: 60 } });
+  check('0.5.1: a meal answered 502 is not paid twice', sent(b, 'trade').length === 1 && b.world.items.crystal === 430, `${sent(b, 'trade')} ${JSON.stringify(b.world.items)}`);
+  const c = await go({ items: { crystal: 100, fish: 30 }, loadAt: 25, sources: [{ sourceId: 'eddy', failureReason: null, yields: 'fish' }] }, 4, { jobs: ['eddy'] });
+  check('0.5.1: the number changed in between (the job brings fish): still one sale on its way', sold(c).length === 1, sold(c).join(' | '));
+  const e = await go({ items: { crystal: 100, fish: 30 }, loadAt: 25, tradeLate: { times: 3, reads: 3, says: 'TypeError: terminated' } });
+  check('0.5.1: an answer that broke off on the way (terminated) is the same: one sale', sold(e).length === 1 && e.world.items.fish === 20, sold(e).join(' | '));
+  const d = await go({ items: { crystal: 100, fish: 30 }, loadAt: 25, tradeLate: { times: 1, reads: 99 } }, 6);
+  check('0.5.1: a sale that never went through is sent again after 3 ticks', sold(d).length === 2 && d.world.items.fish === 20, `${sold(d)} ${JSON.stringify(d.world.items)}`);
+}
 for (const d of TEMPS) fs.rmSync(d, { recursive: true, force: true });   // the 0.4.0 checks' folders too
 console.log(`\nselftest: ${ok} ok, ${failed} failed${skipped ? `, ${skipped} skipped` : ''}`);
 process.exitCode = failed ? 1 : 0;

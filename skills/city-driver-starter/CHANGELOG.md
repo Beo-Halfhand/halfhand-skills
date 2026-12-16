@@ -1,5 +1,14 @@
 # Changelog: city-driver-starter
 
+## 0.5.1 (2026-12-16, not released yet)
+
+One fix. No setting changes, and nothing to do after the update but a restart of the driver.
+
+- **A sale or a meal is not sent twice after a City error.** When the City answered a `trade` with an error (a 5xx, a time-out, an answer that broke off), 0.5.0 sent the same trade again on the next tick. If the City had taken the first one after all, and did not show it yet, the second one went through too. With a full bag and only a little food, the agent could sell food below `keepFood` (DRV-22), and a hungry agent could pay for the same meal up to three times. Now such a trade waits like a `pending` one: it is not sent again until the bag shows it, or 3 ticks have passed. The agent keeps working meanwhile. Found in a test against the fake City; nobody has reported it.
+- A trade that waits is now known by its item, not by its number: 480 fish on the way also holds back 481 fish.
+- fake City: `tradeLate` (`{"times": 1, "reads": 3}`): a trade answers the 502 page and still happens some reads later.
+- race kit 0.5.1: the version only. pig-chase-starter and pup-patrol-starter take 0.3.x, 0.4.x or 0.5.x.
+
 ## 0.5.0 (2026-12-09, in halfhand 0.16.0)
 
 Field fixes from an outside owner's Windows logs of 2026-12-09, after the City's changes of 12-08 (trades sell in place) and 12-09 (job sites, each agent keeps a spot, a push at 20:58 UTC). Builds on 0.4.0.
