@@ -281,6 +281,9 @@ check('L10: "other" is our own word, not a skill', /is not a skill/.test(throws(
   fs.writeFileSync(f.file, JSON.stringify({ agentId: 'agent-test-1', jobs: ['wheat'] }));
   const b = await go(`${busy} const rn = fs.renameSync; fs.renameSync = (x, y) => { if (String(y).endsWith('driver.json')) throw e(); return rn(x, y); };`);
   check('L4: the file stays locked: not done in plain words, nothing changed, no new copy', no(b) && /Close the program that has it open/.test(b.last) && f.backups().length === 1, show(b) + f.backups().length);
+  const was = f.read('driver.json'), n = f.backups().length;
+  const m = await go(`const rn = fs.renameSync, ws = fs.writeFileSync; fs.renameSync = (x, y) => { rn(x, y); if (String(y).endsWith('driver.json')) ws(y, '{"agentId":"agent-test-1","jobs":["rice"]}'); };`);
+  check('N4: another program wrote the file right after us: not done, and the old settings are in backups/', m.code === 1 && /^not done: .*changed by something else/.test(m.last) && m.ends === 1 && f.backups().length === n + 1 && f.backups().some((x) => fs.readFileSync(path.join(f.dir, 'backups', x), 'utf8') === was), show(m) + f.backups().length);
   const c = await go(`const ws = fs.writeFileSync; fs.writeFileSync = (p, ...o) => { ws(p, ...o); if (/driver\\.json\\.\\d{4}-/.test(String(p))) ws(${JSON.stringify(path.join(f.dir, '.settings.lock'))}, '{"pid":1,"id":"other"}'); };`);
   check('L1: the lock was lost while saving (the computer slept): not done, nothing changed, the other lock stays', no(c) && /took too long/.test(c.last) && f.read('.settings.lock').includes('other'), show(c)); }
 { const f = folder({ cfg: { jobs: ['wheat'], sell: { over: 5, keepFood: 20 } }, w: world({ foodItemIds: ['fish'], agent: { ...world().agent, id: 'x' } }) }); fs.writeFileSync(path.join(f.dir, 'status.json'), JSON.stringify({ agentId: 'agent-test-1', bagCounts: { fish: 40, crystal: 5 }, foodIds: ['fish'], bagAt: new Date().toISOString() }));
