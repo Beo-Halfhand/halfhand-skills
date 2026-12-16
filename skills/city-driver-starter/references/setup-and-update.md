@@ -128,6 +128,8 @@ The City publishes no checksum or signature of its own, so "verified" for the Ci
 
 `node driver.mjs update --undo` puts back the starter files of the newest update in `backups/` that changed them, and marks that update as undone (a second `--undo` goes one further back, if there is one). It refuses if those files were changed again after that update, or if that update was for a `driver.mjs` in another folder. It doesn't put back the City's skill: the City's helper would update it again on its next connect. The old City files stay in `backups/<time>/city-skill/` to read.
 
+**Going back to a version before 0.6.0.** It does not know `keepAtLeast` (it would sell below your floor and say nothing) or `"sell": "never"` (it would not start). `--undo` refuses while either is set, and says what to type first. If you copy old files back by hand, do it yourself: `node driver.mjs keep all <item>` for each item with a floor, and `node driver.mjs sell full`, before you copy.
+
 `--undo` is a command of 0.4.0 and later. After an update to an older version (which the update never does on its own: it only installs a newer one), copy the files from `backups/<time>/starter/` by hand.
 
 Exit codes: 0 every part it was asked to do worked, or there was nothing to do; 1 a part couldn't be checked (offline, GitHub's rate limit: 60 asks an hour per computer) or was refused, and nothing in that part was changed; 2 bad usage.

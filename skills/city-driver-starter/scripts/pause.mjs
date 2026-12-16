@@ -30,7 +30,7 @@ if (what === 'off') {
   if (o === null) { console.log(`there was no ${label}; nothing to do`); process.exit(0); }
   const me = rest[0] === '--by' && rest[1] ? rest[1] : 'owner';
   if (o !== me && !force) { console.error(`${label} belongs to "${o}", not "${me}"${rest[0] === '--by' ? '' : ' (the name used when you give no --by)'}. Ask them, or say it is you with --by ${o}, or take it off anyway with --force.`); process.exit(2); }
-  fs.rmSync(P, { force: true }); console.log(`${label} removed. Disconnect first if you connected; ${who.toLowerCase()} connects again within a few seconds.`); process.exit(0);
+  fs.rmSync(P, { force: true }); console.log(`${label} removed; ${who.toLowerCase()} connects again within a few seconds. If you connected to the agent yourself, disconnect now.`); process.exit(0);
 }
 let mins;
 try { mins = parseCliNumber('minutes', what, { min: 0, max: 24 * 60, exclusiveMin: true }); } catch (e) { console.error(e.message); usage(); }
@@ -40,7 +40,7 @@ const by = rest[1] || 'owner';
 let waitMs; try { waitMs = parseCliNumber('PAUSE_WAIT_SECONDS', process.env.PAUSE_WAIT_SECONDS ?? '120', { min: 0, max: 3600 }) * 1000; } catch (e) { console.error(e.message); process.exit(2); }
 { const o = owner(); let live = false; try { const j = JSON.parse(fs.readFileSync(P, 'utf8')); live = !(j?.until && Date.now() > Date.parse(j.until)); } catch { live = o !== null; }
   if (o !== null && live && o !== by && !force) { console.error(`${label} is already in place and belongs to "${o}". Not overwriting it (it could shorten or take over their pause). Use --by ${o} to extend it as them, or --force.`); process.exit(2); } }
-const at = new Date().toISOString(), until = new Date(Date.now() + mins * 60_000).toISOString();
+const at = new Date().toISOString(), until = new Date(Date.now() + mins * 60_000).toISOString(), clock = new Date(until).toTimeString().slice(0, 5);
 fs.writeFileSync(P + '.tmp', JSON.stringify({ by, at, until }) + '\n'); fs.renameSync(P + '.tmp', P);   // written whole, then moved into place: nobody reads half a PAUSE
 console.log(`${label} written (by ${by}, until ${until}); waiting for ${who.toLowerCase()} to let go…`);
 const start = Date.now();
@@ -52,7 +52,7 @@ while (Date.now() - start < waitMs) {
       if (r.dryRun) { console.log(`RELEASED: the driver is in a dry run and holds no control. The agent is yours until ${until}.`); process.exit(0); }
       if (r.released !== true) { sawFailed = true; }   // its disconnect failed; it keeps retrying, so keep waiting for released:true
       else {
-      console.log(`RELEASED: work ${r.stoppedWork ? 'stopped' : 'was not running'}, control handed back. The agent is yours until ${until}; at that time the driver takes it back, even mid-play.`);
+      console.log(`RELEASED: ${r.stoppedWork ? 'work stopped, ' : ''}control handed back. The agent is yours until ${clock} on this computer's clock (${until}); at that time the driver takes it back, even mid-play. A plan with blocks keeps its clock: the driver may come back in another block.`);
       process.exit(0);
       }
     }

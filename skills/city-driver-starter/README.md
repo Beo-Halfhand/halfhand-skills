@@ -34,12 +34,12 @@ Run these in the driver's folder. Each one checks what you typed, keeps your old
 | `node driver.mjs sell full` | Sells only when the bag is full |
 | `node driver.mjs sell never` | Sells nothing (`"sell": "never"`) |
 | `node driver.mjs run-hours 8` | How long one run lasts (0.5 to 720). Read at the next start |
-| `node driver.mjs prices` | What the items in the bag sell for now, and where |
+| `node driver.mjs prices` | The crystal the agent has, what the items in the bag sell for now and where, and how much of that your settings let the driver sell |
 | `node driver.mjs places` | The seven places with a short name |
-| `node driver.mjs holds` | Who holds the agent now (the files in `holds/`) |
+| `node driver.mjs holds` | The files in `holds/`, and the pause if there is one. This version stops only for a pause, not for a hold file |
 | `node driver.mjs help` | Every command, one line each |
 
-A block is named after its skill (also when you type `farm` or a source id); the second block of one skill is `farming-2`. The short words `farm`, `hack`, `fish`, `mine`, `scavenge` and `wood` work in `block` and `block off` too. Minutes are whole numbers from 1 to 1440; `keep` and `sell` take whole numbers from 1 and from 2. An item the City can't confirm is refused, so a typing mistake never looks like a kept item. With another settings file, add `--config other.json`. A settings file with one bad value is repaired when the command sets that value; any other bad value is named and nothing is saved.
+A block is named after its skill (also when you type `farm` or a source id); the second block of one skill is `farming-2`. The short words `farm`, `hack`, `fish`, `mine`, `scavenge` and `wood` work in `block` and `block off` too. Minutes are whole numbers from 1 to 1440; `keep` and `sell` take whole numbers from 1 and from 2. An item the City can't confirm is refused, so a typing mistake never looks like a kept item. With another settings file, add `--config other.json`; a running driver reads only the file it was started with, and the command says so when it is not this one. A word that is no command answers `not done:` with exit 2. A settings file with one bad value is repaired when the command sets that value; any other bad value is named and nothing is saved.
 
 Not in this build yet (they answer `not done:` and exit 1): `focus`, `go`, `back`, `sell-now`, `craft`, `hold`, `release`, `pause`, `resume`, `tools`, `quests`. The settings `spend`, `tools`, `quests` and `takeback` are accepted in `driver.json`, but do nothing yet, and the driver says so at start.
 
@@ -107,15 +107,13 @@ From 0.5.0 the driver takes the agent back by itself after a City restart, when 
 
 ## Use your own AI
 
-Any chat AI can help you change things. Give it three things:
+Any chat AI can help you change things. Give it [references/tell-your-ai.md](references/tell-your-ai.md): it shows what you can ask and the one command for each. Most AIs need nothing else.
 
-- this README (and [SKILL.md](SKILL.md) for the detail),
-- your `driver.json`,
-- the City's `SKILL.md` (in the City's skill folder).
+Then ask in your own words, in your language. For example: "My agent fishes 40 minutes, then scavenges 20 minutes." The AI answers with one line, like `node driver.mjs schedule fishing 40 scavenging 20`. Type it in the driver's folder (an AI that can use your computer types it for you). Read the last line: `done:` or `not done:`.
 
-Never give it your `.env` file or your API token. `driver.json` holds no secret.
+Never give an AI your `.env` file or your API token. `driver.json` holds no secret.
 
-Then ask in your own words. For example: "Change my driver.json so my agent fishes 40 minutes, then scavenges 20 minutes. Give me the whole file to paste." Paste the answer into `driver.json` and save. Then run `node driver.mjs --config driver.json --dry-run --once`. If the file has a mistake, the driver says the line and column, and a running driver keeps its old settings. `node driver.mjs setup` can always fix the file with a menu.
+For a setting that has no command, give it your `driver.json` and [SKILL.md](SKILL.md) too, and ask for the whole file. Then check it: `node driver.mjs --config driver.json --dry-run --once`. If the file has a mistake, the driver says the line and column, and a running driver keeps its old settings.
 
 ## Coming from 0.3.x (once, by hand)
 

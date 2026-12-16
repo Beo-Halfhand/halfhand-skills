@@ -15,8 +15,10 @@ if (!file) { process.stderr.write('set FAKE_CITY_STATE to a world JSON file\n');
 const w = JSON.parse(fs.readFileSync(file, 'utf8'));
 const [cmd, ...args] = process.argv.slice(2);
 if (process.env.FAKE_CITY_CALLS) fs.appendFileSync(process.env.FAKE_CITY_CALLS, [cmd, ...args].join(' ') + '\n');
-const out = (v) => { fs.writeFileSync(file, JSON.stringify(w, null, 2)); process.stdout.write(JSON.stringify(v, null, 2) + '\n'); };
-const fail = (m) => { fs.writeFileSync(file, JSON.stringify(w, null, 2)); process.stderr.write(m + '\n'); process.exit(1); };
+// whole, then renamed into place: two commands at once never read half a world
+const saveWorld = () => { const t = `${file}.${process.pid}.tmp`; fs.writeFileSync(t, JSON.stringify(w, null, 2)); try { fs.renameSync(t, file); } catch { fs.rmSync(t, { force: true }); fs.writeFileSync(file, JSON.stringify(w, null, 2)); } };
+const out = (v) => { saveWorld(); process.stdout.write(JSON.stringify(v, null, 2) + '\n'); };
+const fail = (m) => { saveWorld(); process.stderr.write(m + '\n'); process.exit(1); };
 const items = (w.items ||= {});
 const food = () => (w.merchants || []).filter((m) => m.source === 'outlet').map((m) => m.offer.paysItemId);
 const heavy = () => Object.entries(items).filter(([id, n]) => id !== 'crystal' && n > 0).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;

@@ -248,6 +248,11 @@ export function loadConfig(file, last, log) {
   }
 }
 
+/** Did the owner change what may be sold since `cfg` was read? A file that can't be read or is wrong counts as no change (the last good one holds). */
+export function sellingChanged(file, cfg) {
+  try { const c = checkConfig(JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''))); return ['sell', 'keep', 'keepAtLeast', 'food'].some((k) => JSON.stringify(c[k]) !== JSON.stringify(cfg[k])); } catch { return false; }
+}
+
 // ---------- the schedule: blocks that loop, e.g. farming 40 min, then hacking 20 min, then farming again ----------
 // "schedule": [{ "name": "farming", "mode": "gather", "jobs": ["<sourceId>"], "minutes": 40 }, { "name": "hacking", ... "minutes": 20 }]
 // Re-read every tick like everything else. The driver remembers which block it is in by its name (or, for a block with no name, by its
@@ -322,6 +327,13 @@ export function writeStatus(dir, s) {
 }
 const hhmm = (ms) => new Date(ms).toTimeString().slice(0, 5);
 const ago = (ms, now) => { const s = Math.max(0, Math.round((now - ms) / 1000)); return s < 90 ? `${s} s ago` : s < 5400 ? `${Math.round(s / 60)} min ago` : `${(s / 3600).toFixed(1)} h ago`; };
+/** A clock time that says the day when it is not today: "05:24 tomorrow", "05:24 on 2026-12-18". */
+const dayTime = (ms, now) => { const key = (x) => new Date(x).toDateString(); return key(ms) === key(now) ? hhmm(ms) : key(ms) === key(now + 86_400_000) ? `${hhmm(ms)} tomorrow` : `${hhmm(ms)} on ${new Date(ms).toLocaleDateString('sv')}`; };
+/** What the settings let the driver sell, in plain words, for `status`. */
+export function sellRules(cfg) {
+  const kept = [...cfg.keep.map((id) => `all ${id}`), ...Object.entries(cfg.keepAtLeast ?? {}).filter(([, n]) => n > 0).map(([id, n]) => `${n} ${id}`)];
+  return plainOut(`${cfg.sell === 'never' ? 'nothing is sold' : cfg.sell ? `an item is sold when there are more than ${cfg.sell.over} of it and a City shop buys it` : 'only when the bag is full, or to pay for food'}${cfg.sell === 'never' ? '' : `. Never sold: crystal, ${cfg.sell ? `the last ${cfg.sell.keepFood} food` : 'food'}${kept.length ? `, ${kept.join(', ')}` : ''}`}`, 400);
+}
 const span = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return s < 90 ? `${s} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`; };
 const pidAlive = (pid) => { if (!Number.isInteger(pid) || pid <= 0) return false; try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 /** The status in plain words, one line per fact. Reads status.json and PAUSE only: never the City, never the token. */
@@ -346,7 +358,8 @@ export function statusLines(dir, now = Date.now(), { alive = pidAlive } = {}) {
   if (st.doing && st.state !== 'stopped') L.push(`Doing now: ${st.doing}.`);
   if (st.food) L.push(`Food: ${st.food.count} carried${st.food.items ? ` (${st.food.items})` : ''}; hunger ${st.food.hunger}.`);
   if (st.bag) L.push(`Bag: load ${st.bag.load}${st.bag.workSpeedPercent != null ? ` (work speed ${st.bag.workSpeedPercent} %)` : ''}${st.bag.top ? `; most: ${st.bag.top}` : ''}; crystal ${st.bag.crystal ?? 0}.`);
-  if (st.endAt && st.state !== 'stopped') L.push(`Run limit: it hands control back by itself at ${hhmm(Date.parse(st.endAt))} (in ${span(Date.parse(st.endAt) - now)}).`);
+  if (typeof st.rules === 'string' && st.state !== 'stopped') L.push(`Selling: ${st.rules}.`);
+  if (st.endAt && st.state !== 'stopped') L.push(`Run limit: it hands control back by itself at ${dayTime(Date.parse(st.endAt), now)} (in ${span(Date.parse(st.endAt) - now)}).`);
   if (Array.isArray(st.notActive) && st.notActive.length && st.state !== 'stopped') L.push(`Not active in this version: ${st.notActive.join(', ')} (set in driver.json, but the driver does nothing with it yet).`);
   // the last problem, in plain words, and what to do about it (0.5.0)
   const lp = st.lastProblem;
@@ -604,7 +617,7 @@ export function decide(s, cfg) {
   if (hunger !== 'normal') {
     if (count(inv, food) > 0) return { act: ['eat'], why: `hunger ${hunger}, carrying food` };
     const crystal = inv.crystal || 0;
-    const offer = merchants.filter((m) => m.source === 'outlet' && m.offer?.acceptsItemId === 'crystal' && Number.isInteger(tradeOf(m).batch) && tradeOf(m).batch > 0 && tradeOf(m).batch <= crystal)
+    const offer = merchants.filter((m) => m.source === 'outlet' && m.offer?.acceptsItemId === 'crystal' && tradeOf(m).itemId === 'crystal' && Number.isInteger(tradeOf(m).batch) && tradeOf(m).batch > 0 && tradeOf(m).batch <= crystal)
       .sort((a, b) => tradeOf(a).batch - tradeOf(b).batch)[0];
     if (offer) { const t = tradeOf(offer); return { act: ['trade', t.name, t.itemId, t.batch], why: `hunger ${hunger}, no food, buying ${offer.offer.paysItemId}`, buys: offer.offer.paysItemId }; }
     const sell = noSell ? null : sale(inv, merchants, keep, load.heaviestItem, sellOpts);
@@ -818,7 +831,9 @@ export function createGuard({ dir, runner = '', city, log, dryRun = false, agent
 // Both are for owners who don't edit code or JSON (an outside Windows user, 2026-12-09: "jobs": [] made his agent switch between two
 // spots, and his City skill was two months old because the City's own update needs an unzip program Windows doesn't have).
 // Plain ASCII on the console, so PowerShell and macOS Terminal show the same thing. Nothing here ever connects to the agent.
-const plainOut = (v, n = 120) => String(v ?? '').replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
+const plainOut = (v, n = 120) => String(v ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
+/** A file or folder name as it can be typed in PowerShell, cmd and Terminal. */
+const quoted = (s) => (/^[\w.\\/:~-]+$/.test(s) ? s : `"${s}"`);
 const stampNow = () => new Date().toISOString().replace(/[:.]/g, '-');   // no ':' in a file name on Windows
 /** progression's sources as plain rows { id, skill, level, open, why }: plain ids only, at most 300. */
 export function sourceRows(pr) {
@@ -849,6 +864,8 @@ export function plainPath(text) {
 }
 const helperOf = (dir, skillDir) => path.join(path.resolve(dir, home(skillDir)), 'scripts', 'mcity-control.mjs');
 /** The sell rule in plain words (from checkSell's answer). */
+/** The food reserve the settings have now, to keep it when only the sell line changes. */
+const foodReserve = (v) => { try { const s = checkSell(v); return s && s !== 'never' && v.keepFood !== undefined ? { keepFood: s.keepFood } : {}; } catch { return {}; } };
 export const describeSell = (v) => (v === 'never' ? 'never: it sells nothing' : v ? `anything over ${v.over} (keeping at least ${v.keepFood ?? SELL_KEEP_FOOD} food)` : 'only when the bag is full');
 /** What the driver will do, in one plain sentence, from a config (raw or checked). */
 export function describePlan(c) {
@@ -867,26 +884,37 @@ export function runningDriver(dir, now = Date.now(), { alive = pidAlive } = {}) 
   return now - Date.parse(st.at) > 3 * tick + 120_000 ? null : st.pid;
 }
 /** Take driver.lock (create-only). Returns null when this process holds it, else the pid of the live driver that does. */
-export function takeDriverLock(file, { pid = process.pid, alive = pidAlive } = {}) {
+export function takeDriverLock(file, { pid = process.pid, alive = pidAlive, staleMs = Infinity, strict = false } = {}) {
+  // strict (the settings lock): an error that is not "the lock is there" is never taken for "you have it"; it is returned as "error CODE"
+  // staleMs: a lock older than this is left behind, whoever made it
   // the lock is written whole to a temp file first, then linked into place (a link fails if the lock exists), so a second driver never
   // reads a half-written lock and takes it for an old one (held-out DRV-25, 12-09: two started in the same millisecond both connected)
   const tmpLock = `${file}.${pid}.tmp`;
   try {
     for (let i = 0; i < 2; i++) {
-      fs.writeFileSync(tmpLock, JSON.stringify({ pid, at: new Date().toISOString() }) + '\n');
+      fs.writeFileSync(tmpLock, JSON.stringify({ pid, at: new Date().toISOString(), id: crypto.randomBytes(6).toString('hex') }) + '\n');
       try { fs.linkSync(tmpLock, file); return null; } catch (e) {
         if (e.code !== 'EEXIST') {   // no hard links here (some file systems): create-only instead
-          try { fs.writeFileSync(file, fs.readFileSync(tmpLock), { flag: 'wx' }); return null; } catch (e2) { if (e2.code !== 'EEXIST') return null; }   // a folder we can't lock in: the status.json check stands
+          try { fs.writeFileSync(file, fs.readFileSync(tmpLock), { flag: 'wx' }); return null; } catch (e2) { if (e2.code !== 'EEXIST') return strict ? `error ${e2.code}` : null; }   // a folder we can't lock in: the status.json check stands
         }
       }
-      let l = null, young = false;
-      try { young = Date.now() - fs.statSync(file).mtimeMs < 10_000; l = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* unreadable */ }
-      if (l && Number.isInteger(l.pid) && l.pid !== pid && alive(l.pid)) return l.pid;
+      let l = null, young = false, old = false, text = null;
+      try { const age = Date.now() - fs.statSync(file).mtimeMs; young = age < 10_000; old = age > staleMs; text = fs.readFileSync(file, 'utf8'); l = JSON.parse(text); } catch { /* unreadable */ }
+      if (!old && l && Number.isInteger(l.pid) && l.pid !== pid && alive(l.pid)) return l.pid;
       if (!l && young) return 'another driver';   // just made, not readable yet: someone else is starting now
-      try { fs.rmSync(file, { force: true }); } catch { return null; }
+      if (text === null) continue;   // gone meanwhile: try again
+      const broke = breakLock(file, text); if (broke !== true) return broke;
     }
-    return null;
+    return strict ? 'another command' : 'another driver';   // others were faster, twice
   } finally { try { fs.rmSync(tmpLock, { force: true }); } catch { /* best effort */ } }
+}
+/** Remove a lock that was left behind, when it still holds `text`. Only one process can: the marker's name comes from that text (each lock
+ *  has its own random id), so a slow second process never removes the new lock of a fast first one (outside review of 0.6.0, H1). */
+function breakLock(file, text) {
+  const mark = `${file}.${crypto.createHash('sha256').update(text).digest('hex').slice(0, 12)}.old`;
+  try { if (Date.now() - fs.statSync(mark).mtimeMs > 60_000) fs.rmSync(mark, { force: true }); } catch { /* no marker */ }   // its maker died at that very moment
+  try { fs.writeFileSync(mark, '', { flag: 'wx' }); } catch { return 'another program'; }
+  try { if (fs.readFileSync(file, 'utf8') === text) fs.rmSync(file, { force: true }); return true; } catch (e) { return e.code === 'ENOENT' ? true : 'another program'; } finally { try { fs.rmSync(mark, { force: true }); } catch { /* best effort */ } }
 }
 export function dropDriverLock(file, pid = process.pid) {
   try { const l = JSON.parse(fs.readFileSync(file, 'utf8')); if (l?.pid === pid) fs.rmSync(file, { force: true }); } catch { /* gone already */ }
@@ -906,10 +934,10 @@ function writeWhole(file, data) {
   try { fs.writeFileSync(t, data); renameRetry(t, file); } catch (e) { try { fs.rmSync(t, { force: true }); } catch { /* best effort */ } throw e; }
 }
 /** Keep the newest `keep` entries of backups/ that match re; delete older ones (best effort). */
-function pruneBackups(dir, re, keep) {
+function pruneBackups(dir, re, keep, never = null) {
   const b = path.join(dir, 'backups');
   let names = []; try { names = fs.readdirSync(b).filter((n) => re.test(n)).sort(); } catch { return; }
-  for (const n of names.slice(0, Math.max(0, names.length - keep))) { try { fs.rmSync(path.join(b, n), { recursive: true, force: true }); } catch { /* best effort */ } }
+  for (const n of names.filter((x) => x !== never).slice(0, Math.max(0, names.length - keep))) { try { fs.rmSync(path.join(b, n), { recursive: true, force: true }); } catch { /* best effort */ } }
 }
 class Quit extends Error {}
 
@@ -1077,7 +1105,7 @@ export async function runSetup({ cfgFile, ask, out = (l) => console.log(l), env 
       const sp = await choose([...(sellNow !== undefined ? ['Keep it'] : []), 'Sell anything over 100 (right for most agents)', 'Sell anything over a number I choose', 'Only when the bag is full']);
       const spi = sellNow !== undefined ? sp : sp + 1;
       if (spi === 1) c.sell = { over: 100 };
-      else if (spi === 2) c.sell = { over: await askUntil('  Sell what is over how many? (2 to 1000000, like 200): ', (a) => { try { return { ok: true, value: parseCliNumber('the line', a, { min: 2, max: 1_000_000, int: true }) }; } catch { return { ok: false, why: 'Type a whole number from 2 to 1000000, like 200.' }; } }) };
+      else if (spi === 2) c.sell = { ...foodReserve(c.sell), over: await askUntil('  Sell what is over how many? (2 to 1000000, like 200): ', (a) => { try { return { ok: true, value: parseCliNumber('the line', a, { min: 2, max: 1_000_000, int: true }) }; } catch { return { ok: false, why: 'Type a whole number from 2 to 1000000, like 200.' }; } }) };
       else if (spi === 3) c.sell = null;
       // 6. food
       out('\nStep 6 of 7: food');
@@ -1110,7 +1138,7 @@ export async function runSetup({ cfgFile, ask, out = (l) => console.log(l), env 
       out(`  City skill folder: ${viaEnv ? '(from your environment)' : c.skillDir}`);
       out(`  Agent: ${c.agentId}`);
       out(`  Job: ${describePlan(c)}`);
-      { let r = null; try { r = checkSell(c.sell); } catch { /* said on the Selling line */ } out(`  Never sell: ${c.keep?.length ? c.keep.join(', ') : 'nothing on your list'}; ${r && r !== 'never' ? `crystal never, food only above the last ${r.keepFood}` : 'food and crystal never'}`); }
+      { let r = null; try { r = checkSell(c.sell); } catch { /* said on the Selling line */ } const at = Object.entries(c.keepAtLeast ?? {}).map(([id, n]) => `the last ${n} ${id}`); out(`  Never sell: ${c.keep?.length || at.length ? plainOut([...(c.keep ?? []), ...at].join(', '), 400) : 'nothing on your list'}; ${r && r !== 'never' ? `crystal never, food only above the last ${r.keepFood}` : 'food and crystal never'}`); }
       out(`  Selling: ${(() => { try { return describeSell(checkSell(c.sell)); } catch { return 'not valid (see below)'; } })()}`);
       out(`  Food: ${c.food?.length ? `only ${c.food.join(', ')}` : 'automatic'}`);
       out(`  Run limit: ${c.maxRunHours ?? DEFAULTS.maxRunHours} hours`);
@@ -1182,7 +1210,7 @@ export async function runJobs({ cfgFile, ask, out = (l) => console.log(l), env =
       }
       if (i === 4) {
         const sp = await choose(['Sell anything over 100 (right for most agents)', 'Sell anything over a number I choose', 'Only when the bag is full']);
-        c.sell = sp === 0 ? { over: 100 } : sp === 1 ? { over: await askUntil('  Sell what is over how many? (2 to 1000000): ', (a) => { try { return { ok: true, value: parseCliNumber('the line', a, { min: 2, max: 1_000_000, int: true }) }; } catch { return { ok: false, why: 'Type a whole number from 2 to 1000000, like 200.' }; } }) } : null;
+        c.sell = sp === 0 ? { over: 100 } : sp === 1 ? { ...foodReserve(c.sell), over: await askUntil('  Sell what is over how many? (2 to 1000000): ', (a) => { try { return { ok: true, value: parseCliNumber('the line', a, { min: 2, max: 1_000_000, int: true }) }; } catch { return { ok: false, why: 'Type a whole number from 2 to 1000000, like 200.' }; } }) } : null;
         continue;
       }
       if (!sch) {
@@ -1294,7 +1322,7 @@ function backupSettings(cfgFile, text) {
     backup = path.join('backups', `${name}.${stampNow()}`);
     try { fs.writeFileSync(path.join(dir, backup), text, { flag: 'wx' }); break; } catch (e) { if (e.code !== 'EEXIST' || i >= 20) throw e; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2); }
   }
-  pruneBackups(dir, new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\.\\d{4}-`), 10);
+  pruneBackups(dir, new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\.\\d{4}-`), 10, path.basename(backup));
   return backup;
 }
 /** Save settings for `setup` and `jobs`: only if the file is as it was when read; the old one to backups/; written whole; read back. */
@@ -1307,7 +1335,7 @@ function saveLocked({ cfgFile, original, changed, c, out, cmd = 'setup' }) {
   const nowText = fs.existsSync(cfgFile) ? fs.readFileSync(cfgFile, 'utf8') : null;
   if (nowText !== original) { out(`\n${name} was changed by something else while ${cmd} was open. Nothing was saved: run ${cmd} again.`); return 1; }
   const backup = original !== null ? backupSettings(cfgFile, original) : null;
-  writeWhole(cfgFile, JSON.stringify(c, null, 2) + '\n');
+  writeSettings(cfgFile, JSON.stringify(c, null, 2) + '\n');
   try { checkConfig(JSON.parse(fs.readFileSync(cfgFile, 'utf8'))); } catch (e) { out(`\nSaved, but reading it back failed (${plainOut(e.message, 120)}). ${backup ? `Your old file is ${backup}.` : ''}`); return 1; }
   out(`\nSaved ${name}.${backup ? ` Your old one is ${backup}.` : ''}`);
   const pid = runningDriver(dir);
@@ -1317,8 +1345,8 @@ function saveLocked({ cfgFile, original, changed, c, out, cmd = 'setup' }) {
     if (later.length) out(`${later.join(', ')} ${later.length > 1 ? 'are' : 'is'} read only at start: stop the driver (Ctrl+C in its window), then start it again.`);
   } else {
     out('Next:');
-    out(`  node driver.mjs --config ${name} --dry-run --once     look first: it reads and says what it would do, and sends nothing`);
-    out(`  node driver.mjs --config ${name}                      run it (Ctrl+C hands the agent back and stops)`);
+    out(`  node driver.mjs --config ${quoted(name)} --dry-run --once     look first: it reads and says what it would do, and sends nothing`);
+    out(`  node driver.mjs --config ${quoted(name)}                      run it (Ctrl+C hands the agent back and stops)`);
   }
   return 0;
 }
@@ -1342,11 +1370,11 @@ export const PLACES = [['central', 'central-plaza', 'Central Plaza'], ['hacker-h
 export const SKILL_WORDS = { farm: 'farming', hack: 'hacking', fish: 'fishing', mine: 'mining', scavenge: 'scavenging', wood: 'woodcutting' };
 /** Commands planned for a later round: what to type today instead. They change nothing. */
 const LATER = {
-  focus: 'To change the plan now, type: node driver.mjs schedule hacking', go: 'The driver can\'t walk to a place yet. To see the places, type: node driver.mjs places',
+  focus: 'To change the whole plan to one job, type: node driver.mjs schedule hacking', go: 'The driver can\'t walk to a place yet. To see the places, type: node driver.mjs places',
   back: 'To see what the agent does now, type: node driver.mjs status', 'sell-now': 'To sell more often, set a lower line. For example, type: node driver.mjs sell 50',
   craft: 'The driver can\'t craft yet. To see what it can do, type: node driver.mjs help', quests: 'The driver can\'t hand in quests yet. To see what it can do, type: node driver.mjs help',
-  tools: 'The driver can\'t buy tools yet. To see what it can do, type: node driver.mjs help', hold: 'To take the agent for 30 minutes, type: node pause.mjs . 30', release: 'To end your pause, type: node pause.mjs . off',
-  pause: 'To take the agent for 60 minutes, type: node pause.mjs . 60', resume: 'To end your pause, type: node pause.mjs . off' };
+  tools: 'The driver can\'t buy tools yet. To see what it can do, type: node driver.mjs help', hold: 'To take the agent for 30 minutes, type: node pause.mjs @DIR 30', release: 'To end your pause, type: node pause.mjs @DIR off',
+  pause: 'To take the agent for 60 minutes, type: node pause.mjs @DIR 60', resume: 'To end your pause, type: node pause.mjs @DIR off' };
 const HELP = [
   ['Change the plan', [
     ['schedule farming 40 hacking 20', 'a plan that loops: farm 40 minutes, hack 20, again'], ['schedule mining', 'one job, all the time'], ['schedule work', 'the agent\'s own profession, all the time'],
@@ -1362,18 +1390,28 @@ const HELP = [
     ['--config driver.json', 'starts the driver. Ctrl+C stops it and hands the agent back'], ['run-hours 8', 'how long one run lasts'],
     ['setup', 'all settings, with numbered questions'], ['jobs', 'jobs and blocks, with numbered questions'], ['update --check', 'is there a newer version?'], ['update', 'installs it (stop the driver first)']]]];
 export const PLAIN = ['schedule', 'block', 'blocks', 'keep', 'sell', 'run-hours', 'prices', 'places', 'holds', 'help'];
-const isVerb = (a) => PLAIN.includes(a) || Object.hasOwn(LATER, a);
+const isVerb = (a) => PLAIN.includes(a.toLowerCase()) || Object.hasOwn(LATER, a.toLowerCase());
 const num = (n) => String(n).replace(/\B(?=(\d{3})+$)/g, ',');
 /** Run fn while this process alone may change the settings file: two commands at the same moment take turns (an AI may send both at once). */
 function withSettingsLock(dir, fn) {
   const f = path.join(dir, '.settings.lock'), end = Date.now() + 10_000;
-  for (;;) {
-    try { if (Date.now() - fs.statSync(f).mtimeMs > 60_000) fs.rmSync(f, { force: true }); } catch { /* none */ }   // a save takes far less than a minute: this one was left behind
-    if (takeDriverLock(f) === null) break;
-    if (Date.now() >= end) throw new Refuse('another command is changing the settings now. Wait a moment, then type the same command again');
+  for (let got; ;) {
+    try { got = takeDriverLock(f, { strict: true, staleMs: 60_000 }); } catch (e) { got = `error ${e.code}`; }   // a save takes far less than a minute
+    if (got === null) break;
+    if (Date.now() >= end) throw new Refuse(/^error /.test(got) ? `this folder can't be written to (${got.slice(6)}): ${plainOut(dir, 150)}. Close the program that has a file open there, or move the driver to a folder of your own. Then type the same command again` : 'another command is changing the settings now. Wait a moment, then type the same command again');
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 40);
   }
   try { return fn(); } finally { dropDriverLock(f); }
+}
+/** Write the settings file whole and read it back: "done" is only said when the new text is really there. A linked file stays a link,
+ *  a file keeps its permissions, and a read-only file is refused. */
+function writeSettings(cfgFile, text) {
+  let real = cfgFile, mode = null; try { real = fs.realpathSync(cfgFile); mode = fs.statSync(real).mode & 0o777; } catch { /* new file */ }
+  try {
+    if (mode !== null) fs.accessSync(real, fs.constants.W_OK);
+    writeWhole(real, text); if (mode !== null) { try { fs.chmodSync(real, mode); } catch { /* no modes here */ } }
+  } catch (e) { throw new Refuse(`${path.basename(cfgFile)} can't be saved (${e.code ?? plainOut(e.message, 60)}). Close the program that has it open, and check that the file is not read-only. Then type the same command again`); }
+  if (fs.readFileSync(real, 'utf8') !== text) throw new Refuse(`${path.basename(cfgFile)} was changed by something else at the same moment. Type the same command again`);
 }
 /** The settings file as text and as an object, or a Refuse that says what is wrong and what to type. */
 function readSettings({ cfgFile, name, cmd }) {
@@ -1382,29 +1420,42 @@ function readSettings({ cfgFile, name, cmd }) {
   if (!c || typeof c !== 'object' || Array.isArray(c)) throw new Refuse(`${name} is not a settings file. To make a new one, type: ${cmd('setup')}`);
   return { text, c };
 }
+/** Top-level names in the settings file that do nothing and look like a mistake: "keepatleast" for "keepAtLeast", or one name twice. */
+export function oddNames(text) {
+  const known = ['skillDir', 'agentId', 'schedule', 'logMaxMB', 'takebackLog', 'keepAtLeast', 'spend', 'tools', 'quests', 'takeback', ...Object.keys(DEFAULTS), ...Object.keys(EXAMPLE_CONFIG)], plain = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const names = [], said = []; let depth = 0;
+  for (const m of String(text).matchAll(/"(?:[^"\\]|\\.)*"(\s*:)?|[{}[\]]/g)) { if (m[0] === '{' || m[0] === '[') depth++; else if (m[0] === '}' || m[0] === ']') depth--; else if (m[1] && depth === 1) { try { names.push(JSON.parse(m[0].slice(0, -m[1].length))); } catch { /* not JSON */ } } }
+  for (const n of new Set(names)) {
+    if (names.filter((x) => x === n).length > 1) said.push(`"${plainOut(n, 40)}" is there two times, and only the last one counts`);
+    const want = known.includes(n) ? null : known.find((k) => plain(k) === plain(n)); if (want) said.push(`"${plainOut(n, 40)}" does nothing: the name is "${want}"`);
+  }
+  return said.slice(0, 5);
+}
 /** Change the settings file: change(c) edits the object and returns the words after "done:". Returns the whole sentence. */
 function changeSettings(ctx, change) {
   const { cfgFile, name, dir, cmd } = ctx;
   readSettings(ctx);   // no settings here: say so before making any file
   return withSettingsLock(dir, () => {
     const { text, c } = readSettings(ctx), before = JSON.stringify(c);
+    for (const l of oddNames(text)) ctx.out(`  Look at ${name}: ${l}.`);
     const said = change(c);
     try { checkConfig(c); } catch (e) { throw new Refuse(`${name} has a setting the driver won't take: ${plainOut(e.message, 200)}. To fix it with questions, type: ${cmd('setup')}`); }
     if (JSON.stringify(c) === before) return `${said} It was set like this already, so nothing changed.`;
     const was = JSON.parse(before), changed = [...new Set([...Object.keys(was), ...Object.keys(c)])].filter((k) => JSON.stringify(was[k]) !== JSON.stringify(c[k]));
     if (fs.readFileSync(cfgFile, 'utf8') !== text) throw new Refuse(`${name} was changed by something else at the same moment. Type the same command again`);
-    backupSettings(cfgFile, text);
-    writeWhole(cfgFile, JSON.stringify(c, null, 2) + '\n');
+    const backup = backupSettings(cfgFile, text);
+    try { writeSettings(cfgFile, JSON.stringify(c, null, 2) + '\n'); } catch (e) { try { fs.rmSync(path.join(dir, backup), { force: true }); } catch { /* it stays */ } throw e; }
     return `${said} ${whatNext(ctx, changed)}`;
   });
 }
 /** After a save: will the driver use it by itself, or what must the owner do? */
-function whatNext({ dir, cmd, name }, changed) {
-  if (!runningDriver(dir)) return `No driver is running here. To start it, type: node driver.mjs --config ${name}`;
-  let st = null; try { st = JSON.parse(fs.readFileSync(path.join(dir, 'status.json'), 'utf8')); } catch { /* not written yet */ }
+function whatNext({ dir, cmd, name, cfgFile }, changed) {
+  if (!runningDriver(dir)) return `No driver is running here. To start it, type: node driver.mjs --config ${quoted(name)}`;
+  const st = oldStatus(dir);
+  if (typeof st?.config === 'string' && st.config !== path.basename(cfgFile)) return `But the running driver uses ${plainOut(st.config, 60)}, not ${path.basename(cfgFile)}: this change waits until you start the driver with this file.`;
   if (st && st.settings !== SETTINGS_SHAPE) return 'Your running driver is an older version and may not know this setting: stop it (Ctrl+C), then start it again.';
   if (changed.some((k) => START_ONLY.includes(k))) return 'The running driver uses it after a restart: stop it (Ctrl+C), then start it again.';
-  return `Your running driver uses it within ${Number(st?.tickSeconds) || DEFAULTS.tickSeconds} seconds. Check: ${cmd('status')}`;
+  return `Your running driver uses it after its step now, in about ${Number(st?.tickSeconds) || DEFAULTS.tickSeconds} seconds. Check: ${cmd('status')}`;
 }
 const cleanWord = (w) => String(w).toLowerCase().replace(/[,;]+$/, '');
 const FILLER = new Set(['then', 'and', 'for', 'min', 'mins', 'minute', 'minutes']);
@@ -1431,7 +1482,7 @@ export function joinSeen(rows, old, nowMs) {
 /** The driver's own list of sources, when it is for this agent: rows seen in the last 24 hours. [] when there is none. */
 const oldStatus = (dir) => { try { return JSON.parse(fs.readFileSync(path.join(dir, 'status.json'), 'utf8')); } catch { return null; } };
 function driverSeen(st, agentId, nowMs) {
-  if (!Array.isArray(st?.sources) || (st.agentId !== undefined && st.agentId !== agentId)) return [];
+  if (!Array.isArray(st?.sources) || st.agentId !== agentId) return [];   // a list that names no agent (written by 0.5.0) may be another agent's
   const rows = st.sources.filter((r) => r && isPlainId(r.id)).map((r) => ({ id: r.id, skill: plainOut(r.skill, 30) || 'other', level: Number.isFinite(r.level) ? r.level : null, open: r.open !== false, ...(r.why ? { why: plainOut(r.why, 40) } : {}), at: Date.parse(r.at) < Date.parse(st.sourcesAt) ? r.at : st.sourcesAt }));   // never newer than the list itself
   return joinSeen([], rows, nowMs);
 }
@@ -1447,7 +1498,7 @@ async function plainSources(ctx) {
     good++; for (const k of Object.keys(pr.skills ?? {})) skills.add(k.toLowerCase());
     rows = joinSeen(sourceRows(pr), rows, now());
   }
-  if (!good && !seen.length) throw new Refuse(`the City did not show what this agent can do (${readNeedsControl(fail) ? 'it shows this agent only to the program that holds it' : plainOut(fail.error, 100)}), and the driver has no list from the last 24 hours. Start the driver, wait one minute, then type the same command again. To start it, type: ${cmd('--once')}`);
+  if (!good && !seen.length) throw new Refuse(`the City did not show what this agent can do (${readNeedsControl(fail) ? 'it shows this agent only to the program that holds it' : plainOut(fail.error, 100)}), and the driver has no list from the last 24 hours. Start the driver and leave it running. Wait one minute, then type the same command again in a second window. To start it, type: node driver.mjs --config ${quoted(ctx.name)}`);
   const ids = new Set(rows.map((r) => r.id));
   return { rows: [...rows, ...seen.filter((r) => !ids.has(r.id))].map((r) => ({ ...r, from: ids.has(r.id) ? 'the City, now' : `the driver's list, ${ago(Date.parse(r.at), now())}` })), skills, short: !seen.length, agentId };
 }
@@ -1455,8 +1506,8 @@ async function plainSources(ctx) {
 export function pickSource(word, rows, sourcesCmd = 'node driver.mjs sources', skills = new Set()) {
   const w = cleanWord(word);
   if (w === 'work') return { work: true, skill: 'work' };
-  const by = sourcesBySkill(rows), can = by.filter((g) => g.open.length).map((g) => g.skill.toLowerCase()).join(', ') || 'nothing now';
-  const skill = by.find((g) => g.skill.toLowerCase() === w) || skills.has(w) ? w : Object.hasOwn(SKILL_WORDS, w) ? SKILL_WORDS[w] : null;
+  const by = sourcesBySkill(rows), can = plainOut(by.filter((g) => g.open.length && g.skill !== 'other').map((g) => g.skill.toLowerCase()).join(', '), 200) || 'nothing now';
+  const skill = w !== 'other' && (by.find((g) => g.skill.toLowerCase() === w) || skills.has(w)) ? w : Object.hasOwn(SKILL_WORDS, w) ? SKILL_WORDS[w] : null;
   if (skill) {
     const g = by.find((x) => x.skill.toLowerCase() === skill);
     if (g?.open.length) return g.open[0];   // highest level first; at the same level the one the City lists first
@@ -1478,14 +1529,23 @@ const listBlocks = (s) => s.map((b, i) => `${i + 1} = ${plainOut(b.name, 40) || 
 const planWords = (s) => `${s.map((b) => `${b.name ?? ((b.mode ?? 'gather') === 'work' ? 'work' : (b.jobs ?? [])[0] ?? 'the first open place')} ${b.minutes} min`).join(', then ')}${s.length > 1 ? ', then again from the start' : ', again and again'}`;
 /** A block by its name, a short skill word, or its number. */
 function findBlock(s, words) {
-  const w = words.map(cleanWord).join(' '), names = s.map((b) => (typeof b.name === 'string' ? b.name.toLowerCase() : null));
+  const raw = words.join(' ').toLowerCase(), own = s.findIndex((b) => typeof b.name === 'string' && b.name.toLowerCase() === raw); if (own >= 0) return own;   // exactly as the owner wrote it
+  words = words.filter((x) => !FILLER.has(cleanWord(x)));
+  const w = words.map(cleanWord).join(' '), names = s.map((b) => (typeof b.name === 'string' ? b.name : (b.mode ?? 'gather') === 'work' ? 'work' : String((b.jobs ?? [])[0] ?? '')).toLowerCase());
   for (const t of [w, w.replace(/ /g, '-'), Object.hasOwn(SKILL_WORDS, w) ? SKILL_WORDS[w] : null]) { const i = t ? names.indexOf(t) : -1; if (i >= 0) return i; }
   if (/^\d{1,2}$/.test(w) && s[Number(w) - 1]) return Number(w) - 1;
   throw new Refuse(`there is no block "${plainOut(words.join(' '), 40)}". Your blocks: ${listBlocks(s)}. Use a name or a number from this list. For example, type: node driver.mjs block 1 30`);
 }
-const picked = (out, label, j) => out(`  ${label}: ${j.work ? 'the agent\'s own profession' : `${j.id}${j.level != null ? ` (level ${j.level})` : ''}, from ${j.from}`}`);
+const picked = (out, label, j) => out(`  ${label}: ${j.work ? 'the agent\'s own profession' : `${j.id}${j.level != null ? ` (a level ${j.level} place)` : ''}, from ${j.from}`}`);
 /** Said once, when only a few answers of the City could be joined: the best place may have been full every time. */
-const sayShort = (out, src, jobs) => { if (src.short && jobs.some((j) => !j.work)) out('  These are the best places the City showed just now. A better one may be full. When the driver has run for some hours, type the command again: then it knows more places.'); };
+const sayShort = (out, src, jobs) => { if (src.short && jobs.some((j) => !j.work)) out('  It took the highest level the City showed just now. A higher one may be full, so not on the list. When the driver has run for some hours, type the command again: then it knows more places.'); };
+
+/** A floor close to the sell line (or above it) means many sales of a few items, and some agents walk to a shop each time: say so, with a better line. */
+const smallTrips = (ctx, c, only = null) => {
+  const over = c.sell && typeof c.sell === 'object' ? c.sell.over : null; if (!Number.isInteger(over)) return '';
+  const hit = Object.entries(c.keepAtLeast ?? {}).filter(([id, n]) => Number.isInteger(n) && n > over * 0.75 && (!only || id === only)).sort((a, b) => b[1] - a[1])[0]; if (!hit) return '';
+  return ` Careful: you keep ${num(hit[1])} ${hit[0]} and the sell line is ${num(over)}, so it sells only a few each time. For fewer trips, type: ${ctx.cmd(`sell ${Math.min(1_000_000, hit[1] + 100)}`)}.`;
+};
 
 const COMMANDS = {
   async schedule(ctx) {
@@ -1506,9 +1566,10 @@ const COMMANDS = {
     blocks.forEach((b, i) => picked(ctx.out, b.name, jobs[i])); sayShort(ctx.out, src, jobs);
     return changeSettings(ctx, (c) => {
       ctx.sameAgent(c, src.agentId);
-      if (w.length === 1) { c.mode = blocks[0].mode; c.jobs = blocks[0].jobs; delete c.schedule; return `the agent does ${blocks[0].name}${jobs[0].work ? ' (its own profession)' : ` at ${jobs[0].id}`}, all the time.`; }
+      const old = planBlocks(c), gone = old ? ` It replaces the old plan (${planWords(old)}).` : '';
+      if (w.length === 1) { c.mode = blocks[0].mode; c.jobs = blocks[0].jobs; delete c.schedule; return `the agent does ${blocks[0].name}${jobs[0].work ? ' (its own profession)' : ` at ${jobs[0].id}`}, all the time.${old && old.length > 1 ? gone : ''}`; }
       c.schedule = blocks; delete c.jobs; delete c.mode;
-      return `the plan is ${planWords(blocks)}.`;
+      return `the plan is ${planWords(blocks)}.${JSON.stringify(old) === JSON.stringify(blocks) ? '' : gone}`;
     });
   },
   async block(ctx) {
@@ -1546,7 +1607,7 @@ const COMMANDS = {
         return `took out ${b.name ? `"${b.name}"` : `block ${i + 1}`}. The plan is ${planWords(s)}.`;
       });
     }
-    const w = ctx.words.filter((x) => !FILLER.has(cleanWord(x)));
+    const w = [...ctx.words]; while (w.length > 2 && FILLER.has(cleanWord(w.at(-1)))) w.pop();   // "30 min"
     if (w.length < 2) throw new Refuse(`say the block and its minutes. For example, type: ${usage}`);
     const minutes = minutesOf(w.at(-1), usage);
     return changeSettings(ctx, (c) => {
@@ -1591,7 +1652,7 @@ const COMMANDS = {
       const { all, at } = lists(c);
       if (n === null) { const had = (c.keep ?? []).some((x) => String(x).toLowerCase() === item); store(c, had ? c.keep : [...all, item], at); return `the driver never sells ${item}.${eats}`; }
       if (Object.hasOwn(c.keepAtLeast ?? {}, item)) { c.keepAtLeast[item] = n; store(c, all, c.keepAtLeast); } else store(c, all, { ...at, [item]: n });
-      return `the driver never sells below ${num(n)} ${item}.${eats}`;
+      return `the driver never sells below ${num(n)} ${item}.${eats}${smallTrips(ctx, c, item)}`;
     });
   },
   async sell(ctx) {
@@ -1603,8 +1664,9 @@ const COMMANDS = {
       const lost = kf !== null && n === null ? ` Your food reserve of ${kf} is no longer set (it comes back as ${SELL_KEEP_FOOD} with a sell line).` : '';
       if (w[0] === 'never') { c.sell = 'never'; return `the driver sells nothing.${lost} Crystal comes only from selling: with no crystal, the agent can't buy food.`; }
       if (w[0] === 'full') { if (c.sell) c.sell = null; return `the driver sells only when the bag is full, or to pay for food.${lost}`; }
+      const bad = kf === null && c.sell && typeof c.sell === 'object' && c.sell.keepFood !== undefined ? ` Your food reserve was not a whole number, so it is ${SELL_KEEP_FOOD} now.` : '';
       c.sell = { over: n, ...(kf !== null ? { keepFood: kf } : {}) };
-      return `the driver sells an item when it has more than ${num(n)} of it. It keeps ${kf ?? SELL_KEEP_FOOD} food, and what you told it to keep.`;
+      return `when the agent has more than ${num(n)} of an item and a City shop buys it, the driver sells all of it. It never sells what you keep, or the last ${kf ?? SELL_KEEP_FOOD} food.${bad}${smallTrips(ctx, c)} To see what a shop buys, type: ${ctx.cmd('prices')}.`;
     });
   },
   async 'run-hours'(ctx) {
@@ -1619,16 +1681,29 @@ const COMMANDS = {
     const inv = await city('inventory', id); let bag = inv?.items ?? inv?.inventory ?? {}, from = 'now';
     if (inv?.error) {
       let st = null; try { st = JSON.parse(fs.readFileSync(path.join(ctx.dir, 'status.json'), 'utf8')); } catch { /* none */ }
-      if (!st?.bagCounts || typeof st.bagCounts !== 'object' || !Number.isFinite(Date.parse(st.bagAt)) || (st.agentId !== undefined && st.agentId !== id)) throw new Refuse(`the City did not show the bag (${readNeedsControl(inv) ? 'it shows this agent only to the program that holds it' : plainOut(inv.error, 100)}). Start the driver, wait one minute, then type: ${ctx.cmd('prices')}`);
+      if (!st?.bagCounts || typeof st.bagCounts !== 'object' || !Number.isFinite(Date.parse(st.bagAt)) || st.agentId !== id) throw new Refuse(`the City did not show the bag (${readNeedsControl(inv) ? 'it shows this agent only to the program that holds it' : plainOut(inv.error, 100)}). Start the driver, wait one minute, then type: ${ctx.cmd('prices')}`);
       bag = st.bagCounts; from = `as the driver saw it ${ago(Date.parse(st.bagAt), ctx.now())}`;
     }
     const rows = Object.entries(bag).filter(([k, n]) => isPlainId(k) && k !== 'crystal' && Number.isFinite(n) && n > 0).map(([k, n]) => ({ k, n, b: bestBuyer(k, ms.merchants ?? []) }));
     const yes = rows.filter((r) => r.b).map((r) => { const t = tradeOf(r.b), lots = Math.floor(r.n / t.batch); return { ...r, t, lots, net: netAfterFee(lots, t.pays) }; }).sort((a, b) => b.net - a.net), no = rows.filter((r) => !r.b);
     ctx.out(`The bag ${from}: ${rows.length} item${rows.length === 1 ? '' : 's'}, and ${num(Number.isFinite(bag.crystal) ? bag.crystal : 0)} crystal.`);
-    const kept = (k) => { try { const s = checkConfig(c); return s.sell === 'never' ? ' You set: sell never.' : s.keep.includes(k) ? ' You keep all of it.' : Object.hasOwn(s.keepAtLeast, k) ? ` You keep ${num(s.keepAtLeast[k])}.` : ''; } catch { return ''; } };
-    for (const r of yes) ctx.out(`  ${r.k}: you have ${num(r.n)}. ${plainOut(r.t.name, 60)}${r.b.position?.spaceId ? ` (${plainOut(r.b.position.spaceId, 40)})` : ''} pays ${num(r.t.pays)} crystal for ${num(r.t.batch)}. ${r.net >= 1 ? `All of it: ${num(r.net)} crystal after the ${SALE_FEE_PERMILLE / 10} % fee.` : 'You have too few to sell now.'}${kept(r.k)}`);
+    // what the settings let the driver sell of it, with the same rule every sale uses
+    let set = null; try { set = checkConfig(c); } catch { /* a broken setting: the shop's prices only */ }
+    const foods = set ? new Set(foodIds(set, ms.merchants ?? [], inv?.foodItemIds)) : new Set(), rule = set?.sell && set.sell !== 'never' ? set.sell : null;
+    let foodSpare = rule ? Math.max(0, count(bag, [...foods]) - rule.keepFood) : 0, mayAll = 0;
+    const may = (r) => {
+      if (!set) return '';
+      if (set.sell === 'never') return ' The driver sells none: you set "sell never".';
+      let n = spareOf(r.k, r.n, { keep: new Set(set.keep), keepAtLeast: set.keepAtLeast });
+      if (foods.has(r.k)) n = Math.min(n, foodSpare);
+      const lots = Math.floor(n / r.t.batch), net = netAfterFee(lots, r.t.pays), q = net >= 1 ? lots * r.t.batch : 0;
+      if (foods.has(r.k)) foodSpare -= q;
+      mayAll += q ? net : 0;
+      return q === r.lots * r.t.batch ? '' : q ? ` Your settings let the driver sell ${num(q)} of it: ${num(net)} crystal.` : ` Your settings keep it${foods.has(r.k) ? ' (it is food)' : ''}.`;
+    };
+    for (const r of yes) ctx.out(`  ${r.k}: you have ${num(r.n)}. ${plainOut(r.t.name, 60)}${r.b.position?.spaceId ? ` (${plainOut(r.b.position.spaceId, 40)})` : ''} pays ${num(r.t.pays)} crystal for ${num(r.t.batch)}. ${r.net >= 1 ? `All of it: ${num(r.net)} crystal after the ${SALE_FEE_PERMILLE / 10} % fee.` : 'You have too few to sell now.'}${may(r)}`);
     if (no.length) ctx.out(`  No City shop buys these today: ${no.map((r) => `${r.k} ${num(r.n)}`).join(', ')}`);
-    return `${yes.length} of ${rows.length} items have a City shop that buys them, about ${num(yes.reduce((a, r) => a + r.net, 0))} crystal in all. Nothing was sold.`;
+    return `${yes.length} of ${rows.length} items have a City shop that buys them, about ${num(yes.reduce((a, r) => a + r.net, 0))} crystal if all of it is sold.${set?.sell === 'never' ? ' The driver sells none of it: you set "sell never".' : set && mayAll !== yes.reduce((a, r) => a + r.net, 0) ? ` Your settings let the driver sell about ${num(mayAll)} crystal of it.` : ''} The agent has ${num(Number.isFinite(bag.crystal) ? bag.crystal : 0)} crystal now. Nothing was sold.`;
   },
   async places(ctx) {
     ctx.noWords();
@@ -1642,19 +1717,20 @@ const COMMANDS = {
     let names = []; try { names = fs.readdirSync(path.join(ctx.dir, 'holds')).filter((n) => /^[a-z0-9-]{1,32}\.json$/.test(n)).sort(); } catch { /* no folder */ }
     for (const n of names) { let u = NaN; try { u = Date.parse(JSON.parse(fs.readFileSync(path.join(ctx.dir, 'holds', n), 'utf8')).until); } catch { /* below */ } ctx.out(`  ${n.slice(0, -5)}: ${Number.isFinite(u) ? (u > ctx.now() ? `until ${hhmm(u)}` : 'ended') : 'this file can\'t be read'}`); }
     const p = readPause(ctx.dir, ctx.now()); if (p && !p.expired) ctx.out(`  PAUSE: by ${plainOut(p.by, 40)}${p.until ? `, until ${hhmm(Date.parse(p.until))}` : ', with no end time'}`);
-    return `${names.length ? `${names.length} hold file${names.length === 1 ? '' : 's'}. This version does not stop for them: only a pause stops it` : 'no holds'}. To take the agent, type: node pause.mjs . 30`;
+    const paused = p && !p.expired;
+    return `${names.length ? `${names.length} hold file${names.length === 1 ? '' : 's'}. This version does not stop for them: only a pause stops it. ` : paused ? '' : 'no holds. '}${paused ? `The driver is paused. To end the pause, type: node pause.mjs ${ctx.here} off` : `To take the agent, type: node pause.mjs ${ctx.here} 30`}`;
   },
   async help(ctx) {
-    ctx.out(`city-driver-starter ${DRIVER_VERSION}. Type one line in the driver's folder.`);
+    ctx.out('Type one line in the driver\'s folder.');
     for (const [title, rows] of HELP) { ctx.out(`\n${title}:`); for (const [c, what] of rows) ctx.out(`  node driver.mjs ${c.padEnd(31)} ${what}`); }
-    ctx.out(`  node pause.mjs . 30${' '.repeat(28)}hands the agent back to you for 30 minutes`); ctx.out(`  node pause.mjs . off${' '.repeat(27)}gives it to the driver again\n`);
+    ctx.out(`  node pause.mjs . 30${' '.repeat(24)} hands the agent back to you for 30 minutes`); ctx.out(`  node pause.mjs . off${' '.repeat(23)} gives it to the driver again\n`);
     return 'that is every command. Nothing was changed.';
   },
 };
 /** Run one plain command. Prints its lines, the last one "done: ..." or "not done: ...". Returns the exit code, 0 or 1. */
 export async function runPlain({ verb, words, cfgFile, cfgArg = null, out = (l) => console.log(l), env = process.env, city = null, now = Date.now }) {
   const dir = path.dirname(cfgFile), name = path.basename(cfgFile);
-  const ctx = { words, cfgFile, dir, name: cfgArg ?? name, out, now, cmd: (t) => `node driver.mjs ${cfgArg && cfgArg !== 'driver.json' ? `--config ${/\s/.test(cfgArg) ? `"${cfgArg}"` : cfgArg} ` : ''}${t}` };
+  const ctx = { words, cfgFile, dir, here: path.resolve('.') === dir ? '.' : quoted(dir), name: cfgArg ?? name, out, now, cmd: (t) => `node driver.mjs ${cfgArg && cfgArg !== 'driver.json' ? `--config ${quoted(cfgArg)} ` : ''}${t}` };
   ctx.agentOf = (c) => { const id = env.MCITY_AGENT_ID || c.agentId; try { return checkAgentId(id); } catch { throw new Refuse(`the settings have no agent. To pick it, type: ${ctx.cmd('setup')}`); } };
   ctx.sameAgent = (c, id) => { if (id !== undefined && ctx.agentOf(c) !== id) throw new Refuse('the agent in the settings was changed at the same moment. Type the same command again'); };
   ctx.noWords = () => { if (words.length) throw new Refuse(`"${verb}" takes no other words. Type: ${ctx.cmd(verb)}`); };
@@ -1680,7 +1756,7 @@ export async function runPlain({ verb, words, cfgFile, cfgArg = null, out = (l) 
   };
   const last = (l) => out(l.replace(/\s+/g, ' ').trim());
   try {
-    if (Object.hasOwn(LATER, verb)) throw new Refuse(`"${verb}" is not in this version. ${LATER[verb]}`);
+    if (Object.hasOwn(LATER, verb)) throw new Refuse(`"${verb}" is not in this version. ${LATER[verb].replace('@DIR', ctx.here)}`);
     const opt = words.find((w) => /^--/.test(w)); if (opt !== undefined) throw new Refuse(`"${plainOut(opt, 30)}" does not go with "${verb}". To see every command, type: ${ctx.cmd('help')}`);
     last(`done: ${await COMMANDS[verb](ctx)}`); return 0;
   } catch (e) {
@@ -1861,7 +1937,7 @@ export async function runUpdate({ cfgFile, check = false, undo = false, out = (l
     }
   }
   try {
-    if (undo) return undoUpdate({ dir, here, out });
+    if (undo) return undoUpdate({ dir, here, out, cfgFile });
     let ok = true;
     const stamp = stampNow(), record = { v: 1, at: new Date().toISOString() };
     // ---- the City's skill ----
@@ -2029,7 +2105,7 @@ function installStarter({ here, dir, bufs, from, to, tag, stamp, out }) {
   } finally { try { fs.rmSync(stage, { recursive: true, force: true }); } catch { /* best effort */ } }
 }
 /** --undo: the newest update in backups/ that changed starter files, put back if those files are still as that update left them. */
-function undoUpdate({ dir, here, out }) {
+function undoUpdate({ dir, here, out, cfgFile }) {
   const b = path.join(dir, 'backups');
   let stamps = []; try { stamps = fs.readdirSync(b).filter((n) => /^\d{4}-/.test(n)).sort().reverse(); } catch { /* none */ }
   for (const s of stamps) {
@@ -2043,6 +2119,17 @@ function undoUpdate({ dir, here, out }) {
       let cur = null; try { cur = gitBlobSha(fs.readFileSync(path.join(folder, n))); } catch { /* gone */ }
       if (cur !== f.to) { out(`${n} in ${folder} was changed after that update (${to}), so --undo leaves it alone. Put back the files from backups/${s}/starter by hand if you want them. Nothing was changed.`); return 1; }
       if (f.from && !fs.existsSync(path.join(b, s, 'starter', n))) { out(`The old ${n} is missing from backups/${s}/starter. Nothing was changed.`); return 1; }
+    }
+    // a driver before 0.6.0 does not know "keepAtLeast" (it would sell below the floor and say nothing) or "sell": "never" (it would not start)
+    if (compareVersions(from, '0.6.0') < 0) {
+      let c = null; try { c = JSON.parse(fs.readFileSync(cfgFile, 'utf8').replace(/^\uFEFF/, '')); } catch { /* no settings: nothing to lose */ }
+      const ids = c?.keepAtLeast && typeof c.keepAtLeast === 'object' ? Object.keys(c.keepAtLeast).filter(isPlainId) : [], name = path.basename(cfgFile), cfgPart = name === 'driver.json' ? '' : `--config ${quoted(name)} `;
+      if (ids.length || c?.sell === 'never') {
+        out(`city-driver-starter ${from} does not know all of your settings. Nothing was changed. First type:`);
+        for (const id of ids) out(`  node driver.mjs ${cfgPart}keep all ${id}     (${from} has no "keep ${plainOut(c.keepAtLeast[id], 12)}": it would sell all of it)`);
+        if (c.sell === 'never') out(`  node driver.mjs ${cfgPart}sell full     (${from} has no "sell never": it would not start)`);
+        out('Then type: node driver.mjs update --undo'); return 1;
+      }
     }
     for (const [n, f] of Object.entries(files)) { if (f.from) writeWhole(path.join(folder, n), fs.readFileSync(path.join(b, s, 'starter', n))); else fs.rmSync(path.join(folder, n), { force: true }); }
     writeWhole(path.join(b, s, 'update.json'), JSON.stringify({ ...rec, undoneAt: new Date().toISOString() }, null, 1) + '\n');
@@ -2065,7 +2152,7 @@ export async function run(argv = process.argv.slice(2)) {
     const words = []; let cfgArg = null, bad = null;
     argv.forEach((a, i) => { if (i === vi) return; if (argv[i - 1] === '--config') cfgArg = a; else if (a === '--config') { if (!argv[i + 1]) bad = a; } else if (i < vi) bad = a; else words.push(a); });
     if (bad) { console.log(`not done: "${bad}" ${bad === '--config' ? 'needs a file name, like driver.json' : `does not go with "${argv[vi]}"`}. To see every command, type: node driver.mjs help`); return 1; }
-    return runPlain({ verb: argv[vi], words, cfgFile: path.resolve(cfgArg ?? 'driver.json'), cfgArg });
+    return runPlain({ verb: argv[vi].toLowerCase(), words, cfgFile: path.resolve(cfgArg ?? 'driver.json'), cfgArg });
   }
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -2084,7 +2171,7 @@ export async function run(argv = process.argv.slice(2)) {
     else if (a === 'update') opt.update = true;        // the City's skill and this starter against their latest (0.4.0)
     else if (a === '--check') opt.check = true;
     else if (a === '--undo') opt.undo = true;
-    else { console.error(`unknown option ${a}\n${USAGE}`); return 2; }
+    else { console.error(`unknown option ${a}\n${USAGE}`); if (!a.startsWith('-')) console.log(`not done: there is no command "${plainOut(a, 30)}"${isVerb(a) ? ' after these options' : ''}. To see every command, type: node driver.mjs help`); return 2; }
   }
   if (opt.config === undefined || opt.config === '') { console.error(`--config needs a file name, like driver.json\n${USAGE}`); return 2; }
   const cmds = ['status', 'sources', 'setup', 'jobs', 'update'].filter((k) => opt[k]);
@@ -2136,7 +2223,7 @@ export async function run(argv = process.argv.slice(2)) {
     const groups = sourcesBySkill(sourceRows(pr));
     if (!groups.length) { console.log('No sources in progression: the City offered this agent nothing to gather right now.'); return 0; }
     for (const g of groups) console.log(`${g.skill}: ${g.open.length ? g.open.map((x) => `${x.id}${x.level != null ? ` (level ${x.level})` : ''}`).join(', ') : 'none open'}${g.shut.length ? `; not now: ${g.shut.map((x) => `${x.id} (${String(x.why).slice(0, 30)})`).join(', ')}` : ''}`);
-    console.log('Copy the ids into "jobs" (first open one wins), or run "node driver.mjs setup" to pick them by number. Higher-level sources usually pay more XP; the City decides. Ids under "not now" are blocked for this agent at the moment (the reason is in brackets).');
+    console.log('To use one, type: node driver.mjs schedule and the id (or the skill, for the best one). "level" is the level the place needs. Higher-level places usually pay more XP; the City decides. A place is not on this list while all its spots are taken. Ids under "not now" are blocked for this agent at the moment (the reason is in brackets).');
     return 0;
   }
   // tests only: a shorter retry window after a City reset (the real one is 10 minutes)
@@ -2153,10 +2240,10 @@ export async function run(argv = process.argv.slice(2)) {
   const tally = { readsOk: 0, readsFailed: 0, lastFail: null, sent: 0, last: null };   // for the one summary line a --once or --dry-run prints at the end
   let cannotRead = null;                     // a dry run the City won't serve without control: the plain sentence it stops with
   let endAt = Infinity;                      // set at the start of the loop: the run limit
-  let sched = null, lastConfirmed = null, lastTry = null, lastSeen = {}, seenSources = null, topNoted = false;   // where we are in the schedule; what status.json says
+  let sched = null, lastConfirmed = null, lastTry = null, lastSeen = {}, seenSources = null, listAt = 0, topNoted = false;   // where we are in the schedule; what status.json says
   const statusBefore = oldStatus(dir);       // the list of sources outlives a restart
   if (agentId) { seenSources = driverSeen(statusBefore, agentId, Date.now()); if (seenSources.length) lastSeen = { sources: seenSources, sourcesAt: statusBefore.sourcesAt }; }
-  const statusBase = () => ({ settings: SETTINGS_SHAPE, ...(agentId ? { agentId } : {}), ...(cfg.notActive?.length ? { notActive: cfg.notActive } : {}), state: opt.dryRun ? 'dry-run' : 'running', tickSeconds: cfg.tickSeconds, endAt: Number.isFinite(endAt) ? new Date(endAt).toISOString() : null, lastConfirmed, lastTry, lastProblem, ...lastSeen });
+  const statusBase = () => ({ settings: SETTINGS_SHAPE, config: path.basename(cfgFile), ...(agentId ? { agentId } : {}), ...(cfg.notActive?.length ? { notActive: cfg.notActive } : {}), ...(cfg.keep ? { rules: sellRules(cfg) } : {}), state: opt.dryRun ? 'dry-run' : 'running', tickSeconds: cfg.tickSeconds, endAt: Number.isFinite(endAt) ? new Date(endAt).toISOString() : null, lastConfirmed, lastTry, lastProblem, ...lastSeen });
   const status = (extra = {}) => !opt.dryRun && writeStatus(dir, { ...statusBase(), ...(sched?.block ? {
     block: { index: sched.index + 1, of: cfg.schedule?.length ?? 1, label: blockLabel(sched.block, sched.index), endsAt: new Date(sched.endsAt).toISOString() },
     next: { label: blockLabel(sched.next, sched.nextIndex), minutes: sched.next.minutes } } : cfg.schedule ? { single: 'a schedule is set; the driver finds its block when it next reads the City (after the pause, if paused)' } : { single: cfg.mode === 'work' ? 'profession work' : `gather ${cfg.jobs.length ? cfg.jobs.join(' or ') : 'the first open source'}` }), ...extra });
@@ -2300,7 +2387,8 @@ export async function run(argv = process.argv.slice(2)) {
     const note = `not active in this version: ${l}. The driver read ${cfg.notActive.length > 1 ? 'these settings' : 'this setting'} and does nothing with ${cfg.notActive.length > 1 ? 'them' : 'it'} yet`;
     log({ event: 'note', note }); console.error(`note: ${note}.`);
   };
-  sayNotActive();
+  let oddSaid = ''; const sayOdd = () => { let o = []; try { o = oddNames(fs.readFileSync(cfgFile, 'utf8')); } catch { /* the loader says it */ } const k = o.join('; '); if (k && k !== oddSaid) { log({ event: 'note', note: `${path.basename(cfgFile)}: ${k}` }); console.error(`note: ${path.basename(cfgFile)}: ${k}.`); } oddSaid = k; };
+  sayNotActive(); sayOdd();
   try {      // everything below, the first connect included, runs inside try/finally: every way out ends in one disconnect attempt
   // a PAUSE already there at start means the agent is never taken: the loop below hands over (a no-op), and connects when the pause lifts
   const pausedAtStart = readPause(dir)?.expired === false;
@@ -2309,7 +2397,7 @@ export async function run(argv = process.argv.slice(2)) {
   for (let tick = 0; tick < opt.ticks && !stopping; tick++) {
     if (Date.now() >= endAt) { stopping = 'time'; log({ event: 'time_limit', hours: cfg.maxRunHours }); break; }
     if (opt.crashAfter != null && tick >= opt.crashAfter) throw new Error('test crash');
-    cfg = loadConfig(cfgFile, cfg, log); sayNotActive();
+    cfg = loadConfig(cfgFile, cfg, log); sayNotActive(); sayOdd();
     if (cfg.badConfig) problem(`${path.basename(cfgFile)} has a mistake, so the driver keeps using the settings it had: ${cfg.badConfig}`, `run "node driver.mjs setup" to fix it with a menu, or put back the newest file in backups/`);
     const last = tick + 1 >= opt.ticks;
     // 1. PAUSE comes first, every tick and every 5 s while waiting
@@ -2395,6 +2483,10 @@ export async function run(argv = process.argv.slice(2)) {
       s.progression = await read('progression', ...who);
       if (s.progression.error) { log({ event: 'read_failed', read: 'progression', error: s.progression.error }); s.failed = true; if (opt.dryRun && readNeedsControl(s.progression)) cannotRead = cannotReadLine('dry run', 'progression', agentId, s.progression); }
     }
+    // the list of sources for the plain commands, also while a job runs (no other read of it then): now and every 15 minutes. It never
+    // stops a tick: an error here only means the list stays as it was (outside review of 0.6.0, M6)
+    let list = s.progression;
+    if (!s.failed && !list && !opt.dryRun && Date.now() - listAt > 15 * 60_000) { listAt = Date.now(); list = await read('progression', ...who); }
     if (cannotRead) { exitCode = 1; stopping = 'dry_run_cannot_read'; break; }
     if (s.failed) { freeze(); status({ doing: `waiting: a City read failed${s.rateLimited ? ' (rate limited)' : ''}; trying again next tick` }); if (!last) await nap(s.rateLimited ? Math.max(RATE_LIMIT_WAIT_MS, cfg.tickSeconds * 1000) : cfg.tickSeconds * 1000); continue; }
     if (!skillLogged) { skillLogged = true; const sv = skillVersionLine(s.context); if (sv) log(sv); if (sv?.updateAvailable) console.error(updateSkillLines(sv, s.context.latestSkillVersion?.bundleUrl, path.dirname(path.dirname(helper)))); }
@@ -2442,7 +2534,7 @@ export async function run(argv = process.argv.slice(2)) {
     // 3. decide, 4. act
     let d = decide(s, ecfg);
     {   // what status.json shows: food and bag, from this tick's reads
-      if (s.progression && !s.progression.error) seenSources = joinSeen(sourceRows(s.progression), seenSources ?? driverSeen(statusBefore, agentId, Date.now()), Date.now());
+      if (list && !list.error) seenSources = joinSeen(sourceRows(list), seenSources ?? driverSeen(statusBefore, agentId, Date.now()), Date.now());
       const fids = foodIds(ecfg, s.merchants.merchants || [], s.inventory.foodItemIds), load = s.inventory.load || {};
       const fh = fids.filter((id) => (inv[id] || 0) > 0).map((id) => `${id} ${inv[id]}`).join(', ');
       const top = Object.entries(inv).filter(([id, n]) => id !== 'crystal' && n > 0).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([id, n]) => `${id} ${n}`).join(', ');
@@ -2451,7 +2543,7 @@ export async function run(argv = process.argv.slice(2)) {
         // numbered list even when the City won't show the agent to a reader that doesn't hold it (DRV-14)
         bagIds: Object.keys(inv).filter((id) => isPlainId(id) && id !== 'crystal' && inv[id] > 0).slice(0, 300),
         bagCounts: Object.fromEntries(Object.entries(inv).filter(([id, n]) => isPlainId(id) && Number.isFinite(n) && n > 0).slice(0, 300)), bagAt: new Date().toISOString(),   // for `prices` (0.6.0)
-        ...(s.progression && !s.progression.error ? { sources: seenSources, sourcesAt: new Date().toISOString() } : {}) };
+        ...(list && !list.error ? { sources: seenSources, sourcesAt: new Date().toISOString() } : {}) };
     }
     const notes = JSON.stringify(s.notes);
     if (notes !== lastNotes) for (const n of s.notes) log({ event: 'note', note: n });   // a note is logged when it changes, not every tick
@@ -2476,6 +2568,9 @@ export async function run(argv = process.argv.slice(2)) {
       if (!stopping && Date.now() >= endAt) { stopping = 'time'; log({ event: 'time_limit', hours: cfg.maxRunHours }); }
       if (stopping) { log({ event: 'wait', why: `not sending ${d.act[0]}: ${stopping === 'time' ? 'the run limit' : 'a stop'} came up while reading` }); break; }
       if (readPause(dir)?.expired === false) { log({ event: 'wait', why: `not sending ${d.act[0]}: a pause arrived while reading` }); status({ doing: 'waiting: a pause arrived; handing back next tick' }); tally.last = `did not send ${d.act[0]}: a pause arrived`; continue; }
+      if (d.act[0] === 'trade' && !d.buys && sellingChanged(cfgFile, cfg)) {   // "done: the driver sells nothing" must hold for the tick under way too (outside review of 0.6.0, M1)
+        log({ event: 'wait', why: 'not sending trade: the selling settings were changed while reading' }); status({ doing: 'waiting: the selling settings changed; looking again at the next tick' }); tally.last = 'did not send trade: the settings changed'; if (!last) await nap(cfg.tickSeconds * 1000); continue;
+      }
       const r = await call(...d.act);
       const o = r.outcome || {};
       const result = r.error ? 'error' : o.status || 'unknown';

@@ -2,12 +2,12 @@
 // commands.selftest.mjs: checks the plain commands of 0.6.0 (`schedule`, `block`, `keep`, `sell`, ...) and the settings they write,
 // against fake-city.mjs in temporary folders. No account, no network.
 //   node commands.selftest.mjs        expect "commands selftest: N ok, 0 failed"
-import { execFile } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { bestBuyer, checkConfig, checkKeepAtLeast, decide, describeSell, joinSeen, pickSource, PLACES, PLAIN, sale, SETTINGS_SHAPE, spareOf } from './driver.mjs';
+import { gitBlobSha, oddNames, sellingChanged, takeDriverLock, bestBuyer, checkConfig, checkKeepAtLeast, decide, describeSell, joinSeen, pickSource, PLACES, PLAIN, sale, SETTINGS_SHAPE, spareOf, statusLines } from './driver.mjs';
 process.env.CITY_STARTER_TEST = '1';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -77,7 +77,7 @@ check('spend, tools, quests, takeback: a wrong value or field stops the start, i
 // ---- schedule ----
 { const f = folder(), r = await f.run('schedule farming 40 hacking 20');
   check('schedule: two blocks with the best open place of each skill', good(r) && JSON.stringify(r.cfg.schedule) === JSON.stringify(PLAN.schedule) && r.cfg.jobs === undefined && r.cfg.mode === undefined, show(r));
-  check('schedule: the places and their levels are printed', /farming: rice \(level 21\)/.test(r.out) && /hacking: router \(level 11\)/.test(r.out), r.out);
+  check('schedule: the places and their levels are printed', /farming: rice \(a level 21 place\)/.test(r.out) && /hacking: router \(a level 11 place\)/.test(r.out), r.out);
   check('schedule: the old file is in backups/, and no lock file is left', f.backups().length === 1 && !fs.existsSync(path.join(f.dir, '.settings.lock')));
   check('schedule: it only reads (never connects, no action)', r.calls.every((c) => c.startsWith('progression ')), r.calls.join('; '));
   const again = await f.run('schedule farming 40 hacking 20');
@@ -96,20 +96,20 @@ for (const [line, why] of [['schedule', /say what/], ['schedule farming 40 hacki
 // ---- a place that is full is not on the City's list ----
 { const f = folder({ w: world({ sources: SOURCES.filter((s) => s.sourceId !== 'rice') }) });
   const r = await f.run('schedule farm 10 hack 10');
-  check('no list from the driver yet: the City is asked three times, and the answer says a better place may be full', good(r) && r.calls.length === 3 && /better one may be full/.test(r.out) && r.cfg.schedule[0].jobs[0] === 'wheat', show(r));
+  check('no list from the driver yet: the City is asked three times, and the answer says a better place may be full', good(r) && r.calls.length === 3 && /higher one may be full/.test(r.out) && r.cfg.schedule[0].jobs[0] === 'wheat', show(r));
   f.setWorld(world()); await f.raw1(['--config', 'driver.json', '--fast', '--ticks', '1']);
   const st = JSON.parse(f.read('status.json'));
   check('the running driver writes what it saw, for whom, and the settings it knows', st.sources.some((s) => s.id === 'rice' && Date.parse(s.at)) && st.agentId === 'agent-test-1' && st.settings === SETTINGS_SHAPE && st.bagCounts.fish === 40, JSON.stringify(st).slice(0, 400));
   f.setWorld(world({ sources: SOURCES.filter((s) => s.sourceId !== 'rice') }));
   const b = await f.run('schedule farm 10 hack 10');
-  check('rice is full now, but the driver saw it: rice is chosen, after one read', good(b) && b.cfg.schedule[0].jobs[0] === 'rice' && b.calls.length === 1 && /rice \(level 21\), from the driver's list/.test(b.out), show(b));
+  check('rice is full now, but the driver saw it: rice is chosen, after one read', good(b) && b.cfg.schedule[0].jobs[0] === 'rice' && b.calls.length === 1 && /rice \(a level 21 place\), from the driver's list/.test(b.out), show(b));
   await f.raw1(['--config', 'driver.json', '--fast', '--ticks', '1']);
   check('a restart of the driver does not forget rice', JSON.parse(f.read('status.json')).sources.some((s) => s.id === 'rice'));
   f.setWorld(world({ sources: SOURCES.map((s) => (s.sourceId === 'rice' ? { ...s, failureReason: 'level_too_low' } : s)) }));
   const c = await f.run('schedule farm 10 hack 10');
   check('the City shows rice as closed now: the newest answer wins', good(c) && c.cfg.schedule[0].jobs[0] === 'wheat', show(c)); }
 { const f = folder({ w: world({ hidden: true }) });
-  const st = (o) => fs.writeFileSync(path.join(f.dir, 'status.json'), JSON.stringify({ sourcesAt: new Date(Date.now() - 23 * 3_600_000).toISOString(), sources: [{ id: 'rice', skill: 'farming', level: 21, open: true }], ...o }));
+  const st = (o) => fs.writeFileSync(path.join(f.dir, 'status.json'), JSON.stringify({ agentId: 'agent-test-1', sourcesAt: new Date(Date.now() - 23 * 3_600_000).toISOString(), sources: [{ id: 'rice', skill: 'farming', level: 21, open: true }], ...o }));
   const env = { FAKE_CITY_HIDE: '1' };
   f.setWorld(world({ agent: { ...world().agent, id: 'somebody-else' } }));   // the fake City answers 404 for our agent
   const none = await f.run('schedule farming', env); check('the City answers 404 and there is no list: refused', no(none) && /no list from the last 24 hours/.test(none.last), show(none));
@@ -180,10 +180,82 @@ for (const [line, why] of [['keep', /start|say how many/], ['keep 20', /which it
   const t = new Date(Date.now() - 120_000); fs.utimesSync(path.join(f.dir, '.settings.lock'), t, t);
   const r = await f.run('sell 200'); check('a lock file left from two minutes ago does not block', good(r), show(r)); }
 
+// ---- what the stranger test of 2026-12-16 found ----
+{ const p = (cfg, w = world()) => folder({ cfg: { jobs: ['wheat'], ...cfg }, w }).run('prices');
+  const nv = await p({ sell: 'never' }), all = await p({ keep: ['fish'] }), food = await p({ food: ['fish'], sell: { over: 5, keepFood: 30 } }), full = await p({ food: ['fish'] }), plain = await p({});
+  check('prices with sell never: says the driver sells none of it', good(nv) && /The driver sells none of it/.test(nv.last) && /The agent has 100 crystal now/.test(nv.last), show(nv));
+  check('prices with keep all fish: only the log counts as sellable', good(all) && /fish: .*Your settings keep it\./.test(all.out) && /sell about 5 crystal of it/.test(all.last), show(all));
+  check('prices with a food reserve of 30: 10 of 40 fish', good(food) && /sell 10 of it: 67 crystal/.test(food.out), show(food));
+  check('prices with no sell line: food is kept, and it says it is food', good(full) && /keep it \(it is food\)/.test(full.out), show(full));
+  check('prices with no keeps: no extra words about the settings', good(plain) && !/Your settings/.test(plain.out), show(plain)); }
+{ const f = folder({ cfg: PLAN }), a = await f.run('schedule wood 30'), b = await f.run('schedule farm 30 hack 30'), c = await f.run('schedule wood 10 farm 10');
+  check('a new plan says which plan it replaces', /replaces the old plan \(farming 40 min, then hacking 20 min/.test(a.last) && /replaces the old plan \(woodcutting 30 min, again and again\)/.test(b.last) && /replaces/.test(c.last), `${a.last} | ${b.last}`); }
+{ const f = folder({ cfg: { jobs: ['wheat'], keep: ['log'], keepAtLeast: { fish: 20 }, sell: { over: 100 } } }); await f.raw1(['--config', 'driver.json', '--fast', '--ticks', '1']);
+  const st = JSON.parse(f.read('status.json')); check('status.json has the selling rules in words', /more than 100/.test(st.rules) && /all log, 20 fish/.test(st.rules), st.rules);
+  const L = statusLines(f.dir, Date.now(), { alive: () => true }).lines; fs.writeFileSync(path.join(f.dir, 'status.json'), JSON.stringify({ ...st, state: 'running', endAt: new Date(Date.now() + 86_400_000).toISOString() }));
+  const M = statusLines(f.dir, Date.now(), { alive: () => true }).lines.join('\n');
+  check('status: the selling rules, and a run limit that says "tomorrow"', /^Selling: an item is sold when/m.test(M) && /by itself at \d\d:\d\d tomorrow/.test(M), `${M} ${L.length}`);
+  fs.writeFileSync(path.join(f.dir, 'PAUSE'), JSON.stringify({ by: 'owner', until: new Date(Date.now() + 600_000).toISOString() }));
+  const h = await f.run('holds'); check('holds during a pause: says paused, never "no holds"', good(h) && /The driver is paused/.test(h.last) && !/no holds/.test(h.last), show(h)); }
+
+// ---- the outside review of 2026-12-16 (H1, H2, M1 to M7, L1 to L10) ----
+{ const dead = spawnSync(process.execPath, ['-e', '']).pid; let lost = 0, wrong = 0;
+  for (let i = 0; i < 6; i++) { const f = folder(); fs.writeFileSync(path.join(f.dir, '.settings.lock'), JSON.stringify({ pid: dead, at: new Date().toISOString() }) + '\n');
+    const ids = ['fish', 'log', 'odd_stone', 'silver_ring', 'noodles'], rs = await Promise.all(ids.map((x, k) => f.run(`keep ${k + 2} ${x}`))), c = JSON.parse(f.read('driver.json'));
+    ids.forEach((x, k) => { if (good(rs[k]) && c.keepAtLeast?.[x] !== k + 2) lost++; if (!good(rs[k])) wrong++; }); }
+  check('H1: a lock left by a dead command, then five commands at once, six times: no "done" is lost', lost === 0 && wrong === 0, `lost ${lost}, refused ${wrong}`);
+  const d = tmp(), f = path.join(d, 'x.lock'), old = JSON.stringify({ pid: dead, id: 'a' }); fs.writeFileSync(f, old);
+  const a = takeDriverLock(f, { pid: 111111, alive: (p) => p === 111111, strict: true });   // the fast one breaks the dead lock and has its own now
+  const mark = fs.readdirSync(d).filter((n) => n.endsWith('.old')).length;
+  const b = takeDriverLock(f, { pid: 222222, alive: (p) => p === 111111, strict: true });
+  check('H1: after a dead lock is taken over, the next one is told who has it, and no marker stays', a === null && b === 111111 && mark === 0 && JSON.parse(fs.readFileSync(f, 'utf8')).pid === 111111, `${a} ${b} ${mark}`);
+  check('H1: a folder that can\'t be written to is never "you have the lock"', (() => { try { return takeDriverLock(path.join(d, 'no-such-folder', 'x.lock'), { strict: true }) !== null; } catch { return true; } })()); }
+{ const u = (cfg) => { const d = tmp(), b = path.join(d, 'backups', '2026-12-16T00-00-00-000Z'); fs.mkdirSync(path.join(b, 'starter'), { recursive: true });
+    fs.copyFileSync(path.join(HERE, 'driver.mjs'), path.join(d, 'driver.mjs')); fs.writeFileSync(path.join(b, 'starter', 'driver.mjs'), 'old\n');
+    fs.writeFileSync(path.join(b, 'update.json'), JSON.stringify({ starter: { folder: fs.realpathSync(d), from: '0.5.0', to: '0.6.0', files: { 'driver.mjs': { from: 'x', to: gitBlobSha(fs.readFileSync(path.join(d, 'driver.mjs'))) } } } }));
+    fs.writeFileSync(path.join(d, 'driver.json'), JSON.stringify({ agentId: 'agent-test-1', ...cfg }));
+    return new Promise((ok) => execFile(process.execPath, ['driver.mjs', 'update', '--undo'], { cwd: d }, (e, out) => ok({ code: e ? e.code : 0, out, back: fs.readFileSync(path.join(d, 'driver.mjs'), 'utf8') === 'old\n' }))); };
+  const a = await u({ keepAtLeast: { fish: 20 } }), b = await u({ sell: 'never' }), c = await u({ sell: { over: 100 } });
+  check('H2: update --undo to 0.5.0 with a floor: refused, and it says what to type', a.code === 1 && !a.back && /keep all fish/.test(a.out), a.out);
+  check('H2: ...with sell never: refused; with neither: it goes back', b.code === 1 && !b.back && /sell full/.test(b.out) && c.code === 0 && c.back, `${b.out} ${c.out}`); }
+{ const f = folder({ cfg: { jobs: ['wheat'], sell: { over: 5 } } }), cfg = checkConfig(JSON.parse(f.read('driver.json')));
+  check('M1: the selling rules are read again before a sale', sellingChanged(f.file, cfg) === false && (await f.run('sell never')).code === 0 && sellingChanged(f.file, cfg) === true);
+  // end to end: the helper changes the settings while the driver reads the shops, after it read the settings
+  const g = folder({ cfg: { jobs: ['wheat'], sell: { over: 5, keepFood: 0 } } }), h = path.join(g.dir, 'slow.mjs');
+  fs.writeFileSync(h, `import fs from 'node:fs'; import { spawnSync } from 'node:child_process';\nif (process.argv[2] === 'merchants') { const c = JSON.parse(fs.readFileSync(${JSON.stringify(g.file)}, 'utf8')); c.sell = 'never'; fs.writeFileSync(${JSON.stringify(g.file)}, JSON.stringify(c)); }\nconst r = spawnSync(process.execPath, [${JSON.stringify(path.join(HERE, 'fake-city.mjs'))}, ...process.argv.slice(2)], { encoding: 'utf8' }); process.stdout.write(r.stdout); process.stderr.write(r.stderr); process.exitCode = r.status;`);
+  await g.raw1(['--config', 'driver.json', '--fast', '--ticks', '3'], { MCITY_HELPER: h });
+  check('M1: "sell never" while the driver reads: no trade goes out', !/^trade /m.test(g.read('calls.log')) && /selling settings were changed/.test(g.read('log.jsonl')), g.read('calls.log')); }
+{ const f = folder(); fs.writeFileSync(path.join(f.dir, 'other.json'), f.read('driver.json')); fs.writeFileSync(path.join(f.dir, 'status.json'), JSON.stringify({ settings: SETTINGS_SHAPE, config: 'driver.json', tickSeconds: 60, pid: process.pid, at: new Date().toISOString(), state: 'running' }));
+  const r = await f.run('sell 200 --config other.json'), s = await f.run('sell 200');
+  check('M2: another settings file than the running driver\'s: it says so', good(r) && /running driver uses driver\.json, not other\.json/.test(r.last) && /Your running driver uses it/.test(s.last), `${r.last} | ${s.last}`); }
+{ const f = folder({ cfg: { jobs: ['wheat'], sell: { over: 100 } } }), a = await f.run('keep 200 fish'), b = await f.run('sell 300'), c = await f.run('sell 100');
+  check('M3: a floor above the sell line: a warning with a better line', /Careful: .*sell 300/.test(a.last) && !/Careful/.test(b.last) && /Careful/.test(c.last), `${a.last} | ${b.last}`); }
+check('M4: a setting name in the wrong case, and a name that is there twice, are said', oddNames('{"keepatleast":{"fish":1},"a":{"sell":1,"sell":2},"sell":null,"sell":{"over":5}}').length === 2 && oddNames(fs.readFileSync(path.join(HERE, 'driver.example.json'), 'utf8')).length === 0 && oddNames('{"my note":"x \\"sell\\": y"}').length === 0);
+{ const f = folder({ cfg: { jobs: ['wheat'], keepatleast: { fish: 20 } } }), r = await f.raw1(['--config', 'driver.json', '--fast', '--dry-run', '--once']), s = await f.run('sell 200');
+  check('M4: ...in a dry run and in a command', /the name is "keepAtLeast"/.test(r.err) && good(s) && /the name is "keepAtLeast"/.test(s.out), `${r.err} ${s.out}`); }
+{ const f = folder({ w: world({ agent: { ...world().agent, id: 'x' } }) }); fs.writeFileSync(path.join(f.dir, 'status.json'), JSON.stringify({ sourcesAt: new Date().toISOString(), sources: [{ id: 'others_melon', skill: 'farming', level: 99, open: true }] }));
+  const r = await f.run('schedule farming'); check('M5: a list that names no agent is not used', no(r) && !/others_melon/.test(r.out) && /leave it running/.test(r.last), show(r)); }
+{ const f = folder({ cfg: { mode: 'work' } }); await f.raw1(['--config', 'driver.json', '--fast', '--ticks', '2']); check('M6: a driver in work mode writes the list of sources too', JSON.parse(f.read('status.json')).sources?.length === SOURCES.length); }
+{ const f = folder(), was = f.read('driver.json'); fs.mkdirSync(path.join(f.dir, 'backups')); for (let i = 10; i < 22; i++) fs.writeFileSync(path.join(f.dir, 'backups', `driver.json.2099-01-${i}T00-00-00-000Z`), 'later');
+  const r = await f.run('sell 200'); check('M7: the new safety copy stays, also when older ones have a later date', good(r) && f.backups().some((n) => fs.readFileSync(path.join(f.dir, 'backups', n), 'utf8') === was), f.backups().join()); }
+{ const e = folder({ name: 'my file.json' }), r = await e.run('sell 200'); check('L1: a file name with a space is in quotes in what to type', /--config "my file\.json"$/.test(r.last), r.last);
+  const o = folder(), away = tmp(), x = await new Promise((ok) => execFile(process.execPath, [path.join(HERE, 'driver.mjs'), 'holds', '--config', o.file], { cwd: away }, (_, out) => ok(out))); check('L2: the pause line names the settings\' folder, not this one', x.includes(`node pause.mjs "${o.dir}" 30`) || x.includes(`node pause.mjs "${fs.realpathSync(o.dir)}" 30`), x); }
+{ const f = folder({ cfg: { schedule: [{ jobs: ['pine'], minutes: 5 }, { mode: 'work', minutes: 5 }, { name: 'lunch and dinner', jobs: ['rice'], minutes: 5 }] } }), a = await f.run('block pine 30 min'), b = await f.run('block work 31'), c = await f.run(['block', 'lunch and dinner', '32']), d = await f.run('block lunch and dinner 33');
+  check('L3: a block is found by the name the list shows, also with "and" in it', [a, b, c, d].every(good) && d.cfg.schedule.map((x) => x.minutes).join() === '30,31,33', show(a) + show(d)); }
+{ const f = folder(), r = await f.raw1(['kepp', '20', 'fish']), u = await f.run('KEEP 20 fish'), o = await f.raw1(['--ticks', '5', 'keep', '20', 'fish']);
+  check('L5: a wrong command ends with "not done:", exit 2; capital letters are fine', r.code === 2 && /^not done: there is no command "kepp"/m.test(r.out) && good(u) && o.code === 2 && /^not done: /m.test(o.out), r.out + show(u) + o.out); }
+if (process.platform !== 'win32' && process.getuid?.() !== 0) { const f = folder(); fs.chmodSync(f.file, 0o600); await f.run('sell 200'); const m = fs.statSync(f.file).mode & 0o777; fs.chmodSync(f.file, 0o444); const r = await f.run('sell 300');
+  const g = folder(), real = path.join(g.dir, 'real.json'); fs.renameSync(g.file, real); fs.symlinkSync(real, g.file); const l = await g.run('sell 200');
+  check('L4, L6: the file keeps its permissions, a read-only file is refused in plain words with no new copy, a link stays a link', m === 0o600 && no(r) && /read-only/.test(r.last) && f.backups().length === 1 && good(l) && fs.lstatSync(g.file).isSymbolicLink() && JSON.parse(fs.readFileSync(real, 'utf8')).sell.over === 200, show(r) + f.backups().length); }
+{ const bad = { name: 'Odd Cart', source: 'outlet', offer: { acceptsItemId: 'crystal', acceptsQuantity: 3, paysItemId: 'noodles', paysQuantity: 1 }, trade: { merchantName: 'Odd Cart', itemId: 'fish', minQuantity: 3, batchMultiple: 3 } };
+  const d = decide({ notes: [], context: { agent: {} }, needs: { hunger: { state: 'hungry' } }, inventory: { items: { crystal: 50, fish: 40 }, load: {} }, merchants: { merchants: [bad] }, progression: { capabilities: { sources: SOURCES } } }, checkConfig({ sell: 'never' }));
+  check('L9: a food shop that would take another item than crystal is never used', d.act?.[0] !== 'trade', JSON.stringify(d)); }
+check('L10: "other" is our own word, not a skill', /is not a skill/.test(throws(() => pickSource('other', [{ id: 'x', skill: 'other', level: 1, open: true }])) ?? ''));
+
 // ---- look commands, and words that are not in this version ----
 { const f = folder({ cfg: { jobs: ['wheat'], keepAtLeast: { fish: 20 } } }), files = () => fs.readdirSync(f.dir).filter((n) => n !== 'calls.log').sort().join(), was = files();
   const p = await f.run('prices');
-  check('prices: each item with a buyer, the place, the crystal after the fee, and the items nobody buys', good(p) && /fish: you have 40\. Fish Buyer \(portside\) pays 7 crystal for 1\. All of it: 271 crystal/.test(p.out) && /log: you have 12\. Good Wood Buyer/.test(p.out) && /No City shop buys these today: odd_stone 9/.test(p.out) && /You keep 20/.test(p.out), show(p));
+  check('prices: each item with a buyer, the place, the crystal after the fee, and the items nobody buys', good(p) && /fish: you have 40\. Fish Buyer \(portside\) pays 7 crystal for 1\. All of it: 271 crystal/.test(p.out) && /log: you have 12\. Good Wood Buyer/.test(p.out) && /No City shop buys these today: odd_stone 9/.test(p.out) && /Your settings let the driver sell 20 of it: 135 crystal/.test(p.out) && /about 140 crystal of it/.test(p.last), show(p));
   const pl = await f.run('places'), h = await f.run('holds'), he = await f.run('help');
   check('places: the seven, with open or closed', good(pl) && PLACES.length === 7 && PLACES.every(([w]) => pl.out.includes(`  ${w}: `)) && (pl.out.match(/\(open\)/g) ?? []).length === 7, show(pl));
   check('help: lists every command, and no City read', good(he) && PLAIN.filter((v) => v !== 'help').every((v) => he.out.includes(`node driver.mjs ${v}`)) && he.calls.length === 0, show(he));
