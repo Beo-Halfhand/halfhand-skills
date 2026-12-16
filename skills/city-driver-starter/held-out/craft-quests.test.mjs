@@ -3,8 +3,8 @@
 // City-driver 0.6.0, round 3.
 // covers: DRV-33@c8d9a2
 // covers: DRV-34@96808f
-// covers: DRV-32@7d21d2
-// covers: DRV-40@658309
+// covers: DRV-32@606a2a
+// covers: DRV-40@73c1b6
 //
 // Written from those lines, the pages "Change the plan in one line" and "Do it
 // now, then back to the plan", references/requests.md (the files) and
@@ -249,6 +249,17 @@ t(['DRV-33'], 'until the driver has read the recipe\'s inputs it sells nothing a
     await ticks(dir, 5);
     assert(sales(dir).every((s) => s.item === 'stone') && bag(dir).log === 100, `sales: ${sales(dir).map((s) => s.raw).join(' | ')}`);
   });
+});
+
+t(['DRV-32', 'DRV-33'], 'a craft that failed half-way: only the batches the bag does not show come off the count: 5 of 10 crystal each with crystalPerDay 50, failed after 2: three more can be made that day, not five', async () => {
+  const dir = shed({ items: { crystal: 1000, log: 40 }, recipe: { inputs: [{ itemId: 'log', quantity: 2 }, { itemId: 'crystal', quantity: 10 }] }, config: { spend: { crystalPerDay: 50 } }, rules: { steps: [{ id: 'half', cmd: 'craft', stdout: { submitted: true, outcome: { status: 'failed', reason: 'craft_interrupted' } } }] } });
+  const half = { file: path.join(dir, 'world.json'), json: { ...worldOf(dir), connected: true, items: { crystal: 980, log: 36, plank: 2 } } };
+  await live(dir, async () => {
+    for (const batches of [5, 10]) { const id = fileRequest(dir, MAKE(batches)); await waitFor(() => resultOf(dir, id), 60000, `the result of ${batches} batches`); }
+    await ticks(dir, 4);
+    assert(crafts(dir)[0].n === 5 && trapped(dir), `setup: the first craft was ${said(crafts(dir))}, want 5 batches`);
+    assert(bag(dir).plank === 5 && bag(dir).crystal === 950, `${bag(dir).plank} planks and ${1000 - bag(dir).crystal} crystal spent, want 5 and 50; sent ${said(crafts(dir))}`);
+  }, { env: trap(dir, 'craft', { write: half }) });
 });
 
 // ---------- DRV-34: ask ----------
