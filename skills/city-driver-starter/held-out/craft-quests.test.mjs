@@ -4,7 +4,7 @@
 // covers: DRV-33@c8d9a2
 // covers: DRV-34@96808f
 // covers: DRV-32@606a2a
-// covers: DRV-40@73c1b6
+// covers: DRV-40@297ec7
 //
 // Written from those lines, the pages "Change the plan in one line" and "Do it
 // now, then back to the plan", references/requests.md (the files) and

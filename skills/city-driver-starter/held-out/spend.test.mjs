@@ -4,7 +4,7 @@
 // covers: DRV-32@606a2a
 // covers: DRV-35@dbfd85
 // covers: DRV-39@6ac801
-// covers: DRV-40@73c1b6
+// covers: DRV-40@297ec7
 //
 // Written from those lines, the page "Change the plan in one line", SKILL.md's
 // rows for `spend` and `tools`, and references/fake-city.md (foods, tools,
@@ -322,7 +322,7 @@ t(['DRV-32'], '.spend.json that can\'t be read or written (a folder has its name
     await gathered(dir, 'old_mine');
   });
 });
-t(['DRV-40', 'DRV-32'], '.spend.json that can\'t be written (a folder has its name): what can\'t be kept there is not sent, also when it costs no crystal: no sale by the sell line or a sell-now, no craft of logs, no quest for logs', async () => {
+t(['DRV-40', 'DRV-32'], '.spend.json that can\'t be written (a folder has its name): what can\'t be kept there is not sent, also when it costs no crystal: no sale by the sell line or a sell-now, no craft of logs, no quest for logs; the agent keeps gathering', async () => {
   const dir = folder({ over: { items: { crystal: 500, log: 100 }, recipes: [PLANKS], quests: [quest('wood_gift', { log: 3 })] }, config: { sell: { over: 5 }, quests: 'auto' } });
   fs.mkdirSync(spendFile(dir)); fs.writeFileSync(path.join(spendFile(dir), 'x'), 'x');
   await live(dir, async () => {
@@ -332,6 +332,7 @@ t(['DRV-40', 'DRV-32'], '.spend.json that can\'t be written (a folder has its na
     await type(dir, 'sell-now', { wait: 3 }); await ticks(dir, 6);
     const sent = sentIn(callsOf(dir)).filter((c) => ['trade', 'craft', 'deliver-quest'].includes(c.cmd));
     assert(sent.length === 0 && worldOf(dir).items.log === 100, `sent ${brief(sent)}; ${worldOf(dir).items.log} log of 100`);
+    await type(dir, 'back'); await gathered(dir, 'pine_logs', Date.now()); // the sell line still wants to sell the log
   });
 });
 t(['DRV-32'], '.spend.json that can be read but not written (a locked file; only on macOS): nothing more is bought', async () => {
