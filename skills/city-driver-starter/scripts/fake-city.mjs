@@ -103,6 +103,16 @@ switch (cmd) {
   case 'needs': agentFor(args[0]); out({ hunger: w.hunger || { state: 'normal', value: 0 } }); break;
   case 'inventory': agentFor(args[0]); out({ items, ...(w.foodItemIds ? { foodItemIds: w.foodItemIds } : {}), load: { state: carried() >= (w.loadAt ?? 999) ? 'loaded' : 'normal', heaviestItem: heavy(), workSpeedPercent: carried() >= (w.loadAt ?? 999) ? 80 : 100 } }); break;
   case 'progression': agentFor(args[0]); out({ capabilities: { sources: w.sources || [] } }); break;
+  // 0.6.0: one item by id (the City's static list: no agent, no control). Known: knownItems, the bag, what shops take or give, what sources give
+  case 'definition': {
+    const [kind, id] = args;
+    const known = new Set([...(w.knownItems || []), ...Object.keys(items), ...(w.merchants || []).flatMap((m) => [m.offer.acceptsItemId, m.offer.paysItemId]), ...(w.sources || []).map((s) => s.yields).filter(Boolean)]);
+    if (w.definitionFails) fail('500 Internal Server Error');   // a test: the City is down for this read
+    if (kind !== 'item' || !known.has(id)) fail(`${kind} not found: ${id}`);   // the real helper's words (2026-12-16)
+    out({ kind, definition: { id, name: id } }); break;
+  }
+  // 0.6.0: the places an agent can walk to (world.areas, or the seven the driver has short names for)
+  case 'areas': agentFor(args[0]); out({ areas: w.areas ?? [['central-plaza', 'central'], ['hacker-house-interior'], ['cipher-hacker-house-interior'], ['forest'], ['miners-cave'], ['bison-valley'], ['portside']].map(([id, spaceId = id]) => ({ id, name: id, kind: 'district', spaceId, anchor: { spaceId, x: 10, y: 10 }, moveAreaAvailable: true })) }); break;
   case 'merchants': out({ merchants: (w.merchants || []).map((m) => ({ ...m, trade: { merchantName: m.name, itemId: m.offer.acceptsItemId, quantity: m.offer.acceptsQuantity } })) }); break;
   case 'eat': act(() => {
     const f = food().find((id) => items[id] > 0);

@@ -1,0 +1,205 @@
+#!/usr/bin/env node
+// commands.selftest.mjs: checks the plain commands of 0.6.0 (`schedule`, `block`, `keep`, `sell`, ...) and the settings they write,
+// against fake-city.mjs in temporary folders. No account, no network.
+//   node commands.selftest.mjs        expect "commands selftest: N ok, 0 failed"
+import { execFile } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { bestBuyer, checkConfig, checkKeepAtLeast, decide, describeSell, joinSeen, pickSource, PLACES, PLAIN, sale, SETTINGS_SHAPE, spareOf } from './driver.mjs';
+process.env.CITY_STARTER_TEST = '1';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const TEMPS = [];
+const tmp = (prefix = 'driver cmd-') => { const d = fs.mkdtempSync(path.join(os.tmpdir(), prefix)); TEMPS.push(d); return d; };   // a space in the path, as on many Windows computers
+let ok = 0, failed = 0;
+const check = (name, cond, extra = '') => { cond ? ok++ : failed++; console.log(`${cond ? 'ok  ' : 'FAIL'} ${name}${cond || !extra ? '' : `  (${String(extra).slice(0, 500)})`}`); };
+const throws = (fn) => { try { fn(); return null; } catch (e) { return e.message; } };
+
+const MERCHANTS = [
+  { name: 'Noodle Cart', source: 'outlet', position: { spaceId: 'central' }, offer: { acceptsItemId: 'crystal', acceptsQuantity: 3, paysItemId: 'noodles', paysQuantity: 1 } },
+  { name: 'Wood Buyer', source: 'npc', position: { spaceId: 'forest' }, offer: { acceptsItemId: 'log', acceptsQuantity: 5, paysItemId: 'crystal', paysQuantity: 2 } },
+  { name: 'Good Wood Buyer', source: 'npc', position: { spaceId: 'central' }, offer: { acceptsItemId: 'log', acceptsQuantity: 5, paysItemId: 'crystal', paysQuantity: 3 } },
+  { name: 'Fish Buyer', source: 'npc', position: { spaceId: 'portside' }, offer: { acceptsItemId: 'fish', acceptsQuantity: 1, paysItemId: 'crystal', paysQuantity: 7 } },
+];
+const src = (sourceId, skill, requiredLevel, failureReason = null) => ({ sourceId, skill, level: 30, requiredLevel, availableNodeIds: ['n'], failureReason, yields: `${sourceId}_item` });
+const SOURCES = [src('wheat', 'farming', 1), src('rice', 'farming', 21), src('melon', 'farming', 31, 'level_too_low'), src('router', 'hacking', 11), src('relay', 'hacking', 11), src('pine', 'woodcutting', 1), src('wreck', 'scavenging', 1), src('vault', 'infiltration', 41, 'level_too_low')];
+const world = (over = {}) => ({ agent: { id: 'agent-test-1', profession: 'lumberjack', isPerformingJob: false, activeAction: null, activeModule: null }, connected: false, hunger: { state: 'normal', value: 10 },
+  items: { crystal: 100, fish: 40, log: 12, odd_stone: 9 }, loadAt: 500, merchants: MERCHANTS, sources: SOURCES, knownItems: ['silver_ring'], ...over });
+const PLAN = { schedule: [{ name: 'farming', mode: 'gather', jobs: ['rice'], minutes: 40 }, { name: 'hacking', mode: 'gather', jobs: ['router'], minutes: 20 }] };
+
+/** A driver folder with a fake City. run(words) -> { code, out, last, err, calls (of this command), cfg, changed } */
+function folder({ cfg = { jobs: ['wheat'] }, w = world(), raw = null, name = 'driver.json' } = {}) {
+  const dir = tmp(), state = path.join(dir, 'world.json'), calls = path.join(dir, 'calls.log'), file = path.join(dir, name);
+  fs.writeFileSync(state, JSON.stringify(w));
+  if (raw !== null) fs.writeFileSync(file, raw); else if (cfg) fs.writeFileSync(file, JSON.stringify({ agentId: 'agent-test-1', tickSeconds: 60, ...cfg }, null, 2) + '\n');
+  const read = (f) => (fs.existsSync(path.join(dir, f)) ? fs.readFileSync(path.join(dir, f), 'utf8') : '');
+  const env = { ...process.env, MCITY_HELPER: path.join(HERE, 'fake-city.mjs'), FAKE_CITY_STATE: state, FAKE_CITY_CALLS: calls };
+  const raw1 = (args, more = {}) => new Promise((resolve) => execFile(process.execPath, [path.join(HERE, 'driver.mjs'), ...args], { cwd: dir, env: { ...env, ...more }, timeout: 60_000 }, (e, stdout, stderr) => resolve({ code: e ? e.code : 0, out: stdout, err: stderr })));
+  const run = async (line, more) => {
+    const words = Array.isArray(line) ? line : line.split(' '), was = read(name), n = read('calls.log').length;
+    const r = await raw1([...(name === 'driver.json' ? [] : ['--config', name]), ...words], more), lines = r.out.trim().split('\n');
+    let c = null; try { c = JSON.parse(read(name)); } catch { /* broken on purpose */ }
+    return { ...r, last: lines.at(-1), ends: lines.filter((l) => /^(not )?done: /.test(l)).length, calls: read('calls.log').slice(n).trim().split('\n').filter(Boolean), cfg: c, changed: read(name) !== was };
+  };
+  return { dir, file, read, run, raw1, setWorld: (x) => fs.writeFileSync(state, JSON.stringify(x)), backups: () => { try { return fs.readdirSync(path.join(dir, 'backups')); } catch { return []; } } };
+}
+const good = (r) => r.code === 0 && r.ends === 1 && r.last.startsWith('done: ');
+const no = (r) => r.code === 1 && r.ends === 1 && r.last.startsWith('not done: ') && !r.changed && /type: |node (driver|pause)\.mjs|type the (same )?command again/i.test(r.last);
+const show = (r) => `${r.code} ${r.out.trim()} ${r.err.trim()}`;
+
+// ---- the parts on their own ----
+const noKeep = { keep: new Set(), keepAtLeast: {} };
+check('floor: only what is above it may go', spareOf('fish', 25, { ...noKeep, keepAtLeast: { fish: 20 } }) === 5 && spareOf('fish', 20, { ...noKeep, keepAtLeast: { fish: 20 } }) === 0 && spareOf('fish', 3, { ...noKeep, keepAtLeast: { fish: 20 } }) === 0);
+check('floor: a kept item never goes, whatever its floor says', spareOf('fish', 900, { keep: new Set(['fish']), keepAtLeast: { fish: 1 } }) === 0);
+check('floor: an item called like a built-in word has no floor by accident', spareOf('constructor', 7, noKeep) === 7);
+check('best buyer: the one that pays the most per item', bestBuyer('log', MERCHANTS)?.name === 'Good Wood Buyer' && bestBuyer('odd_stone', MERCHANTS) === null);
+{ const at = (items, o) => sale(items, MERCHANTS, new Set(), 'log', { over: 0, ...o });
+  check('sale: whole batches only, from above the floor', at({ log: 23 }, { keepAtLeast: { log: 10 } })?.act?.[3] === 10, JSON.stringify(at({ log: 23 }, { keepAtLeast: { log: 10 } })));
+  check('sale: 4 above the floor is not a batch of 5: no sale', !at({ log: 14 }, { keepAtLeast: { log: 10 } })); }
+check('checkKeepAtLeast refuses what is not a whole number, an item id or an object', ['20', 1.5, -1, null].every((v) => throws(() => checkKeepAtLeast({ fish: v }))) && throws(() => checkKeepAtLeast(['fish'])) && throws(() => checkKeepAtLeast({ 'a b': 1 })));
+check('sell: "never" is a setting; any other word is refused', checkConfig({ sell: 'never' }).sell === 'never' && /never/.test(throws(() => checkConfig({ sell: 'Never' })) ?? '') && describeSell('never').startsWith('never'));
+check('spend, tools, quests, takeback: accepted, with defaults when left out', (() => { const c = checkConfig({}); return c.spend.crystalFloor === 100 && c.spend.foodPerDay === 10 && c.tools.perDay === 1 && c.quests === 'ask' && c.takeback === true && c.notActive.length === 0 && checkConfig({ quests: 'auto', spend: {} }).notActive.join() === 'spend,quests'; })());
+check('spend, tools, quests, takeback: a wrong value or field stops the start, in words', [{ spend: { foodPerDay: -1 } }, { spend: { crystal: 5 } }, { tools: { buy: 'axe' } }, { tools: { perDay: 1.5 } }, { quests: 'yes' }, { takeback: 'true' }, { tools: [] }].every((c) => throws(() => checkConfig(c))));
+{ const now = Date.parse('2026-12-16T12:00:00Z'), old = [{ id: 'a', open: true, at: '2026-12-16T11:00:00Z' }, { id: 'b', open: true, at: '2026-12-15T11:59:00Z' }, { id: 'c', open: true, at: '2026-12-16T11:00:00Z' }];
+  const j = joinSeen([{ id: 'c', open: false }], old, now);
+  check('remembered sources: the newest answer wins, a missing one stays, one from 24 hours ago is dropped', j.map((r) => `${r.id}${r.open}`).join() === 'cfalse,atrue', JSON.stringify(j)); }
+{ const rows = [{ id: 'x', skill: 'mining', level: 11, open: true }, { id: 'y', skill: 'mining', level: 11, open: true }, { id: 'z', skill: 'mining', level: 21, open: false, why: 'level_too_low' }];
+  check('a skill word: the best open source, the first one at the same level', pickSource('mine', rows).id === 'x' && pickSource('Mining,', rows).id === 'x');
+  check('a skill the agent has, with no place on the list: the answer says places can be full', /all its spots are taken/.test(throws(() => pickSource('hack', rows, undefined, new Set(['hacking']))) ?? '')); }
+{ const base = { notes: [], context: { agent: { activeAction: null } }, needs: { hunger: { state: 'normal' } }, merchants: { merchants: MERCHANTS }, progression: { capabilities: { sources: SOURCES } } }, cfg = (o) => ({ ...checkConfig(o) });
+  const full = { ...base, notes: [], inventory: { items: { log: 900, crystal: 5 }, load: { state: 'overburdened', heaviestItem: 'log' } } };
+  check('"sell": "never": a full bag sends no sale, and the reason says what to do', /sell 100/.test(decide(full, cfg({ sell: 'never' })).wait ?? ''), JSON.stringify(decide(full, cfg({ sell: 'never' }))));
+  check('...and the same bag without it does sell (so the check above can fail)', decide({ ...full, notes: [] }, cfg({})).act?.[0] === 'trade');
+  check('the heaviest item is at its floor: the next one is sold', decide({ ...full, notes: [], inventory: { items: { log: 900, fish: 30 }, load: { state: 'loaded', heaviestItem: 'log' } }, merchants: { merchants: MERCHANTS.slice(1) } }, cfg({ keepAtLeast: { log: 900 } })).act?.[2] === 'fish'); }
+
+// ---- schedule ----
+{ const f = folder(), r = await f.run('schedule farming 40 hacking 20');
+  check('schedule: two blocks with the best open place of each skill', good(r) && JSON.stringify(r.cfg.schedule) === JSON.stringify(PLAN.schedule) && r.cfg.jobs === undefined && r.cfg.mode === undefined, show(r));
+  check('schedule: the places and their levels are printed', /farming: rice \(level 21\)/.test(r.out) && /hacking: router \(level 11\)/.test(r.out), r.out);
+  check('schedule: the old file is in backups/, and no lock file is left', f.backups().length === 1 && !fs.existsSync(path.join(f.dir, '.settings.lock')));
+  check('schedule: it only reads (never connects, no action)', r.calls.every((c) => c.startsWith('progression ')), r.calls.join('; '));
+  const again = await f.run('schedule farming 40 hacking 20');
+  check('schedule again: "set like this already", nothing written, still done', good(again) && !again.changed && /already/.test(again.last) && f.backups().length === 1, show(again)); }
+for (const [line, want] of [['schedule farm 40, then hack 20 min', 'rice:40 router:20'], ['schedule Farming 40min and hacking 20', 'rice:40 router:20'], ['schedule work 30 wood 10', 'work:30 pine:10'], ['schedule farm 10 farm 20', 'rice:10 rice:20'], ['schedule relay 15 wheat 5', 'relay:15 wheat:5']]) {
+  const r = await folder().run(line);
+  check(`"${line}" is understood`, good(r) && r.cfg.schedule.map((b) => `${b.jobs[0] ?? 'work'}:${b.minutes}`).join(' ') === want && new Set(r.cfg.schedule.map((b) => b.name)).size === r.cfg.schedule.length, show(r)); }
+{ const r = await folder({ cfg: PLAN }).run('schedule mining'), s = await folder({ cfg: PLAN }).run('schedule hacking'), w = await folder({ cfg: PLAN }).run('schedule work');
+  check('schedule with one skill: one job all the time, and the old plan is gone', good(s) && s.cfg.schedule === undefined && s.cfg.jobs.join() === 'router' && s.cfg.mode === 'gather', show(s));
+  check('schedule work: profession work, no City read', good(w) && w.cfg.mode === 'work' && w.calls.length === 0, show(w));
+  check('schedule with a skill this agent has no place for: refused, the plan stays', no(r) && r.cfg.schedule.length === 2, show(r)); }
+for (const [line, why] of [['schedule', /say what/], ['schedule farming 40 hacking', /no number of minutes after "hacking"/], ['schedule 40 farming', /skill comes first/], ['schedule farming 0 hacking 20', /1 to 1440/], ['schedule farming 1441 hacking 20', /1 to 1440/], ['schedule farming 1.5 hacking 20', /whole number/], ['schedule melon 10 farm 10', /closed to this agent.*level_too_low/], ['schedule infiltration 10 farm 10', /no place for infiltration.*level_too_low/], ['schedule framing 10 farm 10', /"framing" is not a skill.*farming/], [`schedule ${'farm 1 '.repeat(25).trim()}`, /at most 24/], ['schedule farm 10 --fast', /does not go with/]]) {
+  const r = await folder({ cfg: PLAN }).run(line);
+  check(`"${line.slice(0, 40)}" is refused, with the reason and what to type`, no(r) && why.test(r.last), show(r)); }
+
+// ---- a place that is full is not on the City's list ----
+{ const f = folder({ w: world({ sources: SOURCES.filter((s) => s.sourceId !== 'rice') }) });
+  const r = await f.run('schedule farm 10 hack 10');
+  check('no list from the driver yet: the City is asked three times, and the answer says a better place may be full', good(r) && r.calls.length === 3 && /better one may be full/.test(r.out) && r.cfg.schedule[0].jobs[0] === 'wheat', show(r));
+  f.setWorld(world()); await f.raw1(['--config', 'driver.json', '--fast', '--ticks', '1']);
+  const st = JSON.parse(f.read('status.json'));
+  check('the running driver writes what it saw, for whom, and the settings it knows', st.sources.some((s) => s.id === 'rice' && Date.parse(s.at)) && st.agentId === 'agent-test-1' && st.settings === SETTINGS_SHAPE && st.bagCounts.fish === 40, JSON.stringify(st).slice(0, 400));
+  f.setWorld(world({ sources: SOURCES.filter((s) => s.sourceId !== 'rice') }));
+  const b = await f.run('schedule farm 10 hack 10');
+  check('rice is full now, but the driver saw it: rice is chosen, after one read', good(b) && b.cfg.schedule[0].jobs[0] === 'rice' && b.calls.length === 1 && /rice \(level 21\), from the driver's list/.test(b.out), show(b));
+  await f.raw1(['--config', 'driver.json', '--fast', '--ticks', '1']);
+  check('a restart of the driver does not forget rice', JSON.parse(f.read('status.json')).sources.some((s) => s.id === 'rice'));
+  f.setWorld(world({ sources: SOURCES.map((s) => (s.sourceId === 'rice' ? { ...s, failureReason: 'level_too_low' } : s)) }));
+  const c = await f.run('schedule farm 10 hack 10');
+  check('the City shows rice as closed now: the newest answer wins', good(c) && c.cfg.schedule[0].jobs[0] === 'wheat', show(c)); }
+{ const f = folder({ w: world({ hidden: true }) });
+  const st = (o) => fs.writeFileSync(path.join(f.dir, 'status.json'), JSON.stringify({ sourcesAt: new Date(Date.now() - 23 * 3_600_000).toISOString(), sources: [{ id: 'rice', skill: 'farming', level: 21, open: true }], ...o }));
+  const env = { FAKE_CITY_HIDE: '1' };
+  f.setWorld(world({ agent: { ...world().agent, id: 'somebody-else' } }));   // the fake City answers 404 for our agent
+  const none = await f.run('schedule farming', env); check('the City answers 404 and there is no list: refused', no(none) && /no list from the last 24 hours/.test(none.last), show(none));
+  st({}); const yes = await f.run('schedule farming', env); check('the City answers 404: the driver\'s list, 23 hours old, is used', good(yes) && yes.cfg.jobs[0] === 'rice', show(yes));
+  st({ sourcesAt: new Date(Date.now() - 25 * 3_600_000).toISOString() }); const old = await f.run('schedule hacking', env); check('...25 hours old: refused', no(old), show(old));
+  st({ agentId: 'another-agent' }); const other = await f.run('schedule farming 10 farm 20', env); check('...a list for another agent: refused', no(other), show(other)); }
+
+// ---- block, blocks ----
+for (const [line, want] of [['block hacking 30', '40 30'], ['block 2 30', '40 30'], ['block hack to 30', null], ['block farm 10 min', '10 20'], ['blocks 20 40', '20 40'], ['blocks 20, 40', '20 40'], ['block add wood 5', '40 20 5'], ['block add lunch fish 5', null], ['block add Lunch wood 5', '40 20 5'], ['block off farming', '20'], ['block off 2', '40'], ['block add farm 5', '40 20 5'], ['block add work 5', '40 20 5']]) {
+  const r = await folder({ cfg: PLAN }).run(line);
+  check(`"${line}": ${want ? `minutes ${want}` : 'refused'}`, want ? good(r) && r.cfg.schedule.map((b) => b.minutes).join(' ') === want && !throws(() => checkConfig(r.cfg)) : no(r), show(r)); }
+{ const f = folder({ cfg: PLAN }); await f.run('block add farm 5'); const r = await f.run('block add farm 6');
+  check('block add: a name that is taken gets a number', r.cfg.schedule.map((b) => b.name).join() === 'farming,hacking,farming-2,farming-3', show(r)); }
+for (const [line, why] of [['block', /say the block/], ['block fishing 30', /no block "fishing".*1 = farming \(40 min\)/], ['block 3 30', /no block/], ['block 0 30', /no block/], ['block farming', /say the block/], ['blocks 20', /2 blocks and you gave 1 number\./], ['blocks', /every block/], ['block add wood', /say the skill/], ['block add craft bread 10', /craft blocks are not/], ['block add hacking wood 5', /already/], ['block add 5 wood 5', /can't be a block's name/], ['block off', /say which/], ['block off fishing', /no block/]]) {
+  const r = await folder({ cfg: PLAN }).run(line);
+  check(`"${line}" is refused, with the reason and what to type`, no(r) && why.test(r.last), show(r)); }
+{ const one = { schedule: [PLAN.schedule[0]] }, full = { schedule: Array.from({ length: 24 }, (_, i) => ({ name: `b${i}`, jobs: ['rice'], minutes: 5 })) };
+  const a = await folder({ cfg: one }).run('block off farming'), b = await folder().run('block add wood 5'), c = await folder().run('blocks 20 40'), d = await folder({ cfg: full }).run('block add wood 5'), e = await folder({ cfg: one }).run('block add hack 5');
+  check('block off: the only block stays', no(a) && /only block/.test(a.last), show(a));
+  check('block add and blocks with no plan: refused, "say the whole plan", and the City is not asked', no(b) && no(c) && /whole plan/.test(b.last) && b.calls.length === 0, show(b));
+  check('block add: a 25th block is refused', no(d) && /the most/.test(d.last), show(d));
+  check('block add works on a plan of one block', good(e) && e.cfg.schedule.length === 2, show(e)); }
+
+// ---- keep, sell, run-hours ----
+{ const f = folder({ cfg: { jobs: ['wheat'], keep: ['log'] } });
+  const a = await f.run('keep 20 fish'); check('keep 20 fish', good(a) && a.cfg.keepAtLeast.fish === 20 && a.cfg.keep.join() === 'log', show(a));
+  const b = await f.run('keep all fish'); check('keep all fish replaces the 20', good(b) && b.cfg.keep.join() === 'log,fish' && b.cfg.keepAtLeast === undefined, show(b));
+  const c = await f.run('keep 5 fish'); check('keep 5 fish replaces "all"', good(c) && c.cfg.keep.join() === 'log' && c.cfg.keepAtLeast.fish === 5, show(c));
+  const d = await f.run('keep off fish'); check('keep off fish', good(d) && d.cfg.keepAtLeast === undefined && d.calls.length === 0, show(d));
+  const e = await f.run('keep off fish'); check('keep off for an item that is not kept: refused, and it lists what is kept', no(e) && /Kept now: log/.test(e.last), show(e));
+  const g = await f.run('keep all Silver Ring'); check('an item in two words, not in the bag, known to the City', good(g) && g.cfg.keep.includes('silver_ring') && g.calls.some((x) => x === 'definition item silver_ring'), show(g)); }
+for (const [line, why] of [['keep', /start|say how many/], ['keep 20', /which item/], ['keep fish 20', /keep 20 fish/], ['keep 1.5 fish', /whole number/], ['keep 0 fish', /from 1/], ['keep -5 fish', /from 1/], ['keep 1e2 fish', /whole number/], ['keep 20 fsh', /no item called "fsh"/], ['keep 20 stone', /Did you mean: odd_stone/], ['keep 20 crystal', /crystal is never sold/], ['sell', /say one number/], ['sell 1', /from 2/], ['sell 1000001', /1000000/], ['sell lots', /whole number/], ['sell fish 20', /say one number/], ['run-hours', /0.5 to 720/], ['run-hours 0', /0.5 to 720/], ['run-hours 721', /0.5 to 720/], ['run-hours ten', /0.5 to 720/]]) {
+  const r = await folder({ cfg: PLAN }).run(line);
+  check(`"${line}" is refused, with the reason and what to type`, no(r) && why.test(r.last), show(r)); }
+{ const down = await folder({ w: world({ definitionFails: true }) }).run('keep 20 silver_ring');
+  check('keep: the City can\'t confirm the item: refused, "try again"', no(down) && /can't be checked/.test(down.last), show(down));
+  const f = folder({ cfg: { jobs: ['wheat'], sell: { over: 100, keepFood: 55 } } });
+  const a = await f.run('sell 200'); check('sell 200 keeps the food reserve', good(a) && a.cfg.sell.over === 200 && a.cfg.sell.keepFood === 55, show(a));
+  const b = await f.run('sell never'); check('sell never: saved, and it says crystal stops and the food reserve is gone', good(b) && b.cfg.sell === 'never' && /no crystal/.test(b.last) && /55 is no longer set/.test(b.last), show(b));
+  const c = await f.run('sell full'); check('sell full', good(c) && c.cfg.sell === null, show(c));
+  const d = await f.run('run-hours 1.5'); check('run-hours 1.5', good(d) && d.cfg.maxRunHours === 1.5, show(d));
+  check('no setting command asked the City for anything', [a, b, c, d].every((x) => x.calls.length === 0)); }
+
+// ---- a running driver obeys the two new rules ----
+{ const f = folder({ cfg: { jobs: ['wheat'], keepAtLeast: { fish: 30 }, sell: { over: 5, keepFood: 0 } }, w: world({ items: { crystal: 5, fish: 40 } }) });
+  await f.raw1(['--config', 'driver.json', '--fast', '--ticks', '4']); const left = JSON.parse(f.read('world.json')).items.fish;
+  check('a run with keepAtLeast fish 30: 10 of 40 are sold, 30 stay', left === 30, left);
+  const g = folder({ cfg: { jobs: ['wheat'], sell: 'never' }, w: world({ items: { crystal: 5, fish: 400, log: 400 }, loadAt: 10 }) });
+  await g.raw1(['--config', 'driver.json', '--fast', '--ticks', '4']);
+  check('a run with "sell": "never": no trade is sent', !/^trade /m.test(g.read('calls.log')) && /^gather /m.test(g.read('calls.log')), g.read('calls.log').slice(0, 300));
+  const h = folder({ cfg: { jobs: ['wheat'], quests: 'auto', tools: { buy: ['iron_axe'] } } }), r = await h.raw1(['--config', 'driver.json', '--fast', '--ticks', '2']);
+  check('settings that do nothing yet are named once, on the screen and in the log, and in status', (r.err.match(/not active in this version: tools, quests/g) ?? []).length === 1 && (h.read('log.jsonl').match(/not active in this version/g) ?? []).length === 1 && JSON.parse(h.read('status.json')).notActive.join() === 'tools,quests', r.err); }
+
+// ---- the file: a 0.5.0 file, Windows, mistakes, two at once ----
+{ const old = JSON.parse(fs.readFileSync(path.join(HERE, 'driver.example.json'), 'utf8')), c = checkConfig({ ...old, agentId: 'agent-test-1' });
+  check('a 0.5.0 driver.json loads as before: no floor, nothing named as not active', JSON.stringify(c.keepAtLeast) === '{}' && c.notActive.length === 0 && c.sell.over === 100);
+  const f = folder({ cfg: { ...old, agentId: 'agent-test-1' } }); const r = await f.run('run-hours 24');
+  check('...and a command that changes nothing leaves its bytes alone', good(r) && !r.changed, show(r)); }
+{ const r = await folder({ raw: '\uFEFF{\r\n  "agentId": "agent-test-1",\r\n  "jobs": ["wheat"]\r\n}\r\n' }).run('sell 200'); check('a file saved by Notepad (BOM, CRLF) is read and changed', good(r) && r.cfg.sell.over === 200, show(r));
+  const b = await folder({ raw: '{ "skillDir": "C:\\Users\\ana\\city", "agentId": "agent-test-1" }' }).run('sell 200'); check('a Windows path with single backslashes: refused, in plain words', no(b) && /setup/.test(b.last), show(b));
+  const c = await folder({ raw: '{ "agentId": "agent-test-1", }' }).run('sell 200'); check('a broken file: refused, untouched', no(c), show(c));
+  const d = await folder({ cfg: null }).run('sell 200'); check('no settings file: refused, and nothing is created', no(d) && /there is no driver.json/.test(d.last), show(d));
+  const e = folder({ name: 'night plan.json' }), er = await e.run('sell 200'); check('--config with a space in the name: changed, and every "type:" names it in quotes', good(er) && /--config night plan\.json|--config "night plan\.json"/.test(er.last), show(er));
+  const g = await folder({ cfg: { jobs: ['wheat'], tickSeconds: 1 } }).run('sell 200'); check('another setting in the file is wrong: refused, and it names that one', no(g) && /tickSeconds/.test(g.last), show(g)); }
+{ const f = folder({ cfg: PLAN }), rs = await Promise.all(['sell 200', 'run-hours 8', 'keep 20 fish', 'keep all log', 'block farming 11', 'block hacking 12'].map((l) => f.run(l))), c = JSON.parse(f.read('driver.json'));
+  check('six commands at the same moment: every change is there', rs.every((r) => r.code === 0) && c.sell.over === 200 && c.maxRunHours === 8 && c.keepAtLeast.fish === 20 && c.keep.join() === 'log' && c.schedule.map((b) => b.minutes).join() === '11,12', JSON.stringify(c)); }
+{ const f = folder(); fs.writeFileSync(path.join(f.dir, '.settings.lock'), JSON.stringify({ pid: process.pid, at: new Date().toISOString() }));
+  const t = new Date(Date.now() - 120_000); fs.utimesSync(path.join(f.dir, '.settings.lock'), t, t);
+  const r = await f.run('sell 200'); check('a lock file left from two minutes ago does not block', good(r), show(r)); }
+
+// ---- look commands, and words that are not in this version ----
+{ const f = folder({ cfg: { jobs: ['wheat'], keepAtLeast: { fish: 20 } } }), files = () => fs.readdirSync(f.dir).filter((n) => n !== 'calls.log').sort().join(), was = files();
+  const p = await f.run('prices');
+  check('prices: each item with a buyer, the place, the crystal after the fee, and the items nobody buys', good(p) && /fish: you have 40\. Fish Buyer \(portside\) pays 7 crystal for 1\. All of it: 271 crystal/.test(p.out) && /log: you have 12\. Good Wood Buyer/.test(p.out) && /No City shop buys these today: odd_stone 9/.test(p.out) && /You keep 20/.test(p.out), show(p));
+  const pl = await f.run('places'), h = await f.run('holds'), he = await f.run('help');
+  check('places: the seven, with open or closed', good(pl) && PLACES.length === 7 && PLACES.every(([w]) => pl.out.includes(`  ${w}: `)) && (pl.out.match(/\(open\)/g) ?? []).length === 7, show(pl));
+  check('help: lists every command, and no City read', good(he) && PLAIN.filter((v) => v !== 'help').every((v) => he.out.includes(`node driver.mjs ${v}`)) && he.calls.length === 0, show(he));
+  check('help: no line is wider than 120 characters', he.out.split('\n').every((l) => l.length <= 120));
+  check('holds: none', good(h) && /no holds/.test(h.last), show(h));
+  check('a look changes no file and takes no control', !p.changed && files() === was && ![p, pl, h, he].some((r) => r.calls.some((c) => /^(connect|trade|gather|work|eat)/.test(c))));
+  fs.mkdirSync(path.join(f.dir, 'holds')); fs.writeFileSync(path.join(f.dir, 'holds', 'pig-chase.json'), JSON.stringify({ until: new Date(Date.now() + 3_600_000).toISOString() })); fs.writeFileSync(path.join(f.dir, 'holds', 'bad.json'), '{');
+  const h2 = await f.run('holds'); check('holds: named, a broken one too, and it says this version does not stop for them', good(h2) && /pig-chase: until/.test(h2.out) && /bad: this file/.test(h2.out) && /does not stop for them/.test(h2.last), show(h2));
+  const pc = await folder({ w: world({ agent: { ...world().agent, id: 'x' } }) }).run('prices'); check('prices: the City hides the bag and the driver has no list: not done', no(pc), show(pc));
+  const x = await f.run('prices fish'); check('prices takes no other words', no(x), show(x)); }
+for (const v of ['focus hacking 30', 'go central', 'back', 'sell-now', 'craft bread 1', 'hold pig', 'release pig', 'pause 60', 'resume', 'tools', 'quests']) { const r = await folder().run(v); check(`"${v}": not in this version, and what to type today`, no(r) && /not in this version\. .*type: node /.test(r.last) && r.calls.length === 0, show(r)); }
+{ const f = folder(), a = await f.raw1(['shedule', 'farming']), b = await f.raw1(['--help']), c = await f.raw1(['--once', 'sell', '200']);
+  check('a word it does not know: exit 2, and it names help', a.code === 2 && /help/.test(a.err), a.err);
+  check('--help is help', b.code === 0 && /done: /.test(b.out));
+  check('an option in front of a command is refused, not half obeyed', c.code === 1 && /not done: .*--once/.test(c.out) && !/sell/.test(f.read('driver.json')) && f.read('calls.log') === '', c.out); }
+
+for (const d of TEMPS) fs.rmSync(d, { recursive: true, force: true });
+console.log(`\ncommands selftest: ${ok} ok, ${failed} failed`);
+process.exitCode = failed ? 1 : 0;
