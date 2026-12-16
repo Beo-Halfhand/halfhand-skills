@@ -48,10 +48,22 @@ This one is in **agent-owner-controls**, not in this driver.
 
 **Strict today.** Set `"mode": "on"` from the first run. Set `"mode": "off"` to refuse everything except reads. Run `controls.mjs doctor` until it passes: it only passes when the rogue test is refused.
 
+## Spending: what the limits do not cover (0.6.0)
+
+The README says what the driver may spend (DRV-32 to 35, 39, 40). These are the limits of that:
+
+- **After 3 minutes it may send the same thing again.** When the City never shows how an action ended, the driver waits 3 minutes and then decides again. If the first one still happens after that, you paid twice. Both count in your limits, so `spend day` is the strict answer.
+- **A meal has no highest price.** It takes the most food for the crystal. With `spend day 100` no meal can cost more than 100.
+- **A clock that is a day ahead** gives one more day of limits, once. After the clock is right again, the driver buys nothing until the next UTC day.
+- **The driver counts only what it spends itself.** What you or another program buys with the same agent is not in `spend`.
+- **Two folders are two counts.** One agent, one folder.
+- **`skillDir` changed between two runs after the driver was killed:** the old folder can still have the agent. Use `stop`, not a kill, before you change it.
+
 ## In short
 
 | Loose spot | Strict today | Not offered yet |
 |---|---|---|
 | `pending` held 3 ticks | longer `tickSeconds`; a full `keep` list; no `sell` (fewer sales, not none) | `"sell": "never"` (0.6.0) sends no sale at all; hold until the bag shows it |
+| what it may spend | `node driver.mjs spend day 50`, `spend food 3`, `spend floor 500`; `tools off`; `quests ask` (0.6.0) | a highest price for one meal |
 | takeback on a lost lease | `"takeback": false` (0.6.0); one program per agent, `takebackLog`, `PAUSE` | (n/a) |
 | limits in shadow mode | `"mode": "on"` from day one, `doctor` passing | (n/a) |

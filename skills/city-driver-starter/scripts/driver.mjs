@@ -755,6 +755,8 @@ export function makeSpend(dir, { dryRun = false, wayMs = () => 180_000, countedB
       if (way.length) { way = way.filter((w) => !gone.includes(w)); save(); }   // the looks count too, over a restart (`--once` again and again)
       return seen;
     },
+    /** Can what is sent be written down? Tried again at every look. */
+    writable: () => !cantWrite || save(),
     waited: (w) => w.ticks <= 0 && performance.now() >= w.until,
     still: (w) => { w.until = performance.now() + wayMs(); w.ticks = WAY_TICKS; },
     find: (kind, id = null) => way.find((w) => w.kind === kind && (id === null || w.id === id)) ?? null,
@@ -3565,6 +3567,7 @@ export async function run(argv = process.argv.slice(2)) {
     const bagNow = inv, wayCraft = spend.find('craft'), inputs = await craftInputs(), foods = foodOf(s);   // a sale that may still happen waits, and so does what a craft needs or makes; other items sell
     const hold1 = [...spend.all().filter((w) => w.kind === 'sale').map((w) => w.id).filter((id) => saleWaits(id, bagNow)), ...(inputs ?? []), ...(wayCraft ? [...wayCraft.inputs, ...(wayCraft.outputs ?? [])].map((x) => x.itemId) : [])];
     if (hold1.length) ecfg.keep = [...ecfg.keep, ...hold1];
+    if (!spend.writable()) { ecfg.noSell = true; s.notes.push('.spend.json can\'t be written, so nothing is sold or bought: the agent works on'); }
     if (!inputs) { ecfg.noSell = true; s.notes.push('the City did not show what your craft block needs: nothing is sold until it does'); }
     ecfg.may = (x) => spend.may(x, inv.crystal, cfg); ecfg.mealOnWay = !!spend.find('food'); ecfg.craftOnWay = !!wayCraft; ecfg.worst = bagAtWorst(inv, spend.all()); ecfg.restore = new Map();
     ecfg.mealHold = [...holds.values()].find((h) => h.kind === 'pending' && h.act[0] === 'trade' && h.act[2] === 'crystal')?.why;
