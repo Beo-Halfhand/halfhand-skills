@@ -359,7 +359,7 @@ export function statusLines(dir, now = Date.now(), { alive = pidAlive } = {}) {
   if (st.food) L.push(`Food: ${st.food.count} carried${st.food.items ? ` (${st.food.items})` : ''}; hunger ${st.food.hunger}.`);
   if (st.bag) L.push(`Bag: load ${st.bag.load}${st.bag.workSpeedPercent != null ? ` (work speed ${st.bag.workSpeedPercent} %)` : ''}${st.bag.top ? `; most: ${st.bag.top}` : ''}; crystal ${st.bag.crystal ?? 0}.`);
   if (typeof st.rules === 'string' && st.state !== 'stopped') L.push(`Selling: ${st.rules}.`);
-  if (st.endAt && st.state !== 'stopped') L.push(`Run limit: it hands control back by itself at ${dayTime(Date.parse(st.endAt), now)} (in ${span(Date.parse(st.endAt) - now)}).`);
+  if (st.endAt && st.state !== 'stopped') L.push(`Run limit: it hands control back by itself at ${dayTime(Date.parse(st.endAt), now)} (in ${span(Date.parse(st.endAt) - now)}) and stops. Then start it again.`);
   if (Array.isArray(st.notActive) && st.notActive.length && st.state !== 'stopped') L.push(`Not active in this version: ${st.notActive.join(', ')} (set in driver.json, but the driver does nothing with it yet).`);
   // the last problem, in plain words, and what to do about it (0.5.0)
   const lp = st.lastProblem;
@@ -574,7 +574,7 @@ export function bestBuyer(id, merchants) {
 /** How many of `id` the settings leave free to go: none of a kept item or crystal, only what is above its floor. The one place that
  *  knows the owner's floors, for every sale (and for anything later that gives items away). Food has its own reserve on top. */
 export const spareOf = (id, have, { keep, keepAtLeast = {} }) => (keep.has(id) ? 0 : Math.max(0, have - (Object.hasOwn(keepAtLeast, id) ? keepAtLeast[id] : 0)));
-export function sale(inv, merchants, keep, first, { foodSet = new Set(), foodSpare = 0, over = 0, keepAtLeast = {} } = {}) {
+export function sale(inv, merchants, keep, first, { foodSet = new Set(), foodSpare = 0, over = 0, line = over, keepAtLeast = {} } = {}) {
   const order = [first, ...Object.keys(inv).sort((a, b) => inv[b] - inv[a] || a.localeCompare(b))].filter((id, i, xs) => id && !keep.has(id) && xs.indexOf(id) === i);
   for (const id of order) {
     const have = inv[id] || 0;
@@ -584,6 +584,7 @@ export function sale(inv, merchants, keep, first, { foodSet = new Set(), foodSpa
     const buyer = bestBuyer(id, merchants);
     if (!buyer) continue;
     const t = tradeOf(buyer), free = spareOf(id, have, { keep, keepAtLeast }), may = foodSet.has(id) ? Math.min(free, foodSpare) : free;
+    if (have <= line && may <= over) continue;   // the half line of the same trip: not for the few that came in above a floor since the last sale
     const lots = Math.floor(may / t.batch), qty = lots * t.batch;
     const net = netAfterFee(lots, t.pays);
     if (qty > 0 && net >= 1) return { act: ['trade', t.name, t.itemId, qty], qty, id, net };
@@ -635,7 +636,7 @@ export function decide(s, cfg) {
   // the same trip; fishers and scavengers walk to a buyer since 2026-12-09, loggers, miners and hackers sell at their job site)
   if (rule && !noSell) {
     const line = cfg.sellRound ? Math.max(1, Math.floor(rule.over / 2)) : rule.over;
-    const sell = sale(inv, merchants, keep, null, { ...sellOpts, over: line });
+    const sell = sale(inv, merchants, keep, null, { ...sellOpts, over: line, line: rule.over });
     if (sell) return { act: sell.act, why: `sell rule: ${inv[sell.id]} ${sell.id} is over ${line}${cfg.sellRound ? ' (half the line: same trip)' : ''}, selling ${sell.qty}${fee(sell)}` };
   }
   // profession work keeps going between cycles. With a schedule, a gather block replaces it (any other accepted action stops it, the City
@@ -1393,6 +1394,7 @@ export const PLAIN = ['schedule', 'block', 'blocks', 'keep', 'sell', 'run-hours'
 const isVerb = (a) => PLAIN.includes(a.toLowerCase()) || Object.hasOwn(LATER, a.toLowerCase());
 const num = (n) => String(n).replace(/\B(?=(\d{3})+$)/g, ',');
 /** Run fn while this process alone may change the settings file: two commands at the same moment take turns (an AI may send both at once). */
+let settingsLock = null;   // held by this process: mine() says whether the lock file is still ours (a computer that slept may have lost it)
 function withSettingsLock(dir, fn) {
   const f = path.join(dir, '.settings.lock'), end = Date.now() + 10_000;
   for (let got; ;) {
@@ -1401,17 +1403,27 @@ function withSettingsLock(dir, fn) {
     if (Date.now() >= end) throw new Refuse(/^error /.test(got) ? `this folder can't be written to (${got.slice(6)}): ${plainOut(dir, 150)}. Close the program that has a file open there, or move the driver to a folder of your own. Then type the same command again` : 'another command is changing the settings now. Wait a moment, then type the same command again');
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 40);
   }
-  try { return fn(); } finally { dropDriverLock(f); }
+  const look = () => { try { return fs.readFileSync(f, 'utf8'); } catch { return null; } }, text = look();
+  settingsLock = { mine: () => text !== null && look() === text };
+  try { return fn(); } finally { if (settingsLock.mine()) dropDriverLock(f); settingsLock = null; }
 }
 /** Write the settings file whole and read it back: "done" is only said when the new text is really there. A linked file stays a link,
- *  a file keeps its permissions, and a read-only file is refused. */
+ *  a file keeps its permissions, and a read-only file is refused. Returns a note when it was saved but could not be read back.
+ *  A Refuse with `.unsaved` means the old file is still in place. */
 function writeSettings(cfgFile, text) {
+  const name = path.basename(cfgFile), no = (m, unsaved = true) => Object.assign(new Refuse(m), { unsaved });
   let real = cfgFile, mode = null; try { real = fs.realpathSync(cfgFile); mode = fs.statSync(real).mode & 0o777; } catch { /* new file */ }
+  if (settingsLock && !settingsLock.mine()) throw no('saving took too long, and another command may have changed the settings. Type the same command again');
   try {
     if (mode !== null) fs.accessSync(real, fs.constants.W_OK);
-    writeWhole(real, text); if (mode !== null) { try { fs.chmodSync(real, mode); } catch { /* no modes here */ } }
-  } catch (e) { throw new Refuse(`${path.basename(cfgFile)} can't be saved (${e.code ?? plainOut(e.message, 60)}). Close the program that has it open, and check that the file is not read-only. Then type the same command again`); }
-  if (fs.readFileSync(real, 'utf8') !== text) throw new Refuse(`${path.basename(cfgFile)} was changed by something else at the same moment. Type the same command again`);
+    writeWhole(real, text);
+  } catch (e) { throw no(`${name} can't be saved (${e.code ?? plainOut(e.message, 60)}). Close the program that has it open, and check that the file is not read-only. Then type the same command again`); }
+  if (mode !== null) { try { fs.chmodSync(real, mode); } catch { /* no modes here */ } }
+  for (let i = 0; ; i++) {   // on Windows an antivirus can hold a new file for a moment
+    let got; try { got = fs.readFileSync(real, 'utf8'); } catch (e) { if (i < 15) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200); continue; } return ` (It was saved, but another program has ${name} open, so it could not be read again: ${e.code}.)`; }
+    if (got !== text) throw no(`${name} was changed by something else at the same moment. Type the same command again`, false);
+    return '';
+  }
 }
 /** The settings file as text and as an object, or a Refuse that says what is wrong and what to type. */
 function readSettings({ cfgFile, name, cmd }) {
@@ -1420,6 +1432,8 @@ function readSettings({ cfgFile, name, cmd }) {
   if (!c || typeof c !== 'object' || Array.isArray(c)) throw new Refuse(`${name} is not a settings file. To make a new one, type: ${cmd('setup')}`);
   return { text, c };
 }
+/** How many letters differ between two words (Levenshtein). */
+function letters(a, b) { let row = [...Array(b.length + 1).keys()]; for (let i = 1; i <= a.length; i++) { const next = [i]; for (let j = 1; j <= b.length; j++) next[j] = Math.min(next[j - 1] + 1, row[j] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); row = next; } return row[b.length]; }
 /** Top-level names in the settings file that do nothing and look like a mistake: "keepatleast" for "keepAtLeast", or one name twice. */
 export function oddNames(text) {
   const known = ['skillDir', 'agentId', 'schedule', 'logMaxMB', 'takebackLog', 'keepAtLeast', 'spend', 'tools', 'quests', 'takeback', ...Object.keys(DEFAULTS), ...Object.keys(EXAMPLE_CONFIG)], plain = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -1427,7 +1441,7 @@ export function oddNames(text) {
   for (const m of String(text).matchAll(/"(?:[^"\\]|\\.)*"(\s*:)?|[{}[\]]/g)) { if (m[0] === '{' || m[0] === '[') depth++; else if (m[0] === '}' || m[0] === ']') depth--; else if (m[1] && depth === 1) { try { names.push(JSON.parse(m[0].slice(0, -m[1].length))); } catch { /* not JSON */ } } }
   for (const n of new Set(names)) {
     if (names.filter((x) => x === n).length > 1) said.push(`"${plainOut(n, 40)}" is there two times, and only the last one counts`);
-    const want = known.includes(n) ? null : known.find((k) => plain(k) === plain(n)); if (want) said.push(`"${plainOut(n, 40)}" does nothing: the name is "${want}"`);
+    const want = known.includes(n) ? null : known.find((k) => plain(k) === plain(n)) ?? known.find((k) => k.length > 5 && letters(plain(k), plain(n)) <= 2); if (want) said.push(`"${plainOut(n, 40)}" does nothing: the name is "${want}"`);
   }
   return said.slice(0, 5);
 }
@@ -1444,15 +1458,16 @@ function changeSettings(ctx, change) {
     const was = JSON.parse(before), changed = [...new Set([...Object.keys(was), ...Object.keys(c)])].filter((k) => JSON.stringify(was[k]) !== JSON.stringify(c[k]));
     if (fs.readFileSync(cfgFile, 'utf8') !== text) throw new Refuse(`${name} was changed by something else at the same moment. Type the same command again`);
     const backup = backupSettings(cfgFile, text);
-    try { writeSettings(cfgFile, JSON.stringify(c, null, 2) + '\n'); } catch (e) { try { fs.rmSync(path.join(dir, backup), { force: true }); } catch { /* it stays */ } throw e; }
-    return `${said} ${whatNext(ctx, changed)}`;
+    let note; try { note = writeSettings(cfgFile, JSON.stringify(c, null, 2) + '\n'); } catch (e) { if (e.unsaved) { try { fs.rmSync(path.join(dir, backup), { force: true }); } catch { /* it stays */ } } throw e; }
+    return `${said}${note} ${whatNext(ctx, changed)}`;
   });
 }
 /** After a save: will the driver use it by itself, or what must the owner do? */
 function whatNext({ dir, cmd, name, cfgFile }, changed) {
   if (!runningDriver(dir)) return `No driver is running here. To start it, type: node driver.mjs --config ${quoted(name)}`;
   const st = oldStatus(dir);
-  if (typeof st?.config === 'string' && st.config !== path.basename(cfgFile)) return `But the running driver uses ${plainOut(st.config, 60)}, not ${path.basename(cfgFile)}: this change waits until you start the driver with this file.`;
+  const sameFile = (a, b) => { try { return fs.realpathSync.native(a) === fs.realpathSync.native(b); } catch { return false; } };   // Driver.json is driver.json on Windows and macOS
+  if (typeof st?.config === 'string' && st.config !== path.basename(cfgFile) && !sameFile(path.join(dir, path.basename(st.config)), cfgFile)) return `But the running driver uses ${plainOut(st.config, 60)}, not ${path.basename(cfgFile)}: this change waits until you start the driver with this file.`;
   if (st && st.settings !== SETTINGS_SHAPE) return 'Your running driver is an older version and may not know this setting: stop it (Ctrl+C), then start it again.';
   if (changed.some((k) => START_ONLY.includes(k))) return 'The running driver uses it after a restart: stop it (Ctrl+C), then start it again.';
   return `Your running driver uses it after its step now, in about ${Number(st?.tickSeconds) || DEFAULTS.tickSeconds} seconds. Check: ${cmd('status')}`;
@@ -1649,10 +1664,11 @@ const COMMANDS = {
     const food = await ctx.confirmItem(item);
     const eats = food ? ` The agent can still eat ${item}.` : '';
     return changeSettings(ctx, (c) => {
-      const { all, at } = lists(c);
-      if (n === null) { const had = (c.keep ?? []).some((x) => String(x).toLowerCase() === item); store(c, had ? c.keep : [...all, item], at); return `the driver never sells ${item}.${eats}`; }
+      const { all, at } = lists(c), b4 = Object.hasOwn(c.keepAtLeast ?? {}, item) ? c.keepAtLeast[item] : (c.keep ?? []).some((x) => String(x).toLowerCase() === item) ? 'all' : null;
+      const was = b4 === null || b4 === (n ?? 'all') ? '' : ` Before, it kept ${plainOut(b4, 12)}.`;
+      if (n === null) { const had = (c.keep ?? []).some((x) => String(x).toLowerCase() === item); store(c, had ? c.keep : [...all, item], at); return `the driver never sells ${item}.${was}${eats}`; }
       if (Object.hasOwn(c.keepAtLeast ?? {}, item)) { c.keepAtLeast[item] = n; store(c, all, c.keepAtLeast); } else store(c, all, { ...at, [item]: n });
-      return `the driver never sells below ${num(n)} ${item}.${eats}${smallTrips(ctx, c, item)}`;
+      return `the driver never sells below ${num(n)} ${item}.${was}${eats}${smallTrips(ctx, c, item)}`;
     });
   },
   async sell(ctx) {
@@ -1678,18 +1694,18 @@ const COMMANDS = {
     ctx.noWords();
     const { c } = readSettings(ctx), city = ctx.cityOf(c), id = ctx.agentOf(c);
     const ms = await city('merchants'); if (ms?.error) throw new Refuse(`the City did not show its shops (${plainOut(ms.error, 100)}). Wait a minute, then type: ${ctx.cmd('prices')}`);
-    const inv = await city('inventory', id); let bag = inv?.items ?? inv?.inventory ?? {}, from = 'now';
+    const inv = await city('inventory', id); let bag = inv?.items ?? inv?.inventory ?? {}, from = 'now', cityFood = inv?.foodItemIds;
     if (inv?.error) {
       let st = null; try { st = JSON.parse(fs.readFileSync(path.join(ctx.dir, 'status.json'), 'utf8')); } catch { /* none */ }
       if (!st?.bagCounts || typeof st.bagCounts !== 'object' || !Number.isFinite(Date.parse(st.bagAt)) || st.agentId !== id) throw new Refuse(`the City did not show the bag (${readNeedsControl(inv) ? 'it shows this agent only to the program that holds it' : plainOut(inv.error, 100)}). Start the driver, wait one minute, then type: ${ctx.cmd('prices')}`);
-      bag = st.bagCounts; from = `as the driver saw it ${ago(Date.parse(st.bagAt), ctx.now())}`;
+      bag = st.bagCounts; cityFood = Array.isArray(st.foodIds) ? st.foodIds : []; from = `as the driver saw it ${ago(Date.parse(st.bagAt), ctx.now())}`;
     }
     const rows = Object.entries(bag).filter(([k, n]) => isPlainId(k) && k !== 'crystal' && Number.isFinite(n) && n > 0).map(([k, n]) => ({ k, n, b: bestBuyer(k, ms.merchants ?? []) }));
     const yes = rows.filter((r) => r.b).map((r) => { const t = tradeOf(r.b), lots = Math.floor(r.n / t.batch); return { ...r, t, lots, net: netAfterFee(lots, t.pays) }; }).sort((a, b) => b.net - a.net), no = rows.filter((r) => !r.b);
     ctx.out(`The bag ${from}: ${rows.length} item${rows.length === 1 ? '' : 's'}, and ${num(Number.isFinite(bag.crystal) ? bag.crystal : 0)} crystal.`);
     // what the settings let the driver sell of it, with the same rule every sale uses
     let set = null; try { set = checkConfig(c); } catch { /* a broken setting: the shop's prices only */ }
-    const foods = set ? new Set(foodIds(set, ms.merchants ?? [], inv?.foodItemIds)) : new Set(), rule = set?.sell && set.sell !== 'never' ? set.sell : null;
+    const foods = set ? new Set(foodIds(set, ms.merchants ?? [], cityFood)) : new Set(), rule = set?.sell && set.sell !== 'never' ? set.sell : null;
     let foodSpare = rule ? Math.max(0, count(bag, [...foods]) - rule.keepFood) : 0, mayAll = 0;
     const may = (r) => {
       if (!set) return '';
@@ -1697,13 +1713,14 @@ const COMMANDS = {
       let n = spareOf(r.k, r.n, { keep: new Set(set.keep), keepAtLeast: set.keepAtLeast });
       if (foods.has(r.k)) n = Math.min(n, foodSpare);
       const lots = Math.floor(n / r.t.batch), net = netAfterFee(lots, r.t.pays), q = net >= 1 ? lots * r.t.batch : 0;
+      if (q && rule && r.n <= rule.over) return ` The driver sells it only when there are more than ${num(rule.over)}: not now.`;
       if (foods.has(r.k)) foodSpare -= q;
       mayAll += q ? net : 0;
       return q === r.lots * r.t.batch ? '' : q ? ` Your settings let the driver sell ${num(q)} of it: ${num(net)} crystal.` : ` Your settings keep it${foods.has(r.k) ? ' (it is food)' : ''}.`;
     };
     for (const r of yes) ctx.out(`  ${r.k}: you have ${num(r.n)}. ${plainOut(r.t.name, 60)}${r.b.position?.spaceId ? ` (${plainOut(r.b.position.spaceId, 40)})` : ''} pays ${num(r.t.pays)} crystal for ${num(r.t.batch)}. ${r.net >= 1 ? `All of it: ${num(r.net)} crystal after the ${SALE_FEE_PERMILLE / 10} % fee.` : 'You have too few to sell now.'}${may(r)}`);
     if (no.length) ctx.out(`  No City shop buys these today: ${no.map((r) => `${r.k} ${num(r.n)}`).join(', ')}`);
-    return `${yes.length} of ${rows.length} items have a City shop that buys them, about ${num(yes.reduce((a, r) => a + r.net, 0))} crystal if all of it is sold.${set?.sell === 'never' ? ' The driver sells none of it: you set "sell never".' : set && mayAll !== yes.reduce((a, r) => a + r.net, 0) ? ` Your settings let the driver sell about ${num(mayAll)} crystal of it.` : ''} The agent has ${num(Number.isFinite(bag.crystal) ? bag.crystal : 0)} crystal now. Nothing was sold.`;
+    return `${yes.length} of ${rows.length} items have a City shop that buys them, about ${num(yes.reduce((a, r) => a + r.net, 0))} crystal if all of it is sold.${set?.sell === 'never' ? ' The driver sells none of it: you set "sell never".' : set && mayAll !== yes.reduce((a, r) => a + r.net, 0) ? ` Your settings let the driver sell about ${num(mayAll)} crystal of it${rule ? ' now' : ''}.` : ''}${set && !set.sell ? ' The driver sells only when the bag is full, or to pay for food.' : ''} The agent has ${num(Number.isFinite(bag.crystal) ? bag.crystal : 0)} crystal now. Nothing was sold.`;
   },
   async places(ctx) {
     ctx.noWords();
@@ -2295,6 +2312,8 @@ export async function run(argv = process.argv.slice(2)) {
     return true;
   };
   const tryRelease = async () => { const d = await city('disconnect'); return disconnectOk(d) || noSession(d) || (!connected && notHeld(d)); };
+  // a sale sent again after a reconnect: the owner may have changed what may be sold meanwhile (outside review of 0.6.0, N3). A trade that gives crystal buys food
+  const staleSale = (args) => { const old = args[0] === 'trade' && args[2] !== 'crystal' && sellingChanged(cfgFile, cfg); if (old) log({ event: 'wait', why: 'not resending trade after the reconnect: the selling settings were changed' }); return old; };
   const call = async (...args) => {          // one action. Control lost: stop, never reconnect. Our own lease expired: one reconnect.
     let r = await city(...args);
     if (opt.dryRun) return r;
@@ -2306,6 +2325,7 @@ export async function run(argv = process.argv.slice(2)) {
     if (await connect()) {
       log({ event: 'reconnect', because: r.error, ok: true });
       if (sendBlockedNow()) { log({ event: 'wait', why: `not resending ${args[0]} after the reconnect: stopping, at the run limit, or paused` }); return r; }
+      if (staleSale(args)) return r;
       r = await city(...args); if (isControlLost(r)) lose(r); return r;
     }
     if (unclear) { stopping ||= 'unclear'; log({ event: 'reconnect_unclear', held: connected, note: 'stopping; the final disconnect tries again if the hand-back was not confirmed' }); return r; }   // not "someone else": we could not read our own reconnect (review M1)
@@ -2344,6 +2364,7 @@ export async function run(argv = process.argv.slice(2)) {
       lastResetAt = Date.now();              // the 2 minutes count from the reconnect that worked (review M1)
       log({ event: 'reconnect', because: 'city_reset', ok: true });
       if (sendBlockedNow()) { log({ event: 'wait', why: `not resending ${args[0]} after the reconnect: stopping, at the run limit, or paused` }); return r; }
+      if (staleSale(args)) return r;
       r = await city(...args);
       if (isLeaseGone(r)) return cityReset(r, args);   // judged again: inside 2 minutes with no trouble this is the kick-back stop
       if (isControlLost(r)) lose(r);
@@ -2483,10 +2504,15 @@ export async function run(argv = process.argv.slice(2)) {
       s.progression = await read('progression', ...who);
       if (s.progression.error) { log({ event: 'read_failed', read: 'progression', error: s.progression.error }); s.failed = true; if (opt.dryRun && readNeedsControl(s.progression)) cannotRead = cannotReadLine('dry run', 'progression', agentId, s.progression); }
     }
-    // the list of sources for the plain commands, also while a job runs (no other read of it then): now and every 15 minutes. It never
-    // stops a tick: an error here only means the list stays as it was (outside review of 0.6.0, M6)
+    // the list of sources for the plain commands, also while a job runs (no other read of it then): now and every 15 minutes (outside
+    // review of 0.6.0, M6). A lost lease here is judged as on every read (never past a second owner: third look, F1), and the tick ends
+    // when the driver has to stop, wait or reconnect. Any other error only means the list stays as it was
     let list = s.progression;
-    if (!s.failed && !list && !opt.dryRun && Date.now() - listAt > 15 * 60_000) { listAt = Date.now(); list = await read('progression', ...who); }
+    if (!s.failed && !list && !opt.dryRun && Date.now() - listAt > 15 * 60_000) {
+      listAt = Date.now(); list = await read('progression', ...who);
+      if (isRateLimited(list)) { s.failed = s.rateLimited = true; log({ event: 'rate_limited', read: 'progression', waitSeconds: Math.max(RATE_LIMIT_WAIT_MS, cfg.tickSeconds * 1000) / 1000 }); }
+      else if (stopping || !connected || reconnectDue) { s.failed = true; log({ event: 'read_failed', read: 'progression', error: list.error ?? 'the connection was lost' }); }
+    }
     if (cannotRead) { exitCode = 1; stopping = 'dry_run_cannot_read'; break; }
     if (s.failed) { freeze(); status({ doing: `waiting: a City read failed${s.rateLimited ? ' (rate limited)' : ''}; trying again next tick` }); if (!last) await nap(s.rateLimited ? Math.max(RATE_LIMIT_WAIT_MS, cfg.tickSeconds * 1000) : cfg.tickSeconds * 1000); continue; }
     if (!skillLogged) { skillLogged = true; const sv = skillVersionLine(s.context); if (sv) log(sv); if (sv?.updateAvailable) console.error(updateSkillLines(sv, s.context.latestSkillVersion?.bundleUrl, path.dirname(path.dirname(helper)))); }
@@ -2542,7 +2568,7 @@ export async function run(argv = process.argv.slice(2)) {
         // for `setup` (0.4.0): the item ids in the bag, and the sources this agent could gather when last read, so setup can offer them as a
         // numbered list even when the City won't show the agent to a reader that doesn't hold it (DRV-14)
         bagIds: Object.keys(inv).filter((id) => isPlainId(id) && id !== 'crystal' && inv[id] > 0).slice(0, 300),
-        bagCounts: Object.fromEntries(Object.entries(inv).filter(([id, n]) => isPlainId(id) && Number.isFinite(n) && n > 0).slice(0, 300)), bagAt: new Date().toISOString(),   // for `prices` (0.6.0)
+        foodIds: fids.filter(isPlainId).slice(0, 100), bagCounts: Object.fromEntries(Object.entries(inv).filter(([id, n]) => isPlainId(id) && Number.isFinite(n) && n > 0).slice(0, 300)), bagAt: new Date().toISOString(),   // for `prices` (0.6.0)
         ...(list && !list.error ? { sources: seenSources, sourcesAt: new Date().toISOString() } : {}) };
     }
     const notes = JSON.stringify(s.notes);

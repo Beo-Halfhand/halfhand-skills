@@ -30,7 +30,7 @@ if (what === 'off') {
   if (o === null) { console.log(`there was no ${label}; nothing to do`); process.exit(0); }
   const me = rest[0] === '--by' && rest[1] ? rest[1] : 'owner';
   if (o !== me && !force) { console.error(`${label} belongs to "${o}", not "${me}"${rest[0] === '--by' ? '' : ' (the name used when you give no --by)'}. Ask them, or say it is you with --by ${o}, or take it off anyway with --force.`); process.exit(2); }
-  fs.rmSync(P, { force: true }); console.log(`${label} removed; ${who.toLowerCase()} connects again within a few seconds. If you connected to the agent yourself, disconnect now.`); process.exit(0);
+  fs.rmSync(P, { force: true }); console.log(`${label} removed; ${who.toLowerCase()} connects again within a few seconds. If you are still connected to the agent yourself, disconnect now.`); process.exit(0);
 }
 let mins;
 try { mins = parseCliNumber('minutes', what, { min: 0, max: 24 * 60, exclusiveMin: true }); } catch (e) { console.error(e.message); usage(); }
