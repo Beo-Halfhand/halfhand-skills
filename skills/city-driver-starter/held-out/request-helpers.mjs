@@ -19,6 +19,8 @@ export const short = (s, n = 500) => JSON.stringify(String(s).slice(-n));
 const ONLY_READS = [...READS, 'areas', 'definition', 'lease-status', 'claimable'];
 export const sentIn = (calls) => calls.filter((c) => !ONLY_READS.includes(c.cmd));
 export const LOOP = ['--config', 'driver.json', '--ticks', '99999', '--fast'];
+// Real 5 s ticks: `--fast` shortens every wait of the driver's own (log-format.md, `rate_limited`).
+export const REAL = LOOP.slice(0, -1);
 
 // ---------- the fake City ----------
 export const src = (sourceId, skill, requiredLevel, yields, failureReason = null) => ({ sourceId, skill, requiredLevel, yields, failureReason });
@@ -56,10 +58,10 @@ export function writeWhole(file, text, { ageMs = 0 } = {}) {
 
 // ---------- the driver under test ----------
 // Starts a driver, waits for its first action (or for `ready`), runs fn, and always ends the driver.
-export async function drive({ over = {}, config = {}, rules = {}, env: extraEnv = {}, before = null, ready = null } = {}, fn) {
+export async function drive({ over = {}, config = {}, rules = {}, env: extraEnv = {}, before = null, ready = null, args = LOOP } = {}, fn) {
   const dir = setup({ w: cityWorld(over), config: { ...PLAN, ...config }, rules });
   if (before) await before(dir);
-  const p = start(dir, LOOP, { timeoutMs: 290000, extraEnv });
+  const p = start(dir, args, { timeoutMs: 290000, extraEnv: typeof extraEnv === 'function' ? extraEnv(dir) : extraEnv });
   try {
     await waitFor(() => (ready ? ready(dir) : gathers(dir).length >= 1), 40000, 'the driver to get going');
     return await fn(dir, p);
@@ -85,6 +87,11 @@ export async function change(dir, patch) {
   const rules = JSON.parse(fs.readFileSync(f, 'utf8'));
   writeWhole(f, JSON.stringify({ ...rules, steps: [...(rules.steps || []), { id, cmd: 'context', patch }] }));
   return waitFor(() => callsOf(dir).find((c) => c.how === `pass:${id}`), 40000, 'a context read of the driver');
+}
+// Another program connects with the City's helper from the same skill folder (so it shares the driver's session file).
+export async function otherProgram(dir) {
+  const r = await new Promise((res) => { const c = spawn(process.execPath, [WRAP, 'connect', 'agent-test-1'], { env: libEnv(dir, { extra: { WRAP_LOG: path.join(dir, 'world.other.jsonl'), WRAP_RULES: path.join(dir, 'world.other.json') } }), stdio: 'ignore' }); c.on('close', res); });
+  assert(r === 0 && worldOf(dir).connected === true, `setup: the other program could not connect (exit ${r}, connected ${worldOf(dir).connected})`);
 }
 // n more whole ticks (each starts with one context read).
 export async function ticks(dir, n) {

@@ -1,6 +1,6 @@
 // Held-out tests: DRV-30 (`hold`, `release`, `pause`, `resume`, the files in
 // holds/) and DRV-36 (`"takeback": false`). City-driver 0.6.0, round 2.
-// covers: DRV-30@97d51e
+// covers: DRV-30@ee6b52
 // covers: DRV-36@9a68cf
 //
 // Written from those two lines, DRV-03, DRV-07 and DRV-12, the page "Take the
@@ -18,7 +18,7 @@ import { setup, run, start, callsOf, events, assert, brief, waitFor, sleep, read
 import { LEASE_GONE } from './reset.test.mjs';
 import {
   show, short, sentIn, LOOP, buyer, CART, cityWorld, PLAN, writeWhole, drive, end, ticks, since, gathers, connects, gathered, planGoesOn,
-  type, verdict, does, holdFile, inMs, writeHold, dropHold, letGo, snapshot, diffOf, ms,
+  type, verdict, does, otherProgram, worldOf, holdFile, inMs, writeHold, dropHold, letGo, snapshot, diffOf, ms,
 } from './request-helpers.mjs';
 
 export const tests = [];
@@ -108,17 +108,35 @@ t(['DRV-30'], 'a second hold with the same name takes the place of the first: ho
     assert(connects(dir)[1].t >= ms(h.until) - 100, `it connected ${ms(h.until) - connects(dir)[1].t} ms before the new hold ended`);
   });
 });
-t(['DRV-30'], 'a hold that is there before the driver starts: it never connects, RELEASED answers the hold (released: true); when the file goes, it connects and works', async () => {
+t(['DRV-30'], 'a hold that is there before the driver starts: it sends nothing at all, RELEASED answers the hold (released: true); when the file goes, it connects and works', async () => {
   let h;
   await drive({ before: (dir) => { h = writeHold(dir, 'race', 10 * 60e3); }, ready: (dir) => readReleased(dir) }, async (dir) => {
     await letGo(dir, 'race', h.at);
     await sleep(4000);
-    const sent = sentIn(callsOf(dir)).filter((c) => c.cmd !== 'disconnect');
+    const sent = sentIn(callsOf(dir));
     assert(sent.length === 0, `sent under a hold from before the start: ${brief(sent)}`);
     dropHold(dir, 'race');
     await taken(dir, 1);
     await gathered(dir, 'pine_logs');
   });
+});
+for (const first of ['hold', 'PAUSE']) t(['DRV-30', 'DRV-04'], `a ${first} from before the start, and another program has a session in the same skill folder: the driver sends no disconnect, at its start, for a hold that comes after it, or when it is stopped in it, and the session stays open; once they are gone a driver connects`, async () => {
+  const session = (dir, when) => assert(!callsOf(dir).some((c) => c.cmd === 'disconnect') && worldOf(dir).connected === true, `${when}: ${brief(sentIn(callsOf(dir))) || 'nothing sent'}; the other program's session is ${worldOf(dir).connected ? 'open' : 'gone'}`);
+  for (const stop of [true, false]) {
+    let h;
+    await drive({ before: async (dir) => { if (first === 'hold') h = writeHold(dir, 'race', 10 * 60e3); else { h = { by: 'bob', at: new Date().toISOString(), until: inMs(10 * 60e3) }; writePause(dir, h); } await otherProgram(dir); }, ready: (dir) => readReleased(dir) }, async (dir, p) => {
+      if (first === 'hold') await letGo(dir, 'race', h.at); else await waitFor(() => { const r = readReleased(dir); return r?.for === h.at && r.released === true; }, 40000, 'RELEASED to answer the PAUSE with released: true');
+      await sleep(2000);
+      session(dir, 'after the start');
+      await letGo(dir, 'anna', writeHold(dir, 'anna', 10 * 60e3).at);
+      await sleep(1000);
+      session(dir, 'after a hold that came later');
+      if (stop) { await end(p); return session(dir, `stopped (SIGINT) during the ${first}`); }
+      dropHold(dir, 'race'); dropHold(dir, 'anna'); fs.rmSync(pauseFile(dir), { force: true });
+      await taken(dir, 1);
+      await gathered(dir, 'pine_logs');
+    });
+  }
 });
 t(['DRV-30'], 'two holds and a pause: RELEASED names both holds and answers the pause too; with one hold released, then the pause ended, the agent stays free; the driver takes it only when the last hold is gone', async () => {
   await drive({}, async (dir) => {
@@ -208,6 +226,45 @@ t(['DRV-30'], 'RELEASED of an older hold or pause is not taken for an answer: wi
     await letGo(dir, 'race', h.at);
     await waitFor(() => readReleased(dir)?.for === q.at, 30000, 'RELEASED to answer the pause');
   });
+});
+
+// No driver runs: "hold race 5" and "pause 5" both give `want`; their files are taken away again.
+async function bothSay(dir, want, what) {
+  for (const line of ['hold race 5', 'pause 5']) {
+    const r = await type(dir, line, { wait: 5 });
+    try { verdict(r, want, { say: false }); } catch (e) { throw new Error(`${what}: ${e.message}`); }
+  }
+  dropHold(dir, 'race'); fs.rmSync(pauseFile(dir), { force: true });
+}
+const statusFile = (dir) => path.join(dir, 'status.json');
+t(['DRV-30', 'DRV-04'], 'the last driver was stopped and the City\'s disconnect failed: no driver runs, and hold and pause say not done:; after another driver has run and handed the agent back, they say done:', async () => {
+  let dir;
+  await drive({ rules: { fail: { disconnect: { stderr: 'disconnect failed: HTTP 500' } } } }, async (d, p) => {
+    dir = d;
+    const r = await end(p);
+    assert(r.code === 1, `setup: a failed final disconnect must exit 1 (DRV-04), it was ${r.code}`);
+  });
+  await bothSay(dir, 'not done', 'the last driver could not hand the agent back');
+  writeWhole(path.join(dir, 'rules.json'), '{}');
+  const t1 = Date.now();
+  const p = start(dir, LOOP, { timeoutMs: 120000 });
+  try { await gathered(dir, 'pine_logs', t1); } finally { await end(p); }
+  await bothSay(dir, 'done', 'the last driver handed the agent back');
+});
+t(['DRV-30'], 'the last driver was killed (SIGKILL) with the agent in its hands: hold and pause say not done:; each sign alone is enough: held true in status.json with no RELEASED, or RELEASED with released: false; with neither, they say done:', async () => {
+  let dir;
+  await drive({}, async (d, p) => { dir = d; p.child.kill('SIGKILL'); await p.done; });
+  const st = json(statusFile(dir));
+  assert(st?.held === true, `setup: status.json of a driver killed at work says held ${show(st?.held)}, the line says true`);
+  await bothSay(dir, 'not done', 'killed, as it left the folder');
+  const old = inMs(-60e3);
+  const relIs = (released) => { const f = path.join(dir, 'RELEASED'); if (released == null) fs.rmSync(f, { force: true }); else writeWhole(f, JSON.stringify({ at: old, for: old, by: 'owner', stoppedWork: false, released, holds: {} })); };
+  for (const [held, released, want] of [[true, null, 'not done'], [false, false, 'not done'], [false, null, 'done'], [false, true, 'done']]) {
+    writeWhole(statusFile(dir), JSON.stringify({ ...st, held }));
+    relIs(released);
+    await bothSay(dir, want, `held ${held}, RELEASED ${released == null ? 'not there' : `released: ${released}`}`);
+  }
+  assert(sentIn(callsOf(dir)).every((c) => c.cmd !== 'disconnect'), 'something sent a disconnect');
 });
 
 // ---------- DRV-30: pause, resume, and what belongs to someone else ----------

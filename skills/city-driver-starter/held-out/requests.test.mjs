@@ -1,9 +1,9 @@
 // Held-out tests: DRV-28 (`focus`, requests, results, `back`, the block clock),
 // DRV-29 (`go`), DRV-38 (`sell-now`), and DRV-37's promise about `move-area`.
 // City-driver 0.6.0, round 2.
-// covers: DRV-28@e708c6
-// covers: DRV-29@3a713a
-// covers: DRV-38@647314
+// covers: DRV-28@ec56e5
+// covers: DRV-29@705ce3
+// covers: DRV-38@ef18b8
 // covers: DRV-37@9bfdc7
 //
 // Written from those lines, the page "Do it now, then back to the plan",
@@ -14,13 +14,15 @@
 // What the driver did is read from the calls that reached the fake City, the
 // result files and the fake City's bag, not from log.jsonl (its docs name no
 // line for a request). Only the block clock uses the log (`block_start`).
-// Minutes below 1 and the short waits work only with CITY_STARTER_TEST=1.
+// Minutes below 1 and the short waits work only with CITY_STARTER_TEST=1. `--fast`
+// makes the minute after "too many requests" and the 3 minutes of a sale on its
+// way 0 (fake-city.md), so those tests run with real 5 s ticks.
 import fs from 'node:fs';
 import path from 'node:path';
 import { setup, start, callsOf, events, assert, brief, WRAP, waitFor, sleep, readReleased, writePause } from './lib.mjs';
 import { HTML_502, LEASE_GONE } from './reset.test.mjs';
 import {
-  show, short, sentIn, LOOP, SOURCES, buyer, cityWorld, PLAN, EVENT_ON, EVENT_OFF, worldOf, drive, end, change, ticks, ms, since,
+  show, short, sentIn, LOOP, REAL, writeWhole, SOURCES, buyer, cityWorld, PLAN, EVENT_ON, EVENT_OFF, worldOf, drive, end, change, ticks, ms, since,
   gathers, moves, connects, sales, gathered, planGoesOn, type, lastLine, verdict, does, waits, requestIds, resultIds, requestOf, resultOf, newId, fileRequest,
   HACK, GO, resultIs, lasted, between, writeHold, dropHold, letGo, inMs, snapshot, diffOf, seven,
 } from './request-helpers.mjs';
@@ -327,6 +329,143 @@ t(['DRV-28'], 'back ends the running focus and the two that wait (cancelled; the
     assert(gathers(dir, 'pine_logs', t1).length >= 1, 'the plan stopped after a back with nothing to end');
   });
 });
+// A helper that files a `back` (requests.md) while the driver waits for one of its calls: the call named in arm.json,
+// after letting `skip` of them pass. backed.json then has the moment, which is before that call reaches the fake City.
+function backer(dir) {
+  const f = path.join(dir, 'back-helper.mjs');
+  fs.writeFileSync(f, `import fs from 'node:fs';
+import { spawnSync } from 'node:child_process';
+const a = process.argv.slice(2); const d = ${show(dir)}; let arm = null;
+try { arm = JSON.parse(fs.readFileSync(d + '/arm.json', 'utf8')); } catch {}
+if (arm && a[0] === arm.on) {
+  if (arm.skip > 0) fs.writeFileSync(d + '/arm.json', JSON.stringify({ ...arm, skip: arm.skip - 1 }));
+  else {
+    fs.rmSync(d + '/arm.json');
+    const at = new Date().toISOString(); const id = at.replace(/[-:.Z]/g, '') + '-bacc'; const b = d + '/focus/' + id;
+    fs.writeFileSync(b + '.tmp', JSON.stringify({ v: 1, id, kind: 'back', at })); fs.renameSync(b + '.tmp', b + '.json');
+    fs.writeFileSync(d + '/backed.tmp', JSON.stringify({ t: Date.now() })); fs.renameSync(d + '/backed.tmp', d + '/backed.json');
+  }
+}
+const r = spawnSync(process.execPath, [${show(WRAP)}, ...a], { encoding: 'utf8' });
+process.stdout.write(r.stdout || ''); process.stderr.write(r.stderr || ''); process.exitCode = r.status ?? 1;
+`);
+  return f;
+}
+const arm = (dir, on, skip = 0) => { fs.rmSync(path.join(dir, 'backed.json'), { force: true }); writeWhole(path.join(dir, 'arm.json'), JSON.stringify({ on, skip })); };
+const backed = (dir) => { try { return JSON.parse(fs.readFileSync(path.join(dir, 'backed.json'), 'utf8')); } catch { return null; } };
+const LOGS = { world: { items: { crystal: 9, log: 33 } } };
+for (const [ids, what, q, on, isIt, over, fresh] of [
+  [['DRV-28'], 'a focus', HACK(5), ['context', 'needs', 'inventory', 'progression'], (c) => c.cmd === 'gather' && c.args[1] === 'node_rack', {}, null],
+  [['DRV-28', 'DRV-29'], 'a walk', GO(5), ['areas', 'context'], (c) => c.cmd === 'move-area', {}, null],
+  [['DRV-28', 'DRV-38'], 'a sale', { kind: 'sell-now' }, ['context', 'inventory', 'merchants'], (c) => c.cmd === 'trade', { items: { crystal: 9, log: 33 } }, LOGS],
+]) {
+  t(ids, `a back typed before ${what} was sent stops it, also one typed while the driver makes its last read before it (${on.join(', ')}): nothing of it is sent after the back, the result is cancelled; with no back the same request is sent`, async () => {
+    await drive({ over, env: (dir) => ({ MCITY_HELPER: backer(dir) }) }, async (dir) => {
+      const empty = () => waitFor(() => requestIds(dir).length === 0, 20000, 'focus/ to hold no request');
+      const stopped = [];
+      for (const cmd of on) for (const skip of [0, 1]) {
+        if (fresh) await change(dir, fresh);
+        const t0 = Date.now();
+        const id = fileRequest(dir, q);
+        arm(dir, cmd, skip);
+        const b = await waitFor(() => backed(dir), 12000).catch(() => null);
+        if (!b) { fs.rmSync(path.join(dir, 'arm.json'), { force: true }); await does(dir, 'back'); await empty(); continue; } // the driver does not make that read now
+        await waitFor(() => resultOf(dir, id), 40000, `focus/${id}.result.json after the back`);
+        await ticks(dir, 1);
+        const its = since(dir, t0).filter(isIt);
+        const late = its.filter((c) => c.t >= b.t);
+        assert(late.length === 0, `back was filed during the read "${cmd}" (number ${skip + 1} after the request), and ${late[0]?.t - b.t} ms later the driver sent ${brief(late)}`);
+        if (its.length === 0) { await resultIs(dir, id, 'cancelled'); stopped.push(cmd); }
+        await empty();
+      }
+      assert(stopped.length >= 2 && (what !== 'a walk' || stopped.includes('areas')), `setup: back came before ${what} was sent only during: ${stopped.join(', ') || 'no read'}`);
+      if (fresh) await change(dir, fresh);
+      const t1 = Date.now();
+      fileRequest(dir, q);
+      await waitFor(() => since(dir, t1).find(isIt), 40000, `${what} with no back`);
+    });
+  });
+}
+
+// ---------- DRV-28: "too many requests" ----------
+const TOO_MANY = 'HTTP 429 Too Many Requests';
+async function aMinuteOfNothing(dir, cmd) {
+  const hit = await waitFor(() => callsOf(dir).find((c) => c.cmd === cmd && c.how === 'fail'), 60000, `the ${cmd} that is answered 429`);
+  const next = await waitFor(() => since(dir, hit.t)[0], 130000, `any call after the 429 to ${cmd}`);
+  assert(next.t - hit.end >= 60000, `${((next.t - hit.end) / 1000).toFixed(1)} s after "too many requests" to ${hit.args.join(' ')} the driver called ${next.args.join(' ')}, want nothing for 60 s`);
+  assert(events(dir, 'rate_limited').some((l) => String(l.read).includes(cmd)), `no rate_limited line that names ${cmd} (log-format.md): ${show(events(dir, 'rate_limited'))}`);
+  return hit;
+}
+const tooMany = (cmd, skip = 0) => ({ fail: { [cmd]: { skip, times: 1, stderr: TOO_MANY } } });
+t(['DRV-28'], '"too many requests" to a gather of the plan: nothing reaches the City for a minute, though a focus is filed in it; then the focus starts (real ticks, about 75 s)', async () => {
+  await drive({ args: REAL, rules: tooMany('gather') }, async (dir) => {
+    await waitFor(() => callsOf(dir).find((c) => c.how === 'fail'), 20000, 'the 429');
+    const id = fileRequest(dir, HACK(1));
+    const hit = await aMinuteOfNothing(dir, 'gather');
+    const g = await gathered(dir, 'node_rack', hit.t);
+    const r = resultOf(dir, id);
+    assert(!r || r.state === 'done', `the focus filed in that minute: ${show(r)}; it gathered at ${new Date(g.t).toISOString()}`);
+  });
+});
+t(['DRV-28'], '"too many requests" to an eat: nothing reaches the City for a minute, then the driver works on (real ticks, about 75 s)', async () => {
+  await drive({ args: REAL, config: { food: ['noodles'] }, over: { items: { crystal: 9, noodles: 3 }, hunger: { state: 'hungry', value: 70 } }, rules: tooMany('eat'), ready: (dir) => callsOf(dir).some((c) => c.cmd === 'eat') }, async (dir) => {
+    const hit = await aMinuteOfNothing(dir, 'eat');
+    await planGoesOn(dir, hit.t);
+  });
+});
+t(['DRV-28', 'DRV-29'], '"too many requests" to the move-area of a go: nothing reaches the City for a minute, the walk is not sent again, the go is failed (real ticks, about 80 s)', async () => {
+  await drive({ args: REAL, rules: tooMany('move-area') }, async (dir) => {
+    const id = fileRequest(dir, GO(1));
+    const hit = await aMinuteOfNothing(dir, 'move-area');
+    const r = await resultIs(dir, id, 'failed', { started: true });
+    await planGoesOn(dir, Math.max(hit.t, ms(r.endedAt)));
+    assert(moves(dir).length === 1, `${moves(dir).length} move-area, want 1`);
+  });
+});
+t(['DRV-28', 'DRV-38'], '"too many requests" to the first sale of a sell-now with two items: nothing reaches the City for a minute, not the second sale either; the first is named in why, is not in sold and is not sent twice (real ticks, about 80 s)', async () => {
+  await drive({ args: REAL, over: { items: { crystal: 9, log: 33, stone: 20 }, merchants: MARKET }, rules: tooMany('trade') }, async (dir) => {
+    const id = fileRequest(dir, { kind: 'sell-now' });
+    const hit = await aMinuteOfNothing(dir, 'trade');
+    const r = await resultIs(dir, id, 'done', { started: true });
+    await planGoesOn(dir, Math.max(hit.t, ms(r.endedAt)));
+    const first = hit.args[2];
+    const s = sales(dir);
+    assert(s.filter((x) => x.item === first).length === 1, `${first} was sent again: ${s.map((x) => x.raw).join(' | ')}`);
+    assert(!(first in asMap(r.sold)) && new RegExp(`\\b${first}\\b`).test(r.why), `the sale of ${first} was answered 429: ${show(r)}`);
+  });
+});
+t(['DRV-28', 'DRV-30'], '"too many requests" to the connect after a hold: no call for a minute, then the driver takes the agent and works (real ticks, about 85 s)', async () => {
+  await drive({ args: REAL, rules: tooMany('connect', 1) }, async (dir) => {
+    await does(dir, 'hold race 5');
+    await does(dir, 'release race');
+    const hit = await aMinuteOfNothing(dir, 'connect');
+    await planGoesOn(dir, hit.t);
+    assert(connects(dir).length === 3, `${connects(dir).length} connects, want 3: the first, the one answered 429, and one after the minute`);
+  });
+});
+t(['DRV-28', 'DRV-30', 'DRV-04'], 'in the minute after "too many requests" a hold and Ctrl-C still give the agent back: one disconnect, and nothing else but the local lease-status; a hold released in that minute brings no call before the minute is over (real ticks, about 85 s)', async () => {
+  const handBack = (dir, hit, what, until = Infinity) => {
+    const c = since(dir, hit.t).filter((x) => x.t < until && x.cmd !== 'lease-status');
+    assert(c.length === 1 && c[0].cmd === 'disconnect' && c[0].code === 0, `${what}: in the minute after the 429 the driver called ${brief(c) || 'nothing'}, want one disconnect`);
+    assert(c[0].t - hit.end < 50000, `setup: ${what}: the hand-back came ${c[0].t - hit.end} ms after the 429, too late to show anything`);
+  };
+  const limited = (dir) => waitFor(() => callsOf(dir).find((c) => c.how === 'fail'), 30000, 'the 429');
+  await drive({ args: REAL, rules: tooMany('gather') }, async (dir, p) => {
+    const hit = await limited(dir);
+    const r = await end(p);
+    handBack(dir, hit, 'Ctrl-C');
+    assert(r.code === 0, `Ctrl-C in that minute: exit ${r.code}, want 0`);
+  });
+  await drive({ args: REAL, rules: tooMany('gather') }, async (dir) => {
+    const hit = await limited(dir);
+    await does(dir, 'hold race 5', { wait: 40 });
+    await does(dir, 'release race');
+    const c = await waitFor(() => connects(dir, hit.t)[0], 100000, 'the agent taken again');
+    assert(c.t - hit.end >= 60000, `it connected ${((c.t - hit.end) / 1000).toFixed(1)} s after the 429, want 60 s or more`);
+    handBack(dir, hit, 'a hold', c.t);
+    await planGoesOn(dir, c.t);
+  });
+});
 for (const [what, begin, finish] of [['a hold', 'hold race 5', 'release race'], ['a pause', 'pause 5', 'resume']]) {
   t(['DRV-28', 'DRV-30'], `${what} that begins during a focus ends it (interrupted): the agent is let go, nothing is sent; after it the plan goes on, not the focus`, async () => {
     await drive({}, async (dir) => {
@@ -502,16 +641,48 @@ t(['DRV-29', 'DRV-12'], 'the City drops the lease at the move-area itself: the d
     await planGoesOn(dir, ms(r.endedAt));
   });
 });
-t(['DRV-29'], 'a 502 to the move-area is no refusal: when context then shows the agent there, the go is done; when it never gets there, failed; the walk is not sent again in either', async () => {
-  const five = { id: 'm502', cmd: 'move-area', stderr: HTML_502 };
+const FIVE = { id: 'm502', cmd: 'move-area', stderr: HTML_502 };
+const looks = (dir, from, to = Infinity) => since(dir, from).filter((c) => c.cmd === 'context' && c.t < to);
+t(['DRV-29'], 'a 502 to the move-area is no refusal: when context then shows the agent there, the go is done; the walk is not sent again', async () => {
   const there = { id: 'there', cmd: 'context', after: 'm502', patch: { agent: { position: { spaceId: 'central', x: 71, y: 62 } } } };
-  for (const [steps, state] of [[[five, there], 'done'], [[five], 'failed']]) {
-    await drive({ rules: { steps }, env: { CITY_STARTER_WALK_SECONDS: state === 'done' ? '60' : '6' } }, async (dir) => {
-      const r = await resultIs(dir, fileRequest(dir, GO(0.05)), state, { started: true });
-      await planGoesOn(dir, ms(r.endedAt));
-      assert(moves(dir).length === 1, `${moves(dir).length} move-area after a 502, want 1`);
-    });
-  }
+  await drive({ rules: { steps: [FIVE, there] } }, async (dir) => {
+    const r = await resultIs(dir, fileRequest(dir, GO(0.05)), 'done', { started: true });
+    await planGoesOn(dir, ms(r.endedAt));
+    assert(moves(dir).length === 1, `${moves(dir).length} move-area after a 502, want 1`);
+  });
+});
+t(['DRV-29'], 'a 502 to the move-area and the agent does not walk: failed after three looks at context, not before and not after the 10 minutes of a walk (the real ones here); the walk is not sent again, and the plan goes on', async () => {
+  await drive({ rules: { steps: [FIVE] } }, async (dir) => {
+    const id = fileRequest(dir, GO(1));
+    const m = await waitFor(() => moves(dir)[0], 40000, 'move-area');
+    const r = await resultIs(dir, id, 'failed', { started: true, timeoutMs: 100000 });
+    const n = looks(dir, m.t, ms(r.endedAt)).length;
+    assert(n >= 3, `failed after ${n} looks at context, want three`);
+    await planGoesOn(dir, ms(r.endedAt));
+    assert(moves(dir).length === 1, `${moves(dir).length} move-area after a 502, want 1`);
+  });
+});
+// A context answer of this very fake City with other values for some of its fields, at any depth.
+function contextWith(dir, over) {
+  const j = JSON.parse(callsOf(dir).filter((c) => c.cmd === 'context' && c.code === 0).pop().out);
+  let n = 0;
+  const walk = (o) => { for (const k of Object.keys(o || {})) if (k in over) { o[k] = over[k]; n++; } else if (o[k] && typeof o[k] === 'object') walk(o[k]); };
+  walk(j);
+  assert(n >= 1, `setup: context shows none of ${Object.keys(over)}`);
+  return j;
+}
+t(['DRV-29'], 'after a 502 the three looks must be in a row: standing, standing, walking, standing, standing, there: the go is done, not failed, with one move-area', async () => {
+  await drive({}, async (dir) => {
+    const walking = contextWith(dir, { activeAction: { kind: 'move_to' } });
+    const there = { agent: { position: { spaceId: 'central', x: 71, y: 62 } } };
+    writeWhole(path.join(dir, 'rules.json'), JSON.stringify({ steps: [FIVE, { id: 'walks', cmd: 'context', after: 'm502', skip: 2, stdout: walking }, { id: 'there', cmd: 'context', after: 'walks', skip: 2, patch: there }] }));
+    const id = fileRequest(dir, GO(0.05));
+    const r = await resultIs(dir, id, 'done', { started: true });
+    const how = looks(dir, moves(dir)[0].t).map((c) => c.how);
+    assert(how.includes('step:walks') && how.includes('pass:there'), `setup: the looks were ${how.slice(0, 8).join(', ')}`);
+    await planGoesOn(dir, ms(r.endedAt));
+    assert(moves(dir).length === 1, `${moves(dir).length} move-area after a 502, want 1`);
+  });
 });
 t(['DRV-29'], 'a walk that ends in another space is no arrival: failed after the walk time (8 s here), then back to the plan', async () => {
   await drive({ over: { walkReads: 1, walkEndsAt: { spaceId: 'elsewhere', x: 71, y: 62 } }, env: { CITY_STARTER_WALK_SECONDS: '8' } }, async (dir) => {
@@ -695,22 +866,143 @@ t(['DRV-38'], 'the best payer per item takes 50 at a time and the agent has 33: 
     soldIs(dir, (await sellNow(dir)).res, { stone: 20 });
   });
 });
-t(['DRV-38'], 'sold lists only what the City confirmed or the bag shows: a sale answered failed, and one that stays pending with the bag unchanged, are named in why and not in sold, and are not sent twice; a pending one that the bag shows is in sold', async () => {
-  const over = { items: { crystal: 9, log: 33, stone: 20 }, merchants: MARKET };
-  const full = { log: 32, stone: 20 };
-  for (const outcome of [{ status: 'failed', reason: 'not_enough_items' }, { status: 'pending', reason: 'no matching completion or action_failed event within 20000ms' }]) {
-    await drive({ over, rules: { steps: [{ id: 'first', cmd: 'trade', stdout: { submitted: true, outcome } }] } }, async (dir) => {
-      const r = await resultIs(dir, fileRequest(dir, { kind: 'sell-now' }), 'done', { started: true });
-      const s = sales(dir);
-      const second = s[0]?.item === 'log' ? 'stone' : 'log';
-      assert(s.length === 2 && s[1].item === second, `the first sale ${outcome.status}; sales: ${s.map((x) => x.raw).join(' | ')}; want one for each item`);
-      assert(same(asMap(r.sold), { [second]: full[second] }), `the first sale (${s[0].item}) ${outcome.status}: sold is ${show(r.sold)}, want only ${second}`);
-      assert(new RegExp(`\\b${s[0].item}\\b`).test(r.why), `the first sale (${s[0].item}) ${outcome.status}: why does not name it: ${show(r.why)}`);
-    });
-  }
-  await drive({ over: { ...over, next: { trade: 'pending' }, pendingDoes: true } }, async (dir) => {
+const TWO_ITEMS = { items: { crystal: 9, log: 33, stone: 20 }, merchants: MARKET };
+const ALL_SOLD = { log: 32, stone: 20 };
+const otherOf = (item) => (item === 'log' ? 'stone' : 'log');
+t(['DRV-38'], 'sold lists only what the City confirmed or the bag shows: a sale answered failed is named in why, not in sold, and not sent twice, and the other item is sold; a pending one that the bag shows is in sold', async () => {
+  await drive({ over: TWO_ITEMS, rules: { steps: [{ id: 'first', cmd: 'trade', stdout: { submitted: true, outcome: { status: 'failed', reason: 'not_enough_items' } } }] } }, async (dir) => {
     const r = await resultIs(dir, fileRequest(dir, { kind: 'sell-now' }), 'done', { started: true });
-    soldIs(dir, r, full);
+    const s = sales(dir);
+    const second = otherOf(s[0]?.item);
+    assert(s.length === 2 && s[1].item === second, `the first sale failed; sales: ${s.map((x) => x.raw).join(' | ')}; want one for each item`);
+    assert(same(asMap(r.sold), { [second]: ALL_SOLD[second] }), `the first sale (${s[0].item}) failed: sold is ${show(r.sold)}, want only ${second}`);
+    assert(new RegExp(`\\b${s[0].item}\\b`).test(r.why), `the first sale (${s[0].item}) failed: why does not name it: ${show(r.why)}`);
+  });
+  await drive({ over: { ...TWO_ITEMS, next: { trade: 'pending' }, pendingDoes: true } }, async (dir) => {
+    const r = await resultIs(dir, fileRequest(dir, { kind: 'sell-now' }), 'done', { started: true });
+    soldIs(dir, r, ALL_SOLD);
+  });
+});
+t(['DRV-38'], 'a sale that comes back pending while the agent is idle and the bag never shows it: named in why, not in sold, never sent twice; the round ends within the 2 minutes, with or without the other item (about 125 s at most)', async () => {
+  await drive({ over: TWO_ITEMS, rules: { steps: [{ id: 'first', cmd: 'trade', stdout: { submitted: true, outcome: { status: 'pending', reason: 'no matching completion or action_failed event within 20000ms' } } }] } }, async (dir) => {
+    const r = await resultIs(dir, fileRequest(dir, { kind: 'sell-now' }), 'done', { started: true, timeoutMs: 170000 });
+    await ticks(dir, 2);
+    const s = sales(dir);
+    const second = otherOf(s[0]?.item);
+    assert(s.length >= 1 && s.length <= 2 && s.slice(1).every((x) => x.item === second), `sales: ${s.map((x) => x.raw).join(' | ')}; want ${s[0]?.item} once, and at most one of ${second}`);
+    assert(same(asMap(r.sold), s.length === 2 ? { [second]: ALL_SOLD[second] } : {}), `the first sale (${s[0].item}) never showed: sold is ${show(r.sold)}, sales: ${s.map((x) => x.raw).join(' | ')}`);
+    assert(new RegExp(`\\b${s[0].item}\\b`).test(r.why), `why does not name the first sale (${s[0].item}): ${show(r.why)}`);
+    assert(lasted(r) < 140, `the round took ${lasted(r)} s`);
+  });
+});
+// The first sale stays on its way: `activeAction` for as many reads as a test can make (fake-city.md, `pendingReads`).
+const ON_ITS_WAY = { ...TWO_ITEMS, next: { trade: 'pending' }, pendingReads: 1000000 };
+const firstSale = (dir) => waitFor(() => sales(dir)[0], 60000, 'the first sale');
+t(['DRV-38'], 'the next item waits until a sale that is on its way is over: for 20 s nothing is sent; then the bag shows the first sale, and the second one is sent; both are in sold, each sent once (real ticks, about 60 s)', async () => {
+  await drive({ args: REAL, over: ON_ITS_WAY }, async (dir) => {
+    const id = fileRequest(dir, { kind: 'sell-now' });
+    const f = await firstSale(dir);
+    await sleep(20000);
+    const sent = sentIn(since(dir, f.t));
+    assert(sent.length === 0 && !resultOf(dir, id), `while the sale of ${f.item} was on its way: sent ${brief(sent) || 'nothing'}, result ${show(resultOf(dir, id))}`);
+    const items = f.item === 'log' ? { crystal: 33, log: 1, stone: 20 } : { crystal: 21, log: 33 };
+    const over = Date.now();
+    const patch = { agent: { activeAction: null }, world: { items } };
+    // The driver may look at the agent or at the bag first; whichever it is, the sale is over then.
+    writeWhole(path.join(dir, 'rules.json'), JSON.stringify({ steps: [{ id: 'over-c', cmd: 'context', patch }, { id: 'over-i', cmd: 'inventory', patch }] }));
+    const r = await resultIs(dir, id, 'done', { started: true, timeoutMs: 110000 });
+    soldIs(dir, r, ALL_SOLD);
+    assert(sales(dir)[1].t >= over, 'the second sale went out before the first was over');
+  });
+});
+t(['DRV-38'], 'a sale that stays on its way: the round waits 2 minutes, then ends (done), and the next item is never sent; the sale is named in why, not in sold, and not sent again (real ticks, about 145 s)', async () => {
+  await drive({ args: REAL, over: ON_ITS_WAY }, async (dir) => {
+    const id = fileRequest(dir, { kind: 'sell-now' });
+    const f = await firstSale(dir);
+    const r = await resultIs(dir, id, 'done', { started: true, timeoutMs: 170000 });
+    between((ms(r.endedAt) - f.t) / 1000, 110, 145, 'from the sale to the end of the round');
+    await ticks(dir, 2);
+    assert(sales(dir).length === 1, `sales: ${sales(dir).map((x) => x.raw).join(' | ')}; want only the first`);
+    assert(Array.isArray(r.sold) && r.sold.length === 0 && new RegExp(`\\b${f.item}\\b`).test(r.why), `the sale of ${f.item} never showed: ${show(r)}`);
+  });
+});
+t(['DRV-38', 'DRV-28'], 'back ends the round before its next sale: a back filed while the first sale is at the City, and one typed while it is on its way: cancelled, the second item is not sent, not later either', async () => {
+  const onlyFirst = async (dir, id, f) => {
+    const r = await resultIs(dir, id, 'cancelled', { started: true });
+    await ticks(dir, 2);
+    assert(sales(dir).length === 1, `after back: ${sales(dir).map((x) => x.raw).join(' | ')}; want only the first sale`);
+    assert(Object.keys(asMap(r.sold || [])).every((k) => k === f.item), `sold in the result: ${show(r.sold)}, only ${f.item} was sent`);
+    return r;
+  };
+  await drive({ over: TWO_ITEMS, env: (dir) => ({ MCITY_HELPER: backer(dir) }) }, async (dir) => {
+    arm(dir, 'trade');
+    const id = fileRequest(dir, { kind: 'sell-now' });
+    const r = await onlyFirst(dir, id, await firstSale(dir));
+    assert(backed(dir), 'setup: no back was filed');
+    await planGoesOn(dir, ms(r.endedAt));
+  });
+  await drive({ args: REAL, over: ON_ITS_WAY }, async (dir) => {
+    const id = fileRequest(dir, { kind: 'sell-now' });
+    const f = await firstSale(dir);
+    await does(dir, 'back');
+    await onlyFirst(dir, id, f);
+  });
+});
+t(['DRV-38', 'DRV-30'], 'a hold that begins while a sale is on its way: the agent is let go, the result is interrupted, the second item is not sent, not after the hold either', async () => {
+  await drive({ args: REAL, over: ON_ITS_WAY }, async (dir) => {
+    const id = fileRequest(dir, { kind: 'sell-now' });
+    await firstSale(dir);
+    await does(dir, 'hold race 5');
+    await resultIs(dir, id, 'interrupted', { started: true });
+    const n = connects(dir).length;
+    await does(dir, 'release race');
+    await waitFor(() => connects(dir).length > n, 40000, 'the agent taken again');
+    await ticks(dir, 2);
+    assert(sales(dir).length === 1, `sales: ${sales(dir).map((x) => x.raw).join(' | ')}; want only the first`);
+  });
+});
+// One item, and its first sale comes back pending with the agent idle: the bag never shows it, so nobody sees how it ended.
+const NEVER_SEEN = { args: REAL, over: { items: { crystal: 9, log: 33 }, merchants: MARKET }, rules: { steps: [{ id: 'first', cmd: 'trade', stdout: { submitted: true, outcome: { status: 'pending', reason: 'no matching completion or action_failed event within 20000ms' } } }] } };
+t(['DRV-38', 'DRV-30'], 'a sale whose end nobody has seen: after a hold a new sell-now does not sell that item again (done, sold empty, a why); 3 minutes after the sale the same command sells it (real ticks, about 215 s)', async () => {
+  await drive(NEVER_SEEN, async (dir) => {
+    const id = fileRequest(dir, { kind: 'sell-now' });
+    const f = await firstSale(dir);
+    await does(dir, 'hold race 5');
+    await waitFor(() => resultOf(dir, id), 10000, 'the result of the first round');
+    const n = connects(dir).length;
+    await does(dir, 'release race');
+    await waitFor(() => connects(dir).length > n, 40000, 'the agent taken again');
+    const again = await sellNow(dir);
+    soldIs(dir, again.res, {}, f.t);
+    await sleep(Math.max(0, f.t + 190000 - Date.now()));
+    soldIs(dir, (await sellNow(dir)).res, { log: 32 }, f.t);
+  });
+});
+t(['DRV-38'], 'a sale whose end nobody has seen: the plan does not sell that item again for 3 minutes, though a sell line typed after it asks for it; then it does (real ticks, about 215 s)', async () => {
+  await drive(NEVER_SEEN, async (dir) => {
+    const id = fileRequest(dir, { kind: 'sell-now' });
+    const f = await firstSale(dir);
+    await does(dir, 'back');
+    await waitFor(() => resultOf(dir, id), 10000, 'the result of the round');
+    await does(dir, 'sell 20');
+    assert(Date.now() - f.t < 120000, 'setup: the sell line came too late to show anything');
+    const t1 = Date.now();
+    const s = await waitFor(() => sales(dir, f.t)[0], 235000 - (Date.now() - f.t), 'the plan to sell log after the 3 minutes');
+    assert(s.item === 'log' && s.t - f.t >= 178000, `the plan sent ${s.raw} ${((s.t - f.t) / 1000).toFixed(1)} s after the sale nobody saw the end of, want 180 s`);
+    assert(gathers(dir, 'pine_logs', t1).some((c) => c.t < s.t), 'setup: the plan did not run in those 3 minutes');
+  });
+});
+t(['DRV-38'], "the plan's own sale answered with a 502 counts as not seen: for 3 minutes log is not sold again, not by the plan and not by a sell-now in that time; the stone is sold meanwhile; then the plan sells the log (real ticks, about 215 s)", async () => {
+  await drive({ args: REAL, over: TWO_ITEMS, config: { sell: { over: 20 } }, rules: { fail: { trade: { times: 1, stderr: HTML_502 } } }, ready: (dir) => sales(dir).length >= 1 }, async (dir) => {
+    const f = sales(dir)[0];
+    assert(f.item === 'log' && callsOf(dir).some((c) => c.cmd === 'trade' && c.how === 'fail'), `setup: the first sale was ${f.raw}, want the plan's sale of log, answered 502`);
+    await sleep(Math.max(0, f.t + 30000 - Date.now())); // more than 3 ticks
+    const { res } = await sellNow(dir);
+    assert(!('log' in asMap(res.sold)), `sell-now says it sold log: ${show(res)}`);
+    // The plan may have sold the stone by itself before (strict-mode.md: the sell line is half for 3 ticks after a sale).
+    assert(sales(dir, f.t).some((x) => x.item === 'stone'), `the stone, another item, was not sold: ${sales(dir).map((x) => x.raw).join(' | ')}; ${show(res)}`);
+    const s = await waitFor(() => sales(dir, f.t).find((x) => x.item === 'log'), 235000 - (Date.now() - f.t), 'the plan to sell log after the 3 minutes');
+    assert(s.t - f.t >= 178000, `log was sold again ${((s.t - f.t) / 1000).toFixed(1)} s after the sale that was answered 502, want 180 s`);
   });
 });
 // A helper that, when the first sale reaches the City, writes new settings into driver.json: between sale 1 and sale 2.
