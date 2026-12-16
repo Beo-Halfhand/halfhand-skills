@@ -13,11 +13,12 @@ A command files `focus/<id>.json`. The driver reads the folder at every tick, an
 | Field | What it is |
 |---|---|
 | `id` | the file's name without `.json`: letters, digits and `-` |
-| `kind` | `focus`, `go`, `sell-now` or `back` |
+| `kind` | `focus`, `go`, `sell-now`, `craft`, `hand-in` or `back` |
 | `at` | when it was filed. 10 minutes later it can't start any more |
 | `jobs` | for `focus`: a list with one source id. `"mode": "work"` in place of `jobs` is the agent's own profession |
 | `place` | for `go`: a short name from `node driver.mjs places` |
 | `minutes` | for `focus` and `go`: 1 to 120 |
+| `recipe`, `batches` | for `craft`: the City's recipe id, and 1 to 100 |
 | `label` | the word the owner used, for `status` |
 
 When it is over, the driver writes `focus/<id>.result.json` and removes the request:
@@ -28,7 +29,7 @@ When it is over, the driver writes `focus/<id>.result.json` and removes the requ
 
 | `state` | Meaning |
 |---|---|
-| `done` | it ran to its end. For `sell-now`, `sold` lists `{"item", "quantity"}`, and `crystal` is what came in |
+| `done` | it ran to its end. For `sell-now`, `sold` lists `{"item", "quantity"}`, and `crystal` is what came in. For `craft`, `made` is the number of batches. For `hand-in`, `handedIn` is a list of quest ids |
 | `cancelled` | `back` ended it |
 | `interrupted` | a hold or a pause began, or the driver stopped |
 | `failed` | it could not be done: the walk never arrived, the place closed, the request was not valid |

@@ -19,8 +19,8 @@ Give your AI this page, the [README](../README.md) and your `driver.json`. Never
 
 | You say | Your AI runs | What happens |
 |---|---|---|
-| "Start." | `node driver.mjs --config driver.json` | It runs in this window until you press `Ctrl+C`. It prints nothing while all is well: `status` shows what it does. Use a second window for the other commands. Never start it twice |
-| "Stop." | `Ctrl+C` in its window | It hands the agent back, then stops. An AI that started it in the background sends it the same signal (SIGINT), and never kills it by force |
+| "Start." | `node driver.mjs --config driver.json` | It prints one line, `started: ...`, and then nothing while all is well: `status` shows what it does. It runs until `stop`, `Ctrl+C` or its run time is over, and it needs its window. Use a second window for the other commands. Never start it twice |
+| "Stop the driver." | `node driver.mjs stop` | Works from any window, also when the driver's own window is minimized. It hands the agent back, then ends. Wait for `done:`. Never kill it by force |
 | "Farm 40 minutes, then hack 20." | `node driver.mjs schedule farming 40 hacking 20` | Two blocks. After the last one, the plan starts again. It replaces the old plan. It prints the place it chose for each skill |
 | "Change hacking to 30." | `node driver.mjs block hacking 30` | That block is now 30 minutes. If it is running now, it keeps its start time |
 | "Make it 20 and 40." | `node driver.mjs blocks 20 40` | Block 1 is 20 minutes, block 2 is 40 |
@@ -33,6 +33,15 @@ Give your AI this page, the [README](../README.md) and your `driver.json`. Never
 | "Sell anything over 200." | `node driver.mjs sell 200` | When the agent has more than 200 of an item, it sells **all** of it, but never what you keep. To sell only the part above 200 of an item: `keep 200 fish` and a higher sell line, like `sell 300` (with `sell 200` it would walk to the shop for a few fish each time) |
 | "Don't sell anything." | `node driver.mjs sell never` | No sales. The agent still buys food with the crystal it has. What you keep stays set |
 | "Sell again." | `node driver.mjs sell 100` | Sales start again. `sell full` sells only when the bag is full |
+| "Make 5 of this." | `node driver.mjs craft <recipe> 5` | Makes 5 batches now, then goes back to the plan. First find the recipe's id: `node driver.mjs craft` lists what the agent can make now. One batch can give more than one piece; the answer says how many. A long craft goes on after `done:`; `status` shows it |
+| "Make planks for 20 minutes in every round." | `node driver.mjs block add craft saw_planks 20` | A craft block at the end of the plan. What the recipe needs is not sold |
+| "Hand in my quests." | `node driver.mjs quests hand-in` | Hands in every quest that is ready, once. `node driver.mjs quests` shows them first, with what each one uses up. A quest must be handed in at its place: the list says where the agent must go |
+| "Always hand in my quests." | `node driver.mjs quests auto` | By itself, but never a quest that costs crystal or takes what you keep. `quests ask` ends it |
+| "Buy a better tool." | `node driver.mjs tools`, then `node driver.mjs tools on <tool>` | The first one shows the tools that fit the plan, with the price. Tell the owner the price and ask which one, then type the second. It buys the tool when the agent has none, and again when it breaks, at most one tool a day |
+| "Don't buy tools any more." | `node driver.mjs tools off` | It buys no tool |
+| "Don't spend more than 50 a day." | `node driver.mjs spend day 50` | All together, meals too. If the cheapest meal costs more, it says so: the agent can't buy food then. `spend day off` ends the limit |
+| "Never go below 500 crystal." | `node driver.mjs spend floor 500` | For tools, crafts and quests. A hungry agent with no food may still buy a meal |
+| "How much did it spend today?" | `node driver.mjs spend` | The crystal, the food and the tools of today, and the limits |
 | "Run for 8 hours." | `node driver.mjs run-hours 8` | Starts to count at the next start of the driver |
 | "What is it doing?" "Why did it stop?" | `node driver.mjs status` | One screen: the job, the last action, the last problem and what to do |
 | "Why does it sell nothing?" | `node driver.mjs prices` | It says which items no shop buys today, and what your own settings hold back |
@@ -48,7 +57,7 @@ Give your AI this page, the [README](../README.md) and your `driver.json`. Never
 | "Who has my agent?" | `node driver.mjs holds` | The driver, you (a pause), or another program (a hold), and until when |
 | "Can it go to the casino?" | `node driver.mjs places` | Only the places on this list. For any other place, the owner can take the agent (`pause`) and walk there |
 
-`focus`, `go`, `back` and `sell-now` need a running driver. They can take a minute or two: the driver finishes its step first. Let the command run until it prints its last line. `status` can be one step behind: after `resume` or `sell-now`, wait 10 seconds before you look.
+`focus`, `go`, `back`, `sell-now`, `craft <recipe> <number>` and `quests hand-in` need a running driver. They can take a minute or two: the driver finishes its step first. Let the command run until it prints its last line. `status` can be one step behind: after `resume` or `sell-now`, wait 10 seconds before you look.
 
 ## Good to know
 
@@ -58,11 +67,12 @@ Give your AI this page, the [README](../README.md) and your `driver.json`. Never
 - **It always keeps 20 food to eat** when there is a sell line (a setting, `keepFood`). The City decides which items are food; `status` shows how many the agent has.
 - **No crystal, no food.** Crystal comes from selling. With `sell never`, the agent can run out of crystal and then it can't buy food.
 
-## Two things with no command
+## Things that take more than one step
 
-- **"Keep 200 of everything."** `keep` takes one item at a time, and an item must be one the City knows. Type one line for each item the owner cares about, for example `node driver.mjs keep 200 fish`: the items in the bag (`node driver.mjs prices` lists them), and what the plan brings in. Then look at the sell line in `node driver.mjs status`. If it is 250 or less, make it higher: `node driver.mjs sell 300`. A higher line can stay. Tell the owner which items you did, and that a new item is not covered. `sell 200` alone is something else: it sells **all** of an item once there are more than 200. And `keep` never goes and gets items: it only stops a sale.
-- **Starting the driver in the background, with no window.** Say no to "hidden" and offer a small window in its place: the owner must be able to stop it with `Ctrl+C`, and on Windows a hidden driver can't be stopped cleanly. On Windows, this opens it minimized (type it in the driver's folder): `Start-Process node -WindowStyle Minimized -ArgumentList "driver.mjs","--config","driver.json"`. On a Mac, ask the owner to open a second Terminal window and make it small. If you can only run it as a background job of your own, tell the owner that it stops when your session ends.
-
-## Not in this version yet
-
-These commands answer `not done:` and change nothing: crafting (`craft`), quests (`quests`), tools (`tools`).
+- **"Keep 200 of everything."** There is no word for "everything". Type one line for each item the owner cares about, for example `node driver.mjs keep 200 fish`. 1. `node driver.mjs prices` lists the items in the bag. 2. Type `keep 200 <item>` for each of them, and for what the plan brings in. 3. Look at the sell line in `node driver.mjs status`. If it is 250 or less, make it higher: `node driver.mjs sell 300`. Tell the owner which items you did, and that a new item is not covered. `sell 200` alone is something else: it sells **all** of an item once there are more than 200. And `keep` never goes and gets items: it only stops a sale.
+- **"Start it and close the window."** The driver needs a window or a background job that stays. Give it one of its own, in the driver's folder:
+  - Windows (PowerShell): `Start-Process node -WindowStyle Minimized -ArgumentList "driver.mjs","--config","driver.json"`. A small window opens in the taskbar. The owner can close every other window, but not that one.
+  - Mac: ask the owner to open a second Terminal window, start the driver there and make it small.
+  - Then run `node driver.mjs status` after 30 seconds: it must say that the driver runs. To end it later, from any window: `node driver.mjs stop`.
+  - If you start it as a background job of your own, tell the owner that it may end when your session ends.
+- **"Buy a better tool."** The driver never chooses a tool by itself. Show the owner the list from `node driver.mjs tools`, and say the price before you type `tools on`. If the list is empty, no shop sells a tool that fits the plan and the agent's level.

@@ -17,10 +17,12 @@ const [cmd, ...args] = process.argv.slice(2);
 if (process.env.FAKE_CITY_CALLS) fs.appendFileSync(process.env.FAKE_CITY_CALLS, [cmd, ...args].join(' ') + '\n');
 // whole, then renamed into place: two commands at once never read half a world
 const saveWorld = () => { const t = `${file}.${process.pid}.tmp`; fs.writeFileSync(t, JSON.stringify(w, null, 2)); try { fs.renameSync(t, file); } catch { fs.rmSync(t, { force: true }); fs.writeFileSync(file, JSON.stringify(w, null, 2)); } };
-const out = (v) => { saveWorld(); process.stdout.write(JSON.stringify(v, null, 2) + '\n'); };
+// 0.6.0: incompleteReads {"needs": 2}: the next 2 answers of that read come without the part a driver needs
+const PART = { context: 'agent', needs: 'hunger', inventory: 'items', merchants: 'merchants', progression: 'capabilities' };
+const out = (v) => { if (w.incompleteReads?.[cmd] > 0 && PART[cmd]) { w.incompleteReads[cmd]--; v = { ...v }; delete v[PART[cmd]]; } saveWorld(); process.stdout.write(JSON.stringify(v, null, 2) + '\n'); };
 const fail = (m) => { saveWorld(); process.stderr.write(m + '\n'); process.exit(1); };
 const items = (w.items ||= {});
-const food = () => (w.merchants || []).filter((m) => m.source === 'outlet').map((m) => m.offer.paysItemId);
+const food = () => [...new Set([...(w.merchants || []).filter((m) => m.source === 'outlet').map((m) => m.offer.paysItemId), ...(w.foodItemIds || [])])];
 const heavy = () => Object.entries(items).filter(([id, n]) => id !== 'crystal' && n > 0).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
 const carried = () => Object.entries(items).filter(([id]) => id !== 'crystal').reduce((n, [, q]) => n + q, 0);
 const agentFor = (id) => {
@@ -40,6 +42,15 @@ const AREAS = [['central-plaza', 'park', 'central', 71, 62], ['hacker-house', 'i
   .map(([id, kind, spaceId, x, y]) => ({ id, name: id, kind, spaceId, anchor: { spaceId, x, y }, moveAreaAvailable: true }));
 const areas = () => (w.areas ?? AREAS).map((a) => ((w.closedAreas ?? []).includes(a.id) ? { ...a, moveAreaAvailable: false } : a));
 const writePause = (f) => fs.writeFileSync(f, JSON.stringify({ by: 'owner', at: new Date().toISOString(), until: new Date(Date.now() + 3600e3).toISOString() }));   // tests only
+// 0.6.0: lateOn {"trade": {"times": 1, "reads": 3, "answer": "502"}}: that many uses of the command get this answer ("502", "timeout" or
+// "pending"), and each one still happens after that many context reads (a slow City; nothing shows it is under way)
+const DO = {};   // what each command does to the world, by name: filled below
+const late = () => {
+  const l = w.lateOn?.[cmd]; if (!w.connected || !(l?.times > 0)) return;
+  l.times--; (w.lateActions ||= []).push({ cmd, args, reads: l.reads ?? 1 });
+  if (l.answer === 'pending') { out({ submitted: true, outcome: { status: 'pending', reason: 'no matching completion or action_failed event within 20000ms' } }); process.exit(0); }
+  fail(l.answer === 'timeout' ? 'fetch failed: ETIMEDOUT' : PAGE_502);
+};
 const act = (fn) => {
   if (!w.connected) fail('not connected; run connect <agentId> first');
   if (w.loseControlOn === cmd) fail('control_lost: another controller took this agent');
@@ -49,7 +60,9 @@ const act = (fn) => {
   if (w.leaseExpired) fail('direct-control lease expired; run connect <agentId> again');
   // a test can force the next outcome: "pending" or "failed:<reason>"; alwaysPending: these first arguments are always "pending" (nothing
   // happens); pendingDoes: a forced "pending" still does the work, as the City since 2026-12-09 (the event comes late, the items arrive)
+  if (w.agent.craft && cmd !== 'eat' && !w.leaseDropped) { delete w.agent.craft; w.agent.activeAction = null; }   // a new action takes the place of a craft
   if (w.agent.walk && cmd !== 'eat') { delete w.agent.walk; if (w.agent.activeAction?.kind === 'move_to') w.agent.activeAction = null; }   // a new action takes the place of a walk
+  late();
   const forced = w.next?.[cmd] ?? ((w.alwaysPending || []).includes(args[0]) ? 'pending-idle' : null);
   if (forced === 'pending-idle') return out({ submitted: true, outcome: { status: 'pending', reason: 'no matching completion or action_failed event within 20000ms' } });
   if (forced) {
@@ -63,7 +76,21 @@ const act = (fn) => {
   out({ submitted: true, outcome: reason ? { status: 'failed', reason } : { status: 'confirmed' } });
 };
 
-function trade(name, itemId, qtyS) {
+// ---- 0.6.0: what crafts, quests and trades do to the world ----
+// recipes: [{recipeId, inputs: [{itemId, quantity}], outputs: [...], workTicks, requiredLevel, failureReason}]
+function recipe(id) { return (w.recipes || []).find((r) => r.recipeId === id) ?? null; }
+function inputsFor(r) { return Math.min(100, ...(r?.inputs || []).map((x) => Math.floor((items[x.itemId] || 0) / x.quantity))); }
+function make(r, n) { for (const x of r.inputs || []) items[x.itemId] -= x.quantity * n; for (const x of r.outputs || []) items[x.itemId] = (items[x.itemId] || 0) + x.quantity * n; }
+function recipeRow(r) {
+  const n = inputsFor(r), short = (r.inputs || []).filter((x) => (items[x.itemId] || 0) < x.quantity).map((x) => `${x.quantity} ${x.itemId} required, ${items[x.itemId] || 0} available`);
+  return { recipeId: r.recipeId, skill: r.skill ?? 'crafting', requiredLevel: r.requiredLevel ?? 1, craftableBatches: r.craftableBatches ?? n, failureReason: r.failureReason ?? (short.length ? `missing inputs: ${short.join(', ')}` : null) };
+}
+// quests: [{questId, areaId, requirements: [{itemId, quantity}], rewards: [...], failureReason}]
+function questRow(q) {
+  const done = (w.completedQuestIds || []).includes(q.questId), lack = (q.requirements || []).find((x) => (items[x.itemId] || 0) < x.quantity);
+  return { questId: q.questId, areaId: q.areaId ?? 'central-plaza', skill: q.skill ?? 'crafting', requiredLevel: q.requiredLevel ?? 1, completed: done, failureReason: done ? 'quest is already completed' : q.failureReason ?? (lack ? `missing items: ${lack.itemId}` : null) };
+}
+DO.trade = (name, itemId, qtyS) => {
     const qty = Number(qtyS);
     const m = (w.merchants || []).find((x) => x.name === name);
     if (!m || m.offer.acceptsItemId !== itemId) return 'no_such_offer';
@@ -73,7 +100,27 @@ function trade(name, itemId, qtyS) {
     // action replaces it"); without it, the job keeps running after a sale, as seen since 2026-12-08
     if (w.tradeStopsJob) { w.agent.isPerformingJob = false; w.agent.activeAction = null; }
     items[itemId] -= qty; items[m.offer.paysItemId] = (items[m.offer.paysItemId] || 0) + (qty / m.offer.acceptsQuantity) * m.offer.paysQuantity;
-}
+};
+DO.craft = (id, nS) => {
+    const n = Number(nS), r = recipe(id);
+    if (!r) return 'unknown_recipe';
+    if (!Number.isInteger(n) || n < 1 || n > 100) return 'invalid_batches';
+    const row = recipeRow(r); if (row.failureReason) return row.failureReason;
+    if (n > inputsFor(r)) return 'missing inputs';
+    w.agent.isPerformingJob = false; delete w.agent.jobSource;
+    // craftReads: the craft takes that many context reads for each batch (the City shows activeAction.kind "craft" meanwhile); left out: done at once
+    if (!(w.craftReads > 0)) { make(r, n); return null; }
+    w.agent.craft = { id, left: n, reads: w.craftReads }; w.agent.activeAction = { kind: 'craft', activity: `craft:${id}`, phase: 'active', destination: w.agent.position ?? { spaceId: 'plaza' } };
+    w.walkPending = true; return null;   // longer than the helper waits: the answer is "pending"
+};
+DO['deliver-quest'] = (id) => {
+    const q = (w.quests || []).find((x) => x.questId === id);
+    if (!q) return 'unknown_quest';
+    const row = questRow(q); if (row.failureReason) return row.failureReason;
+    for (const x of q.requirements || []) items[x.itemId] -= x.quantity;
+    for (const x of q.rewards || []) items[x.itemId] = (items[x.itemId] || 0) + x.quantity;
+    (w.completedQuestIds ||= []).push(id); return null;
+};
 
 switch (cmd) {
   case 'connect': {
@@ -100,11 +147,17 @@ switch (cmd) {
   case 'disconnect': if (!w.connected) fail('not connected; run connect <agentId> first'); if (w.failDisconnect) fail('Error: disconnect refused'); if (w.failDisconnectTimes > 0) { w.failDisconnectTimes--; fs.writeFileSync(file, JSON.stringify(w, null, 2)); fail('Error: disconnect refused (once)'); } if (w.disconnectNotReleased) { out({ released: false }); break; } if (w.disconnectNoSession) { w.connected = false; out({ disconnected: true, released: false }); break; } w.connected = false; out({ disconnected: true, released: true }); break;
   case 'context': {
     agentFor(args[0]);
-    if (w.lateTrades) w.lateTrades = w.lateTrades.filter((t) => (--t.reads > 0 ? true : (trade(...t.args), false)));
+    if (w.lateTrades) w.lateTrades = w.lateTrades.filter((t) => (--t.reads > 0 ? true : (DO.trade(...t.args), false)));
     if (w.failContextEvery > 0 && (w.contextReads = (w.contextReads ?? 0) + 1) % w.failContextEvery === 0) { fs.writeFileSync(file, JSON.stringify(w, null, 2)); fail('500 Internal Server Error'); }   // a test: a read that fails now and then
     if (w.rateLimitReads > 0) { w.rateLimitReads--; fs.writeFileSync(file, JSON.stringify(w, null, 2)); fail('429 Too Many Requests {"error":"rate_limited","retryAfterMs":60000}'); }   // a test: the City says slow down
     const agent = { id: w.agent.id, profession: w.agent.profession ?? null, isPerformingJob: !!w.agent.isPerformingJob, activeAction: w.agent.activeAction ?? null, activeModule: w.agent.activeModule ?? null, position: w.agent.position ?? { spaceId: 'plaza' } };
+    if (w.lateActions) w.lateActions = w.lateActions.filter((t) => (--t.reads > 0 ? true : (DO[t.cmd]?.(...t.args), false)));
     if (w.agent.walk && !w.walkNeverArrives && --w.agent.walk.reads <= 0) { w.agent.position = w.agent.walk.to; w.agent.activeAction = null; delete w.agent.walk; }   // the next read shows it there
+    if (w.agent.craft && !w.craftNeverEnds) {   // a craft under way: one batch is done every craftReads context reads
+      const c = w.agent.craft, r = recipe(c.id);
+      if (--c.reads <= 0) { if (inputsFor(r) < 1) c.left = 0; else { make(r, 1); c.left--; } c.reads = w.craftReads ?? 1; }
+      if (c.left <= 0) { w.agent.activeAction = null; delete w.agent.craft; delete agent.activeAction; agent.activeAction = null; } else agent.activeAction = w.agent.activeAction;
+    }
     if (w.agent.activeActionReads != null && --w.agent.activeActionReads <= 0) { w.agent.activeAction = null; delete w.agent.activeActionReads; }
     // the City skill's context (2026-11-27 on) carries latestSkillVersion; a test can set skillInstalled / skillLatest, or drop it (noSkillVersion)
     const inst = w.skillInstalled ?? '2026-12-04T15:18:53Z', latest = w.skillLatest ?? inst;   // bundleUrl: a test can set its own
@@ -112,14 +165,27 @@ switch (cmd) {
   }
   case 'needs': agentFor(args[0]); out({ hunger: w.hunger || { state: 'normal', value: 0 } }); break;
   case 'inventory': agentFor(args[0]); out({ items, ...(w.foodItemIds ? { foodItemIds: w.foodItemIds } : {}), load: { state: carried() >= (w.loadAt ?? 999) ? 'loaded' : 'normal', heaviestItem: heavy(), workSpeedPercent: carried() >= (w.loadAt ?? 999) ? 80 : 100 } }); break;
-  case 'progression': agentFor(args[0]); out({ capabilities: { sources: w.sources || [] } }); break;
+  case 'progression': {   // 0.6.0: recipes and quests too. As in the City, a blocked one shows only with --all
+    const all = args.includes('--all'); agentFor(args.filter((a) => a !== '--all')[0]);
+    const open = (x) => all || !x.failureReason;
+    out({ completedQuestIds: w.completedQuestIds || [], capabilities: { sources: w.sources || [], recipes: (w.recipes || []).map(recipeRow).filter(open), quests: (w.quests || []).map(questRow).filter(open) } }); break;
+  }
   // 0.6.0: one item by id (the City's static list: no agent, no control). Known: knownItems, the bag, what shops take or give, what sources give
   case 'definition': {
     const [kind, id] = args;
     const known = new Set([...(w.knownItems || []), ...Object.keys(items), ...(w.merchants || []).flatMap((m) => [m.offer.acceptsItemId, m.offer.paysItemId]), ...(w.sources || []).map((s) => s.yields).filter(Boolean)]);
     if (w.definitionFails) fail('500 Internal Server Error');   // a test: the City is down for this read
+    for (const r of w.recipes || []) for (const x of [...(r.inputs || []), ...(r.outputs || [])]) known.add(x.itemId);
+    for (const q of w.quests || []) for (const x of q.requirements || []) known.add(x.itemId);
+    for (const x of [...Object.keys(w.tools || {}), ...Object.keys(w.foods || {})]) known.add(x);
+    const r = kind === 'recipe' ? recipe(id) : null, q = kind === 'quest' ? (w.quests || []).find((x) => x.questId === id) : null;
+    if (r) { out({ kind, definition: { id, name: id, skill: r.skill ?? 'crafting', requiredLevel: r.requiredLevel ?? 1, inputs: r.inputs || [], outputs: r.outputs || [], workTicks: r.workTicks ?? 8 } }); break; }
+    if (q) { out({ kind, definition: { id, name: id, areaId: q.areaId ?? 'central-plaza', skill: q.skill ?? 'crafting', requiredLevel: q.requiredLevel ?? 1, requirements: q.requirements || [], rewards: q.rewards || [] } }); break; }
     if (kind !== 'item' || !known.has(id)) fail(`${kind} not found: ${id}`);   // the real helper's words (2026-12-16)
-    out({ kind, definition: { id, name: id } }); break;
+    // foods: {id: hunger restored}; tools: {id: {skill, requiredLevel, outputBonusBasisPoints}}; an item in neither restores nothing and is no tool
+    const restores = w.foods?.[id], tool = w.tools?.[id];
+    out({ kind, definition: { id, name: id, category: tool ? 'tool' : restores != null ? 'food' : 'raw_resource', maxQuantity: tool ? 1 : null,
+      consumable: restores != null ? { healthRestore: 0, hungerRestore: restores } : null, tool: tool ? { skill: tool.skill ?? 'mining', requiredLevel: tool.requiredLevel ?? 1, outputBonusBasisPoints: tool.outputBonusBasisPoints ?? 1000, wearChanceBasisPoints: 5, workBonusPercent: 0 } : null } }); break;
   }
   // 0.6.0: the places an agent can walk to (world.areas, or the default list). closedAreas: ids shown as closed; areasCloseAfter: {id: n}, closed after n reads
   case 'areas': {
@@ -149,7 +215,9 @@ switch (cmd) {
     items[f] -= 1; w.hunger = { state: 'normal', value: 0 };
   }); break;
   // tradeLate (a test, 0.5.1): {times, reads}: that many trades answer the 502 page (or `says`), and each still happens after that many context reads
-  case 'trade': if (w.connected && w.tradeLate?.times > 0) { w.tradeLate.times--; (w.lateTrades ||= []).push({ args, reads: w.tradeLate.reads ?? 1 }); fail(w.tradeLate.says ?? PAGE_502); } act(() => trade(...args)); break;
+  case 'trade': if (w.connected && w.tradeLate?.times > 0) { w.tradeLate.times--; (w.lateTrades ||= []).push({ args, reads: w.tradeLate.reads ?? 1 }); fail(w.tradeLate.says ?? PAGE_502); } act(() => DO.trade(...args)); break;
+  case 'craft': act(() => DO.craft(...args)); break;
+  case 'deliver-quest': act(() => DO['deliver-quest'](...args)); break;
   case 'gather':
     // tests: hungryAfterGather makes the agent hungry after the next gather; gatherIsJob makes a gather show as a running job (since 2026-12-09)
     if (w.hungryAfterGather) { delete w.hungryAfterGather; w.hunger = { state: 'hungry', value: 60 }; }
