@@ -16,7 +16,9 @@ Round 3: the agent makes things, hands in quests, and buys food and tools, insid
 - **Saved state** (DRV-42): a restart within an hour goes on in the block where it was. Copies of the places and of `.takebacks.json`.
 - **`stop`** (DRV-43) from any window, and one line on the screen at the start and at the end.
 - The hand-back: when the first `disconnect` worked but its answer was lost, `RELEASED` becomes `true` at the next look. A killed driver's session that can't be handed back ends with exit 1. "Too many requests" to a reconnect is tried again; before, the driver stopped and blamed another program.
-- `status.json`: `settings` is 4; new: `spend`, `quests`, `plan`. `notActive` is gone.
+- `status.json`: `settings` is 4; new: `spend`, `quests`, `plan`, `lastRequest`, and `connecting` for a moment. `notActive` is gone.
+- `status` shows how your last request ended. `tools on` says when it buys at once. `spend day` says what the limit blocks.
+- A lock from before the computer started never blocks a new driver.
 
 Round 2: do it now, then back to the plan.
 
