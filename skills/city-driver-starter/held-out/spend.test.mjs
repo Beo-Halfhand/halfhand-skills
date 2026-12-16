@@ -1,9 +1,9 @@
 // Held-out tests: DRV-32 (what it may spend, and the day's counts), DRV-35
 // (tools), DRV-39 (meals), DRV-40 (an action whose end nobody saw).
 // City-driver 0.6.0, round 3.
-// covers: DRV-32@ce6b01
-// covers: DRV-35@8aac31
-// covers: DRV-39@bad2b9
+// covers: DRV-32@7d21d2
+// covers: DRV-35@dbfd85
+// covers: DRV-39@faa947
 // covers: DRV-40@658309
 //
 // Written from those lines, the page "Change the plan in one line", SKILL.md's
@@ -58,6 +58,20 @@ t(['DRV-39'], 'two offers that give the same for each crystal: the lower price, 
     await live(dir, async () => { const [b] = await exactly(dir, buys, 1, 'meals'); assert(b.to === 'Small Grill', `it bought ${b.raw}, want the one for 3 crystal`); });
   }
 });
+// The best offer is not always one it can pay within its limits (what it has, crystalPerDay, foodPerDay): then the best of the others.
+t(['DRV-39', 'DRV-32'], 'the best offer (bread for 30, or five berries for 10) is too dear, or past a limit of the day: it buys the best of the offers it can pay within its limits; at the exact edge it takes the best one: 30 and 29 crystal, crystalPerDay 30 and 29, foodPerDay 5 and 4', async () => {
+  const bread = [CART, shop('Bakery', 'bread', 30), shop('Candle Bar', 'soup', 5)]; // for each crystal: bread 20, noodles 8, soup 6
+  const berries = [CART, BERRIES];
+  const foods = { noodles: 24, bread: 600, soup: 30, berries: 30 };
+  for (const [crystal, spend, merchants, want] of [
+    [30, {}, bread, 'Bakery'], [29, {}, bread, 'Noodle Cart'],
+    [500, { crystalPerDay: 30 }, bread, 'Bakery'], [500, { crystalPerDay: 29 }, bread, 'Noodle Cart'],
+    [500, { foodPerDay: 5 }, berries, 'Berry Stall'], [500, { foodPerDay: 4 }, berries, 'Noodle Cart'],
+  ]) {
+    const dir = folder({ over: { items: { crystal }, hunger: HUNGRY, merchants, foods }, config: { food: ['noodles', 'bread', 'soup', 'berries'], spend } });
+    await live(dir, async () => { const [b] = await exactly(dir, buys, 1, `meals with ${crystal} crystal and spend ${show(spend)}`); assert(b.to === want, `${crystal} crystal, spend ${show(spend)}: it bought ${b.raw}, want one from ${want}`); });
+  }
+});
 t(['DRV-39'], 'an item that restores no hunger is never bought: not when it is the cheapest, and not when it is the only one the agent can pay; the agent works on', async () => {
   const merchants = [shop('Gum Cart', 'gum', 1, 1, 'outlet'), shop('Bakery', 'bread', 30, 1, 'outlet')];
   for (const [crystal, want] of [[50, 1], [9, 0]]) {
@@ -94,6 +108,13 @@ t(['DRV-39'], 'spend.foodPerDay is never passed, at the exact edge: 3 pieces a d
       assert(/food|meal/i.test(s) && /limit|today|a day|per day|used up|foodPerDay/i.test(s), `status does not say that the food limit is used up: ${short(s, 1200)}`);
       await gathered(dir, 'pine_logs', l.at(-1)?.t ?? 0);
     });
+  }
+});
+t(['DRV-39'], 'an offer of 2 counts as 2 pieces: two noodles for 3 and one for 3, hungry at every tick: with foodPerDay 3 it buys the pair, then the single one (a second pair would be 4), then nothing; with foodPerDay 4 two pairs', async () => {
+  const pair = shop('Twin Cart', 'noodles', 3, 2, 'outlet');
+  for (const [foodPerDay, want] of [[3, ['Twin Cart', 'Noodle Cart']], [4, ['Twin Cart', 'Twin Cart']]]) {
+    const dir = starving({ spend: { foodPerDay }, merchants: [CART, pair] });
+    await live(dir, async () => { const l = await exactly(dir, buys, 2, `meals with foodPerDay ${foodPerDay}`); assert(show(l.map((b) => b.to)) === show(want), `foodPerDay ${foodPerDay}: it bought ${said(l)}, want ${want.join(', then ')}`); });
   }
 });
 t(['DRV-39'], 'when the food of the day is used up, the agent still eats what it carries', async () => {
@@ -164,8 +185,8 @@ t(['DRV-32', 'DRV-40'], 'an error 4xx ("too many requests", a 400, a 403) and a 
     }, { env: { CITY_STARTER_WAY_SECONDS: '60' } });
   }
 });
-t(['DRV-32', 'DRV-40'], 'any other end stays on the count, also long after it: one meal at foodPerDay 1, or at 5 crystal a day, that comes back pending, unknown, as a 502, as a time-out or as an answer that broke off, and never happens: no second meal that day; the next day there is one', async () => {
-  const ends = [['pending', { stdout: PENDING }], ['unknown', { stdout: { submitted: true, outcome: { status: 'unknown' } } }], ['a 502', { stderr: HTML_502 }], ['a time-out', { stderr: 'The operation was aborted due to timeout' }], ['an answer that broke off', { stdout: '{"submitted": true, "outcome": {"sta' }], ['an empty answer', { stdout: '' }]];
+t(['DRV-32', 'DRV-40'], 'any other end stays on the count, also long after it: one meal at foodPerDay 1, or at 5 crystal a day, that comes back pending, unknown, as a 502, as a 408, as a time-out or as an answer that broke off, and never happens: no second meal that day; the next day there is one', async () => {
+  const ends = [['pending', { stdout: PENDING }], ['unknown', { stdout: { submitted: true, outcome: { status: 'unknown' } } }], ['a 502', { stderr: HTML_502 }], ['a 408', { stderr: 'HTTP 408 Request Timeout' }], ['408 alone', { stderr: '408 Request Timeout' }], ['a time-out', { stderr: 'The operation was aborted due to timeout' }], ['an answer that broke off', { stdout: '{"submitted": true, "outcome": {"sta' }], ['an empty answer', { stdout: '' }]];
   for (const [k, [what, answer]] of ends.entries()) {
     const spend = k % 2 ? { crystalPerDay: 5 } : { foodPerDay: 1 };
     const dir = starving({ spend, steps: [{ id: 'lost', cmd: 'trade', ...answer }] });
@@ -239,6 +260,16 @@ for (const [what, spoil] of [
     await live(dir, async () => { await waitFor(() => buys(dir).length > n, 40000, 'a meal on the next day'); }, { env: dayOf(dir) });
   });
 }
+t(['DRV-32'], '.spend.json is gone: the field spend in status.json is the sign that a driver counted here: with it nothing is bought that day; with that field taken out of the same file, the agent gets its meal', async () => {
+  for (const counted of [true, false]) {
+    const { dir, n } = await oneMeal();
+    const f = path.join(dir, 'status.json'); const s = JSON.parse(fs.readFileSync(f, 'utf8'));
+    assert('spend' in s, `status.json has no field spend after a meal: ${short(show(Object.keys(s)))}`);
+    if (!counted) { delete s.spend; fs.writeFileSync(f, JSON.stringify(s)); }
+    fs.rmSync(spendFile(dir));
+    await live(dir, async () => { if (counted) await exactly(dir, buys, n, 'meals with the field spend there'); else await waitFor(() => buys(dir).length > n, 40000, 'a meal in a folder where status.json has no field spend'); }, { env: dayOf(dir) });
+  }
+});
 t(['DRV-32'], '.spend.json that can\'t be read or written (a folder has its name): no meal, no tool, no quest and no craft that cost crystal; the agent works on and eats what it carries', async () => {
   const dir = folder({
     over: { items: { crystal: 5000, log: 100 }, sources: [MINE, WOODS], tools: TOOLS, merchants: [SMITH, CART], foods: { noodles: 24 }, recipes: [{ ...PLANKS, inputs: [{ itemId: 'crystal', quantity: 10 }] }], quests: [quest('tithe', { crystal: 1 })] },
@@ -290,6 +321,7 @@ for (const [what, want, opts] of [
   ['the agent carries one that this source lists with a higher bonus', 0, { items: { stone_pickaxe: 1 }, over: { sources: [{ ...MINE, usableTools: [fits('iron_pickaxe', 1667), fits('stone_pickaxe', 1668)] }, WOODS] } }],
   ['the price is one above maxCrystal', 0, { tools: { maxCrystal: 378 } }],
   ['maxCrystal was never set', 0, { tools: { maxCrystal: undefined } }],
+  ['maxCrystal is 0', 0, { tools: { maxCrystal: 0 } }],
   ['a shop gives it for logs, not for crystal', 0, { items: { log: 500 }, merchants: [{ name: 'Swap Smith', source: 'npc', offer: { acceptsItemId: 'log', acceptsQuantity: 5, paysItemId: 'iron_pickaxe', paysQuantity: 1 } }] }],
   ['the price is maxCrystal', 1, {}],
   ['the agent carries one with a lower bonus', 1, { items: { stone_pickaxe: 1 } }],

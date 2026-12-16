@@ -2,10 +2,10 @@
 // only look), DRV-27 (a skill word becomes a source), DRV-31 (`keepAtLeast` and
 // `"sell": "never"` in the running driver). City-driver 0.6.0. Round 3 added the
 // commands `spend`, `tools` and `quests` (DRV-26) and what `tools on` checks (DRV-35).
-// covers: DRV-26@49f440
+// covers: DRV-26@cc770c
 // covers: DRV-27@736051
 // covers: DRV-31@e6ef24
-// covers: DRV-35@8aac31
+// covers: DRV-35@dbfd85
 //
 // Written from those three lines and the page "Change the plan in one line (new
 // in 0.6.0)", with SKILL.md's settings table, references/the-city.md (decision

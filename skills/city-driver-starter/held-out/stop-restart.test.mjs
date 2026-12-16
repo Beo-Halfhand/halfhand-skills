@@ -2,8 +2,8 @@
 // and the schedule after a restart), DRV-43 (`stop`, and the lines `started:`
 // and `stopped:`). City-driver 0.6.0, round 3.
 // covers: DRV-41@98190b
-// covers: DRV-42@88db10
-// covers: DRV-43@62068e
+// covers: DRV-42@5cf5a4
+// covers: DRV-43@c293b7
 //
 // Written from those lines, the page "Stop the driver", references/log-format.md,
 // references/pause.md and references/fake-city.md (incompleteReads). No script
@@ -96,21 +96,24 @@ const statusFile = (dir) => path.join(dir, 'status.json');
 const without = (id) => SOURCES.filter((s) => s.sourceId !== id);
 const setSources = (dir, sources) => fs.writeFileSync(path.join(dir, 'world.json'), JSON.stringify({ ...worldOf(dir), sources }, null, 2));
 const shortRun = (dir) => live(dir, async () => { await ticks(dir, 2); });
-t(['DRV-42'], 'places.<time>.json: after two runs there is at least one in backups/ and it can be read; after six never more than 3', async () => {
+t(['DRV-42'], 'places.<time>.json: each run makes one copy when it first reads the places (and no second one within the hour), so 1, 2, 3 and then always the newest 3; each can be read and has the places', async () => {
   const dir = folder();
+  let had = [];
   for (let k = 1; k <= 6; k++) {
     await shortRun(dir);
     const c = copies(dir, 'places');
-    assert(c.length <= 3 && (k < 2 || c.length >= 1), `after run ${k} backups/ has ${c.length} copies: ${c.join(', ')}`);
-    for (const n of c) { const text = fs.readFileSync(path.join(dir, 'backups', n), 'utf8'); JSON.parse(text); if (k > 1) assert(text.includes('roof_tomato'), `${n} does not have a place the driver saw: ${short(text)}`); }
+    assert(c.length === Math.min(k, 3), `after run ${k} backups/ has ${c.length} copies, want ${Math.min(k, 3)}: ${c.join(', ')}`);
+    if (k > 1) assert(show(c.slice(0, -1)) === show(had.slice(-(c.length - 1))), `run ${k} did not keep the newest ones: before ${had.join(', ')}, after ${c.join(', ')}`);
+    had = c;
+    for (const n of c) { const text = fs.readFileSync(path.join(dir, 'backups', n), 'utf8'); JSON.parse(text); assert(text.includes('roof_tomato'), `${n} does not have a place the driver saw: ${short(text)}`); }
   }
 });
 for (const [what, spoil] of [['gone', (f) => fs.rmSync(f)], ['half a file', (f) => fs.writeFileSync(f, fs.readFileSync(f, 'utf8').slice(0, 60))]]) {
   t(['DRV-42', 'DRV-27'], `status.json ${what}, and the newest copy is broken too: the driver uses the newest copy that can be read, so "schedule farming" still takes roof_tomato, which the City does not list now`, async () => {
     const dir = folder();
-    await shortRun(dir); await shortRun(dir);
+    await shortRun(dir);
     const c = copies(dir, 'places');
-    assert(c.length >= 1, 'no copy in backups/ after two runs');
+    assert(c.length >= 1, 'no copy in backups/ after one run');
     // A newer copy, broken: the name of a real one, ten years later.
     const newer = c.at(-1).replace(/20\d\d/, (y) => String(Number(y) + 10));
     if (newer !== c.at(-1)) fs.writeFileSync(path.join(dir, 'backups', newer), '{"sources": [');
@@ -130,6 +133,15 @@ function losses(n) {
   }
   return { steps: [...steps, { id: 'ls', cmd: 'lease-status', times: null, stdout: { connected: false, lease: null } }] };
 }
+t(['DRV-42', 'DRV-12'], 'takebacks.<time>.json: none in a run that never lost the agent, one after the first takeback, two after the second', async () => {
+  for (const n of [0, 1, 2]) {
+    const dir = folder({ rules: n ? losses(n) : {} });
+    await live(dir, async () => { await waitFor(() => events(dir, 'reconnect').filter((l) => l.because === 'city_reset' && l.ok).length === n, 60000, `${n} takebacks`); await ticks(dir, 2); });
+    const c = copies(dir, 'takebacks');
+    assert(c.length === n, `after ${n} takebacks backups/ has ${c.length} copies: ${c.join(', ')}`);
+    for (const x of c) JSON.parse(fs.readFileSync(path.join(dir, 'backups', x), 'utf8'));
+  }
+});
 for (const [what, spoil] of [['gone', (f) => fs.rmSync(f)], ['broken', (f) => fs.writeFileSync(f, '[17')]]) {
   t(['DRV-42', 'DRV-12'], `.takebacks.json ${what} after six takebacks: the copy in backups/ (never more than 3) counts, so the next loss stops the new driver: control_lost, exit 1, no reconnect`, async () => {
     const dir = folder({ rules: losses(6) });

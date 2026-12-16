@@ -9,6 +9,7 @@ export const tests = [];
 const t = (ids, name, fn) => tests.push({ ids, name, fn });
 
 // ---------- DRV-01 ----------
+// covers: DRV-01@2c7c81
 const dryWorlds = {
   idle: world(),
   hungry: world({ hunger: { state: 'hungry', value: 70 } }),
@@ -16,7 +17,7 @@ const dryWorlds = {
   starvingWithFood: world({ hunger: { state: 'starving', value: 95 }, items: { crystal: 1, noodles: 2, log: 12 } }),
 };
 for (const [label, w] of Object.entries(dryWorlds)) {
-  t(['DRV-01'], `--dry-run --ticks 3 on a ${label} agent sends no connect and no action, only the five reads`, async () => {
+  t(['DRV-01'], `--dry-run --ticks 3 on a ${label} agent sends no connect and no action, only reads`, async () => {
     const dir = setup({ w });
     const r = await run(dir, ['--config', 'driver.json', '--dry-run', '--ticks', '3', '--fast']);
     const calls = callsOf(dir);
@@ -32,6 +33,20 @@ t(['DRV-01'], '--dry-run --once sends only reads', async () => {
   const bad = callsOf(dir).filter((c) => !READS.includes(c.cmd));
   assert(callsOf(dir).length > 0, 'no calls');
   assert(bad.length === 0, `sent: ${brief(bad)}`);
+});
+t(['DRV-01', 'DRV-39'], '--dry-run on a hungry agent with no food: it reads definition item for the foods in the shops and logs the meal it would buy (the more filling one), and sends nothing: with --once and with --ticks 3', async () => {
+  const bakery = { name: 'Bakery', source: 'outlet', offer: { acceptsItemId: 'crystal', acceptsQuantity: 4, paysItemId: 'bread', paysQuantity: 1 } };
+  const w = world({ hunger: { state: 'hungry', value: 70 }, foods: { noodles: 24, bread: 100 } });
+  for (const more of [['--once'], ['--ticks', '3', '--fast']]) {
+    const dir = setup({ w: { ...w, merchants: [...w.merchants, bakery] } });
+    const r = await run(dir, ['--config', 'driver.json', '--dry-run', ...more]);
+    const calls = callsOf(dir);
+    for (const id of ['noodles', 'bread']) assert(calls.some((c) => c.args.join(' ') === `definition item ${id}`), `${more[0]}: no definition item ${id} (exit ${r.code}): ${brief(calls)}`);
+    const bad = calls.filter((c) => !READS.includes(c.cmd));
+    assert(bad.length === 0 && r.code === 0, `${more[0]}: exit ${r.code}, sent: ${brief(bad)}`);
+    const would = events(dir, 'would').map((l) => [].concat(l.act).join(' '));
+    assert(would.length > 0 && would.every((a) => a.startsWith('trade Bakery crystal')), `${more[0]}: it would send ${would.join(' | ') || 'nothing'}, want trade Bakery crystal 4`);
+  }
 });
 t(['DRV-01'], '--dry-run with a PAUSE file arriving mid-run still sends no connect, disconnect or action', async () => {
   const dir = setup({ w: dryWorlds.loaded });
@@ -50,9 +65,7 @@ t(['DRV-01'], '--dry-run with a PAUSE file arriving mid-run still sends no conne
 // ---------- DRV-37 (DRV-02 before 0.6.0) ----------
 // covers: DRV-37@9bfdc7
 // None of the runs up to the quest-and-recipe test asks for `go`, a craft or a quest, so each may send only the
-// first seven actions of DRV-37 (ACTIONS in lib.mjs) besides the reads. From round 3 a hungry driver also reads
-// `definition item` (DRV-39) and may look up a recipe or a quest, so `definition` counts as a read here.
-const LIVE_READS = [...READS, 'definition'];
+// first seven actions of DRV-37 (ACTIONS in lib.mjs) besides the reads.
 const CLOSED = [{ sourceId: 'pine_logs', failureReason: 'level_too_low', yields: 'log' }];
 const liveScenarios = {
   'gather idle': [world(), {}],
@@ -71,7 +84,7 @@ for (const [label, [w, cfg]] of Object.entries(liveScenarios)) {
     const r = await run(dir, ['--config', 'driver.json', '--ticks', '6', '--fast']);
     const calls = callsOf(dir);
     assert(calls.some((c) => c.cmd === 'connect'), `never connected (exit ${r.code}): ${r.out.slice(0, 300)}`);
-    const bad = calls.filter((c) => !LIVE_READS.includes(c.cmd) && !ACTIONS.includes(c.cmd));
+    const bad = calls.filter((c) => !READS.includes(c.cmd) && !ACTIONS.includes(c.cmd));
     assert(bad.length === 0, `sent outside the list: ${brief(bad)}`);
   });
 }
@@ -85,7 +98,7 @@ t(['DRV-37'], 'a PAUSE while the agent works (stop-work path) still sends only l
   await waitFor(() => readReleased(dir)?.for === at, 20000, 'RELEASED');
   p.child.kill('SIGTERM');
   await p.done;
-  const bad = callsOf(dir).filter((c) => !LIVE_READS.includes(c.cmd) && !ACTIONS.includes(c.cmd));
+  const bad = callsOf(dir).filter((c) => !READS.includes(c.cmd) && !ACTIONS.includes(c.cmd));
   assert(bad.length === 0, `sent outside the list: ${brief(bad)}`);
 });
 
@@ -101,7 +114,7 @@ t(['DRV-37'], 'a quest ready to hand in and a recipe ready to craft in progressi
     const r = await run(dir, ['--config', 'driver.json', '--ticks', '6', '--fast']);
     const calls = callsOf(dir);
     assert(calls.some((c) => c.cmd === 'progression' && c.how === 'reply'), `setup: the driver never read the list with the quest and the recipe (exit ${r.code}): ${brief(calls)}`);
-    const bad = calls.filter((c) => !LIVE_READS.includes(c.cmd) && !ACTIONS.includes(c.cmd));
+    const bad = calls.filter((c) => !READS.includes(c.cmd) && !ACTIONS.includes(c.cmd));
     assert(bad.length === 0, `sent what nobody asked for (pine_logs ${failureReason || 'open'}): ${brief(bad)}`);
   }
 });
@@ -120,7 +133,7 @@ t(['DRV-37'], 'the start values of spend, tools and quests are accepted and chan
   const r = await run(dir, ['--config', 'driver.json', '--ticks', '6', '--fast']);
   const calls = callsOf(dir);
   assert(r.code === 0 && calls.some((c) => c.cmd === 'gather'), `it did not run with them (exit ${r.code}): ${r.out.slice(0, 300)}; ${brief(calls)}`);
-  const bad = calls.filter((c) => !LIVE_READS.includes(c.cmd) && !ACTIONS.includes(c.cmd));
+  const bad = calls.filter((c) => !READS.includes(c.cmd) && !ACTIONS.includes(c.cmd));
   assert(bad.length === 0, `sent what nobody asked for: ${brief(bad)}`);
 });
 

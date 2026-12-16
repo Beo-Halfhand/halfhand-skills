@@ -3,7 +3,7 @@
 // City-driver 0.6.0, round 3.
 // covers: DRV-33@c8d9a2
 // covers: DRV-34@96808f
-// covers: DRV-32@ce6b01
+// covers: DRV-32@7d21d2
 // covers: DRV-40@658309
 //
 // Written from those lines, the pages "Change the plan in one line" and "Do it
