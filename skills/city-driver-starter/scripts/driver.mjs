@@ -3711,6 +3711,7 @@ export async function run(argv = process.argv.slice(2)) {
   } catch (e) {
     exitCode = 1; log({ event: 'crashed', error: String(e.message).slice(0, 200) }); console.error(`The driver crashed: ${e.message}. It will now hand control back.`);
   } finally {
+    if (lockId && !displaced) lockLost();   // also when it was already stopping (Ctrl+C before the 5-second look): then the agent is the second driver's
     if (!opt.dryRun && connected) {
       let r = await handBack(); if (!r.ok && unsureBack) r = { ...(await handBack()), first: r.error };   // the first one may have worked: look, and try once more
       if (!r.ok) notBack(r.first ?? r.error); else { connected = false; log({ event: 'disconnected' }); settleReleased(); }
