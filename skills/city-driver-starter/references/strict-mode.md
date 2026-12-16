@@ -36,7 +36,7 @@ Every takeback is loud: a `TAKEBACK:` line on stderr, a `city_reset` line in `lo
 - Set `takebackLog` to a file you watch, so a takeback is something you see, not something you find later.
 - Use `PAUSE` (or `pause.mjs`) whenever you or another program want the agent. A paused driver never takes it back.
 
-**Not offered yet.** A setting that turns takebacks off, so a lost lease always stops the driver (the 0.3.0 behaviour). Until then, the old version stays on the releases page.
+**Off, if you want it (0.6.0).** `"takeback": false` in `driver.json`: any lost lease stops the driver with exit 1, also when the City only restarted. Then you start it again yourself. A pause or a hold that ended is not a takeback: the driver connects again after it.
 
 ## 3. The limits file starts in shadow mode
 
@@ -53,5 +53,5 @@ This one is in **agent-owner-controls**, not in this driver.
 | Loose spot | Strict today | Not offered yet |
 |---|---|---|
 | `pending` held 3 ticks | longer `tickSeconds`; a full `keep` list; no `sell` (fewer sales, not none) | `"sell": "never"` (0.6.0) sends no sale at all; hold until the bag shows it |
-| takeback on a lost lease | one program per agent, `takebackLog`, `PAUSE` | a switch that turns takebacks off |
+| takeback on a lost lease | `"takeback": false` (0.6.0); one program per agent, `takebackLog`, `PAUSE` | (n/a) |
 | limits in shadow mode | `"mode": "on"` from day one, `doctor` passing | (n/a) |

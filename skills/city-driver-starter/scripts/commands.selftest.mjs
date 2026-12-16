@@ -198,7 +198,7 @@ for (const [line, why] of [['keep', /start|say how many/], ['keep 20', /which it
   const M = statusLines(f.dir, Date.now(), { alive: () => true }).lines.join('\n');
   check('status: the selling rules, and a run limit that says "tomorrow"', /^Selling: an item is sold when/m.test(M) && /by itself at \d\d:\d\d tomorrow/.test(M), `${M} ${L.length}`);
   fs.writeFileSync(path.join(f.dir, 'PAUSE'), JSON.stringify({ by: 'owner', until: new Date(Date.now() + 600_000).toISOString() }));
-  const h = await f.run('holds'); check('holds during a pause: says paused, never "no holds"', good(h) && /The driver is paused/.test(h.last) && !/no holds/.test(h.last), show(h)); }
+  const h = await f.run('holds'); check('holds during a pause: says paused, never "no holds"', good(h) && /your pause, by owner: until/.test(h.out) && /end your pause, type: .*resume/.test(h.last) && !/no holds/.test(h.last), show(h)); }
 
 // ---- the outside review of 2026-12-16 (H1, H2, M1 to M7, L1 to L10) ----
 { const dead = spawnSync(process.execPath, ['-e', '']).pid; let lost = 0, wrong = 0;
@@ -241,7 +241,7 @@ check('M4: a setting name in the wrong case, and a name that is there twice, are
 { const f = folder(), was = f.read('driver.json'); fs.mkdirSync(path.join(f.dir, 'backups')); for (let i = 10; i < 22; i++) fs.writeFileSync(path.join(f.dir, 'backups', `driver.json.2099-01-${i}T00-00-00-000Z`), 'later');
   const r = await f.run('sell 200'); check('M7: the new safety copy stays, also when older ones have a later date', good(r) && f.backups().some((n) => fs.readFileSync(path.join(f.dir, 'backups', n), 'utf8') === was), f.backups().join()); }
 { const e = folder({ name: 'my file.json' }), r = await e.run('sell 200'); check('L1: a file name with a space is in quotes in what to type', /--config "my file\.json"$/.test(r.last), r.last);
-  const o = folder(), away = tmp(), x = await new Promise((ok) => execFile(process.execPath, [path.join(HERE, 'driver.mjs'), 'holds', '--config', o.file], { cwd: away }, (_, out) => ok(out))); check('L2: the pause line names the settings\' folder, not this one', x.includes(`node pause.mjs "${o.dir}" 30`) || x.includes(`node pause.mjs "${fs.realpathSync(o.dir)}" 30`), x); }
+  const o = folder(), away = tmp(), x = await new Promise((ok) => execFile(process.execPath, [path.join(HERE, 'driver.mjs'), 'holds', '--config', o.file], { cwd: away }, (_, out) => ok(out))); check('L2: the pause line names the settings\' folder, not this one', x.includes(`--config "${o.file}" pause 60`) || x.includes(`--config "${path.join(fs.realpathSync(o.dir), 'driver.json')}" pause 60`), x); }
 { const f = folder({ cfg: { schedule: [{ jobs: ['pine'], minutes: 5 }, { mode: 'work', minutes: 5 }, { name: 'lunch and dinner', jobs: ['rice'], minutes: 5 }] } }), a = await f.run('block pine 30 min'), b = await f.run('block work 31'), c = await f.run(['block', 'lunch and dinner', '32']), d = await f.run('block lunch and dinner 33');
   check('L3: a block is found by the name the list shows, also with "and" in it', [a, b, c, d].every(good) && d.cfg.schedule.map((x) => x.minutes).join() === '30,31,33', show(a) + show(d)); }
 { const f = folder(), r = await f.raw1(['kepp', '20', 'fish']), u = await f.run('KEEP 20 fish'), o = await f.raw1(['--ticks', '5', 'keep', '20', 'fish']);
@@ -301,10 +301,10 @@ check('M4: one or two wrong letters in a setting name are said too; a note of th
   check('holds: none', good(h) && /no holds/.test(h.last), show(h));
   check('a look changes no file and takes no control', !p.changed && files() === was && ![p, pl, h, he].some((r) => r.calls.some((c) => /^(connect|trade|gather|work|eat)/.test(c))));
   fs.mkdirSync(path.join(f.dir, 'holds')); fs.writeFileSync(path.join(f.dir, 'holds', 'pig-chase.json'), JSON.stringify({ until: new Date(Date.now() + 3_600_000).toISOString() })); fs.writeFileSync(path.join(f.dir, 'holds', 'bad.json'), '{');
-  const h2 = await f.run('holds'); check('holds: named, a broken one too, and it says this version does not stop for them', good(h2) && /pig-chase: until/.test(h2.out) && /bad: this file/.test(h2.out) && /does not stop for them/.test(h2.last), show(h2));
+  const h2 = await f.run('holds'); check('holds: named, a broken one too, and it says the driver sends nothing meanwhile', good(h2) && /pig-chase: until/.test(h2.out) && /bad: until .*not valid JSON/.test(h2.out) && /sends nothing until the last one ends/.test(h2.last), show(h2));
   const pc = await folder({ w: world({ agent: { ...world().agent, id: 'x' } }) }).run('prices'); check('prices: the City hides the bag and the driver has no list: not done', no(pc), show(pc));
   const x = await f.run('prices fish'); check('prices takes no other words', no(x), show(x)); }
-for (const v of ['focus hacking 30', 'go central', 'back', 'sell-now', 'craft bread 1', 'hold pig', 'release pig', 'pause 60', 'resume', 'tools', 'quests']) { const r = await folder().run(v); check(`"${v}": not in this version, and what to type today`, no(r) && /not in this version\. .*type: node /.test(r.last) && r.calls.length === 0, show(r)); }
+for (const v of ['craft bread 1', 'tools', 'quests']) { const r = await folder().run(v); check(`"${v}": not in this version, and what to type today`, no(r) && /not in this version\. .*type: node /.test(r.last) && r.calls.length === 0, show(r)); }
 { const f = folder(), a = await f.raw1(['shedule', 'farming']), b = await f.raw1(['--help']), c = await f.raw1(['--once', 'sell', '200']);
   check('a word it does not know: exit 2, and it names help', a.code === 2 && /help/.test(a.err), a.err);
   check('--help is help', b.code === 0 && /done: /.test(b.out));

@@ -265,7 +265,7 @@ for (const bad of ['Infinity', '1e999', '0x10', '-1', '1.5', 'abc', '']) {
 { const r = await drive({ w: world({ agent: { ...world().agent, isPerformingJob: true } }), args: ['--ticks', '3'],
     before: (d) => fs.writeFileSync(path.join(d, 'PAUSE'), JSON.stringify({ by: 'owner', until: new Date(Date.now() + 600_000).toISOString() })) });
   const rel = JSON.parse(r.read('RELEASED') || '{}');
-  check('pause at start: nothing is taken, nothing of the City\'s is stopped, RELEASED says released (the City says nothing was held)', sent(r, 'connect').length === 0 && sent(r, 'stop-work').length === 0 && sent(r, 'disconnect').length === 1 && rel.by === 'owner' && !rel.stoppedWork && rel.released === true);
+  check('pause at start: nothing is taken, nothing of the City\'s is stopped, RELEASED says released (the City says nothing was held)', sent(r, 'connect').length === 0 && sent(r, 'stop-work').length === 0 && sent(r, 'disconnect').length === 0 && rel.by === 'owner' && !rel.stoppedWork && rel.released === true);
   check('pause: no world action while paused', acts(r).length === 0 && sent(r, 'gather').length === 0);
   check('pause: logged once, not every tick', r.log.filter((e) => e.event === 'paused').length === 1); }
 { let second;
@@ -276,7 +276,7 @@ for (const bad of ['Infinity', '1e999', '0x10', '-1', '1.5', 'abc', '']) {
       second = new Date().toISOString();
       fs.writeFileSync(path.join(d, 'PAUSE'), JSON.stringify({ by: 'me', at: second, until: new Date(Date.now() + 900_000).toISOString() }));
     }, 600); } });
-  check('pause: a renewed PAUSE is answered and nothing is sent', r.log.some((e) => e.event === 'pause_renewed') && sent(r, 'stop-work').length === 0 && sent(r, 'disconnect').length === 1 && sent(r, 'connect').length === 0
+  check('pause: a renewed PAUSE is answered and nothing is sent', r.log.some((e) => e.event === 'pause_renewed') && sent(r, 'stop-work').length === 0 && sent(r, 'disconnect').length === 0 && sent(r, 'connect').length === 0
     && r.world.agent.isPerformingJob === true && JSON.parse(r.read('RELEASED')).for === second); }
 { const r = await drive({ w: world(), args: ['--ticks', '40'],
     before: (d) => fs.writeFileSync(path.join(d, 'PAUSE'), JSON.stringify({ by: 'test', until: new Date(Date.now() + 1500).toISOString() })) });

@@ -20,7 +20,7 @@ One JSON object per line, in the driver's folder. Every line has `t` (ISO time) 
 | `released` | `retried` | a failed handback during a pause worked on a retry; `RELEASED` now says `released: true` |
 | `skill_updated` | `installedVersion` | the City's skill updated itself on `connect`; the driver stops (exit 3) so you can reread it |
 | `read_failed` | `read`, `error`, sometimes `hint` | a read failed; the tick is skipped |
-| `rate_limited` | `read`, `waitSeconds` | the City (or its helper) answered "429 Too Many Requests" or said "rate limit". The driver waits at least a minute (or one tick, if longer) before it reads again (the test-only `--fast` shortens every wait, this one too) |
+| `rate_limited` | `read` (the call it was, an action too), `waitSeconds` | the City (or its helper) answered "429 Too Many Requests" or said "rate limit". The driver then makes no call for at least a minute (or one tick, if longer); only a hand-back still goes out (the test-only `--fast` shortens every wait, this one too) |
 | `skill_version` | `installed`, `latest`, `updateAvailable`, `testedWith`, sometimes `note` | once, from the first good `context` read: the City skill you have, the newest the City offers, and the one this starter was checked against. A `note` means they differ: reread [the-city.md](the-city.md) against the City's SKILL.md |
 | `inventory_changed` | `delta` (item → change since the last tick) | **measured** change. This is the only place a gain is recorded |
 | `note` | `note` | something the decision saw: a skipped job and why, hungry with no food, loaded with nothing to sell. Logged when the notes change, not every tick |
@@ -30,14 +30,17 @@ One JSON object per line, in the driver's folder. Every line has `t` (ISO time) 
 | `stuck` | `minutes`, `why`, `next` | 0.5.0: nothing new in the bag and nothing confirmed for `stuckMinutes`. `why` says what it was doing and its last try, `next` what it does now (the next job, or `stop-work` so the job starts again) |
 | `would` | `act`, `why` | dry run: what it would have sent |
 | `act` | `act` (the command), `why`, `submitted`, `result` (`confirmed`, `pending`, `failed`, `unknown`, `error`, and from a race runner's moves `not_awaited`), `reason` or `error` | one action and the City's own answer. `pending` with "no matching completion ... within 20000ms" is normal for a gather or a long walk: the City took the action and it hasn't finished within the helper's 20 seconds. `status` shows it as the last try until a later action is confirmed. `not_awaited` (race runners only): a move sent without waiting got no answer within 9 seconds and the runner stopped asking; a later move replaces it. Most moves a runner sends are replaced this way, so many `not_awaited` lines are normal |
-| `paused` | `by`, `until`, `stoppedWork`, `released` (`true` only if the City's disconnect worked; `false` if it failed; `null` in a dry run, which holds no control) | a PAUSE was honoured |
-| `pause_renewed` | `by`, `until` | a new or extended PAUSE while already paused; answered in RELEASED, nothing sent |
+| `paused` | `by`, `until`, `stoppedWork`, `released` (`true` only if the City's disconnect worked; `false` if it failed; `null` in a dry run, which holds no control) | a PAUSE or a hold was honoured. `by` names every one that counts |
+| `pause_renewed` | `by`, `until` | a new, longer or ended PAUSE or hold while another still holds the agent; answered in RELEASED, nothing sent |
+| `request_start` | `id`, `kind` (`focus`, `go`, `sell-now`), `label`, `minutes` | 0.6.0: the driver started what you asked for ([requests.md](requests.md)) |
+| `arrived` | `id`, `place`, `position` | 0.6.0: the agent of a `go` stands at the place; the minutes count from here |
+| `request_end` | `id`, `kind`, `state` (`done`, `cancelled`, `interrupted`, `failed`, `expired`), `why`, `sold` | 0.6.0: a request is over, started or not. The same words are in `focus/<id>.result.json` |
 | `resumed` / `pause_expired` | `by` | the PAUSE was removed / its `until` passed |
 | `config_changed` | `fields`, `needsRestart` | a good edit of `driver.json` was read at this tick; the names of the fields that changed (never their values). `needsRestart`: changed fields read at start only (`skillDir`, `agentId`, `maxRunHours`, `logMaxMB`, `takebackLog`), which take effect when the driver starts again |
 | `config_error` / `config_ok` | `error`, `kept` | a bad edit of `driver.json` (the last good config is still in use) / the file is good again |
 | `journal` / `journal_rejected` / `journal_failed` | `why` or `error` | the optional model line landed / was refused by the check / the model didn't answer |
 | `stop` | `why` (`signal`, `skill`, `control`, `time`, `unclear`, `city_down`) | the driver exited |
-| `block_start` | `block`, `index`, `of`, `mode`, `jobs`, `minutes`, `until`, sometimes `passed` | a schedule block began (at the start, when the last one's minutes ran out, or after an edit moved it on). `passed`: blocks that went by while the driver was paused |
+| `block_start` | `block`, `index`, `of`, `mode`, `jobs`, `minutes`, `until`, sometimes `passed` | `block` is a label: the block's name in quotes, then what it does in brackets. A schedule block began (at the start, when the last one's minutes ran out, or after an edit moved it on). `passed`: blocks that went by while the driver was paused |
 | `schedule_edit` | `block`, `minutes` | you edited the block it is in; it keeps its start time, so new minutes count from when the block began |
 | `schedule_changed` | `note` | the block it was in is no longer in the schedule; it starts again from the first block |
 | `schedule_off` | `note` | the schedule was removed from the config; it goes back to the `mode` and `jobs` at the top |
@@ -57,4 +60,4 @@ grep -E '"(block_start|schedule_[a-z]+)"' log.jsonl     # the schedule: each blo
 
 `log.jsonl` rotates by itself at 5 MB (`logMaxMB` in the config, 0.1 to 1000): it is renamed `log.jsonl.1`, then `.2`, `.3`; older files are deleted. The driver opens the file fresh on every line, so moving it aside by hand is also safe.
 
-`status.json`, in the same folder, is the driver's own short summary, rewritten (whole, then renamed into place) every tick and once at the end: state, the block it is in and the next one, the last confirmed action and the last try, food, bag, the run limit. `node driver.mjs status` prints it in plain words; read it rather than parse it, since its fields may change.
+`status.json`, in the same folder, is the driver's own short summary, rewritten (whole, then renamed into place) every tick and once at the end: state, the block it is in and the next one, the last confirmed action and the last try, food, bag, the run limit. `node driver.mjs status` prints it in plain words; read it rather than parse it, since its fields may change. Two fields matter to other programs: `held` is true while the driver has the agent, or could not hand it back (also after it stopped or was killed), and `session` is a short mark of that session, never its id.

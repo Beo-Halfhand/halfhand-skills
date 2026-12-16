@@ -2,12 +2,26 @@
 
 ## 0.6.0 (in progress, not released)
 
-Round 1: plain commands. `node driver.mjs --version` still says 0.5.0 until the release.
+`node driver.mjs --version` still says 0.5.0 until the release.
+
+Round 2: do it now, then back to the plan.
+
+- **`focus hacking 30`, `go central 10`, `sell-now`, `back`** (DRV-28, 29, 38). The command writes a small file in `focus/`; the running driver does the work, says how it ended, and goes on with the plan. The block that was running keeps the minutes it had left.
+- **`pause 60`, `resume`, `hold race 20`, `release race`** (DRV-30). The agent is yours, or another program's, for a while. Several holds can be there at once. `done:` comes only when the driver has really let go. Each hold has an end, 12 hours at most.
+- **`"takeback": false`** works (DRV-36): a lost agent is never taken back.
+- "Arrived" means the right space and no action running (Central Plaza: also within 25 tiles). Seen live on 2026-12-16: of 162 agents that stood still in the Hacker House, 13 were near its anchor, so a short distance was the wrong test.
+- After "too many requests" to any call, an action too, the driver makes no call for a minute. Before, only its main reads did that.
+- A sale that nobody saw end (`pending`, a 5xx, a time-out) is not sent again for 3 minutes. Before, the plan could send it again, below your `keepAtLeast`.
+- A driver that starts while a hold or a `PAUSE` is there leaves the session of another program alone. `status.json` has two new fields, `held` and `session` (a mark, not the id).
+- **Stranger test** (two fresh agents, docs only, simple English and Spanish): 22 of 27 requests worked at once. From it: `sell-now` says how much crystal came in, a second focus says when to ask again, `holds` says who has the agent, "keep 200 of everything" has a recipe, and Windows has a line for a minimized window.
+- **Outside review** (a fresh agent, finecomb checklist, three looks; 6 High, 12 Medium, 19 Low): all High and Medium fixed, each with a test that fails on the code before. Two Low stay as they are: a focus on a place that closes waits there until its minutes end, and after a driver was killed `hold` says `not done:` until a driver has run once more.
+
+Round 1: plain commands.
 
 - **One line changes one thing**: `schedule`, `block`, `blocks`, `keep`, `sell`, `run-hours`; and to look: `prices`, `places`, `holds`, `help`. Each is checked before it is saved, keeps the old file in `backups/`, and ends with one line, `done: ...` or `not done: ...` with what to type (DRV-26). Two commands at the same moment take turns.
 - **Skill words** (DRV-27): `farming`, `farm`, `hack`... become the best open place. Seen live on 2026-12-16: the City leaves a place off `progression` while every spot of it is taken (ten scavenging places came and went within a minute), so `status.json` now remembers every source the driver saw in the last 24 hours, and the commands use that too.
 - **`keepAtLeast`** (never sell below a number) and **`"sell": "never"`** (DRV-31).
-- `spend`, `tools`, `quests`, `takeback` are checked but do nothing yet, and the driver says so at start. DRV-37 replaces DRV-02: it names the three actions that later rounds add, and when they may be sent.
+- `spend`, `tools`, `quests` are checked but do nothing yet, and the driver says so at start. DRV-37 replaces DRV-02: it names the three actions that later rounds add, and when they may be sent.
 - **Stranger test** (three fresh agents, docs only, simple English and Spanish; no file edited by hand; the one request refused was "go to the forest", which comes later): `prices` now says how much your settings let the driver sell, and the crystal you have; `status` shows the selling rules, and the day of the run limit; `pause.mjs` prints the end time on this computer's clock; a new plan says which plan it replaces.
 - **Outside review** (a fresh agent, finecomb checklist; 2 High, 7 Medium, 10 Low; all fixed or answered): (H1) after a command was killed while saving, two commands at once could both say `done:` and one change was lost: a dead lock is now broken by one process only, and the file is read back before `done:`; `driver.lock` uses the same code. (H2) `update --undo` to a version before 0.6.0 refuses while `keepAtLeast` or `"sell": "never"` is set, and says what to type. (M1) the selling settings are read again right before a sale. (M3) a floor close to the sell line gives a warning: sales get small, and some agents walk for each one. (M4) a setting name in the wrong case, or there twice, is said at start and in commands. A food shop that would take another item than crystal is never used. Two more looks by the same reviewer found 5 Medium in those fixes, all fixed: a sale is not sent again after a reconnect when the selling settings changed meanwhile; the half sell line of one trip no longer sells item by item above a floor or the food reserve; a saved file that is busy for a moment is not called `not done:`; the driver in work mode reads the list of sources now and every 15 minutes, with the same care for a lost lease as any read. Known limits: after a start killed while it removes an old `driver.lock`, the next start waits up to a minute; a file name with `$` or a backtick is changed by PowerShell in the line to copy.
 - `status.json`: `config`, `rules`, `settings`, `agentId`, `notActive`, `bagCounts`, `bagAt`, and `at` for each source. fake City: `definition item`, `areas`.

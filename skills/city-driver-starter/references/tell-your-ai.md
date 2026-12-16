@@ -8,11 +8,12 @@ Give your AI this page, the [README](../README.md) and your `driver.json`. Never
 
 1. Use a command when one fits. Edit `driver.json` by hand only when no command fits.
 2. Run every command in the driver's folder (the folder with `driver.mjs` and `driver.json`).
-3. Run one command, then read what it printed. The last line says `done:` (it worked) or `not done:` (nothing changed, and it says what to type). Four older commands have no such line: `status`, `sources`, `node driver.mjs --config driver.json` and `node pause.mjs`.
+3. Run one command, then read what it printed. The last line says `done:` (it worked) or `not done:` (nothing changed, and it says what to type). Three older commands have no such line: `status`, `sources` and `node driver.mjs --config driver.json`.
 4. Tell the owner what it says, in the owner's language. Never say it is done when the line says `not done:`.
 5. Use a skill word (`farming`, `hacking`, `mining`, `fishing`, `woodcutting`, `scavenging`, `energy`). Don't invent place ids or item ids. `node driver.mjs sources` lists the places, and `node driver.mjs prices` lists the items in the bag.
-6. If the owner gives no minutes ("a bit of fishing"), use 30 and say that you chose 30.
-7. If the owner asks for something that is not on this page (talk, fight, send crystal), say that the driver does not do it. Don't change the code.
+6. If the owner gives no minutes ("a bit of fishing"), use 30 for a job, 10 for a place and 60 for a pause, and say which number you chose.
+7. A skill can be missing for a while: the City hides a place while it is full. Say "not now", not "never".
+8. If the owner asks for something that is not on this page (talk, fight, send crystal), say that the driver does not do it. Don't change the code.
 
 ## What you can ask
 
@@ -36,8 +37,18 @@ Give your AI this page, the [README](../README.md) and your `driver.json`. Never
 | "What is it doing?" "Why did it stop?" | `node driver.mjs status` | One screen: the job, the last action, the last problem and what to do |
 | "Why does it sell nothing?" | `node driver.mjs prices` | It says which items no shop buys today, and what your own settings hold back |
 | "How much is my stuff worth?" "How much money do I have?" | `node driver.mjs prices` | The crystal the agent has, who buys each item, and the crystal you would get after the City's 3 % fee |
-| "Pause for an hour, I want to play." | `node pause.mjs . 60` | Hands the agent back. Wait for `RELEASED` before you play. The plan's clock does not stop, so later it can be in another block |
-| "Give it back to the driver." | `node pause.mjs . off` | If you connected to the agent yourself, disconnect first. Then the driver takes it again |
+| "Hack now for 30 minutes." | `node driver.mjs focus hacking 30` | It does that now, then goes back to the plan by itself. The plan's clock waits meanwhile. 1 to 120 minutes |
+| "Hack now for 30 minutes, then fish 10." | `node driver.mjs focus hacking 30`, and 20 minutes later `node driver.mjs focus fishing 10` | One thing at a time. A second one can wait at most 10 minutes, so before that the answer is `not done:` and says when to type it again. Don't type `back` (it ends the hacking) and don't change the plan |
+| "Go to the plaza." | `node driver.mjs go central 10` | `done:` says that the walk began, not that it is there. It stays 10 minutes, then goes back to the plan. Places: `central`, `hacker-house`, `cipher-hacker-house`, `forest`, `miners-cave`, `bison-valley`, `portside` |
+| "Cancel." "Stop that, go on with the plan." | `node driver.mjs back` | Ends the focus or the walk, and what waits. The plan goes on. It does not stop the driver |
+| "Sell now." | `node driver.mjs sell-now` | It sells once, now: everything a shop buys, but never what you keep. It says what it sold. To keep some, type `keep` first: a sale can't be undone |
+| "I want to play." "Pause for an hour." | `node driver.mjs pause 60` | Wait for `done:`. Then the agent is yours for 60 minutes. After that the driver takes it back by itself, also while you play. The plan's clock does not stop. A focus or a walk that runs is over, and does not go on later |
+| "I'm finished playing." "Give it back to the driver." | `node driver.mjs resume` | If the owner connected to the agent, they disconnect first. Then type it: the driver takes the agent again |
+| "Another program needs the agent for 30 minutes." | `node driver.mjs hold race 30` | The same as a pause, with a name (here `race`). It ends with `node driver.mjs release race` |
+| "Who has my agent?" | `node driver.mjs holds` | The driver, you (a pause), or another program (a hold), and until when |
+| "Can it go to the casino?" | `node driver.mjs places` | Only the places on this list. For any other place, the owner can take the agent (`pause`) and walk there |
+
+`focus`, `go`, `back` and `sell-now` need a running driver. They can take a minute or two: the driver finishes its step first. Let the command run until it prints its last line. `status` can be one step behind: after `resume` or `sell-now`, wait 10 seconds before you look.
 
 ## Good to know
 
@@ -47,6 +58,11 @@ Give your AI this page, the [README](../README.md) and your `driver.json`. Never
 - **It always keeps 20 food to eat** when there is a sell line (a setting, `keepFood`). The City decides which items are food; `status` shows how many the agent has.
 - **No crystal, no food.** Crystal comes from selling. With `sell never`, the agent can run out of crystal and then it can't buy food.
 
+## Two things with no command
+
+- **"Keep 200 of everything."** `keep` takes one item at a time, and an item must be one the City knows. Type one line for each item the owner cares about, for example `node driver.mjs keep 200 fish`: the items in the bag (`node driver.mjs prices` lists them), and what the plan brings in. Then look at the sell line in `node driver.mjs status`. If it is 250 or less, make it higher: `node driver.mjs sell 300`. A higher line can stay. Tell the owner which items you did, and that a new item is not covered. `sell 200` alone is something else: it sells **all** of an item once there are more than 200. And `keep` never goes and gets items: it only stops a sale.
+- **Starting the driver in the background, with no window.** Say no to "hidden" and offer a small window in its place: the owner must be able to stop it with `Ctrl+C`, and on Windows a hidden driver can't be stopped cleanly. On Windows, this opens it minimized (type it in the driver's folder): `Start-Process node -WindowStyle Minimized -ArgumentList "driver.mjs","--config","driver.json"`. On a Mac, ask the owner to open a second Terminal window and make it small. If you can only run it as a background job of your own, tell the owner that it stops when your session ends.
+
 ## Not in this version yet
 
-These commands answer `not done:` and change nothing: "do this now" (`focus`), "go to a place" (`go`), "cancel that" (`back`), "go and sell now" (`sell-now`), crafting (`craft`), quests (`quests`), tools (`tools`), and holds by name (`hold`, `release`). `pause` and `resume` also say `not done:`; use `node pause.mjs` as in the table.
+These commands answer `not done:` and change nothing: crafting (`craft`), quests (`quests`), tools (`tools`).

@@ -1,5 +1,7 @@
 # PAUSE and RELEASED
 
+In 0.6.0 the plain commands do this for you: `node driver.mjs pause 60`, `resume`, `hold race 30`, `release race` (see the README). This page is what is behind them. Holds by name are files in `holds/`: [requests.md](requests.md).
+
 Two small files in the driver's folder let a person or another script take the agent without fighting the driver.
 
 **One pair per program.** The base driver uses `PAUSE` and `RELEASED`. A program built on it uses its own pair, named after it: pig-chase-starter's is `PAUSE-chase` / `RELEASED-chase`. Write the pair of the program you mean: `node pause.mjs . 30 --runner chase`. Pausing the base driver does not pause a chase, and removing one pause never resumes another program. (A plain `PAUSE` is read only by the base driver.) If two of them could drive one agent, pause the one you are not using; only one program may drive an agent.

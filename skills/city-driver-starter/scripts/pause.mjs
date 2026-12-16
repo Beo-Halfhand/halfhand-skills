@@ -10,7 +10,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { pauseNames, parseCliNumber } from './driver.mjs';
+import { pauseNames, parseCliNumber, renameRetry } from './driver.mjs';
 
 const argv = process.argv.slice(2);
 let runner = '';
@@ -41,7 +41,7 @@ let waitMs; try { waitMs = parseCliNumber('PAUSE_WAIT_SECONDS', process.env.PAUS
 { const o = owner(); let live = false; try { const j = JSON.parse(fs.readFileSync(P, 'utf8')); live = !(j?.until && Date.now() > Date.parse(j.until)); } catch { live = o !== null; }
   if (o !== null && live && o !== by && !force) { console.error(`${label} is already in place and belongs to "${o}". Not overwriting it (it could shorten or take over their pause). Use --by ${o} to extend it as them, or --force.`); process.exit(2); } }
 const at = new Date().toISOString(), until = new Date(Date.now() + mins * 60_000).toISOString(), clock = new Date(until).toTimeString().slice(0, 5);
-fs.writeFileSync(P + '.tmp', JSON.stringify({ by, at, until }) + '\n'); fs.renameSync(P + '.tmp', P);   // written whole, then moved into place: nobody reads half a PAUSE
+fs.writeFileSync(P + '.tmp', JSON.stringify({ by, at, until }) + '\n'); renameRetry(P + '.tmp', P);   // written whole, then moved into place: nobody reads half a PAUSE
 console.log(`${label} written (by ${by}, until ${until}); waiting for ${who.toLowerCase()} to let go…`);
 const start = Date.now();
 let sawFailed = false;

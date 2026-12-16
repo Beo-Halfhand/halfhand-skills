@@ -28,7 +28,7 @@ When it is over, the driver writes `focus/<id>.result.json` and removes the requ
 
 | `state` | Meaning |
 |---|---|
-| `done` | it ran to its end. For `sell-now`, `sold` lists `{"item", "quantity"}` |
+| `done` | it ran to its end. For `sell-now`, `sold` lists `{"item", "quantity"}`, and `crystal` is what came in |
 | `cancelled` | `back` ended it |
 | `interrupted` | a hold or a pause began, or the driver stopped |
 | `failed` | it could not be done: the walk never arrived, the place closed, the request was not valid |
@@ -47,5 +47,6 @@ One file per holder, `holds/<name>.json`:
 - `until` must be a time with its zone (a `Z` at the end). A script must always set it.
 - While any hold is live, the driver holds nothing and sends nothing. `RELEASED` says when it has let go: wait until `RELEASED` has `released: true` and `holds.<name>` equal to your `at`. Only then connect.
 - Every `.json` file in the folder counts. Write yours under another ending first (`race.tmp`) and rename it, so the driver never reads half a file. A file it can't read holds too, until 12 hours after the file's time. That is also the longest any hold lasts.
+- If the driver starts while your hold is there, it leaves a session that your program opened from the same skill folder alone.
 - Remove only your own file. When the last hold ends, the driver takes the agent again.
 - `PAUSE` is the owner's own hold, in its own file: [pause.md](pause.md).
