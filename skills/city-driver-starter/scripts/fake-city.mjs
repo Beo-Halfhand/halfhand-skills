@@ -6,7 +6,7 @@
 //   FAKE_CITY_STATE=world.json node fake-city.mjs <command> [args]
 //   FAKE_CITY_CALLS=calls.log  (optional) appends every command line, so a test can see what was sent
 //
-// It is not the City: no movement, no time, no other agents. Use it to test your loop's decisions,
+// It is not the City: a walk (move-area) is only a number of context reads, and there is no time and no other agents. Use it to test your loop's decisions,
 // then run --dry-run against your real agent before letting it act.
 import fs from 'node:fs';
 
@@ -34,6 +34,11 @@ const PAGE_502 = '502  <!DOCTYPE html>\n<html lang="en-US">\n<head><title>city.e
 const GONE = 'direct-control lease is no longer active; another controller may have claimed this agent. Pause the supervisor for that agent or connect to an unsupervised agent.';
 // a test: the City resets on this command while a lease is live (cityResetTimes: that many resets, default 1)
 if (w.cityResetOn && w.cityResetOn === cmd && w.connected && !w.leaseDropped) { if (--w.cityResetTimes > 0) {} else { delete w.cityResetOn; delete w.cityResetTimes; } w.leaseDropped = true; if (w.connect5xxAfterReset) { w.connect5xx = w.connect5xxAfterReset; delete w.connect5xxAfterReset; } if (w.connectRefuseAfterReset) { w.connectRefuse = w.connectRefuseAfterReset; delete w.connectRefuseAfterReset; } fail(PAGE_502); }
+// 0.6.0: the places, as the City's `areas` lists them (anchors read live on 2026-12-16; `hacker-house` is the inn's door, not the house)
+const AREAS = [['central-plaza', 'park', 'central', 71, 62], ['hacker-house', 'inn', 'central', 109, 86], ['hacker-house-interior', 'building', 'hacker-house-interior', 24, 46], ['cipher-hacker-house-interior', 'building', 'cipher-hacker-house-interior', 24, 46],
+  ['forest', 'district', 'forest', 34, 60], ['miners-cave', 'building', 'miners-cave', 12, 34], ['bison-valley', 'district', 'bison-valley', 56, 17], ['portside', 'district', 'portside', 72, 2]]
+  .map(([id, kind, spaceId, x, y]) => ({ id, name: id, kind, spaceId, anchor: { spaceId, x, y }, moveAreaAvailable: true }));
+const areas = () => (w.areas ?? AREAS).map((a) => ((w.closedAreas ?? []).includes(a.id) ? { ...a, moveAreaAvailable: false } : a));
 const writePause = (f) => fs.writeFileSync(f, JSON.stringify({ by: 'owner', at: new Date().toISOString(), until: new Date(Date.now() + 3600e3).toISOString() }));   // tests only
 const act = (fn) => {
   if (!w.connected) fail('not connected; run connect <agentId> first');
@@ -44,6 +49,7 @@ const act = (fn) => {
   if (w.leaseExpired) fail('direct-control lease expired; run connect <agentId> again');
   // a test can force the next outcome: "pending" or "failed:<reason>"; alwaysPending: these first arguments are always "pending" (nothing
   // happens); pendingDoes: a forced "pending" still does the work, as the City since 2026-12-09 (the event comes late, the items arrive)
+  if (w.agent.walk && cmd !== 'eat') { delete w.agent.walk; if (w.agent.activeAction?.kind === 'move_to') w.agent.activeAction = null; }   // a new action takes the place of a walk
   const forced = w.next?.[cmd] ?? ((w.alwaysPending || []).includes(args[0]) ? 'pending-idle' : null);
   if (forced === 'pending-idle') return out({ submitted: true, outcome: { status: 'pending', reason: 'no matching completion or action_failed event within 20000ms' } });
   if (forced) {
@@ -53,6 +59,7 @@ const act = (fn) => {
     return out({ submitted: true, outcome: { status, ...(reason ? { reason } : {}) } });
   }
   const reason = fn();
+  if (!reason && w.walkPending) { delete w.walkPending; return out({ submitted: true, outcome: { status: 'pending', reason: 'no matching completion or action_failed event within 20000ms' } }); }
   out({ submitted: true, outcome: reason ? { status: 'failed', reason } : { status: 'confirmed' } });
 };
 
@@ -96,7 +103,8 @@ switch (cmd) {
     if (w.lateTrades) w.lateTrades = w.lateTrades.filter((t) => (--t.reads > 0 ? true : (trade(...t.args), false)));
     if (w.failContextEvery > 0 && (w.contextReads = (w.contextReads ?? 0) + 1) % w.failContextEvery === 0) { fs.writeFileSync(file, JSON.stringify(w, null, 2)); fail('500 Internal Server Error'); }   // a test: a read that fails now and then
     if (w.rateLimitReads > 0) { w.rateLimitReads--; fs.writeFileSync(file, JSON.stringify(w, null, 2)); fail('429 Too Many Requests {"error":"rate_limited","retryAfterMs":60000}'); }   // a test: the City says slow down
-    const agent = { id: w.agent.id, profession: w.agent.profession ?? null, isPerformingJob: !!w.agent.isPerformingJob, activeAction: w.agent.activeAction ?? null, activeModule: w.agent.activeModule ?? null, position: { spaceId: 'plaza' } };
+    const agent = { id: w.agent.id, profession: w.agent.profession ?? null, isPerformingJob: !!w.agent.isPerformingJob, activeAction: w.agent.activeAction ?? null, activeModule: w.agent.activeModule ?? null, position: w.agent.position ?? { spaceId: 'plaza' } };
+    if (w.agent.walk && !w.walkNeverArrives && --w.agent.walk.reads <= 0) { w.agent.position = w.agent.walk.to; w.agent.activeAction = null; delete w.agent.walk; }   // the next read shows it there
     if (w.agent.activeActionReads != null && --w.agent.activeActionReads <= 0) { w.agent.activeAction = null; delete w.agent.activeActionReads; }
     // the City skill's context (2026-11-27 on) carries latestSkillVersion; a test can set skillInstalled / skillLatest, or drop it (noSkillVersion)
     const inst = w.skillInstalled ?? '2026-12-04T15:18:53Z', latest = w.skillLatest ?? inst;   // bundleUrl: a test can set its own
@@ -113,8 +121,27 @@ switch (cmd) {
     if (kind !== 'item' || !known.has(id)) fail(`${kind} not found: ${id}`);   // the real helper's words (2026-12-16)
     out({ kind, definition: { id, name: id } }); break;
   }
-  // 0.6.0: the places an agent can walk to (world.areas, or the seven the driver has short names for)
-  case 'areas': agentFor(args[0]); out({ areas: w.areas ?? [['central-plaza', 'central'], ['hacker-house-interior'], ['cipher-hacker-house-interior'], ['forest'], ['miners-cave'], ['bison-valley'], ['portside']].map(([id, spaceId = id]) => ({ id, name: id, kind: 'district', spaceId, anchor: { spaceId, x: 10, y: 10 }, moveAreaAvailable: true })) }); break;
+  // 0.6.0: the places an agent can walk to (world.areas, or the default list). closedAreas: ids shown as closed; areasCloseAfter: {id: n}, closed after n reads
+  case 'areas': {
+    agentFor(args[0]);
+    if (w.areasFail) fail('500 Internal Server Error');
+    const list = areas();
+    for (const [id, n] of Object.entries(w.areasCloseAfter ?? {})) { if (n <= 1) { delete w.areasCloseAfter[id]; (w.closedAreas ??= []).push(id); } else w.areasCloseAfter[id] = n - 1; }
+    out({ areas: list }); break;
+  }
+  // a walk: the agent is on its way (activeAction move_to) for walkReads context reads (default 2), then stands at the area's anchor, or at
+  // walkEndsAt. The City's answer comes back "pending" while it walks (a walk is longer than the helper's 20 s); with walkReads 0 it is there at once
+  case 'move-area': {
+    const a = areas().find((x) => x.id === args[0]), to = w.walkEndsAt ?? (a ? a.anchor : null), reads = w.walkReads ?? 2;
+    act(() => {
+      if (!a) return 'unknown_area';
+      if (!a.moveAreaAvailable) return 'area_not_reachable';
+      w.agent.isPerformingJob = false; delete w.agent.jobSource;
+      if (reads <= 0 && !w.walkNeverArrives) { w.agent.position = to; w.agent.activeAction = null; return null; }
+      w.agent.walk = { to, reads }; w.agent.activeAction = { kind: 'move_to', phase: 'traveling', destination: to };
+      w.walkPending = true; return null;
+    }); break;
+  }
   case 'merchants': out({ merchants: (w.merchants || []).map((m) => ({ ...m, trade: { merchantName: m.name, itemId: m.offer.acceptsItemId, quantity: m.offer.acceptsQuantity } })) }); break;
   case 'eat': act(() => {
     const f = food().find((id) => items[id] > 0);

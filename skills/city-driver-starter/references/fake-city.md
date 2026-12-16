@@ -1,6 +1,6 @@
 # The fake City
 
-[`scripts/fake-city.mjs`](../scripts/fake-city.mjs) answers the commands the driver uses, with the same JSON fields as the City's helper (see [the-city.md](the-city.md)), from a world file you can edit. It's for testing your decisions before your agent sees them. It has no movement, no time, no other agents.
+[`scripts/fake-city.mjs`](../scripts/fake-city.mjs) answers the commands the driver uses, with the same JSON fields as the City's helper (see [the-city.md](the-city.md)), from a world file you can edit. It's for testing your decisions before your agent sees them. A walk is only a number of reads; there is no time and there are no other agents.
 
 ## Try your own driver.json against it
 
@@ -47,6 +47,8 @@ These item and merchant names are made up. Use ids from your own agent's `mercha
 
 `--fast` (0.05 s between ticks) is for tests only, and is refused unless `CITY_STARTER_TEST=1` is set. It does not shorten the City-reset windows (5 minutes for the 5xx, 10 between reset reconnects, 10 of retries); with `CITY_STARTER_TEST=1`, `CITY_STARTER_RESET_RETRY_MS` shortens only the 10 minutes of retries.
 
+For `focus`, `go`, `sell-now` and holds (0.6.0), all only with `CITY_STARTER_TEST=1`, for the driver and for the command that files the request alike: `minutes` may be a part of a minute (`focus hacking 0.05` is 3 seconds; also `pause` and `hold`); `CITY_STARTER_REQUEST_SECONDS` takes the place of the 10 minutes a request may wait, and `CITY_STARTER_WALK_SECONDS` of the 10 minutes a walk may take. `PAUSE_WAIT_SECONDS` (always allowed) is how long `pause`, `hold`, `focus`, `go` and `sell-now` wait for the driver before they answer.
+
 ## World fields
 
 | Field | Effect |
@@ -72,7 +74,12 @@ These item and merchant names are made up. Use ids from your own agent's `mercha
 | `tradeLate` | 0.5.1: `{"times": 1, "reads": 3}`: that many trades answer the 502 page, and each one still happens after that many `context` reads (a sale the City took but answered with an error) |
 | `alwaysPending` | a list of first arguments (source ids, merchant names) whose action always comes back `pending` and does nothing: a stuck job |
 | `knownItems` | 0.6.0: more item ids that `definition item <id>` knows, besides the bag, what shops take or give, and what sources give. `definitionFails: true`: that read fails |
-| `areas` | 0.6.0: what `areas` returns; left out: the seven named places, all open |
+| `areas` | 0.6.0: what `areas` returns, as a list of `{id, name, kind, spaceId, anchor: {spaceId, x, y}, moveAreaAvailable}`; left out: the seven named places, and `hacker-house` (the door of the house, in `central`), all open. The Central Plaza is `central-plaza`, `spaceId` `central`, anchor 71, 62. `areasFail: true`: that read fails |
+| `closedAreas` | a list of area ids shown with `moveAreaAvailable` false; a `move-area` to one fails with `area_not_reachable`. `areasCloseAfter`: `{"forest": 1}` closes it after that many `areas` reads (a place that closes between the command and the walk) |
+| `agent.position` | `{"spaceId", "x", "y"}` as `context` shows it; left out: `{"spaceId": "plaza"}` |
+| `walkReads` | a `move-area` answers `pending`, and the agent is on its way (`activeAction.kind` `move_to`) for this many `context` reads (default 2). Then it stands at the area's anchor. 0: it is there at once, and the answer is `confirmed` |
+| `walkEndsAt` | the walk ends at this `{"spaceId", "x", "y"}` instead |
+| `walkNeverArrives` | `true`: the agent walks for ever |
 | `pendingDoes` | a forced `pending` still does the work, as the City since 2026-12-09: the completion event comes late, the items arrive |
 | `hiddenSources` | sources `gather` accepts but `progression` leaves out of its list (a spot not shown to this agent right now) |
 | `foodItemIds` | what `inventory` answers as the City's own food list |
