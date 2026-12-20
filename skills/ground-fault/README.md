@@ -1,6 +1,6 @@
 # ground-fault skill
 
-> **In development.** The rules are frozen at ground-fault 0.1.0 with three known gaps where a leaky design can pass. Read [Known limits](#known-limits) before you trust a clean result.
+> **In development.** The rules are frozen at ground-fault 0.1.0 with four known gaps where a leaky design can pass. Read [Known limits](#known-limits) before you trust a clean result. 0.1.1 changes only how a SPEC card's sections are read (GF-39).
 
 **Any quantity, any unit.** Money, rice, cases off a truck, chips in a pot, items on a shelf. Before you build a Midnight (Compact) contract that keeps amounts hidden and publishes only some facts about them, ground-fault reads the design and tells you, in plain words, what anyone reading the chain can still work out: from each public fact alone, and from all of them together.
 
@@ -103,6 +103,7 @@ node scripts/ground-fault.mjs my-design.json --shield shield.json
 - **GF-36** `4c0063` A goal or cap without a value, when only 1 or 2 hidden actors can stand behind one answer, fails the run until the value is given (GF-D03).
 - **GF-37** `c93688` A goal's or cap's floor equal to amounts.max (each actor put in exactly the most) is a LEAK (GF-L13).
 - **GF-38** `a745e9` A per-holder in-range answer is reported as bounding that holder's amount (GF-L05, kind `bound`): NARROWS, or LEAK when amounts are only 0 or 1.
+- **GF-39** `5031f7` A SPEC card's sub-headings under "Public ledger fields", "Circuits" or "Accepted leaks" stay in that section, and every table row in it is read, also when a blank line, a comment or a sub-heading splits a table (rule rows, empty rows and a repeated header are not items); a section's first table needs its header and rule row; HTML comments are skipped. A second heading for one of those three, one of them under another, a "Circuits" section with no table rows, or a "Public ledger fields" section with no table rows that doesn't say "None." exits 2, never "nothing found".
 
 ## What it can't do
 
@@ -117,7 +118,7 @@ node scripts/ground-fault.mjs my-design.json --shield shield.json
 
 ## Known limits
 
-An outside review of 0.1.0 found three cases where a design that leaks still passes. They are not fixed yet. **Don't rely on ground-fault for these cases yet:** work them out by hand, or leave them out of the design.
+Outside reviews found four cases where a design that leaks still passes: three in the review of 0.1.0, and a fourth in a review of the next version that 0.1.0 and 0.1.1 share. They are not fixed yet. **Don't rely on ground-fault for these cases yet:** work them out by hand, or leave them out of the design.
 
 **1. A goal and a cap answered after every change, plus a total.** On their own, a goal and a cap that pin the total, both answered after every change, are checked as a total published after every change, and that fails (GF-L01: every change can be worked out). Add a total at the end of each round and that check is skipped, so the design checks *weaker* with one more public fact. GF-23 and GF-28 don't hold here.
 
@@ -153,7 +154,19 @@ A three-person yes/no vote with two votes public. When the two public votes add 
 
 This exits 0 with no finding.
 
-**Smaller gaps** found in the same review:
+**4. A goal or cap answered after every change or every round, beside amounts someone knows.** When known amounts go in next to a hidden one (a revealed holder's, or a member's own), the known add that turns the answer gives the hidden amount exactly: "not met" after one known add and "met" after the next pin it. ground-fault scores one answer at a time, so it reports NARROWS (GF-L04, GF-L13) where the hidden amount can be found, and the more known adds there are, the more often it can. **Don't accept GF-L04 or GF-L13 for such a goal or cap; treat it as a LEAK.**
+
+```json
+"holders": { "max": 3 }, "rounds": { "min_per_round": 3 }, "amounts": { "max": 100 },
+"public": [
+  { "fact": "at_least_goal", "when": "every_change", "goal_set": "before", "asks": 1, "value": 101 },
+  { "fact": "amount", "holders": 2 }
+]
+```
+
+One hidden amount and two public ones, each up to 100. With the hidden amount spread evenly, the answer turning gives it away 2 times in 101; the report says NARROWS. With those findings accepted as NARROWS, a design like this exits 0.
+
+**Smaller gaps** found in the review of 0.1.0:
 
 - `--shield` checks when values are written only for totals and counts. A goal, cap, range or paid field written on every call isn't flagged, and a field listed as `other:` is skipped even when a circuit argument is written to it as it came in.
 - A `.json` file that holds a JSON string, not an object, is read as a SPEC card.
@@ -174,6 +187,11 @@ Reads the design file and, with `--shield`, one JSON file. Writes only to the te
 | `"round_end" needs a "rounds" setting` | Add `"rounds": { "min_per_round": 3 }`, or publish `"once"` or `"every_change"`. |
 | `--shield: expected the JSON from midnight-shield` | Run midnight-shield with `--print disclosures --format json`; the file must start `{ "tool": "midnight-shield"`. |
 | `SPEC card: needs "Public ledger fields" and "Circuits" sections` | The card isn't in the midnight-examples format; describe the design in a settings file instead. |
+| `SPEC card: a second "Circuits" heading` (or "Public ledger fields", "Accepted leaks") | Keep one section of each. Sub-headings inside it (`### Owner only`) and several tables are fine. A `### Circuits` under "Test-only contracts" or another section counts too: name that sub-heading after the contract ("### demo-token"). |
+| `SPEC card: the first table under "Circuits" has no rule row (\|---\|) under its header row` (or "Public ledger fields") | The table starts without a header and rule row, or has a blank line between them, or a code fence with `\|` lines in it comes first. Write the header row, then `\|---\|---\|`, then one row per item, with no blank line between them; put examples after the table. |
+| `SPEC card: a "Public ledger fields" heading inside "Circuits"` (or any two of the three) | A second contract's tables, or a sub-heading whose words start like another section ("### Circuits that write it" under Public ledger fields). Give each contract's fields and circuits their own `##` sections, or reword the sub-heading. Under "Test-only contracts", name a sub-heading after the contract ("### demo-token"), not "Circuits". |
+| `SPEC card: the "Circuits" section has no table rows` | Add one row per exported circuit. An unfilled template stops here, so it is never reported as clean. |
+| `SPEC card: the "Public ledger fields" section has no table rows` | Add one row per field, or write `None.` if the contract really has none. |
 | A NOTE says `accept lists GF-…, which found nothing` | The design changed and that acceptance is stale; remove it. |
 | `internal error` (exit 2) | A bug in ground-fault. The design is not judged; please report it with the settings file. |
 

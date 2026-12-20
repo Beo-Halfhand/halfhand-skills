@@ -13,7 +13,7 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Span } from './span.mjs';
 
-export const VERSION = '0.1.0';
+export const VERSION = '0.1.1';
 export const FORMAT = 'disclosure-kit/0';
 export const COUNTER_STEP_MAX = 65535;
 
@@ -482,23 +482,74 @@ export function shieldFindings(s, map) {
 }
 
 // ── SPEC cards (midnight-examples format) ──────────────────────────────────────
+// The three sections the reader uses. A heading names one when it starts with its words ("Circuits (owner)" too).
+const SECTIONS = ['public ledger fields', 'circuits', 'accepted leaks'];
+const TITLE = { 'public ledger fields': 'Public ledger fields', circuits: 'Circuits', 'accepted leaks': 'Accepted leaks' };
+const sectionOf = (title) => SECTIONS.find((k) => title.startsWith(k));
+// HTML comments are dropped first, as the card format's own lint does: a table or heading in a comment isn't there.
+// Found with indexOf, so many unclosed "<!--" cost no more than one pass; an unclosed one is left as it is.
+function uncomment(md) {
+  let out = '', i = 0;
+  for (;;) {
+    const a = md.indexOf('<!--', i);
+    if (a < 0) return out + md.slice(i);
+    const b = md.indexOf('-->', a + 4);
+    if (b < 0) return out + md.slice(i);
+    out += md.slice(i, a);
+    i = b + 3;
+  }
+}
 function sections(md) {
   const out = new Map();
-  let cur = null;
-  for (const line of String(md).split('\n')) {
-    const h = /^#{2,4}\s+(.+?)\s*$/.exec(line);
-    if (h) { cur = h[1].toLowerCase(); out.set(cur, []); continue; }
-    if (cur) out.get(cur).push(line);
+  let cur = null;   // { key, level }
+  for (const line of uncomment(String(md)).split('\n')) {
+    const h = /^(#{2,4})\s+/.exec(line), text = h ? line.slice(h[0].length).trim() : '';   // no backtracking on long lines
+    if (text) {
+      const level = h[1].length, title = text.toLowerCase(), known = sectionOf(title);
+      // A deeper heading inside one of the three sections stays in it ("### Owner only" under "## Circuits"), unless
+      // it names another of the three: then two sections would be read as one.
+      if (cur && sectionOf(cur.key) && level > cur.level) {
+        if (known && known !== sectionOf(cur.key)) bad(`SPEC card: a "${TITLE[known]}" heading inside "${TITLE[sectionOf(cur.key)]}"; give each its own section`);
+        out.get(cur.key).push('');   // it still ends the table above it, as a blank line would
+        continue;
+      }
+      if (known && [...out.keys()].some((k) => sectionOf(k) === known)) bad(`SPEC card: a second "${TITLE[known]}" heading; keep one "${TITLE[known]}" section (sub-headings and several tables inside it are fine)`);
+      cur = { key: title, level };
+      if (!out.has(title)) out.set(title, []);
+      continue;
+    }
+    if (cur) out.get(cur.key).push(line);
   }
   return out;
 }
-function table(lines) {
-  const rows = (lines || []).filter((l) => /^\s*\|/.test(l)).map((l) => l.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim()));
-  return rows.filter((r) => !r.every((c) => /^:?-{2,}:?$/.test(c) || c === '')).slice(1);   // drop the header and the rule
+function table(lines, where) {
+  const rows = [];
+  let block = [], first = true, header = null;   // one table: lines in a row that start with "|"; header: the first table's
+  const flush = () => {
+    const cells = block.map((l) => l.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim()));
+    const blank = (r) => r.every((c) => c === '');
+    const rule = (r) => !blank(r) && r.every((c) => /^:?-+:?$/.test(c) || c === '');   // |---|, |:-|-:|; one dash cell at least
+    // The section's first table starts with a header row and a rule row right under it (or with its rule row alone).
+    // A later block of rows (a table split by a blank line, a comment or a sub-heading, or a second table) is all
+    // rows, except a first row with a rule row under it that repeats that header (case aside): a data row with "|---|"
+    // or "| - |" under it is still read. A second table with other header words has that header read as a row, which
+    // can only add a finding, never hide one. Rule rows and empty rows are never items.
+    const same = (r) => header !== null && r.map((c) => c.toLowerCase()).join('|') === header;
+    let skip = 0;
+    if (cells.length > 1 && !rule(cells[0]) && rule(cells[1]) && (first || same(cells[0]))) skip = 1;
+    else if (first && !rule(cells[0])) bad(`SPEC card: the first table under "${where}" has no rule row (|---|) under its header row; write the header, then |---|, then one row per item`);
+    if (first && skip) header = cells[0].map((c) => c.toLowerCase()).join('|');
+    cells.forEach((r, i) => { if (i >= skip && !rule(r) && !blank(r)) rows.push(r); });
+    block = [];
+    first = false;
+  };
+  for (const l of lines || []) if (/^\s*\|/.test(l)) block.push(l); else if (block.length) flush();
+  if (block.length) flush();
+  return rows;
 }
 const names = (cell) => {   // backticked names; a cell without backticks is split on commas
   const ticks = [...String(cell).matchAll(/`([^`]+)`/g)].map((m) => m[1]);
-  return (ticks.length ? ticks : String(cell).split(/[,;]/)).map((x) => x.replace(/\(.*$/, '').trim().split(/\s+/)[0]).filter(Boolean);
+  return (ticks.length ? ticks : String(cell).replace(/\*/g, '').split(/[,;/]/)).map((x) => x.replace(/\(.*$/, '').trim().split(/\s+/)[0].replace(/[:.,;!?]+$/, '')).filter(Boolean);
 };
 const strip = (x) => String(x).replace(/`/g, '').trim();
 const NUMERIC = /:\s*(?:Uint\s*<|Field\b|Vector\s*<[^>]*\b(?:Uint\s*<|Field\b))/;   // an argument typed as a number, or a vector of them
@@ -517,7 +568,19 @@ export function cardFindings(md) {
   const get = (k) => [...sec.entries()].find(([h]) => h.startsWith(k))?.[1];
   const fieldsT = get('public ledger fields'), circT = get('circuits');
   if (!fieldsT || !circT) bad('SPEC card: needs "Public ledger fields" and "Circuits" sections (the midnight-examples card format)');
-  const circuits = new Map(table(circT).map((r) => [strip(r[0]).replace(/\(.*$/, ''), { args: strip(r[2] ?? ''), effect: strip(r[3] ?? '') }]));
+  // An empty table would read as "nothing found". "None." is how the card format says a contract has no public fields;
+  // it can't say that of circuits.
+  if (!table(circT, "Circuits").length) bad('SPEC card: the "Circuits" section has no table rows; add one row per exported circuit');
+  if (!table(fieldsT, "Public ledger fields").length && !/^none\.?$/i.test(fieldsT.join('\n').trim())) bad('SPEC card: the "Public ledger fields" section has no table rows; add one row per field, or write "None."');
+  // A circuit named in more than one row (a notes sub-table, a row repeated) keeps what every row says: the args and
+  // effects are joined, so a later row can't hide the number argument of an earlier one.
+  const circuits = new Map();
+  // The names in a circuit cell are read as "Written by" cells are: the backticked ones, else the first word of each
+  // comma-separated part, a note in brackets dropped ("`deposit` (anyone)", "`deposit`, `depositFor`").
+  for (const r of table(circT, "Circuits")) for (const name of names(r[0])) {
+    const was = circuits.get(name), row = { args: strip(r[2] ?? ''), effect: strip(r[3] ?? '') };
+    circuits.set(name, was ? { args: `${was.args} ${row.args}`, effect: `${was.effect} ${row.effect}` } : row);
+  }
   const accepted = (get('accepted leaks') || []).filter((l) => /^\s*[-*]\s+\S/.test(l)).join('\n');
   // A finding counts as written down when the card's Accepted leaks name each field or circuit it is about: in
   // backticks, or (for names of 3 letters or more) as a whole word with an optional ending (s, es, ed, ing, al,
@@ -525,9 +588,23 @@ export function cardFindings(md) {
   // letters, like "no", must be in backticks, or ordinary prose would match.
   const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const mentions = (name) => accepted.includes(`\`${name}\``) || (name.length >= 3 && new RegExp(`\\b${esc(name)}(?:s|es|ed|ing|al|als)?(?![-\\w])`, 'i').test(accepted));
+  // The writers in a "Written by" cell: the names read as above, and every known circuit the cell names anywhere as a
+  // whole word ("constructor and deposit", "deposit (via `increment`)"), so wording around a name can't hide it.
+  // Matched without regard to case and with the endings Accepted leaks allows ("Deposit", "deposits"): a wrong match
+  // can only add a finding. Each word is looked up once, so a large card stays fast.
+  const byLower = new Map();   // lowercased name -> every circuit with that name in any case
+  for (const c of circuits.keys()) if (c) byLower.set(c.toLowerCase(), [...(byLower.get(c.toLowerCase()) || []), c]);
+  const writersOf = (cell) => {
+    const set = new Set(names(cell));
+    for (const w of String(cell).toLowerCase().match(/[a-z_$][\w$]*/g) || []) {
+      const hit = [w, ...['s', 'es', 'ed', 'ing', 'al', 'als'].filter((e) => w.endsWith(e)).map((e) => w.slice(0, -e.length))].find((x) => byLower.has(x));
+      if (hit) byLower.get(hit).forEach((c) => set.add(c));
+    }
+    return [...set];
+  };
   const out = [];
-  for (const r of table(fieldsT)) {
-    const field = strip(r[0]), type = strip(r[1] ?? ''), writers = names(r[2] ?? '');
+  for (const r of table(fieldsT, "Public ledger fields")) {
+    const field = strip(r[0]), type = strip(r[1] ?? ''), writers = writersOf(r[2] ?? '');
     const withArgs = writers.filter((w) => circuits.has(w) && NUMERIC.test(circuits.get(w).args));   // a number goes in
     const coinWriters = writers.filter((w) => circuits.has(w) && /ShieldedCoinInfo/.test(circuits.get(w).args));
     if (/ShieldedCoinInfo/.test(type) && coinWriters.length) { out.push(F('GF-L07', 'leak', `Anyone can read the value of each coin stored in "${field}".`,
