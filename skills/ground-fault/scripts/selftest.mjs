@@ -546,6 +546,103 @@ const tmp = (name, text) => { const f = path.join(TMP, `${++nTmp}-${name}`); fs.
   t('GF-38 no range → no bound finding', !run().findings.some((f) => f.variant === 'bound'));
 }
 
+// covers: GF-39@5031f7
+{
+  const head = '| Field | Type | Written by | Why public |\n|---|---|---|---|';
+  const chead = '| Circuit | Caller | Args | Effect | Asserts |\n|---|---|---|---|---|';
+  const pot = '| `pot` | `Counter` | `tip`, `withdraw` | shown |';
+  const tip = '| `tip` | anyone | `amount: Uint<64>` | adds to pot | — |', wd = '| `withdraw` | owner | `amount: Uint<64>` | takes from pot | — |';
+  const doc = (...parts) => ['# SPEC — Sections', '', ...parts].join('\n') + '\n';
+  const F = ['## Public ledger fields', '', head, pot, ''], A = ['## Accepted leaks', '', '- Timing is public.', ''];
+  const flat = doc(...F, '## Circuits', '', chead, tip, wd, '', ...A);
+  const sub = doc(...F, '## Circuits', '', '### Anyone', '', chead, tip, '', '### Owner only', '', chead, wd, '', ...A);
+  const key = (r) => r.findings.map((f) => `${f.code}|${f.severity}|${f.what}`).sort().join('\n');
+  const refused = (text, re) => { const r = cli([tmp('card.md', text)]); return r.status === 2 && re.test(r.stderr) && r.stdout === ''; };
+  t('GF-39 the flat card fails with L07 and L06', gf.check(flat).exit === 1 && has(gf.check(flat), 'GF-L07') && has(gf.check(flat), 'GF-L06'));
+  t('GF-39 sub-headings under Circuits give the same findings as the flat card', key(gf.check(sub)) === key(gf.check(flat)));
+  t('GF-39 sub-headings under Circuits: the CLI exits 1, not 0', cli([tmp('sub.md', sub)]).status === 1);
+  t('GF-39 #### sub-headings stay in the section too', key(gf.check(doc(...F, '## Circuits', '', '#### Anyone', '', chead, tip, '', '#### Owner', '', chead, wd, '', ...A))) === key(gf.check(flat)));
+  t('GF-39 sub-headings with CRLF line ends', key(gf.check(sub.replace(/\n/g, '\r\n'))) === key(gf.check(flat)));
+  t('GF-39 a second table\'s header row, the first one in other case, is not read as a circuit', !has(gf.check(doc(...F, '## Circuits', '', chead, tip, '', '### More', '', '| CIRCUIT | caller | args | effect | asserts |\n|---|---|---|---|---|', '| `topUp` | anyone | — | adds | — |', '', ...A)), 'GF-L06'));
+  t('GF-39 a level-2 heading ends the section: a later table is not read as circuits', !has(gf.check(doc(...F, '## Circuits', '', chead, tip, '', '## Notes', '', chead, wd, '', ...A)), 'GF-L06'));
+  t('GF-39 sub-headings under Accepted leaks still accept', gf.check(doc(...F, '## Circuits', '', chead, tip, wd, '', '## Accepted leaks', '', '### Amounts', '', '- Each `pot` amount, `tip` and `withdraw`, is public.', '')).exit === 0);
+  t('GF-39 sub-headings under Public ledger fields: both tables read', has(gf.check(doc('## Public ledger fields', '', '### Money', '', head, pot, '', '### Other', '', head, '| `owner` | `Bytes<32>` | constructor | auth |', '', '## Circuits', '', chead, tip, '', ...A)), 'GF-L07'));
+  t('GF-39 a second "## Circuits" exits 2', refused(doc(...F, '## Circuits', '', chead, tip, wd, '', ...A, '## Circuits', '', 'None yet.'), /second "Circuits" heading/));
+  t('GF-39 "### Circuits" under another section exits 2', refused(doc(...F, '## Circuits', '', chead, tip, wd, '', ...A, '## Appendix: second contract', '', '### Circuits', '', 'None yet.'), /second "Circuits" heading/));
+  t('GF-39 "## Circuits (owner)" after "## Circuits" exits 2', refused(doc(...F, '## Circuits', '', chead, tip, '', '## Circuits (owner)', '', chead, wd, '', ...A), /second "Circuits" heading/));
+  t('GF-39 a second "Public ledger fields" exits 2', refused(doc(...F, '## Circuits', '', chead, tip, '', ...F, ...A), /second "Public ledger fields" heading/));
+  t('GF-39 a second "Accepted leaks" exits 2', refused(doc(...F, '## Circuits', '', chead, tip, wd, '', ...A, ...A), /second "Accepted leaks" heading/));
+  t('GF-39 an empty Circuits table exits 2', refused(doc(...F, '## Circuits', '', chead, '', ...A), /"Circuits" section has no table rows/));
+  t('GF-39 Circuits with "None." exits 2', refused(doc(...F, '## Circuits', '', 'None.', '', ...A), /"Circuits" section has no table rows/));
+  t('GF-39 an empty Public ledger fields table exits 2', refused(doc('## Public ledger fields', '', head, '', '## Circuits', '', chead, tip, '', ...A), /"Public ledger fields" section has no table rows/));
+  t('GF-39 Public ledger fields "None." is read: add and remove circuits still fail', (() => { const r = gf.check(doc('## Public ledger fields', '', 'None.', '', '## Circuits', '', chead, tip, wd, '', ...A)); return r.exit === 1 && has(r, 'GF-L06'); })());
+  t('GF-39 a table row inside an HTML comment is not read', !has(gf.check(doc('## Public ledger fields', '', '<!--', head, pot, '-->', head, '| `owner` | `Bytes<32>` | constructor | auth |', '', '## Circuits', '', chead, tip, '', ...A)), 'GF-L07'));
+  t('GF-39 a heading inside an HTML comment is not a second one', gf.check(doc(...F, '## Circuits', '', chead, tip, wd, '', '<!-- ## Circuits -->', ...A)).exit === 1);
+  t('GF-39 an unfilled card template exits 2', refused(doc('<!-- Keep every heading. -->', '', '## Public ledger fields', '', '<!-- Every field. -->', '', head, '', '## Circuits', '', '<!-- One row per circuit. -->', '', chead, '', '## Accepted leaks', '', '-', ''), /no table rows/));
+  const clean = doc('## Public ledger fields', '', head, '| `owner` | `Bytes<32>` | constructor | auth |', '', '## Circuits', '', '### Anyone', '', chead, '| `ping` | anyone | — | logs a call | — |', '', '### Owner only', '', chead, '| `setOwner` | owner | `pk: Bytes<32>` | sets owner | — |', '', ...A);
+  t('GF-39 a card that really is clean, with sub-headings, exits 0', cli([tmp('clean.md', clean)]).status === 0 && gf.check(clean).findings.every((f) => f.severity === 'note'));
+  // outside review of 0.1.1: a split table, one-dash rule rows, one section nested in another, slow inputs
+  t('GF-39 a blank line inside Circuits: the row after it is still read', key(gf.check(doc(...F, '## Circuits', '', chead, tip, '', wd, '', ...A))) === key(gf.check(flat)));
+  t('GF-39 a comment line inside Circuits: the row after it is still read', key(gf.check(doc(...F, '## Circuits', '', chead, tip, '<!-- owner only -->', wd, '', ...A))) === key(gf.check(flat)));
+  t('GF-39 a blank line inside Public ledger fields: the row after it is still read', has(gf.check(doc('## Public ledger fields', '', head, '| `owner` | `Bytes<32>` | constructor | auth |', '', pot, '', '## Circuits', '', chead, tip, '', ...A)), 'GF-L07'));
+  t('GF-39 rule rows of one dash count as rules: an empty table exits 2', refused(doc(...F, '## Circuits', '', '| Circuit | Caller | Args |', '|-|-|-|', '', ...A), /"Circuits" section has no table rows/));
+  t('GF-39 rule rows of one dash: the rows below are read', key(gf.check(doc('## Public ledger fields', '', '| Field | Type | Written by |', '|-|-|-|', pot, '', '## Circuits', '', '| Circuit | Caller | Args | Effect |', '|:-|-|-|-:|', tip, wd, '', ...A))) === key(gf.check(flat)));
+  t('GF-39 a "### Public ledger fields" inside Circuits exits 2', refused(doc('## Public ledger fields', '', head, '| `owner` | `Bytes<32>` | constructor | auth |', '', '## Circuits', '', chead, '| `ping` | anyone | — | logs | — |', '', '### Public ledger fields (token)', '', head, pot, '', ...A), /"Public ledger fields" heading inside "Circuits"/));
+  t('GF-39 a "### Circuits" inside Accepted leaks exits 2', refused(doc(...F, '## Circuits', '', chead, tip, wd, '', '## Accepted leaks', '', '- Timing.', '', '### Circuits (token)', '', chead, tip, ''), /"Circuits" heading inside "Accepted leaks"/));
+  t('GF-39 a "### Circuits (owner only)" inside Circuits stays in it', key(gf.check(doc(...F, '## Circuits', '', chead, tip, '', '### Circuits (owner only)', '', chead, wd, '', ...A))) === key(gf.check(flat)));
+  t('GF-39 an unclosed "<!--" hides nothing after it', key(gf.check(doc(...F, '## Circuits', '', chead, tip, '<!-- note', wd, '', ...A))) === key(gf.check(flat)));
+  // second look at 0.1.1: rows that look like rules or are empty, a non-breaking space, a table with no rule row
+  t('GF-39 an empty row after a circuit: the circuit is still read', key(gf.check(doc(...F, '## Circuits', '', chead, tip, wd, '| | | | | |', '', ...A))) === key(gf.check(flat)));
+  t('GF-39 a row of "-" after a circuit: the circuit is still read', key(gf.check(doc(...F, '## Circuits', '', chead, tip, wd, '| - | - | - | - | - |', '', ...A))) === key(gf.check(flat)));
+  t('GF-39 a lone "|" after a circuit: the circuit is still read', key(gf.check(doc(...F, '## Circuits', '', chead, tip, wd, '|', '', ...A))) === key(gf.check(flat)));
+  t('GF-39 a rule row inside a table: the row above it is still read', key(gf.check(doc(...F, '## Circuits', '', chead, tip, wd, '|---|---|---|---|---|', '', ...A))) === key(gf.check(flat)));
+  t('GF-39 a table with a header and no rule row exits 2', refused(doc(...F, '## Circuits', '', chead.split('\n')[0], '', ...A), /first table under "Circuits" has no rule row/));
+  t('GF-39 "##" and a non-breaking space start a heading', refused(doc(...F, '## Circuits', '', chead, tip, wd, '', ...A, '##\u00a0Circuits', '', chead, tip, ''), /a second "Circuits" heading/));
+  t('GF-39 a split table whose rows end in a rule row: none of them is a header', key(gf.check(doc(...F, '## Circuits', '', chead, tip, '', wd, wd, '|---|---|---|---|---|', '', ...A))) === key(gf.check(flat)));
+  t('GF-39 a split table with an empty row second: its first row is still read', key(gf.check(doc(...F, '## Circuits', '', chead, tip, '', wd, '| | | | | |', '', ...A))) === key(gf.check(flat)));
+  t('GF-39 a Circuits table with only an empty row exits 2', refused(doc(...F, '## Circuits', '', chead, '| | | | | |', '', ...A), /"Circuits" section has no table rows/));
+  // third look: a later block whose data row has a rule row under it
+  t('GF-39 a split table: a data row with "|---|" under it is still read', key(gf.check(doc(...F, '## Circuits', '', chead, tip, '', wd, '|---|---|---|---|---|', '', ...A))) === key(gf.check(flat)));
+  t('GF-39 a sub-table: a data row with "| - |" under it is still read', key(gf.check(doc(...F, '## Circuits', '', chead, tip, '', '### Owner only', '', wd, '| - | - | - | - | - |', '', ...A))) === key(gf.check(flat)));
+  t('GF-39 a sub-table that repeats the header: the header is not read as a circuit', key(gf.check(doc(...F, '## Circuits', '', chead, tip, '', '### Owner only', '', '| `Circuit` | Caller | Args | Effect | Asserts |'.replace('`Circuit`', 'Circuit'), '|---|---|---|---|---|', wd, '', ...A))) === key(gf.check(flat)));
+  t('GF-39 a sub-table whose header repeats the first one with backticks is still a header', key(gf.check(doc('## Public ledger fields', '', '| `Field` | Type | Written by | Why public |', '|---|---|---|---|', '| `owner` | `Bytes<32>` | constructor | auth |', pot, '', '### More', '', '| `Field` | Type | Written by | Why public |', '|---|---|---|---|', '', '## Circuits', '', chead, tip, wd, '', ...A))) === key(gf.check(flat)));
+  const bh = '| `Circuit` | `Caller` | Args | Effect | Asserts |', rl = '|---|---|---|---|---|';
+  t('GF-39 a repeated header with backticks is not an item: an empty table still exits 2', refused(doc(...F, '## Circuits', '', bh, rl, '', '### More', '', bh, rl, '', ...A), /"Circuits" section has no table rows/));
+  t('GF-39 a sub-table header with other words is read as a row: it can add a finding, never hide one', has(gf.check(doc(...F, '## Circuits', '', chead, tip, '', '### Refunds', '', '| Refund | Caller | Args | Effect | Asserts |', rl, '', ...A)), 'GF-L06'));
+  t('GF-39 a later block with its rule row third: the rows above it are read', key(gf.check(doc(...F, '## Circuits', '', chead, tip, '', '| Circuit | Caller | Args | Effect | Asserts |', wd, rl, '', ...A))) === key(gf.check(flat)));
+  t('GF-39 an empty row between a header and its rule row is not a rule row: exit 2', refused(doc(...F, '## Circuits', '', '| Circuit | Caller | Args | Effect | Asserts |', '| | | | | |', rl, tip, wd, '', ...A), /first table under "Circuits" has no rule row/));
+  // fifth look: a sub-heading with no blank lines around it; a circuit in two rows
+  t('GF-39 a sub-heading right between two tables ends the first: a repeated header is not a circuit', key(gf.check(doc(...F, '## Circuits', '', chead, tip, '#### Owner only', chead, wd, '', ...A))) === key(gf.check(flat)));
+  t('GF-39 a notes sub-table naming a circuit again keeps its number argument', key(gf.check(doc(...F, '## Circuits', '', chead, tip, wd, '', '### Notes', '', '| Circuit | Note |', '|---|---|', '| `tip` | rate-limited |', '| `withdraw` | owner only |', '', ...A))) === key(gf.check(flat)));
+  t('GF-39 a circuit repeated in one table keeps its number argument', key(gf.check(doc(...F, '## Circuits', '', chead, tip, wd, '| `tip` | anyone | — | — | — |', '| `withdraw` | owner | — | — | — |', '', ...A))) === key(gf.check(flat)));
+  const rh = '| Refund | Caller | Args | Effect | Asserts |\n|---|---|---|---|---|';
+  t('GF-39 a sub-heading right between two tables: a repeated header that reads like a circuit is not one', key(gf.check(doc(...F, '## Circuits', '', rh, tip, '#### Owner only', rh, wd, '', ...A))) === key(gf.check(flat)));
+  t('GF-39 a circuit first listed without its number argument keeps the one a later row gives', key(gf.check(doc(...F, '## Circuits', '', chead, '| `tip` | anyone | — | — | — |', '| `withdraw` | owner | — | — | — |', tip, wd, '', ...A))) === key(gf.check(flat)));
+  // sixth look: how a circuit cell is read
+  t('GF-39 a circuit cell with a note in brackets names the circuit', key(gf.check(doc(...F, '## Circuits', '', chead, '| `tip` (anyone) | anyone | `amount: Uint<64>` | adds to pot | — |', '| `withdraw` (owner) | owner | `amount: Uint<64>` | takes from pot | — |', '', ...A))) === key(gf.check(flat)));
+  t('GF-39 a circuit cell with two names names both', key(gf.check(doc(...F, '## Circuits', '', chead, '| `tip`, `withdraw` | anyone | `amount: Uint<64>` | moves the pot | — |', '', ...A))) === key(gf.check(flat)));
+  // seventh look: wordy "Written by" cells
+  const potBy = (cell) => doc('## Public ledger fields', '', head, `| \`pot\` | \`Counter\` | ${cell} | shown |`, '', '## Circuits', '', chead, tip, wd, '', ...A);
+  t('GF-39 "Written by" in words ("constructor and tip") still names tip', key(gf.check(potBy('constructor and tip'))) === key(gf.check(potBy('`tip`'))) && has(gf.check(potBy('`tip`')), 'GF-L07'));
+  t('GF-39 "Written by" with a backticked note ("tip (via `increment`)") still names tip', key(gf.check(potBy('tip (via `increment`)'))) === key(gf.check(potBy('`tip`'))));
+  t('GF-39 "Written by" split by "/" names both', key(gf.check(potBy('constructor / tip'))) === key(gf.check(potBy('`tip`'))));
+  t('GF-39 a bold circuit name is the name', key(gf.check(doc(...F, '## Circuits', '', chead, '| **tip** | anyone | `amount: Uint<64>` | adds to pot | — |', '| **withdraw** | owner | `amount: Uint<64>` | takes from pot | — |', '', ...A))) === key(gf.check(flat)));
+  t('GF-39 a circuit cell "tip/withdraw" names both', key(gf.check(doc(...F, '## Circuits', '', chead, '| tip/withdraw | anyone | `amount: Uint<64>` | moves the pot | — |', '', ...A))) === key(gf.check(flat)));
+  t('GF-39 a writer named inside a longer word is not that circuit ("`tipJar`" is not tip)', key(gf.check(potBy('`tipJar`'))) === key(gf.check(potBy('`nobody`'))));
+  // eighth look: case, endings, punctuation, size
+  t('GF-39 "Written by" with the name capitalised ("Tip (anyone)") still names tip', key(gf.check(potBy('Tip (anyone)'))) === key(gf.check(potBy('`tip`'))));
+  t('GF-39 "Written by" with the name as a plural ("tips") still names tip', key(gf.check(potBy('tips from anyone'))) === key(gf.check(potBy('`tip`'))));
+  t('GF-39 a circuit cell "tip: anyone" names tip', key(gf.check(doc(...F, '## Circuits', '', chead, '| tip: anyone | anyone | `amount: Uint<64>` | adds to pot | — |', wd, '', ...A))) === key(gf.check(flat)));
+  const time = (text) => { const t0 = Date.now(); try { gf.check(text); } catch { /* refused is fine */ } return Date.now() - t0; };
+  const jarBy = (cell) => doc('## Public ledger fields', '', head, `| \`pot\` | \`Counter\` | ${cell} | shown |`, '', '## Circuits', '', chead, '| `tipJar` | anyone | `amount: Uint<64>` | adds to pot | — |', '', ...A);
+  t('GF-39 "Written by" with a camelCase name in other case ("TipJar daily") still names tipJar', key(gf.check(jarBy('TipJar daily'))) === key(gf.check(jarBy('`tipJar`'))) && has(gf.check(jarBy('`tipJar`')), 'GF-L07'));
+  t('GF-39 two circuits alike but for case: a writer cell naming them reaches both', has(gf.check(doc('## Public ledger fields', '', head, '| `pot` | `Counter` | DEPOSIT | shown |', '', '## Circuits', '', chead, '| `deposit` | anyone | `amount: Uint<64>` | adds | — |', '| `Deposit` | owner | — | resets | — |', '', ...A)), 'GF-L07'));
+  const many = doc('## Public ledger fields', '', head, ...Array.from({ length: 4000 }, (_, i) => `| \`f${i}\` | \`Counter\` | c${i} and c${i + 1} | shown |`), '', '## Circuits', '', chead, ...Array.from({ length: 4000 }, (_, i) => `| \`c${i}\` | anyone | \`a: Uint<8>\` | adds | — |`), '', ...A);
+  t('GF-39 a card of 4,000 fields and 4,000 circuits read in under 2 seconds', time(many) < 2000);
+  t('GF-39 50,000 unclosed "<!--" read in under a second', time(flat + '<!--\n'.repeat(50000)) < 1000);
+  t('GF-39 a heading with 60,000 spaces inside it read in under a second', time(flat + `## a${' '.repeat(60000)}b\n`) < 1000);
+}
+
 // covers: GF-14@f354d3
 {
   const src = ['ground-fault.mjs', 'span.mjs'].map((f) => fs.readFileSync(path.join(dir, f), 'utf8')).join('\n');
