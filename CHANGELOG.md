@@ -2,6 +2,23 @@
 
 What changed in each release of the `halfhand` plugin and its skills. Versions follow the plugin version in `.claude-plugin/plugin.json`. Releases are tagged from `v0.7.0` on.
 
+## 0.16.1 (2026-12-20)
+
+**ground-fault 0.1.1** fixes how it reads a SPEC card's sections. In 0.1.0, a card with sub-headings under "Circuits", or with a second "Circuits" heading, could pass with nothing found. No other rule changes, and no other skill changes. No contract, kit or pinned package changed.
+
+### Fixed
+
+- **ground-fault 0.1.1: SPEC card sections (GF-39).** Each `##`, `###` or `####` heading started a new section, and a repeated heading replaced the first. So `### Anyone` and `### Owner only` under `## Circuits` left the Circuits table empty, and a card with two open findings exited 0. Now a deeper heading under "Public ledger fields", "Circuits" or "Accepted leaks" stays in that section, and every table row in it is read. The section's first table needs its header row and rule row, else the card exits 2. Rows after a blank line, a comment or a sub-heading are more rows of the same table, and only a row that repeats the first header (with a rule row under it) is skipped as a header; rule rows and empty rows are never items. A second table with other header words has its header read as one more row, which can add a finding but never hide one. HTML comments are skipped, as the card format's own lint skips them. A second heading for one of those three, one of them nested inside another, a "Circuits" section with no table rows, or a "Public ledger fields" section with no rows that doesn't say `None.` exits 2. Rule rows of one dash (`|-|-|`) count as rule rows. An unfilled card template, which 0.1.0 passed with nothing found, now exits 2. The three example cards in midnight-examples at `4c4614c` (leaderboard, private-tip-jar, voting) give the same findings as before. From an outside review of the next version on 2 December, which found this in 0.1.0 as well. A fresh outside review of this fix found that its first version dropped the row after a blank line inside a table and took one-dash rule rows as data (both fixed and tested), and that a card with many unclosed comments or a heading with a long run of spaces inside it was slow to read (now one pass). Three more looks at the fix found that it dropped a row followed by an empty row, a row of dashes, a lone `|` or a rule row (a High each time it came back), took a header-only table as one row, let a later row for the same circuit hide its number argument, read a circuit cell with a note in brackets or two names as one unknown name, and missed a writer named in words, in other case or with an ending ("constructor and deposit", "Deposits") in a "Written by" cell (0.1.0 did both), and missed a heading written with a non-breaking space; all fixed and tested.
+- **ground-fault: a fourth known limit, written down.** The same review found that a goal or cap answered after every change or every round, beside amounts someone knows (a revealed holder's, or a member's own), can be stepped up to: the known add that turns the answer gives the hidden amount exactly. 0.1.0 and 0.1.1 report NARROWS there. The README's Known limits now show it with an example and say not to accept those findings. The rule itself is not changed in 0.1.1.
+
+### Measured
+
+- **ground-fault**: self-test 353 (was 284), mutants 137 (was 99), held-out 925 in 10 files (was 384 in 9). The new checks were run against 0.1.0 first: 44 of the 69 new self-test checks and 466 of the 541 new held-out checks fail there; the rest guard what must not change.
+
+### Not released, and why
+
+- ground-fault stays in development: four known limits where a leaky design still passes. Unchanged from 0.16.0: the three City starters stay in development; dust-wallet waits on a run on Preprod; nightgate-anchor waits on a fresh-agent run with an access key.
+
 ## 0.16.0 (2026-12-13)
 
 **city-driver-starter 0.5.0** is for owners who don't edit code, and for the City as it is after its changes of 8, 9 and 12 December: `setup`, `jobs` and `update` by numbered menu, selling and eating while a job runs, `pending` actions the bag shows as done, and a lost lease taken back unless something shows a second owner. **pig-chase-starter 0.3.3** and **pup-patrol-starter 0.3.2** take it. No skill changes status. No contract, kit or pinned package changed.
