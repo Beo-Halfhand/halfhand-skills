@@ -779,10 +779,8 @@ export function sellersOf(id, merchants) {
 export function bestMeal(merchants, food, restore, may = () => null) {
   const all = food.flatMap((id) => sellersOf(id, merchants).map((t) => ({ id, ...t, gives: restore.get(id) }))).filter((t) => !(t.gives !== undefined && !(t.gives > 0)));
   if (!all.length) return null;
-  // the limits first (outside review of round 4, M1): a food the agent may buy is never dropped for one it may not
-  let why = null; const ok = [...all].sort((a, b) => a.batch - b.batch).filter((t) => { const no = may({ kind: 'food', cost: t.batch, pieces: t.pieces }); if (no) why ??= no; return !no; });   // why: the cheapest refused offer's
-  const known = ok.filter((t) => t.gives > 0);   // then the most food for the crystal among those; with none known, the lowest price
-  if (known.length) return known.sort((a, b) => (b.gives * b.pieces) / b.batch - (a.gives * a.pieces) / a.batch || a.batch - b.batch)[0];
+  const known = all.filter((t) => t.gives > 0), from = known.length ? known : all, value = (t) => (known.length ? (t.gives * t.pieces) / t.batch : 0);
+  let why = null; const ok = [...from].sort((a, b) => a.batch - b.batch).filter((t) => { const no = may({ kind: 'food', cost: t.batch, pieces: t.pieces }); if (no) why ??= no; return !no; }).sort((a, b) => value(b) - value(a) || a.batch - b.batch);   // why: the cheapest refused offer's
 
   return ok.length ? ok[0] : { why };
 }
