@@ -4,7 +4,7 @@ license: Apache-2.0
 description: Anchor and verify records on Midnight with NIGHTGATE, ODATANO's sponsored attestation gateway, so an AI agent gets tamper-proof, timestamped receipts with no wallet and no NIGHT or DUST of its own. Use when an agent needs to prove what it did, said or predicted; for anchor_document, attest, anchorContentRoot, salted document trees, daily ledgers, verify_attestation / verifyAttestation, sponsored (fee-paid) Midnight transactions, or NIGHTGATE, nightgate-mcp and nightgate-tx setup, upgrades and errors ("Invalid resource path", 404 on verify, "expected string, received undefined at payloadHash", "compiledArtifactRef is renamed to contractName", EraMismatchError, "HTTP 401" on a write, SPONSOR_DUST_UNAVAILABLE, CHAIN_EXECUTION_FAILED, expected instance of).
 metadata:
   status: in development
-  status-note: "waits on a keyed anchor on nightgate-mcp 0.26.0 and a fresh-agent run with an access key"
+  status-note: "waits on a fresh-agent run with an access key"
 ---
 
 # nightgate-anchor: receipts for agents on Midnight
@@ -15,15 +15,15 @@ Write a fingerprint (sha256) of any record into a vault contract on Midnight, th
 
 ## Status, 2026-12-21 (read this first)
 
-**Status:** in development. Version 0.1.0. It waits on a keyed anchor on nightgate-mcp 0.26.0, then a fresh-agent run with an access key.
+**Status:** in development. Version 0.1.0. It waits on one thing: a fresh agent, with only this skill and an access key, doing the anchor itself.
 
 | What | Works? | Checked how |
 |---|---|---|
 | Verify a record: MCP `verify_attestation` and the public route, no key | **Yes.** Real record true, one character changed false, made-up root refused | Run 2026-12-21, nightgate-mcp 0.26.0, gateway 0.49.1, preprod |
 | Sponsor status: `get_board_status`, no key | **Yes.** 3 sponsors configured, 3 ready | Same run |
-| Anchor a hash: `anchor_document`, with a key | **Not run on 0.26.0 yet.** It passed on 0.24.1 against gateway 0.47.5: anchored, verified, one-character control false | Run 2026-11-26 |
+| Anchor a hash: `anchor_document`, with a key | **Yes.** Anchored in 36 s, verified true by both routes, one-character control false by both | Run 2026-12-21, nightgate-mcp 0.26.0, gateway 0.49.1, preprod |
 | Anchor a content root | Not run on any release since 0.24.0 | Source and docs read |
-| Library path, nightgate-tx 0.28.0 | Installs cleanly. No transaction built on it by us | Installed 2026-12-21 |
+| Library path, nightgate-tx 0.28.0 in your own script | Installs cleanly. We have not run it that way; the MCP server's anchor above ran on it | Installed 2026-12-21 |
 
 NIGHTGATE is on 0.x versions and breaks names and keys between releases. **Match the client to the gateway:**
 
@@ -127,7 +127,7 @@ node steps.mjs result anchor.json
 - `get_usage` is free and shows what the key has left. If it names the key as the problem, stop there.
 - **Read the answer, not the exit code.** A job that ends `failed` is a normal answer, so `call.mjs` exits 0. `result` exits 0 only for `status: succeeded` with `chainStatus: success`.
 - **Always pass `contractAddress`** (`args` does). Without it the write goes to the shared sandbox vault.
-- **The first run of a seed is slow.** On 0.24.1 it took 337 s: 282 s of setup, 16 s of proving, 30 s to settle. ODATANO says one to two minutes after that. Progress arrives every 5 s.
+- **The first run is slow,** because it downloads the prover files: 337 s on 0.24.1, 282 s of it setup. With the files there, an anchor on 0.26.0 took 36 s: 15 s of proving and 16 s to settle. Progress arrives every 5 s.
 - **The answer** is one JSON object: `status`, `chainStatus`, `payloadHash`, `attesterId`, `txId`, `txHash`, `timings`, and `check: { tool, args }`, the verify call that shows it. A failed job has `errorCode`, `errorMessage` and `next`, and has `check` only if it may be on chain.
 
 **If it did not land,** `result` says which case you have:
@@ -149,7 +149,7 @@ node call.mjs mcp.json nightgate verify_attestation "$(cat mine-fake.json)" 5
 
 True, then false. No key needed, so anyone you give `mine.json` to can do the same.
 
-Keep a receipt: the record, `payloadHash`, `attesterId`, vault, `txId` (the ledger's identifier), `txHash` (the hash explorers show), and the client and gateway versions (the id names changed at gateway 0.47). **To show when it was anchored,** look `txHash` up in a Midnight explorer and read its block time. A verify answer has no anchor time.
+Keep a receipt: the record, `payloadHash`, `attesterId`, vault, `txId` (the ledger's identifier), `txHash` (the hash explorers show), and the client and gateway versions (the id names changed at gateway 0.47). **When it was anchored:** `anchor.json` has `blockHeight` and `chainFinalizedAt` for the anchor, so keep that file with the receipt. That is the gateway's word; for an outside check, look `txHash` up in a Midnight explorer. A verify answer has no anchor time.
 
 ## Hash or content root
 
@@ -210,8 +210,9 @@ What each release renamed or broke: [references/versions.md](references/versions
 ## Tested with
 
 - **2026-12-21, no key:** nightgate-mcp 0.26.0, nightgate-tx 0.28.0, gateway 0.49.1, Midnight preprod (ledger 9), Node 26.14.0, macOS arm64. Steps 1 to 4, `args`, a made-up root, both old argument names and the install. `node scripts/selftest.mjs` tests `steps.mjs` without a network.
+- **2026-12-21, with a key:** the same versions, gateway, network and machine. One anchor with a new seed on the sandbox vault (block 3935942, `txHash` starts `100aefc7`), a verify and a control by both routes. Cost: 10 calls for the whole run, checks included, all from the free daily allowance. It ran from a script of ours around `scripts/call.mjs`; `steps.mjs result` then read the real answer correctly.
 - **2026-11-26, with a key:** nightgate-mcp 0.24.1, nightgate-tx 0.26.1, gateway 0.47.5, preprod. Anchor, verify and control. Cost: 14 metered calls, all from the key's free daily allowance (`freeToday` went 200 to 186, `unitsLeft` did not move).
-- **Not tested:** any write on 0.26.0, preview, mainnet, Windows.
+- **Not tested:** a content-root anchor since 0.24.0, a fresh agent with a key, preview, mainnet, Windows.
 
 Underneath, nightgate-tx 0.28.0 pins Midnight.js 6.0.0, compact-js 6.1.0, compact-runtime 0.22.0 and ledger-v9 1.0.2. Every run is in `built-against.json` and [references/versions.md](references/versions.md).
 

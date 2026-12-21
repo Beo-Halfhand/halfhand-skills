@@ -15,16 +15,21 @@ What changed in each release of the `halfhand` plugin and its skills. Versions f
 - **Network calls and what it runs:** the installer, `compact update`, `npm ci --ignore-scripts`, capped-cage's first compile with keys (proving parameters into `~/.cache/midnight/zk-params`), and the optional hall-cage runners (a GitHub clone and `pnpm install`). After the install, neither touches the network.
 - **Related skills,** in this repo and in MIDSKILLS.
 - **Openings:** each SKILL.md now opens with the general job and a short list of real uses (sealed-count-proof: ballots, bids, inventory counts, savings goals, sealed hands; capped-cage: agent allowances, escrow, pots that pay on a result, any operator or judge key next to user funds). hall-cage stays the worked example, introduced as one live example, with the kit's non-game examples named next to it.
+- **nightgate-anchor: a privacy correction.** The skill said the record stays with you. That holds for a plain hash only: `prepare_document_proof`, for a content root, sends the whole document to ODATANO's gateway.
 - **nightgate-anchor: the pins are nightgate-mcp 0.26.0 and nightgate-tx 0.28.0** (were 0.24.1 and 0.26.1). ODATANO's hosted gateway runs NIGHTGATE 0.49.1, whose prover keys refuse the older clients, so the old pin could verify but, by ODATANO's changelog, no longer anchor. A table says which client goes with which gateway.
 - **SKILL.md is shorter, and in steps:** set up, verify a real record, run the control, make a seed, anchor, verify your own. Steps 1 to 3 need no key. The library path and the version history moved to `references/`.
 - **A real record to verify without a key:** an anchored receipt from halfhand.dev's public feed, so a reader sees a true as well as a false. The fresh-agent run of 30 November asked for one.
 - **`scripts/steps.mjs`, with a self-test,** does the small jobs that were long shell lines: take an example record, add a seed to `.env`, build the arguments, read the result. The old seed line could join the seed to the key when `.env` had no newline at its end, and the old retry key changed at midnight UTC.
-- **What goes public, and what ODATANO sees:** a plain hash of a short record can be guessed; one seed's records are linked; and a content root sends the whole document to the gateway. The old text said the record never left the machine, which is true for a plain hash only.
+- **What goes public, and what ODATANO sees:** a plain hash of a short record can be guessed; one seed's records are linked; and a content root does not hide a guessable record, because the plain hash is published with it.
 - **New sections:** Troubleshooting, Tested with, Network calls and what it runs, Related skills. The record has a version number for the first time.
+
+### Measured
+
+- **nightgate-anchor**, 2026-12-21, preprod, nightgate-mcp 0.26.0 against gateway 0.49.1: one anchor in 36 s, verified true and a one-character control false, each by the MCP and the public route. `steps.mjs` self-test: 72 checks.
 
 ### Not released, and why
 
-- nightgate-anchor waits on a keyed anchor on nightgate-mcp 0.26.0, then a fresh-agent run with an access key.
+- nightgate-anchor waits on a fresh-agent run with an access key. The keyless part of that test was clean on 2026-12-21.
 
 ## 0.16.1 (2026-12-20)
 

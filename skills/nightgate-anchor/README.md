@@ -18,4 +18,4 @@ Teaches an AI agent to anchor a record's sha256 on Midnight through NIGHTGATE, O
 
 **Version:** 0.1.0, for nightgate-mcp 0.26.0 and nightgate-tx 0.28.0 against gateway 0.49.x.
 
-**Status:** in development. On 2026-12-21 the keyless parts passed on 0.26.0 against gateway 0.49.1. The last anchor with a key ran on nightgate-mcp 0.24.1 against gateway 0.47.5, on 2026-11-26. See the status table at the top of `SKILL.md`.
+**Status:** in development. On 2026-12-21 an anchor, its verify and a one-character control passed on nightgate-mcp 0.26.0 against gateway 0.49.1, preprod. A fresh agent with only this skill was clean on the part that needs no key; the same with a key has not run. See the status table at the top of `SKILL.md`.

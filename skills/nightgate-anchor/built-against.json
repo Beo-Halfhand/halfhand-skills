@@ -16,8 +16,7 @@
   "github": {},
   "city": null,
   "other": {
-    "NIGHTGATE gateway": "0.49.1 (2026-12-21, keyless checks only)",
-    "NIGHTGATE gateway on 2026-11-26": "0.47.5 (the last run with a key)"
+    "NIGHTGATE gateway": "0.49.1 (2026-12-21, with and without a key)"
   },
   "tests": [
     {
@@ -36,16 +35,21 @@
       "total": 72
     },
     {
+      "run": "2026-12-21, with a key, nightgate-mcp 0.26.0 against gateway 0.49.1, preprod: anchor_document (36 s, block 3935942), verify_attestation and a one-character control, each by the MCP and by the public route",
+      "passed": 5,
+      "total": 5
+    },
+    {
       "run": "2026-11-26, with a key, on the older nightgate-mcp 0.24.1 and nightgate-tx 0.26.1 against gateway 0.47.5: anchor_document, verify_attestation, one-character control",
       "passed": 3,
       "total": 3
     }
   ],
   "notMeasured": [
-    "any write on nightgate-mcp 0.26.0 or nightgate-tx 0.28.0: the last anchor ran on 0.24.1 / 0.26.1",
+    "a fresh agent, with only this skill and an access key, making the anchor itself",
     "a true content root reading true on 0.26.0: the record used on 2026-12-21 has no root. It last read true on 2026-11-26",
     "a content-root anchor (two transactions) on any release since 0.24.0",
-    "the library path on nightgate-tx 0.28.0: installed, no transaction built",
+    "the library path, nightgate-tx 0.28.0 from your own script: installed, no transaction built that way",
     "preview, mainnet and Windows"
   ],
   "freshAgentRun": {

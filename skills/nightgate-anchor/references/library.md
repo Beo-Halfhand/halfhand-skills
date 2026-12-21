@@ -2,7 +2,7 @@
 
 For your own Node scripts and unattended jobs. nightgate-tx is made by ODATANO; its README is the documentation. This page is what we noted on top.
 
-**State on 2026-12-21:** 0.28.0 installed and its sources compared with 0.26.1. We have not built or sent a transaction with it. Our last library anchors ran on 0.14.2 in October, before ledger 9.
+**State on 2026-12-21:** 0.28.0 installed and its sources compared with 0.26.1. We have not built or sent a transaction with it from our own script. The MCP server's anchor of 2026-12-21 ran on it. Our last library anchors ran on 0.14.2 in October, before ledger 9.
 
 ## Install
 

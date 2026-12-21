@@ -46,6 +46,14 @@ The last two swap a name: an old receipt's `txHash` and a new one's are differen
 - nightgate-mcp 0.24.1 still verified the same record against this gateway. We did not try a write with it.
 - `anchor_document` without a key: 296 s of setup, 323 MB of prover files, a new seed file, then `NIGHTGATE request failed with HTTP 401`. Nothing was sent. It does not name the missing key; `get_usage` does.
 
+**2026-12-21, with a key.** The same versions, gateway and machine. Sandbox vault, a new throwaway seed, prover files already downloaded.
+
+- A rehearsal first: `build_sponsorable_transaction` built and proved an anchor in 17 s and it was not sent. The record still read false on both routes.
+- `anchor_document`: `succeeded`, `chainStatus: success`, 36 s (setup 2 s, proving 15 s, settling 16 s). Block 3935942, final at 19:01:41 UTC, `txHash` starts `100aefc7`.
+- Verify true by the MCP and the public route. One character of the hash changed: false on both.
+- Calls: 8 for the rehearsal and 10 for the run, checks included, all from the free daily allowance (`freeToday` 200 to 182, `unitsLeft` did not move).
+- The answer has `blockHeight`, `blockHash` and `chainFinalizedAt` of the anchor.
+
 **2026-11-30, no key.** nightgate-mcp 0.24.2 against gateway 0.47.9, Debian 12 container, Node 22.23.5. Verify of a made-up record false, old names refused. A keyless `anchor_document` ran 745 s and ended in a plain HTTP 401.
 
 **2026-11-26, with a key.** nightgate-mcp 0.24.1 (nightgate-tx 0.26.1) against gateway 0.47.5, sandbox vault, a new seed.
