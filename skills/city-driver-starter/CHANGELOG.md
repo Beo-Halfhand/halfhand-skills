@@ -1,8 +1,15 @@
 # Changelog: city-driver-starter
 
-## 0.6.0 (in progress, not released)
+## 0.6.0 (not released yet)
 
-`node driver.mjs --version` still says 0.5.0 until the release.
+One plain command for each change, so an owner never edits `driver.json` by hand: the plan, what to keep, selling, "do this now", pauses and holds, crafts, quests, tools and spending limits. A 0.5.x `driver.json` works as it is. Stop the driver with `Ctrl+C`, then `node driver.mjs update`; `node driver.mjs help` lists the new commands. It also has the fix of 0.5.1: a trade whose answer was lost is not sent twice (DRV-40).
+
+Round 4: the docs, the version, and a highest price for one meal.
+
+- **`spend meal 200`** (DRV-44): one meal never costs more than 200 crystal unless the owner sets another number. With every offer above it, the agent works on without food, and `status` says why. On 2026-12-21 the dearest food in the shops cost 174.
+- `node driver.mjs --version` says 0.6.0. `race-kit.mjs` says 0.6.0; nothing else in it changed. pig-chase-starter 0.3.4 and pup-patrol-starter 0.3.3 take driver 0.6.x.
+- `update --undo` back to 0.5.x also refuses while a hold is on or `"takeback": false` is set: 0.5.x would take the agent anyway. It says what to type first.
+- README quick commands for Windows and macOS use the new commands (`stop`, `pause`, `help`, `spend`). SKILL.md has a line for each owner request. setup-and-update.md says how to go from 0.5.x to 0.6.0 and back.
 
 Round 3: the agent makes things, hands in quests, and buys food and tools, inside your limits.
 
@@ -21,7 +28,7 @@ Round 3: the agent makes things, hands in quests, and buys food and tools, insid
 - A lock from before the computer started never blocks a new driver.
 - When `driver.lock` names another driver, this one stops and sends nothing more. That can happen when the clock of the computer jumps forward.
 - **Stranger test** (two fresh agents, docs only, simple English and Spanish, 9 wishes each). From it: `status` shows how the last request ended, `tools on` and the quest commands say what they cost before you are surprised, and the README says what happens when you close the window.
-- **Outside review** (fresh agents, finecomb checklist). Of the last fixes of round 2: 2 High, 4 Medium, 5 Low. Of round 3: no High, 5 Medium, 6 Low; a second look found 2 Medium and 3 Low more, a third look 3 Low. All but three Low are fixed, each with a test. A meal has no highest price of its own (`spend day` is the limit). What stays open is in [strict-mode.md](references/strict-mode.md).
+- **Outside review** (fresh agents, finecomb checklist). Of the last fixes of round 2: 2 High, 4 Medium, 5 Low. Of round 3: no High, 5 Medium, 6 Low; a second look found 2 Medium and 3 Low more, a third look 3 Low. All but three Low are fixed, each with a test. A meal had no highest price of its own then (round 4 adds `spend meal`). What stays open is in [strict-mode.md](references/strict-mode.md).
 
 Round 2: do it now, then back to the plan.
 

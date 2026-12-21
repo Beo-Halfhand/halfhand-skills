@@ -211,14 +211,21 @@ for (const [line, why] of [['keep', /start|say how many/], ['keep 20', /which it
   const b = takeDriverLock(f, { pid: 222222, alive: (p) => p === 111111, strict: true });
   check('H1: after a dead lock is taken over, the next one is told who has it, and no marker stays', a === null && b === 111111 && mark === 0 && JSON.parse(fs.readFileSync(f, 'utf8')).pid === 111111, `${a} ${b} ${mark}`);
   check('H1: a folder that can\'t be written to is never "you have the lock"', (() => { try { return takeDriverLock(path.join(d, 'no-such-folder', 'x.lock'), { strict: true }) !== null; } catch { return true; } })()); }
-{ const u = (cfg) => { const d = tmp(), b = path.join(d, 'backups', '2026-12-16T00-00-00-000Z'); fs.mkdirSync(path.join(b, 'starter'), { recursive: true });
+{ const u = (cfg, holds = {}) => { const d = tmp(), b = path.join(d, 'backups', '2026-12-16T00-00-00-000Z'); fs.mkdirSync(path.join(b, 'starter'), { recursive: true });
+    if (Object.keys(holds).length) { fs.mkdirSync(path.join(d, 'holds')); for (const [n, j] of Object.entries(holds)) fs.writeFileSync(path.join(d, 'holds', `${n}.json`), JSON.stringify(j)); }
     fs.copyFileSync(path.join(HERE, 'driver.mjs'), path.join(d, 'driver.mjs')); fs.writeFileSync(path.join(b, 'starter', 'driver.mjs'), 'old\n');
     fs.writeFileSync(path.join(b, 'update.json'), JSON.stringify({ starter: { folder: fs.realpathSync(d), from: '0.5.0', to: '0.6.0', files: { 'driver.mjs': { from: 'x', to: gitBlobSha(fs.readFileSync(path.join(d, 'driver.mjs'))) } } } }));
     fs.writeFileSync(path.join(d, 'driver.json'), JSON.stringify({ agentId: 'agent-test-1', ...cfg }));
     return new Promise((ok) => execFile(process.execPath, ['driver.mjs', 'update', '--undo'], { cwd: d }, (e, out) => ok({ code: e ? e.code : 0, out, back: fs.readFileSync(path.join(d, 'driver.mjs'), 'utf8') === 'old\n' }))); };
   const a = await u({ keepAtLeast: { fish: 20 } }), b = await u({ sell: 'never' }), c = await u({ sell: { over: 100 } });
   check('H2: update --undo to 0.5.0 with a floor: refused, and it says what to type', a.code === 1 && !a.back && /keep all fish/.test(a.out), a.out);
-  check('H2: ...with sell never: refused; with neither: it goes back', b.code === 1 && !b.back && /sell full/.test(b.out) && c.code === 0 && c.back, `${b.out} ${c.out}`); }
+  check('H2: ...with sell never: refused; with neither: it goes back', b.code === 1 && !b.back && /sell full/.test(b.out) && c.code === 0 && c.back, `${b.out} ${c.out}`);
+  // round 4: 0.5.0 has no "takeback": false and no holds/
+  const later = new Date(Date.now() + 3_600_000).toISOString(), past = new Date(Date.now() - 60_000).toISOString();
+  const e = await u({ takeback: false }), g = await u({}, { race: { by: 'race', until: later } }), h = await u({}, { race: { by: 'race', until: past } }), k = await u({ takeback: true });
+  check('R4: update --undo to 0.5.0 with "takeback": false: refused, and it says which line to take out', e.code === 1 && !e.back && /"takeback": false/.test(e.out), e.out);
+  check('R4: ...with a hold on: refused, and it says what to type', g.code === 1 && !g.back && /node driver\.mjs release race/.test(g.out), g.out);
+  check('R4: ...a hold whose time has passed, or "takeback": true: it goes back', h.code === 0 && h.back && k.code === 0 && k.back, `${h.out} ${k.out}`); }
 { const f = folder({ cfg: { jobs: ['wheat'], sell: { over: 5 } } }), cfg = checkConfig(JSON.parse(f.read('driver.json')));
   check('M1: the selling rules are read again before a sale', sellingChanged(f.file, cfg) === false && (await f.run('sell never')).code === 0 && sellingChanged(f.file, cfg) === true);
   // end to end: the helper changes the settings while the driver reads the shops, after it read the settings

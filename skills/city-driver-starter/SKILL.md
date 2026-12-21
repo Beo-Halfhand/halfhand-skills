@@ -1,7 +1,7 @@
 ---
 name: city-driver-starter
 license: Apache-2.0
-description: Set up a first driver for your own Midnight City agent, a small loop on your machine that reads the City, picks a job (one job, or a schedule of timed blocks that loops, such as farming 40 minutes then hacking 20), acts, steps aside when you write a PAUSE file, and logs only what the City confirmed. It runs on top of the City's own direct-control skill, with no dependencies. An optional local model (or any AI with an OpenAI style API) writes a journal line from facts and never presses a button. Owners who don't edit code get a numbered menu for the settings (`setup`) and one command to bring the City's skill and the starter up to date (`update`), Windows too. Use for "run my City agent on its own", "my first driver", "set up my driver", "update my City skill", "my agent keeps switching spots", "keep my agent gathering", "farm for an hour then hack", "change hacking to 30 minutes", "what is my agent doing", "pause my agent", "my agent is idle", or before writing a bigger bot.
+description: Set up a first driver for your own Midnight City agent, a small loop on your machine that reads the City, picks a job or a schedule of timed blocks that loops, acts, steps aside for a pause, and logs only what the City confirmed. It runs on top of the City's own direct-control skill, with no dependencies. An optional local model (or any AI with an OpenAI style API) writes a journal line from facts and never presses a button. Owners who don't edit code get a numbered menu for the settings (`setup`) and one command to bring the City's skill and the starter up to date (`update`), Windows too. Since 0.6.0 every change is one plain command, with spending limits the owner sets. Use for "run my City agent on its own", "my first driver", "set up my driver", "update my City skill", "my agent keeps switching spots", "keep my agent gathering", "farm for an hour then hack", "change hacking to 30 minutes", "what is my agent doing", "pause my agent", "my agent is idle", "stop my driver", or before writing a bigger bot.
 metadata:
   status: in development
   status-note: "waits on a 24-hour run on a live City agent"
@@ -104,10 +104,24 @@ Since 0.6.0 one line changes one thing. **Use a command when one fits; edit `dri
 | "My crystals don't move." | `node driver.mjs prices` (does a shop buy it?), then `node driver.mjs sell 100` |
 | "Run for 8 hours, then hand it back." | `node driver.mjs run-hours 8`, then restart the driver (this one is read at start only) |
 | "What can I say?" | `node driver.mjs help` |
+| "Hack now for half an hour." | `node driver.mjs focus hacking 30` (then it goes back to the plan by itself) |
+| "Hack now, then fish." | `node driver.mjs focus hacking 30`. When `status` shows the plan again, `node driver.mjs focus fishing 30`. A second focus is refused while the first runs |
+| "Go to the Central Plaza for 10 minutes." | `node driver.mjs go central 10` |
+| "Cancel that, back to work." | `node driver.mjs back` |
+| "Sell everything now." | `node driver.mjs sell-now` |
+| "Keep 200 of everything." | `node driver.mjs prices` lists the items. Then one line for each: `node driver.mjs keep 200 <item>`. There is no single word for all items |
+| "Make 5 planks." | `node driver.mjs craft saw_planks 5` (`node driver.mjs craft` lists the recipe ids) |
+| "Hand in my quests." | `node driver.mjs quests` (shows what each uses up and costs), then `node driver.mjs quests hand-in` |
+| "Buy a better tool." | `node driver.mjs tools` (shows what fits and the price), then `node driver.mjs tools on <tool>`. It buys at once if the agent has none |
+| "Don't spend more than 50 a day." | `node driver.mjs spend day 50` |
+| "Never pay more than 100 for food." | `node driver.mjs spend meal 100` (200 when nobody set it) |
+| "What did it spend?" | `node driver.mjs spend` |
+| "I want to play for an hour." | `node driver.mjs pause 60`. Wait for `done:`. `node driver.mjs resume` ends it early |
+| "Stop the driver." | `node driver.mjs stop`. Wait for `done:` |
 
 - **A skill word** (`farming`, `hack`) becomes the best open place for that skill, and the command prints which one. The City leaves a place off its list while all its spots are taken, so the command also uses what the driver saw in the last 24 hours. With no such list it asks the City three times (about 10 seconds), and a better place can still be missing: run the same command again after the driver has run for some hours.
 - **Keeping the agent's own harvest** fills the bag, and when it is overburdened the agent waits instead of working. Tell the owner; pair it with a block that makes something sellable.
-- **Never start a second driver** while one runs: two programs would drive one agent. To restart, stop the first one (Ctrl-C, wait for `stop` as the last line of `log.jsonl`). For a break in the middle of a run, use PAUSE (step 7).
+- **Never start a second driver** while one runs: two programs would drive one agent (a second one in the same folder will not start). To restart, type `node driver.mjs stop`, wait for `done:`, then start it again. For a break in the middle of a run, type `node driver.mjs pause 60` (step 7).
 - **If the owner wants menus**, point them to `node driver.mjs jobs` or `node driver.mjs setup`.
 
 **By hand**, for what no command sets (a spare place for a block, `food`, `tickSeconds`, `stuckMinutes`): change only what the owner asked about, take the ids from `node driver.mjs sources` (never from an example: they differ per agent), and check the file with `node driver.mjs --config driver.json --dry-run --once`, which names a mistake with its line and column. A spare is a second id: the driver takes the first one that is open.
@@ -224,6 +238,17 @@ The model never chooses an action and never speaks to other agents. Small local 
 
 When you want to play the agent yourself, or run another script on it:
 
+Since 0.6.0, in the driver's folder:
+
+```sh
+node driver.mjs pause 30           # waits until the driver has handed the agent back ("done:"), then it is yours for 30 min
+# … connect and play with the City's helper as usual …
+node scripts/mcity-control.mjs disconnect          # in the City's skill folder, when you're done
+node driver.mjs resume             # give it back now
+```
+
+A script or a race runner uses a named hold instead, so it never ends your pause: `node driver.mjs hold race 30`, then `node driver.mjs release race`. `node driver.mjs holds` shows who holds the agent. With 0.5.x or older, and from scripts, `pause.mjs` does the same:
+
 ```sh
 node pause.mjs . 30 --by me        # waits until the driver says RELEASED (exit 0), then the agent is yours for 30 min
 # … connect and play with the City's helper as usual …
@@ -284,7 +309,7 @@ The helper's `released: true` is the server's own acknowledgement of the release
 
 ## Version and licence
 
-Version **0.5.1** (`node scripts/driver.mjs --version`). Apache-2.0: see [LICENSE](LICENSE). What changed: [CHANGELOG.md](CHANGELOG.md). Programs that build on this driver (pig-chase-starter, pup-patrol-starter) take a **0.3.x, 0.4.x or 0.5.x** `driver.mjs` and the `race-kit.mjs` next to it (pig-chase-starter 0.3.3 and pup-patrol-starter 0.3.2 on).
+Version **0.6.0** (`node scripts/driver.mjs --version`). Apache-2.0: see [LICENSE](LICENSE). What changed: [CHANGELOG.md](CHANGELOG.md). Programs that build on this driver (pig-chase-starter, pup-patrol-starter) take a **0.3.x, 0.4.x, 0.5.x or 0.6.x** `driver.mjs` and the `race-kit.mjs` next to it (0.6.x from pig-chase-starter 0.3.4 and pup-patrol-starter 0.3.3 on).
 
 ## Status
 

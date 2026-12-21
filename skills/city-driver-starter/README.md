@@ -51,7 +51,7 @@ Run these in the driver's folder. Each one checks what you typed, keeps your old
 
 A block is named after its skill (also when you type `farm` or a source id); the second block of one skill is `farming-2`. The short words `farm`, `hack`, `fish`, `mine`, `scavenge` and `wood` work in `block` and `block off` too. Minutes are whole numbers from 1 to 1440; `keep` and `sell` take whole numbers from 1 and from 2. An item the City can't confirm is refused, so a typing mistake never looks like a kept item. With another settings file, add `--config other.json`; a running driver reads only the file it was started with, and the command says so when it is not this one. A word that is no command answers `not done:` with exit 2. A settings file with one bad value is repaired when the command sets that value; any other bad value is named and nothing is saved.
 
-In `driver.json` these are `"spend": {"crystalFloor": 100, "foodPerDay": 10, "crystalPerDay": 50}`, `"tools": {"buy": ["iron_pickaxe"], "perDay": 1, "maxCrystal": 379}` and `"quests": "ask"` or `"auto"`. `"takeback": false` works: the driver then stops whenever it loses the agent (DRV-36).
+In `driver.json` these are `"spend": {"crystalFloor": 100, "foodPerDay": 10, "crystalPerDay": 50, "mealMax": 200}`, `"tools": {"buy": ["iron_pickaxe"], "perDay": 1, "maxCrystal": 379}` and `"quests": "ask"` or `"auto"`. `"takeback": false` works: the driver then stops whenever it loses the agent (DRV-36).
 
 Your AI can run these for you: give it [references/tell-your-ai.md](references/tell-your-ai.md).
 
@@ -102,23 +102,21 @@ Run these in your driver's folder (the folder with `driver.mjs` and `driver.json
 |---|---|
 | Go to the folder | `cd $HOME\my-driver` |
 | Start the driver | `node driver.mjs --config driver.json` |
-| Stop it | Press `Ctrl+C` in its window. It hands the agent back first. |
-| Restart it | Press `Ctrl+C`, then start it again. |
+| Stop it | `node driver.mjs stop` (or `Ctrl+C` in its window). It hands the agent back first. Wait for `done:` |
+| Restart it | Stop it, then start it again |
 | See what it is doing | `node driver.mjs status` |
-| Change the job | `node driver.mjs jobs` |
+| See every command | `node driver.mjs help` |
+| Change the plan | `node driver.mjs schedule farming 40 hacking 20` (or `node driver.mjs jobs` for a menu) |
 | Change the main settings | `node driver.mjs setup` |
-| Open the settings | `notepad driver.json` (or give the file to your AI: see below) |
+| Set a limit for spending | `node driver.mjs spend day 50` |
+| Play the agent yourself for 30 minutes | `node driver.mjs pause 30`. Wait for `done:`. End it early: `node driver.mjs resume` |
+| Check only one driver runs | `node driver.mjs status` says if the driver of this folder runs. A second driver will not start in the same folder |
 | See the last 25 log lines | `Get-Content log.jsonl -Tail 25` |
-| Check only one driver runs | the line below the table |
-| Pause it for 30 minutes | `node pause.mjs . 30` (end the pause: `node pause.mjs . off`) |
+| Open the settings | `notepad driver.json` (or give the file to your AI: see below). A command is safer: it checks what you typed |
 | Check for updates | `node driver.mjs update --check` |
 | Update (0.4.0 and later) | Stop the driver, then `node driver.mjs update` |
 
-Check only one driver runs (Windows):
-
-```powershell
-Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object CommandLine -match '(^|[\\/ "])driver\.mjs' | Select-Object ProcessId, CommandLine
-```
+On Windows every command is the same words as on macOS. There are no quotes and no `&&` in them, so PowerShell reads them as they are.
 
 **macOS (Terminal)**
 
@@ -126,19 +124,21 @@ Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object CommandLi
 |---|---|
 | Go to the folder | `cd ~/my-driver` |
 | Start the driver | `node driver.mjs --config driver.json` |
-| Stop it | Press `Ctrl+C` in its window. It hands the agent back first. |
-| Restart it | Press `Ctrl+C`, then start it again. |
+| Stop it | `node driver.mjs stop` (or `Ctrl+C` in its window). It hands the agent back first. Wait for `done:` |
+| Restart it | Stop it, then start it again |
 | See what it is doing | `node driver.mjs status` |
-| Change the job | `node driver.mjs jobs` |
+| See every command | `node driver.mjs help` |
+| Change the plan | `node driver.mjs schedule farming 40 hacking 20` (or `node driver.mjs jobs` for a menu) |
 | Change the main settings | `node driver.mjs setup` |
-| Open the settings | `open -e driver.json` (in TextEdit, turn off Edit > Substitutions > Smart Quotes first: curly quotes break the file) |
+| Set a limit for spending | `node driver.mjs spend day 50` |
+| Play the agent yourself for 30 minutes | `node driver.mjs pause 30`. Wait for `done:`. End it early: `node driver.mjs resume` |
+| Check only one driver runs | `node driver.mjs status` says if the driver of this folder runs. A second driver will not start in the same folder |
 | See the last 25 log lines | `tail -n 25 log.jsonl` |
-| Check only one driver runs | `pgrep -fl '(^|[ /])driver\.mjs'` |
-| Pause it for 30 minutes | `node pause.mjs . 30` (end the pause: `node pause.mjs . off`) |
+| Open the settings | `open -e driver.json` (in TextEdit, turn off Edit > Substitutions > Smart Quotes first: curly quotes break the file). A command is safer: it checks what you typed |
 | Check for updates | `node driver.mjs update --check` |
 | Update (0.4.0 and later) | Stop the driver, then `node driver.mjs update` |
 
-Only one driver may drive one agent. Two drivers take the agent from each other. A second driver in the same folder will not start (0.5.0). Each line the check shows is one running driver, in any folder. If you see two and you have one agent, find their windows and stop one with `Ctrl+C`. On macOS, `kill <number>` also hands the agent back. On Windows, `Stop-Process` does not: use `Ctrl+C` when you can.
+With driver 0.5.x or older, `stop`, `pause` and `help` are not there: use `Ctrl+C` and `node pause.mjs . 30` (end it: `node pause.mjs . off`). `pause.mjs` still works in 0.6.0.
 
 ## The City updates often
 
@@ -162,7 +162,7 @@ For a setting that has no command, give it your `driver.json` and [SKILL.md](SKI
 
 ## Coming from 0.3.x (once, by hand)
 
-The release that has 0.5.0 is the first one after halfhand 0.15.1 on the [releases page](https://github.com/Beo-Halfhand/halfhand-skills/releases). Download it as in [On Windows](#on-windows-no-coding-ai), step 3. Stop the driver first (`Ctrl+C`). Your `driver.json` and logs stay. The lines below use `0.16.0`, unpacked in your home folder as step 3 does: change the number to yours.
+Take the newest release on the [releases page](https://github.com/Beo-Halfhand/halfhand-skills/releases). Download it as in [On Windows](#on-windows-no-coding-ai), step 3. Stop the driver first (`Ctrl+C`). Your `driver.json` and logs stay. The lines below use `0.16.0` as an example, unpacked in your home folder as step 3 does: change the number to yours.
 
 Windows (PowerShell, in your driver's folder):
 
@@ -182,7 +182,7 @@ node driver.mjs --version
 
 `--version` must say 0.5.0 or later. Then run `node driver.mjs jobs` once and choose "Set the sell line", or it sells only when the bag is full (or the agent is hungry, has no food and can't buy any), so the bag fills up first.
 
-**Pig Chase or Tail the Pup Patrol too?** Copy `race-kit.mjs` from the same folder as well, and update the race runner: pig-chase-starter 0.3.3 or later, pup-patrol-starter 0.3.2 or later. An older runner refuses driver 0.5.x, and `update` won't install 0.5.x next to it. The race runners still stop when the City drops the lease (a race is short; your driver takes the agent back after it).
+**Pig Chase or Tail the Pup Patrol too?** Copy `race-kit.mjs` from the same folder as well, and update the race runner: for driver 0.6.x, pig-chase-starter 0.3.4 or later and pup-patrol-starter 0.3.3 or later (for 0.5.x: 0.3.3 and 0.3.2). An older runner refuses the newer driver, and `update` won't install it next to that runner. The race runners still stop when the City drops the lease (a race is short; your driver takes the agent back after it).
 
 ## What you get
 
@@ -320,4 +320,4 @@ Want it stricter? [references/strict-mode.md](references/strict-mode.md) says wh
 - Stop: `node driver.mjs stop` from any window, Ctrl-C or SIGTERM (each hands control back first), or `node pause.mjs <folder> 30`. After a `kill -9` or a power cut, run the helper's `disconnect` yourself.
 - Uninstall: delete the folder.
 
-**Status:** in development; it waits on a 24-hour run on a live agent. What has really run live: 0.3.0 for 6 hours 12 minutes on one of our agents (3 to 4 December, ended by a City-wide lease reset, which 0.3.1 rides out); 0.3.1 for 2 hours 54 minutes (4 December, planned as 24 hours; it stopped when the lease dropped with no City error first, which 0.3.1 read as another controller and 0.5.0 takes back); an outside owner's agent on Windows: a dry run and a clean `--once` on 0.3.1 (7 December), then runs on 0.3.2 (8 to 9 December) that showed what 0.5.0 fixes. 0.4.0 and 0.5.0 have run against the fake City and, for `update`, once against the real City download and GitHub; not yet on a live agent or on Windows. Checked against the City's skill of 2026-12-04, and reread against 2026-12-12 (references/the-city.md). SKILL.md's Status has the detail.
+**Status:** in development; it waits on a 24-hour run on a live agent. What has really run live: 0.3.0 for 6 hours 12 minutes on one of our agents (3 to 4 December, ended by a City-wide lease reset, which 0.3.1 rides out); 0.3.1 for 2 hours 54 minutes (4 December, planned as 24 hours; it stopped when the lease dropped with no City error first, which 0.3.1 read as another controller and 0.5.0 takes back); an outside owner's agent on Windows: a dry run and a clean `--once` on 0.3.1 (7 December), then runs on 0.3.2 (8 to 9 December) that showed what 0.5.0 fixes. 0.4.0 and 0.5.0 have run against the fake City and, for `update`, once against the real City download and GitHub; not yet on a live agent or on Windows. 0.6.0 has run only against the fake City so far: a 6-hour live run comes before its release. Checked against the City's skill of 2026-12-04, and reread against 2026-12-12 (references/the-city.md). SKILL.md's Status has the detail.

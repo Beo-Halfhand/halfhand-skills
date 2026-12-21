@@ -53,7 +53,7 @@ This one is in **agent-owner-controls**, not in this driver.
 The README says what the driver may spend (DRV-32 to 35, 39, 40). These are the limits of that:
 
 - **After 3 minutes it may send the same thing again.** When the City never shows how an action ended, the driver waits 3 minutes and then decides again. If the first one still happens after that, you paid twice. Both count in your limits, so `spend day` is the strict answer. A sale can also happen twice, and then less than `keepAtLeast` is left: put the item in `keep` when that must never happen.
-- **A meal has no highest price.** It takes the most food for the crystal. With `spend day 100` no meal can cost more than 100.
+- **A meal has a highest price: 200 crystal** (`spend meal`). It takes the most food for the crystal among the meals at that price or less. A strict owner can set it lower, and `spend day` limits all meals of a day together.
 - **A clock that is a day ahead** gives one more day of limits, once. After the clock is right again, the driver buys nothing until the next UTC day.
 - **A clock that jumps forward** while a driver runs can let a second driver start from the same folder. The first one sees it within about 5 seconds, or before its next action, and stops. When the clock jumps while no driver runs, something that was on its way waits only 3 ticks after the start.
 - **The driver counts only what it spends itself.** What you or another program buys with the same agent is not in `spend`.
@@ -65,6 +65,6 @@ The README says what the driver may spend (DRV-32 to 35, 39, 40). These are the 
 | Loose spot | Strict today | Not offered yet |
 |---|---|---|
 | `pending` held 3 ticks | longer `tickSeconds`; a full `keep` list; no `sell` (fewer sales, not none) | `"sell": "never"` (0.6.0) sends no sale at all; hold until the bag shows it |
-| what it may spend | `node driver.mjs spend day 50`, `spend food 3`, `spend floor 500`; `tools off`; `quests ask` (0.6.0) | a highest price for one meal |
+| what it may spend | `node driver.mjs spend day 50`, `spend food 3`, `spend floor 500`, `spend meal 100`; `tools off`; `quests ask` (0.6.0) | what the owner or another program buys with the same agent is not counted |
 | takeback on a lost lease | `"takeback": false` (0.6.0); one program per agent, `takebackLog`, `PAUSE` | (n/a) |
 | limits in shadow mode | `"mode": "on"` from day one, `doctor` passing | (n/a) |

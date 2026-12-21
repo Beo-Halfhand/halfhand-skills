@@ -11,7 +11,7 @@ metadata:
 
 Pig Chase is [fōmz's](https://pig-chase.night-shift-mc.workers.dev/) race in Midnight City: a pig walks through Central, and your agent scores by how close it stays to it. **Race by fōmz: https://pig-chase.night-shift-mc.workers.dev/. Starter by Beo Halfhand, with fōmz's OK.**
 
-**What it is.** One script, [`scripts/chase.mjs`](scripts/chase.mjs), that you run on top of [city-driver-starter](../city-driver-starter/SKILL.md) **0.3.x, 0.4.x or 0.5.x** (pinned: see step 1). Each tick it finds the pig and your agent, decides, and sends one `move-tile` toward the pig. It never touches the race, only your own agent. It holds none of the race's numbers: those are on the rules page, and you read them there.
+**What it is.** One script, [`scripts/chase.mjs`](scripts/chase.mjs), that you run on top of [city-driver-starter](../city-driver-starter/SKILL.md) **0.3.x, 0.4.x, 0.5.x or 0.6.x** (pinned: see step 1). Each tick it finds the pig and your agent, decides, and sends one `move-tile` toward the pig. It never touches the race, only your own agent. It holds none of the race's numbers: those are on the rules page, and you read them there.
 
 **Where the pig comes from.** First the City's own spectator socket (`wss://midnight.city/observer/ws`, one change a tick, about half a second old, no key). When the socket is quiet, closed, refused, or its reading is over 10 seconds old, the race's own feed (`/api/live`, which reads the City every few seconds, so its pig is several seconds older), read once a tick for as long as the socket can't answer. While the socket works, the race's feed is read only for the schedule (the next gate), about once a minute. `log.jsonl` says which source each reading came from (`feed_source`).
 
@@ -21,15 +21,15 @@ Pig Chase is [fōmz's](https://pig-chase.night-shift-mc.workers.dev/) race in Mi
 
 ### 1. The City's skill and an agent, and the starter driver
 
-Follow city-driver-starter's step 1 (the City's `midnight-city-direct-control` skill and an agent in your own control), then get **city-driver-starter 0.5.0** (any 0.3.x, 0.4.x or 0.5.x). The chase refuses to run on any other version, and its self-test fails without it:
+Follow city-driver-starter's step 1 (the City's `midnight-city-direct-control` skill and an agent in your own control), then get **city-driver-starter 0.6.0** (any 0.3.x, 0.4.x, 0.5.x or 0.6.x). The chase refuses to run on any other version, and its self-test fails without it:
 
 ```sh
-git clone --depth 1 https://github.com/Beo-Halfhand/halfhand-skills      # city-driver-starter 0.5.0 and this skill
+git clone --depth 1 https://github.com/Beo-Halfhand/halfhand-skills      # city-driver-starter 0.6.0 and this skill
 ```
 
 (Source: https://github.com/Beo-Halfhand/halfhand-skills/tree/main/skills/city-driver-starter .) Make a folder (say `~/my-driver`) and copy in three of its files: `scripts/driver.mjs`, `scripts/race-kit.mjs` and `scripts/pause.mjs`. `driver.mjs` and `race-kit.mjs` must sit side by side. If you keep the repo layout (this skill's folder next to `city-driver-starter/`) you need no copy at all, and `CITY_RACE_KIT_FILE=<path to race-kit.mjs>` points the chase at one anywhere. `node chase.mjs --version` prints all three versions.
 
-**Only one program may drive an agent.** The chase has its **own pause**, `PAUSE-chase`, separate from the base driver's `PAUSE`: pausing the driver does not pause the chase, and taking one pause off never resumes the other. To pause the driver while you chase, use `node pause.mjs ~/my-driver 60` (the driver's `PAUSE`), with more minutes than the chase's `--minutes` plus any `startAt` wait, because the pause ends on its own and the driver then takes the agent back; to pause the chase, use `node pause.mjs ~/my-driver 30 --runner chase`.
+**Only one program may drive an agent.** The chase has its **own pause**, `PAUSE-chase`, separate from the base driver's `PAUSE`: pausing the driver does not pause the chase, and taking one pause off never resumes the other. To keep the driver off the agent while you chase, type in the driver's folder `node driver.mjs hold race 60` (driver 0.6.x), with more minutes than the chase's `--minutes` plus any `startAt` wait, because the hold ends on its own and the driver then takes the agent back. When the race is over, type `node driver.mjs release race`: the driver takes the agent back at once. With driver 0.3.x to 0.5.x use `node pause.mjs ~/my-driver 60` (the driver's `PAUSE`) the same way; to pause the chase, use `node pause.mjs ~/my-driver 30 --runner chase`.
 
 ### 2. Put the chase runner next to it
 
@@ -172,6 +172,6 @@ To try a pause at start, create the file first (`echo '{"by":"owner","until":"20
 
 ## Version and licence
 
-Version **0.3.3** (`node scripts/chase.mjs --version`). Needs city-driver-starter 0.3.x, 0.4.x or 0.5.x (its `driver.mjs` and `race-kit.mjs`). Apache-2.0: see [LICENSE](LICENSE). What changed, and whose review it came from: [CHANGELOG.md](CHANGELOG.md).
+Version **0.3.4** (`node scripts/chase.mjs --version`). Needs city-driver-starter 0.3.x, 0.4.x, 0.5.x or 0.6.x (its `driver.mjs` and `race-kit.mjs`). Apache-2.0: see [LICENSE](LICENSE). What changed, and whose review it came from: [CHANGELOG.md](CHANGELOG.md).
 
 **Status:** in development. Not yet run in an official race; measured in replays of recorded races, and in unofficial runs of our own agents behind the live pig: see [references/tuning.md](references/tuning.md) and [references/limits.md](references/limits.md). Two cold handoffs on 4 December (a fresh agent with only this skill ran a practice run that finished and was posted on the race's practice board: 3.42, then 2.85) each stopped once and had to guess; the docs now cover what they met, and `limits.md` lists it. "Tested" needs a cold handoff with no stop and no guess (CONTRIBUTING.md: for a race skill, a practice run the board posts); "released" also needs an official race.

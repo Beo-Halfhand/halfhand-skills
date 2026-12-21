@@ -119,6 +119,15 @@ The City publishes no checksum or signature of its own, so "verified" for the Ci
 - **The `driver.mjs` you ran is inside a git copy of halfhand-skills** (`skills/city-driver-starter/scripts`, with `.git` above it): update that copy with git instead. A driver folder of your own is never that.
 - **Windows won't move the City's skill folder** because something has it open (a PowerShell window whose current folder is inside it, an editor, or an AI agent using the skill): close it and run update again. Nothing is changed.
 
+### From 0.5.x to 0.6.0
+
+1. Stop the driver: `node driver.mjs stop` does not exist in 0.5.x, so press `Ctrl+C` in its window and wait until it has handed the agent back.
+2. Type `node driver.mjs update`. It keeps `driver.json`, the logs and `status.json`.
+3. Start the driver again. 0.6.0 reads a 0.5.x `driver.json` as it is. With nothing new set, it spends as 0.5.x did, with two new limits: at most 10 pieces of food a day, and at most 200 crystal for one meal. It buys no tool and hands in no quest until you say so.
+4. Type `node driver.mjs help` to see the new commands.
+
+A race runner in the same folder (`chase.mjs`, `tail.mjs`) must take 0.6.x first: pig-chase-starter 0.3.4 and pup-patrol-starter 0.3.3 do. Copy the new `chase.mjs` or `tail.mjs` in by hand, then run `update`. With an older runner, `update` leaves the driver as it is and says so.
+
 ### After an update
 
 - The City's helper still updates its own skill on a `connect` when the City has a newer one, as before (the driver then stops with exit 3, `skill_updated`). On Windows that never works (no `unzip`), so run `node driver.mjs update` again from time to time, or when the driver's start note says the City has a newer skill.
@@ -128,7 +137,15 @@ The City publishes no checksum or signature of its own, so "verified" for the Ci
 
 `node driver.mjs update --undo` puts back the starter files of the newest update in `backups/` that changed them, and marks that update as undone (a second `--undo` goes one further back, if there is one). It refuses if those files were changed again after that update, or if that update was for a `driver.mjs` in another folder. It doesn't put back the City's skill: the City's helper would update it again on its next connect. The old City files stay in `backups/<time>/city-skill/` to read.
 
-**Going back to a version before 0.6.0.** It does not know `keepAtLeast` (it would sell below your floor and say nothing) or `"sell": "never"` (it would not start). `--undo` refuses while either is set, and says what to type first. If you copy old files back by hand, do it yourself: `node driver.mjs keep all <item>` for each item with a floor, and `node driver.mjs sell full`, before you copy.
+**Going back to a version before 0.6.0.** An older driver does not know some 0.6.0 settings. `--undo` refuses while one of them is set, changes nothing, and says what to type first:
+
+- `keepAtLeast` (`keep 20 fish`): it would sell below your floor and say nothing. Type `node driver.mjs keep all <item>`.
+- `"sell": "never"`: it would not start. Type `node driver.mjs sell full`.
+- a craft block: it would not start. Type `node driver.mjs block off <number>`.
+- a hold in `holds/` (`hold race 30`): it would not wait for it. Type `node driver.mjs release <name>`, or wait until it ends.
+- `"takeback": false`: it would take the agent back after a lost lease. Take that line out of `driver.json`.
+
+Spending limits (`spend`), `tools`, `quests` and `focus/` are not read by an older driver. It buys no tool and hands in no quest, and a meal has no highest price there. If you copy old files back by hand, do the steps above yourself first.
 
 `--undo` is a command of 0.4.0 and later. After an update to an older version (which the update never does on its own: it only installs a newer one), copy the files from `backups/<time>/starter/` by hand.
 

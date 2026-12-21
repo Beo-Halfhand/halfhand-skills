@@ -255,6 +255,26 @@ const GROUPS = {
     const g = folder({ w: world({ failDisconnect: true }) }); await g.start(); r = await g.run('stop'); check('the City does not take the agent back: not done', no(r) && /did not take the agent back/.test(r.last), show(r)); r = await g.run('stop'); check('...and typed again: still not done', no(r), show(r));
     const h = folder(); await h.start(); h.put('status.json', { ...h.json('status.json'), settings: 3 }); r = await h.run('stop', { PAUSE_WAIT_SECONDS: '1' }); check('an older driver: told to press Ctrl+C, or stopped when it wrote its status again', r.code === 0 || (no(r) || /Ctrl\+C/.test(r.last)), show(r)); await h.kill();
   },
+  async 'the meal cap (round 4)'() {
+    // covers: DRV-44@09ba36
+    const M = [shop('Grill', 'steak', 250), shop('Deli', 'meat', 174)], restore = new Map([['steak', 400], ['meat', 60]]);
+    const may = (cap) => { const s = makeSpend(tmp(), { wayMs: () => 60_000 }); const cfg = checkConfig({ jobs: ['wheat'], ...(cap === undefined ? {} : { spend: { mealMax: cap } }) }); return (x) => s.may(x, 10_000, cfg); };
+    check('the rule: with nothing set one meal costs at most 200, so the dearer, better meal is not taken', checkConfig({ jobs: ['wheat'] }).spend.mealMax === 200 && bestMeal(M, ['steak', 'meat'], restore, may())?.id === 'meat' && bestMeal(M, ['steak', 'meat'], restore)?.id === 'steak');
+    check('the rule: a higher cap allows it; 0 allows no meal, and says why', bestMeal(M, ['steak', 'meat'], restore, may(250))?.id === 'steak' && /highest price for one meal \(0\)/.test(bestMeal(M, ['steak', 'meat'], restore, may(0))?.why ?? ''));
+    check('the rule: an offer of 2 counts its whole price', /costs 300 crystal, more than your highest price for one meal \(200\)/.test(may()({ kind: 'food', cost: 300, pieces: 2 }) ?? '') && may()({ kind: 'food', cost: 200, pieces: 2 }) === null);
+    check('the rule: the cap is only for food', may(0)({ kind: 'tool', cost: 300 }) === null);
+    for (const bad of [-1, 1.5, '200', 1_000_000_001]) { let e = null; try { checkConfig({ jobs: ['wheat'], spend: { mealMax: bad } }); } catch (x) { e = x; } check(`spend.mealMax ${JSON.stringify(bad)} is refused`, /spend\.mealMax/.test(e?.message ?? ''), e?.message); }
+    const f = folder({ w: world({ hunger: HUNGRY, merchants: [shop('Grill', 'steak', 250)] }) }); await f.start(); await ticks(f, 5);
+    const st = await f.run('status'); check('a hungry agent and only a 250 meal: nothing is bought, it works on, and status says why and what to type', buys(f).length === 0 && f.acts().some((a) => a.startsWith('gather')) && /buys none: .*250 crystal, more than your highest price for one meal \(200\)\. To allow it, type: node driver\.mjs spend meal 250/.test(st.out), `${f.acts().join('|')} ${st.out}`);
+    const s1 = f.json('status.json'); check('status.json has the cap', s1?.spend?.mealMax === 200, JSON.stringify(s1?.spend));
+    let r = await f.run('spend meal 250'); check('spend meal 250: set', good(r) && f.json('driver.json').spend.mealMax === 250 && /one meal costs at most 250 crystal/.test(r.last), show(r));
+    await until(() => buys(f).length, 15_000); check('...and the running driver buys it now: once', buys(f).join() === 'trade Grill crystal 250', buys(f).join('|')); await f.kill();
+    const g = folder({ w: world({ merchants: M }) }); r = await g.run('spend meal 100'); check('spend meal below the cheapest food: set, with a warning', good(r) && g.json('driver.json').spend.mealMax === 100 && /cheapest food costs 174/.test(r.last), show(r));
+    r = await g.run('spend'); check('spend shows the cap', /at most 100 crystal for one meal/.test(r.out), show(r));
+    for (const line of ['spend meal', 'spend meal -1', 'spend meal 1.5', 'spend meal off', 'spend meal 1000000001']) { const x = await g.run(line); check(`refused: ${line}`, no(x), show(x)); }
+    r = await g.run('help'); check('help names spend meal', /spend meal 200/.test(r.out), show(r));
+    check('none of the commands sent anything', !g.acts().length);
+  },
   async 'the spend command'() {
     const f = folder(); let r = await f.run('spend'); check('spend: today and the limits, nothing written', good(r) && /today the driver spent 0 crystal/.test(r.last) && /at most 10 pieces of food/.test(r.out) && !f.read('.spend.json') && !fs.existsSync(path.join(f.dir, 'backups')), show(r));
     r = await f.run('spend day 50'); check('spend day 50: set, and it says that the cheapest food costs more', good(r) && f.json('driver.json').spend.crystalPerDay === 50 && /cheapest food costs 28 crystal|can't buy food/.test(r.last) === false || /cheapest food/.test(r.last), show(r));

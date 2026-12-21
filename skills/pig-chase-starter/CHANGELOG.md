@@ -1,5 +1,9 @@
 # Changelog: pig-chase-starter
 
+## 0.3.4 (not released yet)
+
+- **Takes city-driver-starter 0.3.x, 0.4.x, 0.5.x or 0.6.x.** city-driver-starter 0.6.0 adds plain commands, named holds and spending limits, and leaves the race kit's rules as they were (its `race-kit.mjs` changed only its version line). The docs now say to keep the driver off the agent with `node driver.mjs hold race <minutes>` and to end that with `node driver.mjs release race` (driver 0.6.x); `pause.mjs` stays for 0.3.x to 0.5.x. The install line names 0.6.0. PIG-09's text says 0.3.x, 0.4.x, 0.5.x or 0.6.x. No change to the runner itself.
+
 ## 0.3.3 (2026-12-09, in halfhand 0.16.0)
 
 - **Takes city-driver-starter 0.3.x, 0.4.x or 0.5.x.** city-driver-starter 0.5.0 has field fixes for the driver (selling in place, `pending` actions, lease recovery, a stuck check, `jobs`) and leaves the race kit's rules as they were (its `race-kit.mjs` changed only its version line; its guard still stops on a lost lease, since a race runner hands the agent back to the owner's driver when it ends). The install line now names 0.5.0. PIG-09's text says 0.3.x, 0.4.x or 0.5.x. No change to the runner itself.

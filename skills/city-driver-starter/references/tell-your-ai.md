@@ -41,6 +41,7 @@ Give your AI this page, the [README](../README.md) and your `driver.json`. Never
 | "Don't buy tools any more." | `node driver.mjs tools off` | It buys no tool |
 | "Don't spend more than 50 a day." | `node driver.mjs spend day 50` | All together, meals too. If the cheapest meal costs more, it says so: the agent can't buy food then. `spend day off` ends the limit |
 | "Never go below 500 crystal." | `node driver.mjs spend floor 500` | For tools, crafts and quests. A hungry agent with no food may still buy a meal |
+| "Never pay more than 100 for food." | `node driver.mjs spend meal 100` | One meal (one offer of food, all its pieces) costs at most 100. With no setting it is 200. If all food costs more, the agent works on without food, and `status` says why |
 | "How much did it spend today?" | `node driver.mjs spend` | The crystal, the food and the tools of today, and the limits |
 | "Run for 8 hours." | `node driver.mjs run-hours 8` | Starts to count at the next start of the driver |
 | "What is it doing?" "Why did it stop?" | `node driver.mjs status` | One screen: the job, the last action, the last problem and what to do |
@@ -65,6 +66,7 @@ Give your AI this page, the [README](../README.md) and your `driver.json`. Never
 - **The best place can be full.** The City does not list a place while all its spots are taken. When the driver has run for some hours it knows more places, so you can say the same plan again and get a better one.
 - **"Keep" and "sell over" are different.** `sell 200` says *when* it sells. `keep 20 fish` says what must stay.
 - **It always keeps 20 food to eat** when there is a sell line (a setting, `keepFood`). The City decides which items are food; `status` shows how many the agent has.
+- **One meal costs at most 200 crystal** unless you change it with `spend meal`. On 2026-12-21 the dearest food in the shops cost 174.
 - **No crystal, no food.** Crystal comes from selling. With `sell never`, the agent can run out of crystal and then it can't buy food.
 
 ## Things that take more than one step

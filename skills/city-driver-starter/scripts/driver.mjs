@@ -24,7 +24,7 @@ import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 
-export const DRIVER_VERSION = '0.5.1';
+export const DRIVER_VERSION = '0.6.0';
 /** The City direct-control skill version this release was checked against (the City's published bundle, read 2026-12-09; its helper
  *  is byte for byte the one in 2026-12-04T08:08:36Z and 2026-11-27T20:32:10Z). */
 export const TESTED_SKILL_VERSION = '2026-12-04T15:18:53Z';
@@ -181,8 +181,8 @@ export function checkConfig(raw) {
   }
   cfg.sell = checkSell(cfg.sell);
   cfg.keepAtLeast = checkKeepAtLeast(cfg.keepAtLeast);
-  { const { crystalPerDay = null, ...o } = checkFields('spend', cfg.spend ?? {}, ['crystalFloor', 'foodPerDay', 'crystalPerDay']);   // crystalPerDay: no limit when it is left out
-    cfg.spend = { ...checkNumbers('spend', o, { crystalFloor: [100, 0, 1_000_000_000], foodPerDay: [10, 0, 1000] }), crystalPerDay: crystalPerDay === null ? null : strictNumber('spend.crystalPerDay', crystalPerDay, { min: 0, max: 1_000_000_000, int: true }) }; }
+  { const { crystalPerDay = null, ...o } = checkFields('spend', cfg.spend ?? {}, ['crystalFloor', 'foodPerDay', 'crystalPerDay', 'mealMax']);   // crystalPerDay: no limit when it is left out
+    cfg.spend = { ...checkNumbers('spend', o, { crystalFloor: [100, 0, 1_000_000_000], foodPerDay: [10, 0, 1000], mealMax: [200, 0, 1_000_000_000] }), crystalPerDay: crystalPerDay === null ? null : strictNumber('spend.crystalPerDay', crystalPerDay, { min: 0, max: 1_000_000_000, int: true }) }; }
   cfg.tools = checkTools(cfg.tools);
   cfg.quests = cfg.quests ?? 'ask'; if (!['ask', 'auto'].includes(cfg.quests)) throw new Error('quests must be "ask" or "auto", or left out');
   cfg.takeback = cfg.takeback ?? true; if (typeof cfg.takeback !== 'boolean') throw new Error('takeback must be true or false (no quotes), or left out');
@@ -383,7 +383,7 @@ export function statusLines(dir, now = Date.now(), { alive = pidAlive } = {}) {
   if (st.endAt && st.state !== 'stopped') L.push(`Run limit: it hands control back by itself at ${dayTime(Date.parse(st.endAt), now)} (in ${span(Date.parse(st.endAt) - now)}) and stops. Then start it again.`);
   const sp = st.spend;
   if (isMap(sp) && st.state !== 'stopped') {
-    L.push(sp.usedUp ? 'Spending: it is not known what was spent today, so nothing is bought until 00:00 UTC.' : `Spent today (UTC): ${num(Number(sp.crystal) || 0)}${sp.crystalPerDay != null ? ` of ${num(sp.crystalPerDay)}` : ''} crystal; food ${Number(sp.food) || 0} of ${sp.foodPerDay}; tools ${Number(sp.tools) || 0} of ${sp.toolsPerDay}.`);
+    L.push(sp.usedUp ? 'Spending: it is not known what was spent today, so nothing is bought until 00:00 UTC.' : `Spent today (UTC): ${num(Number(sp.crystal) || 0)}${sp.crystalPerDay != null ? ` of ${num(sp.crystalPerDay)}` : ''} crystal; food ${Number(sp.food) || 0} of ${sp.foodPerDay}${Number.isFinite(sp.mealMax) ? ` (one meal at most ${num(sp.mealMax)} crystal)` : ''}; tools ${Number(sp.tools) || 0} of ${sp.toolsPerDay}.`);
     if (st.food?.limit) L.push(`The agent is hungry and has no food, and the driver buys none: ${plainOut(st.food.limit, 160)}. It works on without food. To change the limits, type: node driver.mjs spend`);
     if (Array.isArray(sp.buy) && sp.buy.length) L.push(`Tools it buys when the agent has none: ${sp.buy.map((x) => plainOut(x, 60)).join(', ')}.`);
   }
@@ -722,10 +722,11 @@ export function makeSpend(dir, { dryRun = false, wayMs = () => 180_000, countedB
   return {
     /** Why this may not be sent now, or null. `crystal`: what the bag shows; what is still on its way is taken off it first. */
     may({ kind, cost = 0, pieces = 0 }, crystal, cfg) {
-      roll(); const free = (Number.isFinite(crystal) ? crystal : 0) - way.reduce((n, w) => n + w.cost, 0), { crystalFloor, crystalPerDay, foodPerDay } = cfg.spend;
+      roll(); const free = (Number.isFinite(crystal) ? crystal : 0) - way.reduce((n, w) => n + w.cost, 0), { crystalFloor, crystalPerDay, foodPerDay, mealMax } = cfg.spend;
       if (cost > 0 || kind === 'food' || kind === 'tool') {
         if (cantWrite && !save()) return 'what it spends can\'t be written down (.spend.json), so it buys nothing';
         if (day.usedUp) return 'it is not known what was spent today, so nothing is bought before 00:00 UTC';
+        if (kind === 'food' && cost > mealMax) return `it costs ${cost} crystal, more than your highest price for one meal (${mealMax}). To allow it, type: node driver.mjs spend meal ${cost}`;   // round 4 of 0.6.0
         if (cost > free) return `it costs ${cost} crystal and the agent has ${Math.max(0, free)}`;
         if (kind !== 'food' && free - cost < crystalFloor) return `it costs ${cost} crystal, and then the agent has less than ${crystalFloor} (your floor)`;
         if (crystalPerDay !== null && day.crystal + cost > crystalPerDay) return `it costs ${cost} crystal, and of your ${crystalPerDay} a day ${day.crystal} are spent`;
@@ -779,7 +780,8 @@ export function bestMeal(merchants, food, restore, may = () => null) {
   const all = food.flatMap((id) => sellersOf(id, merchants).map((t) => ({ id, ...t, gives: restore.get(id) }))).filter((t) => !(t.gives !== undefined && !(t.gives > 0)));
   if (!all.length) return null;
   const known = all.filter((t) => t.gives > 0), from = known.length ? known : all, value = (t) => (known.length ? (t.gives * t.pieces) / t.batch : 0);
-  let why = null; const ok = from.filter((t) => { const no = may({ kind: 'food', cost: t.batch, pieces: t.pieces }); if (no) why ??= no; return !no; }).sort((a, b) => value(b) - value(a) || a.batch - b.batch);
+  let why = null; const ok = [...from].sort((a, b) => a.batch - b.batch).filter((t) => { const no = may({ kind: 'food', cost: t.batch, pieces: t.pieces }); if (no) why ??= no; return !no; }).sort((a, b) => value(b) - value(a) || a.batch - b.batch);   // why: the cheapest refused offer's
+
   return ok.length ? ok[0] : { why };
 }
 /** The sources of the plan (jobs, and the blocks of the schedule), or null: any source (a gather with no jobs takes what is open). */
@@ -1725,7 +1727,7 @@ const HELP = [
     ['keep 20 fish', 'never sells below 20 fish'], ['keep all copper_ore', 'never sells that item'], ['keep off fish', 'ends the keep for that item'],
     ['sell 200', 'sells an item when there are more than 200'], ['sell full', 'sells only when the bag is full'], ['sell never', 'sells nothing']]],
   ['Spend crystal', [
-    ['spend', 'what it spent today, and your limits'], ['spend day 50', 'at most 50 crystal a day for everything (spend day off: no limit)'], ['spend food 10', 'buys at most 10 pieces of food a day'],
+    ['spend', 'what it spent today, and your limits'], ['spend day 50', 'at most 50 crystal a day for everything (spend day off: no limit)'], ['spend food 10', 'buys at most 10 pieces of food a day'], ['spend meal 200', 'one meal costs at most 200 crystal (200 when you set nothing)'],
     ['spend floor 100', 'tools, crafts and quests leave at least 100 crystal'],
     ['tools', 'the tools that fit your plan, with the price'], ['tools on iron_pickaxe', 'buys that tool when the agent has none'], ['tools off', 'buys no tools']]],
   ['Do it now, then back to the plan (the driver must run)', [
@@ -2250,13 +2252,13 @@ const COMMANDS = {
   },
   async spend(ctx) {
     const newDay = (x) => `00:00 UTC (${dayTime(Date.parse(`${utcDay()}T00:00:00Z`) + 86_400_000, x.now())} here)`;
-    const w = ctx.words.map(cleanWord).filter((x) => !['crystal', 'crystals', 'a', 'per', 'at', 'most'].includes(x)), ex = ctx.cmd('spend day 50'), keys = ['day', 'food', 'floor'];
+    const w = ctx.words.map(cleanWord).filter((x) => !['crystal', 'crystals', 'a', 'per', 'at', 'most'].includes(x)), ex = ctx.cmd('spend day 50'), keys = ['day', 'food', 'floor', 'meal'];
     if (!w.length) {
       const { c } = readSettings(ctx); let cfg; try { cfg = checkConfig(c); } catch (e) { throw new Refuse(`${ctx.name} has a setting the driver won't take: ${plainOut(e.message, 200)}. To fix it with questions, type: ${ctx.cmd('setup')}`); }
       let text = null, none = false; try { text = fs.readFileSync(path.join(ctx.dir, '.spend.json'), 'utf8'); } catch (e) { none = e.code === 'ENOENT'; }
       const x = text === null ? null : parseSpend(text), day = utcDay(), lost = x ? x.usedUp && x.day >= day : !none || isMap(oldStatus(ctx.dir)?.spend), t = x && x.day >= day ? x : { crystal: 0, food: 0, tools: 0 };
-      const { crystalFloor, crystalPerDay, foodPerDay } = cfg.spend;
-      ctx.out(`  Limits: ${crystalPerDay === null ? 'no limit for a day' : `at most ${num(crystalPerDay)} crystal a day for everything`}, at most ${foodPerDay} pieces of food a day, at most ${cfg.tools.perDay} tool${cfg.tools.perDay === 1 ? '' : 's'} a day.`);
+      const { crystalFloor, crystalPerDay, foodPerDay, mealMax } = cfg.spend;
+      ctx.out(`  Limits: ${crystalPerDay === null ? 'no limit for a day' : `at most ${num(crystalPerDay)} crystal a day for everything`}, at most ${foodPerDay} pieces of food a day, at most ${num(mealMax)} crystal for one meal, at most ${cfg.tools.perDay} tool${cfg.tools.perDay === 1 ? '' : 's'} a day.`);
       ctx.out(`  Tools, crafts and quests leave at least ${num(crystalFloor)} crystal. A hungry agent with no food may go below that for a meal.`);
       ctx.out(`  Tools it may buy: ${cfg.tools.buy.length ? `${cfg.tools.buy.join(', ')}, for at most ${num(cfg.tools.maxCrystal)} crystal${crystalPerDay !== null && crystalPerDay < cfg.tools.maxCrystal ? `. But your limit for a day is ${num(crystalPerDay)}, so it buys only one that costs at most that` : ''}` : 'none'}.`);
       if (!lost && crystalPerDay !== null && t.crystal >= crystalPerDay) ctx.out(`  The limit of today is used up: nothing that costs crystal is bought before ${newDay(ctx)}, not even a meal.`);
@@ -2264,19 +2266,19 @@ const COMMANDS = {
       return `today the driver spent ${num(t.crystal)} crystal. It bought ${t.food} of ${foodPerDay} pieces of food and ${t.tools} of ${cfg.tools.perDay} tool${cfg.tools.perDay === 1 ? '' : 's'}. A new day starts at 00:00 UTC (${dayTime(Date.parse(`${day}T00:00:00Z`) + 86_400_000, ctx.now())} here).`;
     }
     const at = w.findIndex((x) => keys.includes(x)), key = w[at], val = w.filter((_, i) => i !== at);
-    if (at < 0 || val.length !== 1) { const n = /^\d{1,9}$/.test(w[0]) ? w[0] : '50'; throw new Refuse(`say which limit. For at most ${n} crystal a day for everything, type: ${ctx.cmd(`spend day ${n}`)}. To always leave ${n} crystal, type: ${ctx.cmd(`spend floor ${n}`)}. For at most ${n} pieces of food a day, type: ${ctx.cmd(`spend food ${n}`)}`); }
-    const off = key === 'day' && ['off', 'none'].includes(val[0]), n = off ? null : wholeOf(val[0], 0, key === 'food' ? 1000 : 1_000_000_000, key === 'food' ? 'the pieces of food' : 'the crystal', ctx.cmd(`spend ${key} ${key === 'day' ? 50 : key === 'food' ? 10 : 100}`));
+    if (at < 0 || val.length !== 1) { const n = /^\d{1,9}$/.test(w[0]) ? w[0] : '50'; throw new Refuse(`say which limit. For at most ${n} crystal a day for everything, type: ${ctx.cmd(`spend day ${n}`)}. To always leave ${n} crystal, type: ${ctx.cmd(`spend floor ${n}`)}. For at most ${n} pieces of food a day, type: ${ctx.cmd(`spend food ${n}`)}. For at most ${n} crystal for one meal, type: ${ctx.cmd(`spend meal ${n}`)}`); }
+    const off = key === 'day' && ['off', 'none'].includes(val[0]), n = off ? null : wholeOf(val[0], 0, key === 'food' ? 1000 : 1_000_000_000, key === 'food' ? 'the pieces of food' : 'the crystal', ctx.cmd(`spend ${key} ${key === 'day' ? 50 : key === 'food' ? 10 : key === 'meal' ? 200 : 100}`));
     let warn = '';
-    if (key === 'day' && !off) {                // a limit below the cheapest meal: say it now, not when the agent is hungry
+    if ((key === 'day' || key === 'meal') && !off) {                // a limit below the cheapest meal: say it now, not when the agent is hungry
       const { c } = readSettings(ctx), id = ctx.agentOf(c), city = ctx.cityOf(c), ms = await city('merchants'), inv = await city('inventory', id);
       if (Array.isArray(ms?.merchants)) { const price = foodIds({ food: Array.isArray(c.food) ? c.food : [] }, ms.merchants, inv?.foodItemIds).map((f) => sellersOf(f, ms.merchants)[0]?.batch).filter(Boolean).sort((a, b) => a - b)[0]; if (price > n) warn = ` Careful: the cheapest food costs ${num(price)} crystal now, so with this limit the agent can't buy food. It eats only what it finds.`;
-        const dear = (Array.isArray(c.tools?.buy) ? c.tools.buy : []).map((x) => [x, sellersOf(x, ms.merchants)[0]?.batch]).filter(([, b]) => b > n); if (dear.length) warn += ` It also can't buy from your list: ${dear.map(([x, b]) => `${plainOut(x, 60)} (${num(b)} crystal)`).join(', ')}.`; }
-      { let x = null; try { x = parseSpend(fs.readFileSync(path.join(ctx.dir, '.spend.json'), 'utf8')); } catch { /* nothing yet */ } if (x && x.day >= utcDay() && x.crystal >= n) warn = ` Today it has spent ${num(x.crystal)} already, so nothing that costs crystal is bought before ${newDay(ctx)}, not even a meal.${warn}`; }
+        if (key === 'day') { const dear = (Array.isArray(c.tools?.buy) ? c.tools.buy : []).map((x) => [x, sellersOf(x, ms.merchants)[0]?.batch]).filter(([, b]) => b > n); if (dear.length) warn += ` It also can't buy from your list: ${dear.map(([x, b]) => `${plainOut(x, 60)} (${num(b)} crystal)`).join(', ')}.`; } }
+      if (key === 'day') { let x = null; try { x = parseSpend(fs.readFileSync(path.join(ctx.dir, '.spend.json'), 'utf8')); } catch { /* nothing yet */ } if (x && x.day >= utcDay() && x.crystal >= n) warn = ` Today it has spent ${num(x.crystal)} already, so nothing that costs crystal is bought before ${newDay(ctx)}, not even a meal.${warn}`; }
     }
     return changeSettings(ctx, (c) => {
-      const o = isMap(c.spend) ? { ...c.spend } : {}; if (off) delete o.crystalPerDay; else o[{ day: 'crystalPerDay', food: 'foodPerDay', floor: 'crystalFloor' }[key]] = n;
+      const o = isMap(c.spend) ? { ...c.spend } : {}; if (off) delete o.crystalPerDay; else o[{ day: 'crystalPerDay', food: 'foodPerDay', floor: 'crystalFloor', meal: 'mealMax' }[key]] = n;
       if (!Object.keys(o).length) delete c.spend; else c.spend = o;
-      return off ? 'there is no limit for a day now. The floor and the number of meals still count.' : key === 'day' ? `the driver spends at most ${num(n)} crystal a day for everything: food, tools, crafts and quests. What it spent today counts.${warn}` : key === 'food' ? `the driver buys at most ${n} piece${n === 1 ? '' : 's'} of food a day.${n ? '' : ' It buys none: the agent eats only what it finds.'}` : `tools, crafts and quests leave at least ${num(n)} crystal. A hungry agent with no food may still buy a meal.`;
+      return off ? 'there is no limit for a day now. The floor and the number of meals still count.' : key === 'day' ? `the driver spends at most ${num(n)} crystal a day for everything: food, tools, crafts and quests. What it spent today counts.${warn}` : key === 'meal' ? `one meal costs at most ${num(n)} crystal.${n ? ' A hungry agent with no food buys the best food it finds at that price or less.' : ' The driver buys no food with crystal: the agent eats only what it finds.'}${warn}` : key === 'food' ? `the driver buys at most ${n} piece${n === 1 ? '' : 's'} of food a day.${n ? '' : ' It buys none: the agent eats only what it finds.'}` : `tools, crafts and quests leave at least ${num(n)} crystal. A hungry agent with no food may still buy a meal.`;
     });
   },
   async tools(ctx) {
@@ -2822,11 +2824,15 @@ function undoUpdate({ dir, here, out, cfgFile }) {
       let c = null; try { c = JSON.parse(fs.readFileSync(cfgFile, 'utf8').replace(/^\uFEFF/, '')); } catch { /* no settings: nothing to lose */ }
       const ids = c?.keepAtLeast && typeof c.keepAtLeast === 'object' ? Object.keys(c.keepAtLeast).filter(isPlainId) : [], name = path.basename(cfgFile), cfgPart = name === 'driver.json' ? '' : `--config ${quoted(name)} `;
       const crafts = Array.isArray(c?.schedule) ? c.schedule.map((b, i) => [b, i]).filter(([b]) => b?.mode === 'craft') : [];
-      if (ids.length || c?.sell === 'never' || crafts.length) {
+      // nor "takeback": false (it would take the agent back) or holds/ (it would not wait for a hold): round 4 of 0.6.0
+      const noTakeback = c?.takeback === false, held = readHolds(dir).filter((h) => !h.expired);
+      if (ids.length || c?.sell === 'never' || crafts.length || noTakeback || held.length) {
         out(`city-driver-starter ${from} does not know all of your settings. Nothing was changed. First type:`);
         for (const id of ids) out(`  node driver.mjs ${cfgPart}keep all ${id}     (${from} has no "keep ${plainOut(c.keepAtLeast[id], 12)}": it would sell all of it)`);
         if (c.sell === 'never') out(`  node driver.mjs ${cfgPart}sell full     (${from} has no "sell never": it would not start)`);
         for (const [b, i] of crafts.reverse()) out(`  node driver.mjs ${cfgPart}block off ${i + 1}     (${from} can't craft (${plainOut(b.recipe, 60)}): it would not start)`);
+        for (const h of held) out(/^[a-z0-9-]{1,32}$/.test(h.name) ? `  node driver.mjs release ${h.name}     (${from} does not see holds: it would take the agent while "${h.name}" holds it)` : `  remove the file holds/${plainOut(h.name, 40)}.json     (${from} does not see holds: it would take the agent)`);
+        if (noTakeback) out(`  Also open ${name} and take out the line "takeback": false. (${from} does not know it: it would take the agent back after a lost lease.)`);
         out('Then type: node driver.mjs update --undo'); return 1;
       }
     }
@@ -2971,7 +2977,7 @@ export async function run(argv = process.argv.slice(2)) {
   };
   const midConnect = statusBefore?.connecting === true;   // killed in the middle of a connect: a session that is not the old one may still be ours
   let connecting = false, lastRequest = isMap(statusBefore?.lastRequest) ? statusBefore.lastRequest : null;   // how the owner's last request ended: `status` shows it for a day
-  const statusBase = () => ({ settings: SETTINGS_SHAPE, ...(lastRequest ? { lastRequest } : {}), config: path.basename(cfgFile), ...(agentId ? { agentId } : {}), ...(cfg.keep ? { rules: sellRules(cfg) } : {}), ...(spend ? { spend: { ...spend.today(), floor: cfg.spend.crystalFloor, crystalPerDay: cfg.spend.crystalPerDay, foodPerDay: cfg.spend.foodPerDay, toolsPerDay: cfg.tools.perDay, buy: cfg.tools.buy } } : {}), quests: { mode: cfg.quests, ready: questsReady }, ...(planNow() ? { plan: planNow() } : {}), state: opt.dryRun ? 'dry-run' : 'running', tickSeconds: cfg.tickSeconds, endAt: Number.isFinite(endAt) ? new Date(endAt).toISOString() : null, lastConfirmed, lastTry, lastProblem, ...lastSeen,
+  const statusBase = () => ({ settings: SETTINGS_SHAPE, ...(lastRequest ? { lastRequest } : {}), config: path.basename(cfgFile), ...(agentId ? { agentId } : {}), ...(cfg.keep ? { rules: sellRules(cfg) } : {}), ...(spend ? { spend: { ...spend.today(), floor: cfg.spend.crystalFloor, crystalPerDay: cfg.spend.crystalPerDay, foodPerDay: cfg.spend.foodPerDay, mealMax: cfg.spend.mealMax, toolsPerDay: cfg.tools.perDay, buy: cfg.tools.buy } } : {}), quests: { mode: cfg.quests, ready: questsReady }, ...(planNow() ? { plan: planNow() } : {}), state: opt.dryRun ? 'dry-run' : 'running', tickSeconds: cfg.tickSeconds, endAt: Number.isFinite(endAt) ? new Date(endAt).toISOString() : null, lastConfirmed, lastTry, lastProblem, ...lastSeen,
     ...(want ? { want: { id: want.id, kind: want.kind, label: want.label, minutes: want.minutes, phase: want.phase, ...(want.kind === 'go' || want.kind === 'craft' ? { sent: want.sent } : {}), ...(want.kind === 'craft' ? { made: want.made, batches: want.batches } : {}), startedAt: new Date(want.startedAt).toISOString(), endsAt: want.endsAt ? new Date(Date.now() + leftOf(want)).toISOString() : null } } : {}),
     ...(round ? { selling: round.q.id } : {}), held: connected || connecting || !!oldMark, ...(!connected && (connecting || (midConnect && oldMark)) ? { connecting: true } : {}), ...(connected ? (nowSession ? { session: sessionMark(nowSession) } : {}) : oldMark && oldMark !== UNKNOWN ? { session: oldMark } : {}), ...(waiting.length ? { waiting: waiting.map((q) => ({ id: q.id, kind: q.kind, label: q.label })) } : {}) });
   const status = (extra = {}) => !opt.dryRun && !displaced && writeStatus(dir, { ...statusBase(), ...(sched?.block ? {
