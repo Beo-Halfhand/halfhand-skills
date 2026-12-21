@@ -12,6 +12,7 @@ What changed in each release of the `halfhand` plugin and its skills. Versions f
 - **Tested with:** the measured sets from `built-against.json` (Compact 0.37.0, compact-runtime 0.22.0; zkir-v3 3.2.1 for sealed-count-proof), and where each ran.
 - **Network calls and what it runs:** the installer, `compact update`, `npm ci --ignore-scripts`, capped-cage's first compile with keys (proving parameters into `~/.cache/midnight/zk-params`), and the optional hall-cage runners (a GitHub clone and `pnpm install`). After the install, neither touches the network.
 - **Related skills,** in this repo and in MIDSKILLS.
+- **Openings:** each SKILL.md now opens with the general job and a short list of real uses (sealed-count-proof: ballots, bids, inventory counts, savings goals, sealed hands; capped-cage: agent allowances, escrow, pots that pay on a result, any operator or judge key next to user funds). hall-cage stays the worked example, introduced as one live example, with the kit's non-game examples named next to it.
 
 ## 0.16.1 (2026-12-20)
 

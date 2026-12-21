@@ -8,9 +8,16 @@ metadata:
 
 # sealed-count-proof
 
-**What it is.** Each party seals some private values on chain (a hand of dice, a ballot, a bid, a stock count). Later, a public question is asked ("how many 4s?", "how many yes?"), and each party answers with a zero-knowledge proof that says: *this count comes from the values I sealed*. Only the count goes on chain. The chain adds the counts and states the result, so nobody's word decides it, the operator's included.
+**What it is.** Several parties each seal private values on chain. Later, a public question is asked ("how many yes?", "how many are under the line?"), and each party answers with a zero-knowledge proof that says: *this count comes from the values I sealed*. Only the count goes on chain. The chain adds the counts and states the result, so nobody's word decides it, the operator's included. A second kind of proof answers whether a group's sealed amounts reached a goal, with one yes or no public and the amounts never.
 
-The worked example is the dice proof in [hall-cage](https://github.com/Beo-Halfhand/hall-cage) (Apache-2.0): `contracts/dice-proof.compact` (8 circuits) and `test/dice-proof.test.mjs` (72 tests), read at the pinned commit **`e5ce2d1`**. It runs Cup & Claim, a bluffing dice game, on Midnight Preprod. This skill explains it and links to it; it doesn't copy it. The code at the pin is an older build (Compact 0.31.1, compact-runtime 0.16.0). The kit that ships here runs on the current compiler, 0.37.0 with compact-runtime 0.22.0.
+Real uses:
+- **Ballots:** how many voted yes, sealed until the count. If each voter seals one value, the count shows each vote: see step 1 before using it as a secret ballot.
+- **Bids:** how many sealed bids meet a threshold, without showing a bid.
+- **Inventory counts:** a count over each site's sealed stock, such as how many sites are under their reorder line.
+- **Savings goals:** whether a group's sealed amounts reached the goal, proven by a named auditor (the `goal` example).
+- **Sealed hands:** dice or cards in a game, where the values must also be random and nobody may steer them (step 3).
+
+**One live example** is the dice proof in [hall-cage](https://github.com/Beo-Halfhand/hall-cage) (Apache-2.0): `contracts/dice-proof.compact` (8 circuits) and `test/dice-proof.test.mjs` (72 tests), read at the pinned commit **`e5ce2d1`**. It runs Cup & Claim, a bluffing dice game, on Midnight Preprod, and it is the worked example in the steps below. This skill explains it and links to it; it doesn't copy it. The non-game uses have their own examples in the kit: `tally` (a count over sealed values) and `goal` (a savings goal with a named auditor). The code at the pin is an older build (Compact 0.31.1, compact-runtime 0.16.0). The kit that ships here runs on the current compiler, 0.37.0 with compact-runtime 0.22.0.
 
 | You get | Where |
 |---|---|

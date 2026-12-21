@@ -8,9 +8,15 @@ metadata:
 
 # capped-cage
 
-**What it is.** A *cage* is a contract that holds players' money while a trusted-but-limited operator (here, a **judge** key) moves it between them. The hard part isn't the happy path. It is making sure the operator, a stolen operator key, a losing player or a stranger can't take money out, hold it in, or block someone's way out. Each of those turns into an invariant you can state and a test that tries to break it.
+**What it is.** A *cage* is a contract that holds other people's money while a trusted-but-limited key (an operator, judge, house, agent or relayer) can move it. The hard part isn't the happy path. It is making sure the operator, a stolen operator key, a losing party or a stranger can't take money out, hold it in, or block someone's way out. Each of those turns into an invariant you can state and a test that tries to break it.
 
-The worked example is [hall-cage](https://github.com/Beo-Halfhand/hall-cage) (Apache-2.0): `contracts/sealed-cage.compact` (v4b, 11 circuits) and its tests, read at the pinned commit **`e5ce2d1`**. This skill explains it. It doesn't copy it: link to the commit, and read the code there.
+Real uses:
+- **Agent allowances:** an agent spends a user's funds under a cap per permit or per day, with a rescue the owner can rely on (the `allowance` example).
+- **Escrow:** a deal's funds held until a judge or a deadline releases or refunds them. The invariants and attack tests apply; no escrow example ships.
+- **Pots that pay on a result:** money that moves only when another contract's verdict says so, with deadlines so nothing is stuck (the `match` example, paying on a sealed-count-proof goal).
+- **Any operator or judge key next to user funds:** a house settling game balances, a relayer, a settlement bot.
+
+**One live example** is [hall-cage](https://github.com/Beo-Halfhand/hall-cage) (Apache-2.0): `contracts/sealed-cage.compact` (v4b, 11 circuits) and its tests, read at the pinned commit **`e5ce2d1`**. A judge key settles game balances there, on Midnight Preprod, and it is the worked example in the steps below. This skill explains it. It doesn't copy it: link to the commit, and read the code there. The non-game uses have their own examples in [`scripts/harness/`](scripts/harness/): `allowance` and `match`, with `pot` as the smallest.
 
 | You get | Where |
 |---|---|
