@@ -1,5 +1,7 @@
 # Daily ledger: anchor an agent's day, unattended
 
+We ran this pattern nightly on preprod from October to early November 2026, on the library path, before ledger 9. It has not run on nightgate-tx 0.28.0. Then, an attest landed about 45 s after its build began and the content root took about 40 s more.
+
 Goal: every night the agent anchors a record of its day. Anyone can later check the whole record, or one field of it, against the chain.
 
 ## The record
@@ -16,8 +18,8 @@ Write the list once as `FIELDS` and never reorder it: the order defines the tree
 6. **attest** `{ payloadHash, metadataHash: sha256(JSON.stringify({ v:1, kind:"daily-progress", date })) }` → sponsor → wait for the job. Send an `idempotencyKey` of the date plus the first 16 hex of `payloadHash`, and reuse it on any retry.
 7. **Wait until the attest is visible** in the indexer (never build the next tx on stale state).
 8. **anchorContentRoot** `{ payloadHash, contentRoot, schemaId }` → sponsor → wait (its own `idempotencyKey`, e.g. the step-6 key plus `-root`). Skip it if step 5 already showed the root (`contentRootOk: true` when you pass `contentRoot` + `schemaId`).
-9. **Verify with everything:** `verifyAttestation({ contractAddress, attesterId, payloadHash, contentRoot, schemaId, contractName: "attestation-vault-32" })` → expect `attested, verified, contentRootOk, schemaOk` all true. (Gateway 0.47 and nightgate-tx 0.25 renamed `verifyAttestationState` to `verifyAttestation`, and the artifact parameter is `contractName`; an older client gets a 404.)
-10. **Receipt:** append `{ date, payloadHash, contentRoot, schemaId, vault, attesterId, client: "<package@version>", steps:[{call, jobId, txId, txHash}], verify, ok }`. Store both ids and the client version: their names changed with gateway 0.47 (SKILL.md gotcha 6). On a failed step append `ok: false` and exit non-zero.
+9. **Verify with everything:** `verifyAttestation({ contractAddress, attesterId, payloadHash, contentRoot, schemaId, contractName: "attestation-vault-32" })` → expect `attested, verified, contentRootOk, schemaOk` all true.
+10. **Receipt:** append `{ date, payloadHash, contentRoot, schemaId, vault, attesterId, client: "<package@version>", steps:[{call, jobId, txId, txHash}], verify, ok }`. Store both ids and the client version: their names changed with gateway 0.47 ([versions.md](versions.md)). On a failed step append `ok: false` and exit non-zero.
 11. **Cost:** read usage (`getGrantUsage()`, or the MCP `get_usage`) before step 6 and after step 8; log the difference in both `unitsLeft` and `freeToday` (the gateway spends a daily free allowance first, so `unitsLeft` alone can show 0).
 
 ## Scheduling

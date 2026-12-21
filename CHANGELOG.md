@@ -6,6 +6,8 @@ What changed in each release of the `halfhand` plugin and its skills. Versions f
 
 **sealed-count-proof** and **capped-cage** get what a MIDSKILLS community listing asks for: a Troubleshooting table, a Tested with section, every network call and script the skill has an agent run, and related skills. Docs only. No rule, kit, contract or pinned package changed, and no skill changes status.
 
+**nightgate-anchor 0.1.0** moves to today's NIGHTGATE and gets what a MIDSKILLS community listing asks for. Docs only: `scripts/call.mjs` is unchanged. It stays in development.
+
 ### Changed
 
 - **sealed-count-proof, capped-cage: Troubleshooting** in SKILL.md, with the messages that cost the most time, taken from each skill's existing "When it fails" tables, which stay the full lists.
@@ -13,6 +15,14 @@ What changed in each release of the `halfhand` plugin and its skills. Versions f
 - **Network calls and what it runs:** the installer, `compact update`, `npm ci --ignore-scripts`, capped-cage's first compile with keys (proving parameters into `~/.cache/midnight/zk-params`), and the optional hall-cage runners (a GitHub clone and `pnpm install`). After the install, neither touches the network.
 - **Related skills,** in this repo and in MIDSKILLS.
 - **Openings:** each SKILL.md now opens with the general job and a short list of real uses (sealed-count-proof: ballots, bids, inventory counts, savings goals, sealed hands; capped-cage: agent allowances, escrow, pots that pay on a result, any operator or judge key next to user funds). hall-cage stays the worked example, introduced as one live example, with the kit's non-game examples named next to it.
+- **nightgate-anchor: the pins are nightgate-mcp 0.26.0 and nightgate-tx 0.28.0** (were 0.24.1 and 0.26.1). ODATANO's hosted gateway runs NIGHTGATE 0.49.1, whose prover keys refuse the older clients, so the old pin could verify but, by ODATANO's changelog, no longer anchor. A table says which client goes with which gateway.
+- **SKILL.md is shorter, and in steps:** set up, verify a real record, run the control, make a seed, anchor, verify your own. Steps 1 to 3 need no key. The library path and the version history moved to `references/`.
+- **A real record to verify without a key:** an anchored receipt from halfhand.dev's public feed, so a reader sees a true as well as a false. The fresh-agent run of 30 November asked for one.
+- **New sections:** Troubleshooting, Tested with, Network calls and what it runs, Related skills. The record has a version number for the first time.
+
+### Not released, and why
+
+- nightgate-anchor waits on a keyed anchor on nightgate-mcp 0.26.0, then a fresh-agent run with an access key.
 
 ## 0.16.1 (2026-12-20)
 
