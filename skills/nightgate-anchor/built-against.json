@@ -32,8 +32,8 @@
     },
     {
       "run": "2026-12-21, scripts/selftest.mjs: steps.mjs in a temp folder, no network",
-      "passed": 60,
-      "total": 60
+      "passed": 72,
+      "total": 72
     },
     {
       "run": "2026-11-26, with a key, on the older nightgate-mcp 0.24.1 and nightgate-tx 0.26.1 against gateway 0.47.5: anchor_document, verify_attestation, one-character control",

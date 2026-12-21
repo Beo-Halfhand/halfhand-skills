@@ -123,7 +123,7 @@ node --env-file=.env call.mjs mcp.json nightgate anchor_document "$(cat anchor-a
 node steps.mjs result anchor.json
 ```
 
-- `args` writes `anchor-args.json`: the hash, the vault and an `idempotencyKey` made from the hash. **The key must stay the same on a retry.** One with today's date in it changes at midnight UTC, and one left out is new in every process: both can pay for a second anchor.
+- `args` first deletes an older `anchor.json`, `mine.json` and `mine-fake.json` in the folder: keep your receipt (step 6) elsewhere. Then it writes `anchor-args.json`: the hash, the vault and an `idempotencyKey` made from the hash. **The key must stay the same on a retry.** One with today's date in it changes at midnight UTC, and one left out is new in every process: both can pay for a second anchor.
 - `get_usage` is free and shows what the key has left. If it names the key as the problem, stop there.
 - **Read the answer, not the exit code.** A job that ends `failed` is a normal answer, so `call.mjs` exits 0. `result` exits 0 only for `status: succeeded` with `chainStatus: success`.
 - **Always pass `contractAddress`** (`args` does). Without it the write goes to the shared sandbox vault.
