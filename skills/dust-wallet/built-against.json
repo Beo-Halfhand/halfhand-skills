@@ -1,18 +1,18 @@
 {
   "_what": "What this skill was last measured on. tools/freshness.mjs compares it with what is current; update it after every measured run.",
   "skill": "dust-wallet",
-  "version": "0.1.0",
-  "measured": "2026-12-07",
-  "platform": "Debian 12, arm64 (node:22-bookworm container); the first sync on 2026-11-30, the self-test on 2026-12-07",
+  "version": "0.2.0",
+  "measured": "2026-12-21",
+  "platform": "macOS arm64 (Node 26.14.0; both offline tests on Node 22.24.0 as well)",
   "runtime": {
-    "node": "22.23.5"
+    "node": "26.14.0"
   },
   "npm": {
     "@midnightntwrk/ledger-v9": "1.0.2",
     "@midnightntwrk/wallet-sdk": "2.0.1",
     "@polkadot/api": "16.5.6",
     "rxjs": "7.8.2",
-    "ws": "8.23.1"
+    "ws": "8.23.4"
   },
   "mcp": {},
   "github": {},
@@ -20,29 +20,41 @@
   "other": {},
   "tests": [
     {
-      "run": "node dust-wallet.mjs self-test (offline), after npm ci --ignore-scripts of the locked tree (2026-12-07; 34 checks since the 12-01 network check)",
-      "passed": 34,
-      "total": 34
+      "run": "node dust-wallet.mjs self-test (offline), after npm ci --ignore-scripts of the locked tree; Node 26.14.0 and 22.24.0",
+      "passed": 77,
+      "total": 77
     },
     {
-      "run": "init, address and balance on Preview with an unfunded wallet (2026-11-30, the 18-check build before 12-01): a first sync from genesis (about 229,000 DUST events), synced in 386 s, tNIGHT 0",
-      "passed": 3,
-      "total": 3
+      "run": "node sim-test.mjs: dust and fee-test, dry run and --send, on wallet SDK 2.0.1's in-memory ledger-v9 (proofs left out); Node 26.14.0 and 22.24.0",
+      "passed": 10,
+      "total": 10
+    },
+    {
+      "run": "init and a first sync on Preprod with an unfunded wallet, on our own node and indexer: about 510,000 events (369,000 DUST, 141,000 shielded), synced in 958 s, tNIGHT 0 (this was the build before first syncs were saved on the way)",
+      "passed": 2,
+      "total": 2
+    },
+    {
+      "run": "on Preview with an unfunded wallet, public endpoints: a first sync run with SYNC_SAVE_MIN=0.5, killed (kill -9) after 40 s just after its first save, and finished from its save (679 s more), a second sync (7 s), dust --send and fee-test --send each refused on the empty wallet",
+      "passed": 4,
+      "total": 4
     }
   ],
   "notMeasured": [
-    "the offline self-test loads none of the packages (ws, @polkadot/api, the wallet SDK): it checks the code paths that need no network",
-    "funding from the faucet, registering NIGHT for DUST (dust --send) and spendable DUST on these pins: last run on wallet SDK 2.0.0 and ledger-v9 1.0.0 (Preview, 13 November 2026)",
+    "funding from the faucet, registering NIGHT for DUST (dust --send), spendable DUST and fee-test --send on a real network with these pins: the first three last ran on wallet SDK 2.0.0 and ledger-v9 1.0.0 (Preview, 13 November 2026)",
+    "any funded run on Preprod",
+    "any hosted Preprod provider: Demeter is described from its own page only",
+    "the DUST spend proof and the prover download from srs.midnight.network on these pins",
     "@polkadot/api 17: the wallet SDK 2.0.1 node client asks for ^16.5.4",
-    "any run on Preprod",
-    "the self-test on Node 26: 34/34 on 2026-12-07 (Node 26.14.0, macOS arm64)",
-    "init, address and the first sync on the 12-01 code (MIDNIGHT_NETWORK required, endpoint hosts checked): not rerun; last run 2026-11-30 on the build before"
+    "Linux: the last run there was 2026-12-07 (Debian 12, Node 22.23.5, the self-test of that build, 34/34)",
+    "Windows"
   ],
   "freshAgentRun": {
-    "date": "2026-11-30",
-    "result": "not clean",
-    "where": "Debian 12 container (node:22-slim, arm64), Node 22.23.5, npm 10.9.9, a fresh agent given only this folder, no keys or tokens",
-    "task": "set up a wallet that pays its own fees in DUST: install, self-test, wallet and funding address, first sync, faucet, register NIGHT for DUST, spendable DUST; Preprod without a Blockfrost token, the whole task on Preview",
-    "found": "Done up to the faucet: locked install (114 packages), self-test 18/18, init and address, first sync from genesis on Preview in 424 s (235,112 DUST events), resyncs 8-10 s, the lock and mainnet refusals as documented; Preprod without a token stops at HTTP 403 as errors.md says. Blocked: both faucets now show a Cloudflare human check, so no tNIGHT, no registration, no DUST. Not clean: endpoints.md said the Preview faucet had no human check. Notes: the first-sync message said an hour on Preview; 'no default' read as covering MIDNIGHT_NETWORK; no git in the container for git status --ignored. Fixed in the next commit (docs and the message)."
+    "date": "2026-12-21",
+    "result": "clean up to the faucet",
+    "where": "macOS arm64, Node 26.14.0, npm 11.21.3, a fresh agent given only this folder, an empty HOME, no keys or tokens, no container",
+    "task": "set up a wallet that pays its own fees on a test network; is it syncing, how long, what if the laptop sleeps; Preprod in January 2027; what spends and how a crash can't send twice; the other skill where someone else pays",
+    "found": "Done up to the faucet: self-test 69/69 before and after npm ci (114 packages), sim-test 8/8, init, a first Preview sync of 12 min 12 s, kill -9 after the first save resumed, a 5 min 48 s pause (SIGSTOP) recovered by itself, the lock refused a second process, both dry runs refused the empty wallet, the retired Preprod indexer gave HTTP 410. Doc gaps fixed after it: the first save comes at 3 minutes and a run with SYNC_SAVE_MIN=0.5 was not labelled, the fee test's cost and 15-minute window, startup and sleep messages, Midnight's docs answering scripts with a 429 check, a Midnight node needing Cardano, a MIDSKILLS link. It ran an earlier build of 0.2.0 (69 and 8 checks); the fixes after it are docs, and checks covered by self-test",
+    "owed": "the same in a clean Linux container"
   }
 }

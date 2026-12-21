@@ -2,6 +2,30 @@
 
 What changed in each release of the `halfhand` plugin and its skills. Versions follow the plugin version in `.claude-plugin/plugin.json`. Releases are tagged from `v0.7.0` on.
 
+## Unreleased
+
+**dust-wallet 0.2.0** still works on Preprod after Blockfrost closes, proves the wallet pays with one small transaction, corrects a wrong statement about fees, and gets what a MIDSKILLS community listing asks for. It stays in development.
+
+### Changed
+
+- **dust-wallet: a fee correction.** The skill said the 0.3 DUST the wallet adds to each fee is "booked, not burned". It is spent: a DUST spend has no refund. The cost page now splits a fee into what the ledger requires, the price margin and what the wallet adds, with figures from the chain, and plans on 0.8 DUST a call (was 0.3). `DUST_FEE_OVERHEAD` makes the added part smaller. "Measure your own" uses `estimateTransactionFee`; `calculateTransactionFee`, which it named before, leaves out the wallet's own payment.
+- **dust-wallet: Preprod after 30 December.** Blockfrost is no longer the way in: your own node and indexer, or a provider that serves both. Demeter is described from its own page, with its limits, and marked as not tried by us.
+- **dust-wallet: `ws` 8.23.4** (was 8.23.1), for two remote denial-of-service fixes (GHSA-8862-65x6-997w, GHSA-25qv-j4h4-x525). The other pins are still current.
+- **dust-wallet: `fee-test`,** a dry run by default: 1 tNIGHT to the wallet's own address, sent once per wallet with `--send`, with the DUST it spent.
+- **dust-wallet: `sim-test.mjs`** runs the registration and the fee test on the wallet SDK's in-memory ledger, with no network and no funds.
+- **dust-wallet: a shorter first sync on Preprod** (the DUST side starts at the ledger 9 upgrade), and one that goes on where it stopped: it is saved every 3 minutes.
+- **dust-wallet: no second send after a crash.** A note on disk names a sent transaction until the chain has answered, and `--send` refuses while it may still land. Only an answer that clearly turns the transaction away counts as "nothing spent"; any other error counts as sent. A wallet folder belongs to one network, so a proof from Preview can't pass for one on Preprod. A node that doesn't answer no longer hangs the script.
+- **dust-wallet: keys in host names are masked** (Demeter puts its key there), as are the exact keys in your endpoint URLs, in crashes too; a saved state is refused on another provider's indexer, and an unknown option is an error, not a dry run.
+- **dust-wallet: new sections** in SKILL.md: Troubleshooting, Tested with, Network calls and what it runs (the in-process prover's downloads from `srs.midnight.network` were not named before), Related skills, and a version number.
+
+### Measured
+
+- **dust-wallet**, 2026-12-21, Node 26.14.0, macOS arm64: `self-test` 77 checks (34 before), `sim-test` 10, a first sync with an unfunded wallet on Preview (12 min) and on Preprod (16 min, our own node and indexer).
+
+### Not released, and why
+
+- dust-wallet waits on a funded run on Preprod, with a person for the faucet. No funded run has been done on these versions.
+
 ## 0.16.2 (2026-12-21)
 
 **city-driver-starter 0.5.1** fixes one way to pay twice. No setting changes, and no skill changes status. No contract or Compact kit changed; the only pins that changed are nightgate-anchor's (below).

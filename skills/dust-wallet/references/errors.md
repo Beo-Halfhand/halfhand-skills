@@ -1,11 +1,15 @@
 # Errors and what to do
 
-All lines below are as the script prints them (masked). Set `DEBUG=1` for the full error object, still masked.
+The lines below are what the script prints after `FAILED:`, or on its own line for the notices (masked). Set `DEBUG=1` for more of the error object, still masked. The node's numbers can change between releases; [Node error codes](https://docs.midnight.network/nodes/error-codes) has the current list.
 
 | Message | Cause | Do |
 |---|---|---|
 | `cannot reach the indexer at <host>` | Wrong URL, no network, or a missing or wrong key | Check the three endpoints and the key; see endpoints.md |
-| `no sync progress for 5 min` | The node or indexer websocket is down, refusing us, or a request cap was hit | Check the endpoints and your quota. Raise `SYNC_STALL_MIN` only for a really slow link |
+| … `(HTTP 410)` | The host is retired. Midnight's own Preprod hosts answer `ENDPOINT_DECOMMISSIONED` | Use other endpoints: endpoints.md |
+| … `(HTTP 401)` or `(HTTP 403)` | The provider wants a key, or doesn't know the one you gave | Check the key, and that it is for this network and this service |
+| … `(HTTP 429)` | Your provider's request limit is used up | Wait for the limit to reset |
+| `no sync progress for 5 min` | The node or indexer websocket is down, refusing us, or a request cap was hit | Check the endpoints and your quota, then run `balance` again: a first sync goes on from what it had saved. Raise `SYNC_STALL_MIN` only for a really slow link |
+| `Wallet.Sync: [object ErrorEvent]` with a stack, `1006:: Abnormal Closure` | The connection dropped: often a laptop waking from sleep | Nothing, if `syncing` lines follow: it reconnects by itself. If it stops with "no sync progress", run the same line again |
 | `API/INIT: Error: FATAL: Unable to initialize the API: disconnected …` or `RPC-CORE … disconnected` at startup | Library log lines from the node connection reconnecting | Harmless if the run goes on and ends with `synced`. Hosts only; paths and keys are masked |
 | `not set: MIDNIGHT_NODE_WS, …` | No endpoints in the environment | Create `.env` (SKILL.md step 3) and run with `node --env-file=.env` |
 | `MIDNIGHT_NETWORK is not set: set it to preview or preprod` | No network line in `.env` (there is no default). Every command stops here, `init` included, before writing anything. If your endpoint hosts name a network, the message says which | Add `MIDNIGHT_NETWORK=preview` or `MIDNIGHT_NETWORK=preprod` to match your endpoints |
@@ -14,14 +18,31 @@ All lines below are as the script prints them (masked). Set `DEBUG=1` for the fu
 | `node: wrong scheme https:` | The node URL must be `ws://` or `wss://` | Use the websocket URL for the node; the indexer one is `https://` |
 | `no seed for this wallet: run init first` | Wrong name or folder | Check `DUST_WALLET_DIR` and the name |
 | `seed file mode is 644; run chmod 600 on it first` | The seed is readable by others | `chmod 600 .dust-wallet/<name>/seed`, and ask whether it was copied anywhere |
-| `wallet is in use by process N: one process per wallet` | Another process has the wallet open | Wait for it to finish. A lock left by a killed process is taken over by the next run once that pid is gone |
+| `wallet is in use by process N: one process per wallet` | Another process has the wallet open (or `is just opening this wallet`) | Wait for it to finish. After a power cut the number can belong to an unrelated program: if `ps -p N` shows it isn't this script, delete the file `lock`, nothing else. A lock left by a killed process is taken over by the next run once that pid is gone |
+| `state.json was synced from another indexer`, or `values inserted non-linearly into dust generation tree` | A saved state only fits the indexer that made it | Move `state.json` away and run `balance`: a new first sync. The seed isn't touched |
 | `the saved state belongs to a different seed` | `state.json` was copied from another wallet | Move `state.json` away and sync again |
+| `DUST_FEE_OVERHEAD must be …` | Not a number of DUST above 0 and at most 10 | Fix the value, or leave it out (0.3) |
+| `unknown option --…` | A typo. `dust` takes `--send`; `fee-test` takes `--send` and `--again`; the others take none | Fix it |
+| `SYNC_STALL_MIN must be a number of minutes …` (also `SYNC_SAVE_MIN`, `DUST_WAIT_MIN`) | Not a number above 0 and at most 1440 (a day) | Fix the value, or leave it out |
+| `a URL with user:password@ doesn't work here` | The key sits before an `@` in the URL, and the wallet's requests can't use that | Use the provider's key-in-URL form |
+| `a fee test already landed: nothing sent`, `ALREADY PROVEN` | Not an error: one that succeeded is on record, with the date. A fee test that landed as failed doesn't count, so the next `--send` sends | `--send --again` if you want another one, for example after the test network was restarted |
+| `this wallet was made for preview and MIDNIGHT_NETWORK is preprod` (or the other way round) | One wallet folder belongs to one network | `init` a new name for the other network, and fund that one |
 | `no tNIGHT yet: fund the address …` | Faucet not used yet, or not synced yet | Fund it, wait a few minutes, `balance` |
 | `not enough DUST generated for the fee yet; waiting up to N s` | Normal on a first registration | Nothing; it waits and retries by itself |
 | `InsufficientDustForFeeError` with an estimate that isn't `Reachable` | The coins can never generate enough for the fee (too little NIGHT) | Get more tNIGHT from the faucet, then `dust --send` again |
+| `Insufficient Funds: could not balance dust` (the SDK, in your own code) | The wallet's DUST doesn't cover the fee, or it isn't registered | `balance`, then `dust --send` if coins are unregistered, or wait for DUST |
+| `Reached maximum number of requests`, `rate_limit_error` (the faucet page) | The faucet's daily limit for that address | Try again tomorrow |
 | `node refused: … Refused before the pool: nothing spent.` | The node rejected the transaction outright | Read the code with the Midnight status code tables. Run `balance`, then `dust` (dry run) before trying again |
-| `node refused: … Custom error: 170` | DUST spend proof built on a state a block behind | Run it again after the next block; it's a new transaction, not a resend |
-| `outcome unknown for <id>: it may still land` | The reply was lost and the indexer didn't show it within 90 s | **Don't resend.** Run `balance` in a few minutes: registered coins mean it landed |
+| `node refused: … Custom error: 170` (`InvalidDustSpendProof`) | The fee payment was built before the wallet had applied every DUST event, for example right after a restore. Not a sign of too little DUST | Run it again after the next block; it's a new transaction, not a resend |
+| `node refused: … Custom error: 171` (`OutOfDustValidityWindow`), on a registration | This machine's clock runs ahead of the chain | Synchronize the clock, then run it again |
+| `node refused: … Custom error: 117` (`NotNormalized`) | The transaction isn't in the form the ledger wants. In our own runs the cause was a fee that rounded to 0 | Leave `DUST_FEE_OVERHEAD` above 0; the script refuses 0 |
+| `node refused: … Custom error: 196` (`DustDoubleSpend`) | The DUST was already spent by another transaction, often a second process or an old state | `balance`, then build it again |
+| `node: already in the pool, so the first send worked` (`1013`) | Not an error: it counts as sent, and the script goes on to look for its block | Nothing |
+| `outcome unknown for <id>: it may still land` | The reply was lost, or was one that doesn't say the transaction was turned away (`-32603` from a gateway, `1012` temporarily banned), and the indexer didn't show it within 90 s | **Don't resend.** Run `balance` in a few minutes: it looks the transaction up and says whether it landed |
+| `an earlier <kind> may still land: nothing sent` | `pending.json` names a transaction that isn't on the indexer yet and whose time isn't up | Run `balance`. After the time it prints, sending is possible again |
+| `an earlier registration landed in block N, and this wallet hasn't seen it yet: nothing sent` | The wallet still lists a coin that registration already used, so it is behind the chain. A new coin doesn't cause this | Run it again in a minute |
+| `could not encode the transaction (nothing sent): …` | The node didn't answer over https, so nothing was built or sent | Check the node endpoint, then run it again |
+| `pending.json is not readable`, `sent.json is not readable` | The file is damaged | Look at it, and look the wallet's address up on an explorer, before you move it away |
 | `no spendable DUST after 30 min` | Generation is gradual, or the dust side is behind | Run `balance` later. Raise `DUST_WAIT_MIN` if you want to wait in one go |
 | `Failed to decode ledger event payload` (repeating) | A wallet SDK 1.x is reading a Ledger 9 network | Use the pinned versions in `package.json` |
-| sync stuck at the same numbers for many minutes | Indexer or node trouble, or a request cap reached | Check the provider's status and your request quota; stop and resume later (the state is saved after each sync) |
+| sync stuck at the same numbers for many minutes | Indexer or node trouble, or a request cap reached | Check the provider's status and your request quota; stop and resume later (a first sync is saved every 3 minutes, a later one at the end) |

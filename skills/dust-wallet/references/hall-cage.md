@@ -14,6 +14,7 @@ Differences from this skill's script:
 - hall-cage reads a seed you place in `.wallets/<name>.seed`; it doesn't create one. This script's `init` does.
 - hall-cage uses a local proof server; this script defaults to the in-process WASM prover.
 - hall-cage has no lock file and accepts only Preprod hosts. This script locks per wallet and accepts preprod or preview, refusing mainnet.
+- hall-cage doesn't keep a note of a transaction it sent, or of the indexer a saved state came from. This script does both (`pending.json`, `state.json`).
 - hall-cage reads its endpoints through its own `endpoints.mjs`. Setting `MIDNIGHT_NODE_WS`, `MIDNIGHT_INDEXER` and `MIDNIGHT_INDEXER_WS` in the shell works there too.
 
 Use the commit link, not `main`: later commits may change these files.

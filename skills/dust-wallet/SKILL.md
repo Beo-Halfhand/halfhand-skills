@@ -1,6 +1,7 @@
 ---
 name: dust-wallet
-description: Set up a self-funded Midnight wallet that pays its own transaction fees in DUST, on the Ledger 9 stack (wallet SDK 2, ledger-v9). Covers making the seed, the funding address, the faucet, the slow first sync from genesis, registering NIGHT for DUST once, waiting for spendable DUST, and what a call costs. Use it when a Midnight script, agent or service must submit its own transactions on preprod or preview, when a transaction fails for lack of DUST, or when "register for DUST" or "fee wallet" comes up. Refuses mainnet.
+license: Apache-2.0
+description: Set up a Midnight wallet that pays its own transaction fees in DUST, on the Ledger 9 stack (wallet SDK 2, ledger-v9), from a script or agent with no browser wallet and no sponsor. Covers the seed, the funding address, the tNIGHT faucet, the slow first sync, registering NIGHT for DUST once, waiting for spendable DUST, one small transaction that proves the wallet pays, and what a call costs. Use it when a Midnight script, agent or service must submit its own transactions on preview or preprod, when a transaction fails for lack of DUST ("not enough DUST", InsufficientDustForFeeError, "could not balance dust"), or when "register NIGHT for DUST", "fee wallet", "gas wallet" or "where do I get a Preprod indexer now that Blockfrost is closing" comes up. Refuses mainnet.
 metadata:
   status: in development
   status-note: "waits on a run on Preprod, with a person for the faucet"
@@ -10,7 +11,7 @@ metadata:
 
 **What it does.** On Midnight, fees are paid in **DUST**, not NIGHT. DUST isn't bought or sent: a wallet's NIGHT generates it once that NIGHT is **registered for DUST generation**, which is one transaction. Until then a fresh wallet holding plenty of tNIGHT still can't pay for anything. This skill walks an agent through a wallet that funds itself: make a seed, fund it from the faucet, sync, register, wait for DUST, and then pay its own fees.
 
-[`scripts/dust-wallet.mjs`](scripts/dust-wallet.mjs) does each step as one command. It is about 300 lines and written to be read.
+[`scripts/dust-wallet.mjs`](scripts/dust-wallet.mjs) does each step as one command. It is one file, written to be read.
 
 | Command | Network | What it does |
 |---|---|---|
@@ -19,9 +20,13 @@ metadata:
 | `balance <name>` | yes | Syncs (the first time from genesis), saves state (600), prints tNIGHT, DUST and how many NIGHT coins are registered |
 | `dust <name>` | yes | **Dry run**: syncs and shows what registration would do and cost. Sends nothing |
 | `dust <name> --send` | yes | Registers the unregistered NIGHT (one transaction, sent once), then waits for spendable DUST |
-| `self-test` | no | 34 offline checks: the network setting, endpoint hosts, mainnet refusal, masking, lock, seed file mode |
+| `fee-test <name>` | yes | **Dry run** of the smallest useful transaction: 1 tNIGHT to the wallet's own address. Shows the fee. Sends nothing |
+| `fee-test <name> --send` | yes | Sends it once, and prints the DUST it spent. Run again, it sends nothing and shows the first (`--send --again` sends another) |
+| `self-test` | no | 77 offline checks: the network setting, endpoint hosts, mainnet refusal, masking, lock, seed file mode, the resend guard |
 
-**Not covered:** mainnet (refused by design), shielded transfers, deploying or calling a contract (see [references/cost.md](references/cost.md) for paying a call with this wallet), Lace or 1AM browser wallets (they register DUST in their own UI).
+[`scripts/sim-test.mjs`](scripts/sim-test.mjs) runs what the two sending commands build, sign and pay against the wallet SDK's in-memory ledger: no network and no funds. The send itself is replaced there; `self-test` covers its guard.
+
+**Not covered:** mainnet (refused by design), shielded transfers, deploying or calling a contract (see [references/cost.md](references/cost.md) for paying a call with this wallet), Lace or 1AM browser wallets (they register DUST in their own UI), and paying fees for someone else (see [Related skills](#related-skills)).
 
 ## When to use
 
@@ -31,7 +36,7 @@ metadata:
 
 ## Steps
 
-### 1. Check the setup
+### 1. Pick a network
 
 ```sh
 node --version     # 22 or newer
@@ -39,10 +44,10 @@ node --version     # 22 or newer
 
 You need three endpoints for the network: a **node** (websocket), an **indexer** (GraphQL over https) and the **indexer websocket**.
 
-- **Preview (start here).** Midnight hosts these itself, free and with no key. Step 3 has them.
-- **Preprod.** There are no keyless public endpoints. Midnight retired its own on 9 October 2026, and Blockfrost, which has served Preprod since, stopped taking new accounts on 1 December 2026 because it is shutting down. If you already have a Blockfrost account with a *Midnight Preprod* project, its token keeps working until Blockfrost closes that network. Its announcement closes "Preprod" on 30 December 2026 without saying whether that includes Midnight, so don't count on it past then. Without one, run your own node and indexer, or use another provider that serves Midnight Preprod (on 1 December 2026 Midnight's docs named only Blockfrost).
+- **Preview: start here.** Midnight hosts these itself, free and with no key. Step 3 has them.
+- **Preprod: bring your own.** There are no keyless public endpoints. Run your own node and indexer, or use a provider that serves Midnight Preprod. Blockfrost, the one Midnight's docs named on 21 December 2026, stopped taking new accounts on 1 December and closes Preprod on **30 December 2026**, so don't start there. Demeter (by TxPipe) lists Midnight Preprod, in beta; its free tier is too small for a quick first sync, and we haven't run this skill on it.
 
-The details, and how to keep a key out of logs and repos, are in [references/endpoints.md](references/endpoints.md). The script has no default endpoints on purpose, and no default network: every command, `init` included, stops if `MIDNIGHT_NETWORK` is missing, because the funding address differs per network. `init` and `address` also check any endpoints you've set against it, as `balance` and `dust` do.
+What each choice needs, with URLs and limits: [references/endpoints.md](references/endpoints.md). The script has no default endpoints on purpose, and no default network: every command, `init` included, stops if `MIDNIGHT_NETWORK` is missing, because the funding address differs per network.
 
 Optional: a Ledger 9 **proof server**. Without one the wallet proves in-process (WASM), which is slower but needs nothing else.
 
@@ -53,10 +58,11 @@ Copy [`scripts/`](scripts/) into an empty folder of your project and install the
 ```sh
 cp -R <this skill>/scripts ./dust-wallet && cd dust-wallet
 npm ci --ignore-scripts                 # the exact tree in package-lock.json, no install scripts
-node dust-wallet.mjs self-test          # expect: self-test: 34 ok, 0 failed
+node dust-wallet.mjs self-test          # expect: self-test: 77 ok, 0 failed
+node sim-test.mjs                       # optional, about 10 seconds. expect: sim-test: 10 ok, 0 failed
 ```
 
-Pins (tested together): `@midnightntwrk/wallet-sdk` 2.0.1, `@midnightntwrk/ledger-v9` 1.0.2 (held there with `overrides`; both came out with the Midnight.js 5.0.1 patch set of 17 November 2026 and were still the latest of each on 6 December, when Midnight's compatibility matrix listed wallet SDK 2.0.1 next to Midnight.js 6.0.0), `@polkadot/api` 16.5.6. Don't float them: a wallet SDK 1.x can't read Ledger 9 events at all. `package-lock.json` pins every package under them too; `--ignore-scripts` skips the one optional native build (msgpackr-extract), which falls back to plain JavaScript.
+Pins (tested together): `@midnightntwrk/wallet-sdk` 2.0.1, `@midnightntwrk/ledger-v9` 1.0.2 (held there with `overrides`), `@polkadot/api` 16.5.6, `ws` 8.23.4. On 21 December 2026 the first two were still the newest releases and the versions Midnight's compatibility matrix lists for Preprod. Don't float them: a wallet SDK 1.x can't read Ledger 9 events at all. `package-lock.json` pins every package under them too; `--ignore-scripts` skips the one optional native build (msgpackr-extract), which falls back to plain JavaScript.
 
 ### 3. Put the endpoints in a `.env` and ignore it
 
@@ -71,9 +77,9 @@ chmod 600 .env
 printf '.env\n.dust-wallet/\nnode_modules/\n' >> .gitignore   # this folder's .gitignore; git applies it inside the folder
 ```
 
-Those are Preview's public endpoints, with no key. For Preprod, set `MIDNIGHT_NETWORK=preprod` and your own three Preprod URLs ([references/endpoints.md](references/endpoints.md#where-to-get-them)). A provider's URLs carry its key, which is why the file is mode 600 and ignored.
+Those are Preview's public endpoints, with no key. For Preprod, set `MIDNIGHT_NETWORK=preprod` and your own three URLs ([references/endpoints.md](references/endpoints.md#preprod-from-31-december-2026)), and `init` a new wallet name: one wallet folder belongs to one network. A provider's URLs carry its key, which is why the file is mode 600 and ignored.
 
-Run every command as `node --env-file=.env dust-wallet.mjs …`, `init` included (the network decides the address). The script prints only each endpoint's **host**: in everything it writes, library errors included, URL paths and query strings are cut, and addresses and ids are masked. If the indexer can't be reached it stops at once; if a sync makes no progress for 5 minutes (`SYNC_STALL_MIN`) it stops instead of hanging.
+Run every command as `node --env-file=.env dust-wallet.mjs …`, `init` included (the network decides the address). The script prints only each endpoint's **host**, with any key in it hidden: in everything it writes, library errors included, URL paths and query strings are cut, and addresses and ids are masked. If the indexer can't be reached it stops at once; if a sync makes no progress for 5 minutes (`SYNC_STALL_MIN`) it stops instead of hanging.
 
 ### 4. Make the wallet and fund it
 
@@ -82,7 +88,7 @@ node --env-file=.env dust-wallet.mjs init fees   # "fees" is the wallet's name; 
 cat .dust-wallet/fees/address          # mn_addr_preview1… (mn_addr_preprod1… on Preprod); fine to share: it's where tNIGHT goes
 ```
 
-Paste that address into the network's faucet page and press "Request tokens" (URLs in [references/endpoints.md](references/endpoints.md#faucets)). It's a web page with no documented API: on 30 November 2026 both Nethermind faucet pages showed a human check ("Verify you are human") before the button works, so plan on a person: give the user the address and ask them, then wait. Don't hunt for an undocumented faucet API, and never try to get around the check.
+Then the faucet, which needs a **person**: a web page where you paste the address and press a button (URLs in [references/endpoints.md](references/endpoints.md#faucets)). Midnight's funding guide says each request gives 5,000 tNIGHT, asks you to complete a captcha, and has a daily limit per address. Give the user the address and the page, ask them, and wait. Don't hunt for an undocumented faucet API, and never try to get around the check.
 
 ### 5. First sync
 
@@ -90,11 +96,18 @@ Paste that address into the network's faucet page and press "Request tokens" (UR
 node --env-file=.env dust-wallet.mjs balance fees
 ```
 
-The first sync starts from genesis. On **Preprod** it is **slow**: measured in November 2026 at 1 h 40 min to 3 h, most of it the DUST events. On **Preview** (a new chain since its relaunch on 7 November 2026) it took 65 seconds on 13 November and 6 min 26 s on 30 November: it grows with the chain. Progress prints every 30 s. Let it finish; later syncs restore from `state.json` and take seconds to minutes. The script waits for "synced" twice on a fresh wallet, because the first "synced" can fire before the DUST side has caught up. A wallet that reads as unregistered after a too-early "synced" could register a second time.
+The first sync reads the chain's event history, so it takes a while, and longer every week:
+
+| Network | Measured | Time |
+|---|---|---|
+| Preview | 21 December 2026, public endpoints | 12 min |
+| Preprod | 21 December 2026, our own node and indexer, empty wallet | 16 min (about 510,000 events) |
+
+Progress prints every 30 s. What a first sync has read is saved every 3 minutes (`SYNC_SAVE_MIN`), so if it stops, run the same line and it goes on from the last save; a stop before the first save starts over. A laptop that sleeps prints socket errors on waking (`Wallet.Sync: [object ErrorEvent]`, `1006`) and then carries on by itself. The first lines of a first sync can include `API/INIT: Error: FATAL …` and `RPC-CORE` lines: harmless if `syncing` lines follow. `unshielded 0/0` just means the wallet has no NIGHT yet. Later syncs restore from `state.json` and take seconds to minutes. The script waits for "synced" twice on a fresh wallet, because the first "synced" can fire before the DUST side has caught up. A wallet that reads as unregistered after a too-early "synced" could register a second time.
 
 Run it in the background or a terminal multiplexer if your agent's commands time out. Don't start a second process on the same wallet: the lock refuses it.
 
-When it prints a tNIGHT balance above 0 (the Preprod faucet gave 5,000 per request in November 2026), the funding has landed. If it still reads 0, wait a few minutes and run `balance` again.
+When it prints a tNIGHT balance above 0, the funding has landed. If it still reads 0, wait a few minutes and run `balance` again.
 
 ### 6. Register NIGHT for DUST (once)
 
@@ -102,7 +115,7 @@ Dry run first. It sends nothing:
 
 ```sh
 node --env-file=.env dust-wallet.mjs dust fees
-# 1 NIGHT coin(s) not registered · registration fee about 0.xxx DUST … dry run: nothing sent
+# 1 NIGHT coin(s) not registered · registration fee about 0.9 DUST (in the simulator) … dry run: nothing sent
 ```
 
 Then send:
@@ -113,15 +126,25 @@ node --env-file=.env dust-wallet.mjs dust fees --send
 
 - The registration pays its own fee from the DUST the NIGHT has generated so far. If that isn't enough yet, the script waits (the SDK says how long) and then registers.
 - The transaction is sent **once**. If the reply is lost, the script asks the indexer instead of resending. "Outcome unknown" means run `balance` before doing anything else, never resend blind.
+- A note about the transaction (`pending.json`) is written before it goes out. If the process dies there, the next run looks it up, and `--send` refuses until it landed or ran out of time (65 minutes for a registration, 15 for the fee test).
 - Running `dust --send` again later is safe: registered coins are skipped. Only new NIGHT coins (a later faucet drop) get registered.
 
 ### 7. Wait for spendable DUST
 
 `dust --send` waits up to 30 minutes (`DUST_WAIT_MIN`) for DUST to show, then prints `DUST READY` with the balance. DUST counts from when the NIGHT coin was created, not from the registration, so a coin that has sat for a while has DUST at once. On Preview, a 5,000 tNIGHT coin a minute old read 2.6 DUST right after its registration landed, and grew by about 0.041 DUST a second after that, towards a cap of 5 DUST per NIGHT.
 
-### 8. Pay for calls
+### 8. Prove it pays, once
 
-The wallet now pays its own fees. Measured on Preprod: **about 0.3 DUST per contract call**. Yours will differ by circuit and transaction size, so measure your own (how: [references/cost.md](references/cost.md)). `balance` prints "about N calls" using 0.3; set `DUST_PER_CALL` to your measured number.
+```sh
+node --env-file=.env dust-wallet.mjs fee-test fees          # dry run: the fee, nothing sent
+node --env-file=.env dust-wallet.mjs fee-test fees --send   # one transaction, then: FEE PAID
+```
+
+It sends 1 tNIGHT to the wallet's own address and prints the DUST spent and the fee the ledger required: about 1.4 DUST in the simulator, margin and overhead included (a real chain's price differs; this is what it prints). Your tNIGHT stays the same. The NIGHT coin it uses starts generating DUST again from zero, so it sends one per wallet.
+
+### 9. Pay for calls
+
+The wallet now pays its own fees. Plan on roughly **0.8 DUST per contract call**, then measure yours: on 21 December 2026 half the contract calls on Preprod needed 0.27 DUST or less and half on Preview 0.38 or less (they ranged from 0.06 to 3.75), and the wallet adds a small margin and 0.3 DUST to each, which is **spent, not returned** (`DUST_FEE_OVERHEAD` lowers it). How to measure, and how to pay a call from this wallet: [references/cost.md](references/cost.md). `balance` prints "about N calls" using 0.8; set `DUST_PER_CALL` to your own number.
 
 ## Safety rules
 
@@ -129,29 +152,72 @@ The wallet now pays its own fees. Measured on Preprod: **about 0.3 DUST per cont
 2. **Never use this on mainnet.** The script refuses `MIDNIGHT_NETWORK=mainnet` and any endpoint naming mainnet. Don't remove the check.
 3. **One process per wallet.** Two processes on one wallet book the same coins twice and fail in confusing ways. The lock stops this; don't delete a lock that belongs to a live process.
 4. **One wallet per job.** A fee wallet for a service shouldn't also be someone's player wallet. Separate names, separate seeds.
-5. **Send once; read before any retry.** After an unclear submit, run `balance`. A resent transaction can double-spend your DUST booking or land twice.
+5. **Send once; read before any retry.** After an unclear submit, run `balance`. A resent transaction can double-spend your DUST booking or land twice. Don't delete `pending.json` to get past a refusal.
 6. **Keep `.dust-wallet/`, `.env` and `node_modules/` out of git.** Check with `git status --ignored` before the first commit. The address file is safe to share; the seed and state are not.
-7. **Endpoints with a key are secrets.** A hosted provider's project id in the URL is a credential. Keep it in `.env` and out of logs (the script masks it), screenshots and issues.
+7. **Endpoints with a key are secrets.** A provider's key can sit in the query, the path or the host name of its URL. Keep it in `.env` and out of logs (the script masks it), screenshots and issues.
 
 ## Report back
 
 Tell the user:
 - the network and the wallet's name (not the seed, and say where the address file is rather than pasting the address unless they ask);
 - tNIGHT, DUST, and NIGHT coins registered, from the last `balance`;
-- whether a registration was sent, its transaction id prefix, block and status;
+- whether a registration and a fee test were sent, each with its transaction hash, block and status;
 - how long the first sync took;
 - anything that failed, with the masked error line.
 
+## Troubleshooting
+
+The ones that cost the most time. The full list: [references/errors.md](references/errors.md).
+
+| Message or sign | Do |
+|---|---|
+| `MIDNIGHT_NETWORK is not set`, `not set: MIDNIGHT_NODE_WS, …` | Run with `node --env-file=.env`, and fill in `.env` (step 3) |
+| `cannot reach the indexer at <host> (HTTP 410)` | A retired Midnight host (`indexer.preprod.midnight.network`). Use other endpoints |
+| `cannot reach the indexer at <host> (HTTP 401)` or `(HTTP 403)` | The provider wants a key, or refuses the one you gave |
+| `no sync progress for 5 min` | An endpoint is down, or your provider's request limit is used up. What was read is saved: run `balance` again later |
+| `state.json was synced from another indexer` | You changed providers. Move `state.json` away and run `balance`: a new first sync. The seed isn't touched |
+| tNIGHT stays 0 after the faucet | Wait a few minutes and run `balance` again. Check that the address you pasted starts with `mn_addr_` and your network's name |
+| `not enough DUST generated for the fee yet` | Normal on a first registration. It waits and goes on by itself |
+| `outcome unknown for <id>`, `an earlier … may still land` | Don't resend. Run `balance`: it looks the transaction up |
+| `Failed to decode ledger event payload`, repeating | A wallet SDK 1.x on a Ledger 9 network. Use the pins |
+
+## Tested with
+
+Version **0.2.0**. `@midnightntwrk/wallet-sdk` 2.0.1, `@midnightntwrk/ledger-v9` 1.0.2, `@polkadot/api` 16.5.6, `ws` 8.23.4, on macOS arm64, 21 December 2026. Node 26.14.0; the two offline tests on Node 22.24.0 as well:
+
+- **No network:** the locked install, `self-test` (77), and `sim-test.mjs` (10): the registration and the fee test, built and signed by this script and accepted by the SDK's in-memory ledger. Proofs and the send itself are left out there.
+- **Preview, public endpoints, an unfunded wallet:** `init`, a first sync stopped halfway and finished from its save, a second sync, and both sending commands refusing an empty wallet. A fresh agent with only this folder did the same unaided: a 12 min first sync, a stop after the first save and a 6-minute pause both recovered.
+- **Preprod, our own node and indexer, an unfunded wallet:** `init` and a first sync.
+- **With funds:** faucet, `dust --send` and DUST READY last ran on Preview on 13 November 2026, on wallet SDK 2.0.0 and ledger-v9 1.0.0.
+
+**Not tested:** funding and sending on these versions, `fee-test --send` on a real network, any funded run on Preprod, Demeter with a key, these versions on Linux, Windows. Every run is in `built-against.json`.
+
+## Network calls and what it runs
+
+- **The npm registry:** `npm ci --ignore-scripts`, 114 packages from the lockfile, with install scripts off. That code runs on your machine next to your seed.
+- **Your three endpoints:** the indexer (public event streams, your transactions by address or id), the node (its metadata, and `author_submitExtrinsic` once per `--send`). The indexer learns your public funding address and your IP address. The seed and keys never leave the machine.
+- **A proof server,** only if you set `MIDNIGHT_PROOF_SERVER`. It sees the private inputs of what it proves, so use your own.
+- **`srs.midnight.network`:** without a proof server, the in-process prover downloads its proving files here when it proves a DUST spend (a few MB each run; the SDK checks each against a built-in hash). A first registration needs none.
+- **The faucet:** a person, in a browser. The script never calls it.
+- **Files it writes,** in `DUST_WALLET_DIR` (default `.dust-wallet/`): `seed`, `address`, `network`, `state.json`, `pending.json`, `sent.json` and `lock` per wallet. `sim-test.mjs` uses a temporary folder and removes it.
+- **`self-test`** starts this same script a few times to check its refusals. No other program is started, and there is no telemetry from this skill.
+- **What goes public:** a registration ties your funding address to your DUST key's public side on chain, and a fee test shows your address paying itself.
+
+## Related skills
+
+- In [MIDSKILLS](https://github.com/Kali-Decoder/Midnight-skills), a community list of Midnight agent skills: `dust-gas-sponsorship` is the other half: there **someone else pays** your user's fee; here a wallet **pays for itself**. A sponsor's own wallet needs this skill's steps first (tNIGHT, registration, DUST). Also `midnight-environment-setup` (a local network, no faucet needed), `midnight-transactions`, `1am-wallet` (a browser wallet) and `midnight-common-errors`.
+- [nightgate-anchor](https://github.com/Beo-Halfhand/halfhand-skills/tree/main/skills/nightgate-anchor): anchor a record with a sponsor paying, no wallet at all.
+- [safe-logs](https://github.com/Beo-Halfhand/halfhand-skills/tree/main/skills/safe-logs): keep keys out of the logs of an unattended job.
+- [capped-cage](https://github.com/Beo-Halfhand/halfhand-skills/tree/main/skills/capped-cage): before a contract holds funds next to an operator key.
+
 ## More
 
-- [references/flow.md](references/flow.md): what happens at each step, the states, and timings.
+- [references/flow.md](references/flow.md): what happens at each step, the states, the files, and timings.
 - [references/errors.md](references/errors.md): errors and what to do.
 - [references/cost.md](references/cost.md): fees, measuring cost per call, paying a contract call from this wallet.
-- [references/endpoints.md](references/endpoints.md): node, indexer, proof server.
+- [references/endpoints.md](references/endpoints.md): node, indexer, faucets, proof server.
 - [references/hall-cage.md](references/hall-cage.md): the same pattern in a public, working project (pinned commit).
 - **A Midnight fact this skill doesn't cover** (DUST rules, endpoints, an error code): ask the Midnight docs through the Kapa MCP server (`claude mcp add --scope user --transport http midnight https://midnight.mcp.kapa.ai`, then sign in with `/mcp`). In Claude Code, Midnight Expert's plugins (`claude plugin marketplace add https://midnightntwrk.expert`) look up error codes (`/midnight-status-codes:lookup`) and check a wallet SDK claim against the source (`/midnight-verify:verify`). Other editors get Kapa alone. The old `midnight-mcp` server is retired; don't install it.
-
-Tested on: `@midnightntwrk/wallet-sdk` 2.0.1, `@midnightntwrk/ledger-v9` 1.0.2, `@polkadot/api` 16.5.6, Node 22.23.5 on Debian 12 (30 November 2026): the locked install, the self-test, `init`, `address` and a first sync from genesis on **Preview** with an unfunded wallet (`balance` synced in 6 min 26 s and read tNIGHT 0). Funding, registering NIGHT and spendable DUST were last run on wallet SDK 2.0.0 and ledger-v9 1.0.0 (Preview, 13 November 2026, Node 26, macOS arm64: init → faucet → sync → `dust --send` → DUST READY) and have not been repeated on 2.0.1 / 1.0.2. On **Preprod**, only the timings above were measured, with the same wallet SDK in another project; this script's own Preprod run is pending.
 
 ## Status
 
