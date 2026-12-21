@@ -44,6 +44,7 @@ export const SKILLS = {
   'fleet-experiment-kit': { jobs: ['light'], uses: ['fleet-dashboard'] },
   'ground-fault': { jobs: ['ground-fault'] },
   'honest-agent-guards': { jobs: ['light'] },
+  'midnight-wallet-door': { jobs: ['light'] },
   'mirrored-workspace': { jobs: ['light'], uses: ['safe-logs'] },
   'nightgate-anchor': { jobs: [] },
   'page-watch': { jobs: ['light'], uses: ['fit-check'] },

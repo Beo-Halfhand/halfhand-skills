@@ -136,6 +136,11 @@ jobs:
       - name: safe-logs self-test (no network)
         if: ${{ fromJSON(needs.plan.outputs.run)['safe-logs'] }}
         run: node skills/safe-logs/scripts/selftest.mjs
+      - name: midnight-wallet-door self-test (pretend wallets, no network), and its mutants still match the code
+        if: ${{ fromJSON(needs.plan.outputs.run)['midnight-wallet-door'] }}
+        run: |
+          node skills/midnight-wallet-door/scripts/self-test.mjs
+          node skills/midnight-wallet-door/scripts/mutants.mjs --check
       - name: mirrored-workspace self-test (private tmux server, temporary folders)
         if: ${{ fromJSON(needs.plan.outputs.run)['mirrored-workspace'] }}
         run: |
