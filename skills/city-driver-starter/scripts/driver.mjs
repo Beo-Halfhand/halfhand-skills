@@ -95,15 +95,6 @@ export function bagShows(act, delta, { yieldOf = null, bought = null } = {}) {
   if (k === 'eat') return Object.values(delta).some((n) => n < 0);
   return Object.keys(delta).length > 0;
 }
-/** A trade whose answer was lost on the way (a 5xx, a time-out, an answer that broke off): it may still go through (0.5.1). A 4xx other than
- *  408 is the City saying no, never a lost answer, whatever words its text has (outside review of 0.5.1, L2). */
-export function lostAnswer(act, result, r) {
-  if (act?.[0] !== 'trade' || result !== 'error') return false;
-  if (Number.isInteger(r?.httpStatus) && r.httpStatus >= 400 && r.httpStatus < 500 && r.httpStatus !== 408) return false;
-  return !!(isTrouble(r) || /\b(?:terminated|other side closed|aborted|unexpected end of JSON|EPIPE|socket)\b/i.test(r?.error || ''));
-}
-/** A trade on its way is held by its item (one sale of fish, one buy with crystal at a time); null for every other action (0.5.1). */
-export const tradeKey = (act) => (act?.[0] === 'trade' ? `trade ${act[2]}` : null);
 const home = (p) => (typeof p === 'string' && /^~[\\/]/.test(p) ? path.join(os.homedir(), p.slice(2)) : p);   // ~/ and, on Windows, ~\ (0.5.0)
 
 // ---------- config (hot reload: a bad edit keeps the last good config) ----------
@@ -478,6 +469,15 @@ export const isRateLimited = (r) => /^\s*(Error:\s*)?429\b|too many requests|\br
 /** How long to wait after a rate-limit answer: never less than a minute, never less than one tick. */
 export const RATE_LIMIT_WAIT_MS = 60_000;
 const leaseLost = (r) => isControlLost(r) || isLeaseLost(r);
+/** What the City refused for sure (DRV-32): `failed`, or an error 4xx other than 408, such as "too many requests", or a lease that was gone.
+ *  Anything else may still happen (DRV-40). The helper's own HTTP status decides first: a 4xx other than 408 is the City saying no, whatever
+ *  words its text has, and wherever the status is in it (carried from the outside review of 0.5.1, L2). */
+export function cityRefused(r, result) {
+  if (result === 'failed') return true;
+  if (result !== 'error' || r?.submitted === true) return false;
+  if (Number.isInteger(r?.httpStatus) && r.httpStatus >= 400 && r.httpStatus < 500 && r.httpStatus !== 408) return true;
+  return !isTrouble(r) && (/^\s*(?:Error:\s*)?4(?!08)\d\d\b/.test(String(r?.error)) || isRateLimited(r) || isLeaseGone(r) || isLeaseLost(r) || isControlLost(r) || leaseLost(r));
+}
 /**
  * A read by agent id that the City won't serve without control: a 404 (as the helper prints it, "404 " with no body; seen by an outside
  * user on 2026-12-07 for an agent nobody held, while connect then context worked), or an answer that asks for control. A dry run and
@@ -3163,7 +3163,7 @@ export async function run(argv = process.argv.slice(2)) {
   const bagOf = (i) => i?.items ?? i?.inventory ?? null;
   const questsDone = (pr) => new Set([...(Array.isArray(pr?.completedQuestIds) ? pr.completedQuestIds : []), ...(Array.isArray(pr?.capabilities?.completedQuestIds) ? pr.capabilities.completedQuestIds : []), ...(Array.isArray(pr?.capabilities?.quests) ? pr.capabilities.quests.filter((q) => q?.completed === true).map((q) => q.questId) : [])]);
   /** What the City refused for sure: off the count. Anything else may still happen. */
-  const refused = (r, result) => result === 'failed' || (result === 'error' && !isTrouble(r) && r.submitted !== true && (/^\s*(?:Error:\s*)?4(?!08)\d\d\b/.test(String(r.error)) || isRateLimited(r) || isLeaseGone(r) || isLeaseLost(r) || isControlLost(r) || leaseLost(r)));
+  const refused = cityRefused;
   const snap = (ids, inv) => Object.fromEntries([...new Set(ids)].map((id) => [id, inv[id] || 0]));
   const foodOf = (s) => foodIds(cfg, s.merchants?.merchants ?? [], s.inventory?.foodItemIds);
   /** May this quest be delivered now? The owner's rules first, then the crystal. { needs, crystal } or { no }. */
@@ -3340,6 +3340,7 @@ export async function run(argv = process.argv.slice(2)) {
     if (result === 'confirmed') { spend.over(w); lastConfirmed = { act: key, at: new Date().toISOString() }; confirmedSinceReset = true; } else if (refused(r, result)) { spend.refuse(w); if (stopping !== 'control') problem(`${key} was refused: ${reason}`, plainTodo(reason)); }
     return { r, result, reason };
   };
+  const toldByBag = new WeakSet();   // sales on their way that a `pending` hold already logged as confirmed_by_bag (one line each)
   let madeNone = 0; const whyNotOf = new Map();   // crafts in a row that made nothing; why a recipe is not on the City's list, asked at most every 15 minutes
   const whyNot = async (id) => {
     const k = whyNotOf.get(id); if (k && Date.now() - k.at < 15 * 60_000) return k.why;
@@ -3540,8 +3541,8 @@ export async function run(argv = process.argv.slice(2)) {
     for (const h of [...holds.values()]) {
       if (h.kind === 'pending' && changed && bagShows(h.act, delta, { yieldOf: h.act[0] === 'gather' ? yieldOf.get(h.act[1]) : null, bought })) {
         log({ event: 'confirmed_by_bag', act: h.act, note: 'the City sent no completion in time, but the bag shows it happened' });
-        lastConfirmed = { act: h.act.join(' '), at: new Date().toISOString(), how: 'seen in the bag' }; fails.delete(h.act.join(' ')); confirmedSinceReset = true;
-        if (h.act[0] === 'trade' && h.act[2] !== 'crystal') sellRoundTicks = SELL_ROUND_TICKS;
+        lastConfirmed = { act: h.key, at: new Date().toISOString(), how: 'seen in the bag' }; fails.delete(h.key); confirmedSinceReset = true;
+        if (h.act[0] === 'trade' && h.act[2] !== 'crystal') { sellRoundTicks = SELL_ROUND_TICKS; for (const w of spend.all()) if (w.kind === 'sale' && w.act?.join(' ') === h.key) toldByBag.add(w); }
         if (h.act[0] === 'gather' && !yieldOf.has(h.act[1]) && gained.length === 1) yieldOf.set(h.act[1], gained[0]);
         holds.delete(h.key);
       } else if (h.kind === 'pending' && changed && !['gather', 'trade', 'eat'].includes(h.act[0]) || --h.ticks <= 0) holds.delete(h.key);
@@ -3550,6 +3551,9 @@ export async function run(argv = process.argv.slice(2)) {
     // what was sent and is seen to have happened is over; the rest waits its time (DRV-40)
     const doneQuests = questsDone(list), asked0 = limits; if (list && !list.error) questsReady = readyQuests(list).length;
     for (const w of spend.look(inv, doneQuests)) if (w.kind === 'quest') { log({ event: 'confirmed_by_bag', act: w.act, note: 'the City sent no completion in time, but the bag or the quest list shows it happened' }); lastConfirmed = { act: w.act.join(' '), at: new Date().toISOString(), how: 'seen in the bag' }; confirmedSinceReset = true; }
+      // a sale is on its way only while nobody saw its end (a confirmed one is over at once): the bag showing it is the only word that it went
+      // through, as 0.5.1 logs it (its checks, run against 0.6.0 on 2026-12-21). Meals and tools stay on their way after a `confirmed` too: not here
+      else if (w.kind === 'sale' && w.act && !toldByBag.has(w)) { log({ event: 'confirmed_by_bag', act: w.act, note: 'the City sent no completion in time, but the bag shows it happened' }); lastConfirmed = { act: w.act.join(' '), at: new Date().toISOString(), how: 'seen in the bag' }; confirmedSinceReset = true; sellRoundTicks = SELL_ROUND_TICKS; }
     { const w = spend.find('craft'), runs = s.context.agent?.activeAction?.kind === 'craft';
       if (w && runs && !leftCraft) { w.ran = true; spend.still(w); }
       else if (w && !runs && (w.ran || w.failed || craftMade(w, inv) >= w.n || spend.waited(w))) {
@@ -3632,7 +3636,7 @@ export async function run(argv = process.argv.slice(2)) {
     if (held) {
       // a sale on hold never keeps the agent off its job (follow-up of 2026-12-09, H2): decide again without selling
       const d2 = d.act[0] === 'trade' ? decide({ ...s, notes: [] }, { ...ecfg, noSell: true }) : null;
-      d = d2?.act && d2.act.join(' ') !== key && !holds.has(d2.act.join(' ')) && !holds.has(tradeKey(d2.act)) ? { ...d2, why: `${d2.why} (the sale waits: ${held.why})` } : { wait: held.why };
+      d = d2?.act && d2.act.join(' ') !== key && !holds.has(d2.act.join(' ')) ? { ...d2, why: `${d2.why} (the sale waits: ${held.why})` } : { wait: held.why };
       key = d.act?.join(' ');
     }
     if (d.adopt && ownJob) ownJob.here = here;   // the job running is still the plan: it is this block's (or this list's) own now

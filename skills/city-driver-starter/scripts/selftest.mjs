@@ -10,7 +10,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { jsonBreakAt, localImports, runnerTakes, checkConfig, plainPath, describePlan, sourceRows, EXAMPLE_CONFIG, readZip, checkCityBundle, citySkillVersion, compareVersions, gitBlobSha, changelogLines, updateUrls, runningDriver, checkSchedule, scheduleStep, statusLines, writeStatus, blockLabel, decide, checkLine, readPause, foodIds, loadConfig, errorLine, DRIVER_VERSION, pauseNames, makeLogger, strictNumber, parseCliNumber, checkAgentId, validTile, validSpace, createGuard, isControlLost, isLeaseLost, disconnectOk, noSession, notHeld, checkUrl, isLeaseGone, city5xx, leaseGoneVerdict, isTrouble, KICKBACK_MS, KICKBACK_QUIET_MS, takeDriverLock, dropDriverLock, sale, checkSell, netAfterFee, bagShows, lostAnswer, plainTodo, makeCity, windowsPathProblem, readNeedsControl, cannotReadLine, updateSkillLines } from './driver.mjs';
+import { jsonBreakAt, localImports, runnerTakes, checkConfig, plainPath, describePlan, sourceRows, EXAMPLE_CONFIG, readZip, checkCityBundle, citySkillVersion, compareVersions, gitBlobSha, changelogLines, updateUrls, runningDriver, checkSchedule, scheduleStep, statusLines, writeStatus, blockLabel, decide, checkLine, readPause, foodIds, loadConfig, errorLine, DRIVER_VERSION, pauseNames, makeLogger, strictNumber, parseCliNumber, checkAgentId, validTile, validSpace, createGuard, isControlLost, isLeaseLost, disconnectOk, noSession, notHeld, checkUrl, isLeaseGone, city5xx, leaseGoneVerdict, isTrouble, KICKBACK_MS, KICKBACK_QUIET_MS, takeDriverLock, dropDriverLock, sale, checkSell, netAfterFee, bagShows, cityRefused, plainTodo, makeCity, windowsPathProblem, readNeedsControl, cannotReadLine, updateSkillLines } from './driver.mjs';
 process.env.CITY_STARTER_TEST = '1';   // lets the children take the test-only flags (--fast, --crash-after)
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -1358,28 +1358,33 @@ for (const stops of [false, true]) {
   check(`2026-12-12 City: a sale during a profession job${stops ? ' that ends the job: the next tick sends work again, once' : ' that leaves the job running: no work, no stop-work'}`,
     stops ? seq.join(' ') === 'trade work' && r.world.agent.isPerformingJob === true : seq.join(' ') === 'trade' && r.world.agent.isPerformingJob === true, seq.join(' '));
 }
-// 0.5.1: a trade the City answers with a 5xx may still go through (tradeLate: it happens 2 context reads later). covers: DRV-22@07bca6
+// 0.5.1, carried into 0.6.0: a trade the City answers with a 5xx may still go through (tradeLate: it happens some context reads later). covers: DRV-22@07bca6
+// covers: DRV-40@297ec7
 { const sold = (r) => sent(r, 'trade').filter((c) => c.split(' ')[0] === 'trade' && / fish \d+$/.test(c));
   const FISH = [{ name: 'Fish Market', source: 'npc', offer: { acceptsItemId: 'fish', acceptsQuantity: 1, paysItemId: 'crystal', paysQuantity: 7 } }], STALL = [{ name: 'Smoothies', source: 'outlet', offer: { acceptsItemId: 'crystal', acceptsQuantity: 70, paysItemId: 'smoothie', paysQuantity: 1 } }];
-  const go = (o, ticks = 5, cfg = {}) => drive({ w: world({ foodItemIds: ['fish', 'smoothie'], merchants: [...FISH, ...STALL], tradeLate: { times: 3, reads: 3 }, ...o }), cfg: { sell: { over: 100 }, ...cfg }, args: ['--ticks', String(ticks)] });
+  // 0.6.0 holds a sale on its way for 3 minutes (DRV-40), which --fast makes 0: WAY_SECONDS gives it a real wait, as the held-out tests do
+  const go = (o, ticks = 5, cfg = {}, env = { CITY_STARTER_WAY_SECONDS: '60' }) => drive({ w: world({ foodItemIds: ['fish', 'smoothie'], merchants: [...FISH, ...STALL], tradeLate: { times: 3, reads: 3 }, ...o }), cfg: { sell: { over: 100 }, ...cfg }, args: ['--ticks', String(ticks)], env });
   const a = await go({ items: { crystal: 100, fish: 30 }, loadAt: 25 });
   check('0.5.1: a sale answered 502 that goes through later is sent once: the last 20 food stay', sold(a).length === 1 && a.world.items.fish === 20, `${sold(a)} ${JSON.stringify(a.world.items)}`);
-  check('0.5.1: the job goes on meanwhile, and the bag confirms the sale', sent(a, 'gather').length >= 3 && a.log.some((e) => e.event === 'confirmed_by_bag' && e.act?.[0] === 'trade'), a.calls.join(' | '));
+  check('0.5.1: the job goes on meanwhile, and the bag confirms the sale, in one log line (0.6.0: the sale was on its way in .spend.json)', sent(a, 'gather').length >= 3 && a.log.filter((e) => e.event === 'confirmed_by_bag' && e.act?.[0] === 'trade').length === 1, a.calls.join(' | '));
   const b = await go({ items: { crystal: 500 }, hunger: { state: 'hungry', value: 60 } });
   check('0.5.1: a meal answered 502 is not paid twice', sent(b, 'trade').length === 1 && b.world.items.crystal === 430, `${sent(b, 'trade')} ${JSON.stringify(b.world.items)}`);
   const c = await go({ items: { crystal: 100, fish: 30 }, loadAt: 25, sources: [{ sourceId: 'eddy', failureReason: null, yields: 'fish' }] }, 4, { jobs: ['eddy'] });
   check('0.5.1: the number changed in between (the job brings fish): still one sale on its way', sold(c).length === 1, sold(c).join(' | '));
   const e = await go({ items: { crystal: 100, fish: 30 }, loadAt: 25, tradeLate: { times: 3, reads: 3, says: 'TypeError: terminated' } });
   check('0.5.1: an answer that broke off on the way (terminated) is the same: one sale', sold(e).length === 1 && e.world.items.fish === 20, sold(e).join(' | '));
-  const d = await go({ items: { crystal: 100, fish: 30 }, loadAt: 25, tradeLate: { times: 1, reads: 99 } }, 6);
-  check('0.5.1: a sale that never went through is sent again after 3 ticks', sold(d).length === 2 && d.world.items.fish === 20, `${sold(d)} ${JSON.stringify(d.world.items)}`);
+  const d = await go({ items: { crystal: 100, fish: 30 }, loadAt: 25, tradeLate: { times: 1, reads: 99 } }, 6, {}, {});   // no wait: it is over at once
+  check('0.5.1: a sale that never went through is sent again once its wait is over (in 0.6.0, 3 minutes: DRV-40)', sold(d).length === 2 && d.world.items.fish === 20, `${sold(d)} ${JSON.stringify(d.world.items)}`);
   // outside review of 0.5.1: L1 (a meal is never proven by crystal that came in) and L2 (a 4xx is the City saying no, not a lost answer)
   const meal = ['trade', 'Stall', 'crystal', 70], fishSale = ['trade', 'Fish Buyer', 'fish', 10];
   check('0.5.1 review L1: a meal on its way is not proven by crystal coming in (a sale), only by crystal going down', !bagShows(meal, { crystal: 30 }) && bagShows(meal, { crystal: -70 }) && bagShows(meal, { crystal: -70, smoothie: 1 }));
   check('0.5.1 review L1: a sale is still proven by its item going down or crystal coming in', bagShows(fishSale, { fish: -10 }) && bagShows(fishSale, { crystal: 70 }));
-  check('0.5.1 review L2: a 4xx refusal is not a lost answer, whatever its words; a 5xx, a 408, a time-out and a broken answer are', !lostAnswer(meal, 'error', { httpStatus: 409, error: '409 trade aborted' }) && !lostAnswer(meal, 'error', { httpStatus: 400, error: 'socket closed by rule' })
-    && lostAnswer(meal, 'error', { httpStatus: 502, error: '502 <!DOCTYPE html>' }) && lostAnswer(meal, 'error', { httpStatus: 408, error: '408 aborted' }) && lostAnswer(meal, 'error', { error: 'TypeError: terminated' }) && lostAnswer(meal, 'error', { error: 'request timed out' })
-    && !lostAnswer(meal, 'failed', { httpStatus: 502 }) && !lostAnswer(['gather', 'x'], 'error', { httpStatus: 502 }));
+  // 0.6.0 decides refusals in one place, cityRefused (DRV-32); every other answer may still happen (DRV-40). covers: DRV-32@606a2a
+  const R = (r, result = 'error') => cityRefused(r, result);
+  check('0.5.1 review L2 in 0.6.0: a 4xx other than 408 is a refusal whatever its words, also when the status is only in httpStatus', R({ httpStatus: 409, error: '409 trade aborted' }) && R({ httpStatus: 400, error: 'socket closed by rule' })
+    && R({ httpStatus: 409, error: 'request timed out while the lease was checked' }) && R({ httpStatus: 422, error: 'not enough crystal' }) && R({ error: '409 conflict' }) && R({ error: '429 Too Many Requests' }) && R({}, 'failed'));
+  check('0.5.1 review L2 in 0.6.0: a 5xx, a 408, a time-out, a broken answer and a submitted one may still happen', !R({ httpStatus: 502, error: '502 <!DOCTYPE html>' }) && !R({ httpStatus: 408, error: '408 aborted' })
+    && !R({ error: 'TypeError: terminated' }) && !R({ error: 'request timed out' }) && !R({ httpStatus: 409, error: '409', submitted: true }) && !R({}, 'pending') && !R({}, 'unknown') && !R({}, 'confirmed'));
 }
 for (const d of TEMPS) fs.rmSync(d, { recursive: true, force: true });   // the 0.4.0 checks' folders too
 console.log(`\nselftest: ${ok} ok, ${failed} failed${skipped ? `, ${skipped} skipped` : ''}`);
