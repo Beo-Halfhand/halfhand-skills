@@ -7,6 +7,7 @@ Teaches an AI agent to anchor a record's sha256 on Midnight through NIGHTGATE, O
 | File | For |
 |---|---|
 | `SKILL.md` | The agent: what works today, which versions go together, the six steps, troubleshooting, network calls |
+| `scripts/steps.mjs` | The small jobs around an anchor: an example record, the seed, the arguments, reading the result. `scripts/selftest.mjs` tests it |
 | `scripts/call.mjs` | Call one MCP tool from a script with a long, progress-aware timeout (writes take minutes) |
 | `references/library.md` | The library path (nightgate-tx), and your own vault |
 | `references/daily-ledger.md` | An unattended nightly anchor of an agent's day, step by step |

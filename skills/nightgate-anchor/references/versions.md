@@ -6,16 +6,16 @@ NIGHTGATE, NIGHTGATE-MCP and nightgate-tx are ODATANO's. Their CHANGELOGs are th
 
 | Release | What it means for an anchor or a verify |
 |---|---|
-| **nightgate-mcp 0.26.0** (2026-12-15) | Needs NIGHTGATE 0.49.0. Runs on nightgate-tx 0.28.0: Midnight.js 6.0.0, compact-runtime 0.22.0. No argument of the anchor or verify tools changed |
+| **nightgate-mcp 0.26.0** (2026-12-15) | Needs NIGHTGATE 0.49.0. Runs on nightgate-tx 0.28.0: Midnight.js 6.0.0, compact-runtime 0.22.0. Its CHANGELOG names no change to the anchor or verify arguments |
 | nightgate-mcp 0.25.1 (2026-12-04, on npm 2026-12-15) | The last one for gateway 0.47 and 0.48. A vault tool tries again after its module failed to load; before, only a restart helped |
 | nightgate-mcp 0.25.0 (2026-12-03) | `next` on a failed job now follows the error code: on chain without effect, nothing on chain, nothing sent, or possibly on chain (then the answer keeps `check`). A write holds one request until the chain's verdict; before, it asked every 3 s. `file` and `outFile` only name files in `NIGHTGATE_TX_DIR` (default `~/.nightgate-mcp/tx`), never overwrite, and the server refuses to start if that is the seed's folder. nightgate-tx is pinned exactly, no longer a range |
 | nightgate-mcp 0.24.1, 0.24.2 (2026-11-26) | Unknown arguments are refused, and an old name is answered with the new one. A content-root anchor returns `anchorTxId`. 0.24.2 has the same code |
 | nightgate-mcp 0.24.0 (2026-11-24) | First release for gateway 0.47. Renamed arguments (below) |
 | **NIGHTGATE 0.49.0** (2026-12-10) | The prover keys it serves are built for compact-runtime 0.22. nightgate-tx 0.27 and earlier fail against them, and 0.28 fails against an earlier gateway. The verifier keys of `attestation-vault` and `attestation-vault-32` did not change, so deployed vaults keep working |
 | NIGHTGATE 0.49.1 (2026-12-17) | Node security release. No API change |
-| NIGHTGATE 0.48.0 (2026-12-06) | A value that is not hex answers 400 `ASSERT_FORMAT` and names the field |
+| NIGHTGATE 0.48.0 (2026-12-06) | An item of a list that is not hex answers 400 too. Single values did so before |
 | NIGHTGATE 0.47.6 to 0.47.13 | At most 4 reads of one caller at a time, then 429. Lists filter on indexed columns only. Fixes to sponsors and job tracking |
-| NIGHTGATE 0.47.0 (2026-11-24) | Renamed actions, no old names kept (below). The verify route needs no key. Reads are limited to 600 a minute per caller |
+| NIGHTGATE 0.47.0 (2026-11-24) | Renamed actions, no old names kept (below). Reads are limited to 600 a minute per caller |
 
 ## Names that changed
 

@@ -6,7 +6,7 @@ What changed in each release of the `halfhand` plugin and its skills. Versions f
 
 **sealed-count-proof** and **capped-cage** get what a MIDSKILLS community listing asks for: a Troubleshooting table, a Tested with section, every network call and script the skill has an agent run, and related skills. Docs only. No rule, kit, contract or pinned package changed, and no skill changes status.
 
-**nightgate-anchor 0.1.0** moves to today's NIGHTGATE and gets what a MIDSKILLS community listing asks for. Docs only: `scripts/call.mjs` is unchanged. It stays in development.
+**nightgate-anchor 0.1.0** moves to today's NIGHTGATE and gets what a MIDSKILLS community listing asks for. It stays in development.
 
 ### Changed
 
@@ -18,6 +18,8 @@ What changed in each release of the `halfhand` plugin and its skills. Versions f
 - **nightgate-anchor: the pins are nightgate-mcp 0.26.0 and nightgate-tx 0.28.0** (were 0.24.1 and 0.26.1). ODATANO's hosted gateway runs NIGHTGATE 0.49.1, whose prover keys refuse the older clients, so the old pin could verify but, by ODATANO's changelog, no longer anchor. A table says which client goes with which gateway.
 - **SKILL.md is shorter, and in steps:** set up, verify a real record, run the control, make a seed, anchor, verify your own. Steps 1 to 3 need no key. The library path and the version history moved to `references/`.
 - **A real record to verify without a key:** an anchored receipt from halfhand.dev's public feed, so a reader sees a true as well as a false. The fresh-agent run of 30 November asked for one.
+- **`scripts/steps.mjs`, with a self-test,** does the small jobs that were long shell lines: take an example record, add a seed to `.env`, build the arguments, read the result. The old seed line could join the seed to the key when `.env` had no newline at its end, and the old retry key changed at midnight UTC.
+- **What goes public:** a plain hash of a short record can be guessed, and one seed's records are linked.
 - **New sections:** Troubleshooting, Tested with, Network calls and what it runs, Related skills. The record has a version number for the first time.
 
 ### Not released, and why
