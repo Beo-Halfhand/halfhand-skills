@@ -107,11 +107,11 @@ export function installCity(parent, version) {
 }
 
 const SHIPPED = (f) => fs.readFileSync(path.join(SCRIPTS, f));
-// The shipped starter's version (SKILL.md "Version 0.5.1"; it was 0.5.0 until 2026-12-16, 0.4.0 until 2026-12-09).
-export const SHIPPED_VERSION = '0.5.1';
-export const NEXT_VERSION = '0.5.2';
-// A newer starter, made from the shipped files without reading them: every "0.5.1" in
-// driver.mjs becomes "0.5.2" (blind byte replace), and pause.mjs / race-kit.mjs get one
+// The shipped starter's version (SKILL.md "Version 0.6.0"; it was 0.5.0 until 2026-12-16, 0.4.0 until 2026-12-09).
+export const SHIPPED_VERSION = '0.6.0';
+export const NEXT_VERSION = '0.6.1';
+// A newer starter, made from the shipped files without reading them: every "0.6.0" in
+// driver.mjs becomes "0.6.1" (blind byte replace), and pause.mjs / race-kit.mjs get one
 // comment line at the end, so the new files differ from the old ones.
 export function newerStarter(to = NEXT_VERSION) {
   const drv = Buffer.from(SHIPPED('driver.mjs').toString('latin1').split(SHIPPED_VERSION).join(to), 'latin1');
