@@ -1,4 +1,7 @@
 // Held-out tests: PAUSE handback, every way out, run limit, control lost, rate limits.
+// DRV-03 against its 0.6.0 text (hash fef584): it added the answer {disconnected: true, released: false} (no
+// session for this agent) and, while the driver held nothing, the helper's local lease-status (no disconnect then).
+// covers: DRV-03@fef584
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { setup, world, run, start, callsOf, events, assert, brief, READS, ACTIONS, waitFor, writePause, readReleased, sleep, env } from './lib.mjs';
@@ -65,6 +68,29 @@ for (const [label, rules] of [
     assert(!seen.includes(true), `RELEASED said released: true; disconnect answers: ${disconnects(dir).map((c) => c.out.replace(/\s+/g, ' ') || c.err.trim()).join(' / ')}`);
   });
 }
+t(['DRV-03'], 'the disconnect answers {disconnected: true, released: false} (the City has no session for this agent): RELEASED says released: true for our pause', async () => {
+  const dir = setup();
+  const p = await live(dir);
+  const fs = await import('node:fs');
+  fs.writeFileSync(path.join(dir, 'rules.json'), JSON.stringify({ reply: { disconnect: { stdout: { disconnected: true, released: false } } } }));
+  const at = new Date().toISOString();
+  writePause(dir, { by: 'heldout', at, until: new Date(Date.now() + 600000).toISOString() });
+  const rel = await waitFor(() => { const r = readReleased(dir); return r?.for === at && r.released === true && r; }, 20000, 'RELEASED for our pause with released: true').catch((e) => e);
+  p.child.kill('SIGTERM'); await p.done;
+  assert(!(rel instanceof Error), `${rel.message}; RELEASED: ${JSON.stringify(readReleased(dir))}; disconnect answers: ${disconnects(dir).map((c) => c.out.replace(/\s+/g, ' ') || c.err.trim()).join(' / ')}`);
+});
+t(['DRV-03'], 'a PAUSE from before the start, no session in the skill folder: the driver holds nothing, sends no action (no connect, no disconnect), and RELEASED for that pause says released: true', async () => {
+  const dir = setup();
+  const at = new Date().toISOString();
+  writePause(dir, { by: 'heldout', at, until: new Date(Date.now() + 600000).toISOString() });
+  const p = start(dir, LONG);
+  const rel = await waitFor(() => { const r = readReleased(dir); return r?.for === at && r.released === true && r; }, 20000, 'RELEASED for the pause with released: true').catch((e) => e);
+  await sleep(2000);
+  p.child.kill('SIGTERM'); await p.done;
+  const sent = callsOf(dir).filter((c) => ACTIONS.includes(c.cmd));
+  assert(!(rel instanceof Error), `${rel.message}; RELEASED: ${JSON.stringify(readReleased(dir))}`);
+  assert(sent.length === 0, `sent under a PAUSE from before the start: ${brief(sent)}`);
+});
 t(['DRV-03'], 'after a failed handback, RELEASED turns true once a retried disconnect answers released: true', async () => {
   const dir = setup();
   const p = await live(dir);

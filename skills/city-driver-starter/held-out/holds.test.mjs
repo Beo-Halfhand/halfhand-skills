@@ -2,6 +2,8 @@
 // holds/) and DRV-36 (`"takeback": false`). City-driver 0.6.0, round 2.
 // covers: DRV-30@ee6b52
 // covers: DRV-36@9a68cf
+// DRV-03: a hold or PAUSE from before the start (lease-status, no disconnect), and the hand-backs that cite it.
+// covers: DRV-03@fef584
 //
 // Written from those two lines, DRV-03, DRV-07 and DRV-12, the page "Take the
 // agent yourself", references/requests.md (holds/), references/pause.md and
@@ -108,7 +110,7 @@ t(['DRV-30'], 'a second hold with the same name takes the place of the first: ho
     assert(connects(dir)[1].t >= ms(h.until) - 100, `it connected ${ms(h.until) - connects(dir)[1].t} ms before the new hold ended`);
   });
 });
-t(['DRV-30'], 'a hold that is there before the driver starts: it sends nothing at all, RELEASED answers the hold (released: true); when the file goes, it connects and works', async () => {
+t(['DRV-30', 'DRV-03'], 'a hold that is there before the driver starts: it sends nothing at all, RELEASED answers the hold (released: true); when the file goes, it connects and works', async () => {
   let h;
   await drive({ before: (dir) => { h = writeHold(dir, 'race', 10 * 60e3); }, ready: (dir) => readReleased(dir) }, async (dir) => {
     await letGo(dir, 'race', h.at);
@@ -120,7 +122,7 @@ t(['DRV-30'], 'a hold that is there before the driver starts: it sends nothing a
     await gathered(dir, 'pine_logs');
   });
 });
-for (const first of ['hold', 'PAUSE']) t(['DRV-30', 'DRV-04'], `a ${first} from before the start, and another program has a session in the same skill folder: the driver sends no disconnect, at its start, for a hold that comes after it, or when it is stopped in it, and the session stays open; once they are gone a driver connects`, async () => {
+for (const first of ['hold', 'PAUSE']) t(['DRV-30', 'DRV-04', 'DRV-03'], `a ${first} from before the start, and another program has a session in the same skill folder: the driver sends no disconnect, at its start, for a hold that comes after it, or when it is stopped in it, and the session stays open; once they are gone a driver connects`, async () => {
   const session = (dir, when) => assert(!callsOf(dir).some((c) => c.cmd === 'disconnect') && worldOf(dir).connected === true, `${when}: ${brief(sentIn(callsOf(dir))) || 'nothing sent'}; the other program's session is ${worldOf(dir).connected ? 'open' : 'gone'}`);
   for (const stop of [true, false]) {
     let h;
