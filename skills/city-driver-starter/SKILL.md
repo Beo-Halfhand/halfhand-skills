@@ -105,7 +105,7 @@ Since 0.6.0 one line changes one thing. **Use a command when one fits; edit `dri
 | "Run for 8 hours, then hand it back." | `node driver.mjs run-hours 8`, then restart the driver (this one is read at start only) |
 | "What can I say?" | `node driver.mjs help` |
 | "Hack now for half an hour." | `node driver.mjs focus hacking 30` (then it goes back to the plan by itself) |
-| "Hack now, then fish." | `node driver.mjs focus hacking 30`. When `status` shows the plan again, `node driver.mjs focus fishing 30`. A second focus is refused while the first runs |
+| "Hack now, then fish." | `node driver.mjs focus hacking 30`. When the hacking has less than 10 minutes left, `node driver.mjs focus fishing 30`: it waits, then runs. Earlier it is refused, and the answer says when to type it again. There is no "then" |
 | "Go to the Central Plaza for 10 minutes." | `node driver.mjs go central 10` |
 | "Cancel that, back to work." | `node driver.mjs back` |
 | "Sell everything now." | `node driver.mjs sell-now` |

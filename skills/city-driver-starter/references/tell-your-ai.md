@@ -25,7 +25,7 @@ Give your AI this page, the [README](../README.md) and your `driver.json`. Never
 | "Change hacking to 30." | `node driver.mjs block hacking 30` | That block is now 30 minutes. If it is running now, it keeps its start time |
 | "Make it 20 and 40." | `node driver.mjs blocks 20 40` | Block 1 is 20 minutes, block 2 is 40 |
 | "Only mine, all the time." | `node driver.mjs schedule mining` | One job, again and again, until you change it. The driver itself stops after its run time (24 hours if you never set it): then start it again |
-| "Add 30 minutes of fishing." | `node driver.mjs block add fishing 30` | A new block at the end of the plan. With only one job and no plan it says `not done:`; then say the whole plan with `schedule` |
+| "Add 30 minutes of fishing." | `node driver.mjs block add fishing 30` | A new block at the end of the plan. With only one job and no plan it says `not done:`. Then say the whole plan with `schedule`, the job first, for example `node driver.mjs schedule mining 30 fishing 30` (30 minutes for the job, by rule 6, and say so) |
 | "Take fishing out." | `node driver.mjs block off fishing` | The other blocks stay |
 | "Keep 20 fish." | `node driver.mjs keep 20 fish` | It never sells below 20 fish. This is only about selling: if the City counts fish as food, the agent can eat them. It does not go and get fish for you. A new number replaces the old one |
 | "Never sell my copper ore." | `node driver.mjs keep all copper_ore` | It never sells copper ore |
@@ -68,6 +68,16 @@ Give your AI this page, the [README](../README.md) and your `driver.json`. Never
 - **It always keeps 20 food to eat** when there is a sell line (a setting, `keepFood`). The City decides which items are food; `status` shows how many the agent has.
 - **One meal costs at most 200 crystal** unless you change it with `spend meal`. On 2026-12-21 the dearest food in the shops cost 174.
 - **No crystal, no food.** Crystal comes from selling. With `sell never`, the agent can run out of crystal and then it can't buy food.
+
+## Words that can mislead
+
+- `keep` means "never sell". It does not go and get anything.
+- `resume` means "give the agent back to the driver". It does not mean "sum up".
+- `stop` ends the driver itself. "Stop and sell" means `sell-now`; "stop that" means `back`.
+- `sell 200` sells **all** of an item once there are more than 200, not only the part above 200.
+- `block` changes one block; `blocks` sets all of them.
+- `hold` and `release`: a named pause for another program.
+- Every tool on the `tools on` list shares one highest price.
 
 ## Things that take more than one step
 

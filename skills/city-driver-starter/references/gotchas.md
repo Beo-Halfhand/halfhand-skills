@@ -10,7 +10,7 @@ Each of these cost someone time.
 6. Hunger and load both slow work. That's why eating and selling come before starting a job.
 9. The City's list of jobs is not the whole truth. `progression` leaves out rows it won't show, and since 2026-12-09 each agent keeps its own spot, so a job can be missing for a while. The driver asks the City directly every 3 ticks instead of giving the job up.
 10. The City restarts. Every lease can drop at once, with a 502 or only time-outs. From 0.5.0 the driver takes the agent back unless something shows a real second owner (DRV-12).
-7. Tools wear out and can break. The driver doesn't buy tools. Check `inventory` now and then.
+7. Tools wear out and can break. The driver buys a tool only when you name it (`tools on <tool>`, from 0.6.0), and only when the agent has none. Without that, check `inventory` now and then.
 8. The API key. The City's skill can show your account key again on request, and we found no way to rotate it. Never paste it anywhere, and keep it out of screenshots.
 
 ## Before you add talking

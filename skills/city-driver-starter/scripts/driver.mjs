@@ -2309,7 +2309,7 @@ const COMMANDS = {
         c2.tools = { ...o, buy: buy.includes(item) ? buy : [...buy, item], maxCrystal: max };
         const at = mine.map((r) => r.tools ?? []).filter((l) => l.some(([x]) => x === item)), better = at.length ? at.map((l) => l.filter(([x, b]) => x !== item && (bag[x] || 0) > 0 && b >= l.find(([y]) => y === item)[1])[0]?.[0]) : [];
         const own = (bag[item] || 0) > 0 ? ` The agent has one now, so it buys nothing until that one is gone.` : better.length && better.every(Boolean) ? ` The agent has ${better[0]}, which is as good or better, so it buys nothing now.` : fits && (crystal === null || crystal >= need) && (cfg.spend.crystalPerDay === null || cfg.spend.crystalPerDay >= t.batch) ? ` The agent has none now, so the driver buys one in its next step. To stop that, type: ${ctx.cmd(`tools off ${item}`)}.` : '';
-        return `the driver buys ${item} when the agent has none: ${num(t.batch)} crystal now (${plainOut(t.name, 40)}), never for more than ${num(max)}, and at most ${cfg.tools.perDay} tool${cfg.tools.perDay === 1 ? '' : 's'} a day.${own}${fits ? '' : ' But no place in your plan can use it now, so it does not buy it yet.'}${crystal !== null && crystal < need ? ` The agent has ${num(crystal)} crystal: it waits until it has ${num(need)} (the price and your floor of ${num(cfg.spend.crystalFloor)}).` : ''}${cfg.spend.crystalPerDay !== null && cfg.spend.crystalPerDay < t.batch ? ` Your limit of ${num(cfg.spend.crystalPerDay)} crystal a day is below the price, so it can't buy it: ${ctx.cmd(`spend day ${t.batch}`)}.` : ''}`;
+        return `the driver buys ${item} when the agent has none: ${num(t.batch)} crystal now (${plainOut(t.name, 40)}), never for more than ${num(max)} (one highest price for all the tools on your list), and at most ${cfg.tools.perDay} tool${cfg.tools.perDay === 1 ? '' : 's'} a day.${own}${fits ? '' : ' But no place in your plan can use it now, so it does not buy it yet.'}${crystal !== null && crystal < need ? ` The agent has ${num(crystal)} crystal: it waits until it has ${num(need)} (the price and your floor of ${num(cfg.spend.crystalFloor)}).` : ''}${cfg.spend.crystalPerDay !== null && cfg.spend.crystalPerDay < t.batch ? ` Your limit of ${num(cfg.spend.crystalPerDay)} crystal a day is below the price, so it can't buy it: ${ctx.cmd(`spend day ${t.batch}`)}.` : ''}`;
       });
     }
     const by = new Map(); for (const r of mine) for (const [tid, bonus] of r.tools ?? []) { if (!by.has(tid)) by.set(tid, []); by.get(tid).push({ id: r.id, bonus }); }
@@ -3363,7 +3363,7 @@ export async function run(argv = process.argv.slice(2)) {
   };
   if (!opt.dryRun) {   // two drivers for one agent take it from each other: one per folder (0.5.0)
     const other = runningDriver(dir);
-    if (other && other !== process.pid) { console.error(`A driver is already running from this folder (process ${other}). Only one may run: stop the other one first (Ctrl+C in its window), or run "node driver.mjs status" to see what it is doing.`); return 1; }
+    if (other && other !== process.pid) { console.error(`A driver is already running from this folder (process ${other}). Only one may run: stop the other one first (node driver.mjs stop, or Ctrl+C in its window), or run "node driver.mjs status" to see what it is doing.`); return 1; }
   }
   if (!opt.dryRun) {   // an update swapping the files under us: don't start until it is done
     let l = null; try { l = JSON.parse(fs.readFileSync(path.join(dir, '.update.lock'), 'utf8')); } catch { /* none */ }
@@ -3374,7 +3374,7 @@ export async function run(argv = process.argv.slice(2)) {
   const driverLock = path.join(dir, 'driver.lock'); if (!opt.dryRun) for (const q of readRequests(dir)) leftOver.add(q.id);   // whatever its date says (a clock that was ahead): it is not for this driver
   if (!opt.dryRun) {
     const other = takeDriverLock(driverLock);
-    if (other) { console.error(`A driver is already running from this folder (${typeof other === 'number' ? `process ${other}` : 'one is starting right now'}). Only one may run: stop the other one first (Ctrl+C in its window), or run "node driver.mjs status" to see what it is doing.`); return 1; }
+    if (other) { console.error(`A driver is already running from this folder (${typeof other === 'number' ? `process ${other}` : 'one is starting right now'}). Only one may run: stop the other one first (node driver.mjs stop, or Ctrl+C in its window), or run "node driver.mjs status" to see what it is doing.`); return 1; }
   }
   if (!opt.dryRun) { try { lockId = JSON.parse(fs.readFileSync(driverLock, 'utf8')).id ?? null; } catch { /* no lock could be made: Ctrl+C still works */ } }
   spend = makeSpend(dir, { dryRun: opt.dryRun, wayMs, countedBefore: isMap(statusBefore?.spend), log });

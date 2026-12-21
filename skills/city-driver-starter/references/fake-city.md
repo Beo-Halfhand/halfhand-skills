@@ -59,6 +59,7 @@ For `focus`, `go`, `sell-now` and holds (0.6.0), all only with `CITY_STARTER_TES
 | `loadAt` | carrying this many other items makes `load.state` `loaded` |
 | `merchants` | offers; `source: "outlet"` sells food |
 | `sources[].yields` | the item one `gather` adds |
+| `sources[].skill`, `sources[].requiredLevel`, `sources[].level` | the skill a place is for, the level it needs and the agent's level in that skill. `schedule farming 40` and the other skill words need them: a source without `skill` is never picked for a skill word |
 | `next` | force the next outcome of one command, e.g. `{"gather": "pending"}` or `{"trade": "failed:not_enough_items"}`. A forced `pending` leaves the agent in the middle of an action (`activeAction`) for `pendingReads` context reads (default 1) |
 | `expireOn` | expire the lease on the next use of that command, e.g. `"gather"` |
 | `refuseConnectAfter` | refuse every `connect` after this many (another controller holds the agent) |
