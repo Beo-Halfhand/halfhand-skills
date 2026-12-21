@@ -1,6 +1,6 @@
 // Held-out tests: DRV-32 (what it may spend, and the day's counts), DRV-35
 // (tools), DRV-39 (meals), DRV-40 (an action whose end nobody saw).
-// City-driver 0.6.0, round 3.
+// City-driver 0.6.0, round 3; the tests at the end are for the CHANGELOG's "On 0.5.1" (0.6.0 rebased on 0.5.1).
 // covers: DRV-32@606a2a
 // covers: DRV-35@dbfd85
 // covers: DRV-39@6ac801
@@ -9,7 +9,9 @@
 // Written from those lines, the page "Change the plan in one line", SKILL.md's
 // rows for `spend` and `tools`, and references/fake-city.md (foods, tools,
 // lateOn, the test-only variables). No script source was read, and the tests
-// were written without running the driver.
+// were written without running the driver. The "On 0.5.1" tests were run once
+// before they were settled: their sale wanted 5 log left, and the driver sells
+// all of it over the line, as the CHANGELOG says of `sell 200`.
 //
 // What was spent is read from the trades that reached the fake City and its bag,
 // never from `.spend.json`: its fields are not promised, only that it is there.
@@ -533,4 +535,78 @@ t(['DRV-40', 'DRV-39', 'DRV-35'], 'the real 3 minutes: a meal and a tool are bot
       assert(after(l) >= 178 && after(l) <= 215, `the second trade with ${to} came ${after(l).toFixed(1)} s after the first, want 180`);
     }
   }, { args: REAL, ready: () => new Set(buys(dir).map((b) => b.to)).size === 2 });
+});
+
+// ---------- On 0.5.1 (CHANGELOG 0.6.0, "On 0.5.1"): the refusal rule of DRV-32, and a lost sale the bag shows ----------
+// DRV-32: "an error 4xx other than 408" is a refusal, whatever else its text says. These answers say "request timed
+// out" too, and one has its status not at the start of the text; a plain 409 shows whether a 409 is a refusal at all.
+// The City never gets them (the wrap answers alone).
+// A 502 or a 408 with the same words is not a refusal: on the count, and on its way (DRV-40).
+const TIMED_OUT = [
+  ['a 409 that says timed out', 'HTTP 409 Conflict: request timed out', true],
+  ['a 422 that says timed out', '422 Unprocessable Entity: request timed out', true],
+  ['a 409 not at the start', 'trade failed: request timed out (HTTP 409 Conflict)', true],
+  ['a plain 409', 'HTTP 409 Conflict', true],
+  ['a 502 that says timed out', '502 Bad Gateway: request timed out', false],
+  ['a 408 that says timed out', 'HTTP 408 Request Timeout: request timed out', false],
+];
+const way12 = { CITY_STARTER_WAY_SECONDS: '12' };
+// Every case runs, and all that went wrong is said at the end, not only the first, with what the driver logged for the
+// first trade of that case.
+const firstTrade = (dir) => { const a = logOf(dir).find((l) => l.event === 'act' && [].concat(l.act).join(' ').startsWith('trade')); return `\n         the driver logged the first trade as: ${short(show(a ?? null), 400)}`; };
+const eachCase = async (fn) => {
+  const bad = [];
+  for (const [what, stderr, refused] of TIMED_OUT) { const seen = { note: '' }; try { await fn(what, stderr, refused, seen); } catch (e) { bad.push(`[${what}] ${e?.message || e}${seen.note}`); } }
+  assert(bad.length === 0, `${bad.length} of ${TIMED_OUT.length} cases:\n       ${bad.join('\n       ')}`);
+};
+t(['DRV-32', 'DRV-40'], 'on 0.5.1: a meal answered 409 or 422 whose text says "request timed out" (also with the status not at the start) is refused: off the count, not on its way: at foodPerDay 2 the meal goes again at once and two are paid; a 502 or a 408 with the same words stays on the count and on its way: the second meal only after the 12 s, and no third', async () => {
+  await eachCase(async (what, stderr, refused, seen) => {
+    const dir = starving({ spend: { foodPerDay: 2 }, steps: [{ id: 'no', cmd: 'trade', stderr }] });
+    await live(dir, async () => {
+      await waitFor(() => buys(dir).length >= 1, 40000, 'the first meal'); await ticks(dir, 2); seen.note = firstTrade(dir);
+      const l = await exactly(dir, buys, refused ? 3 : 2, `meals sent (the first answered ${what})`, { more: 10 });
+      const crystal = worldOf(dir).items.crystal;
+      if (refused) assert(after(l) < 8 && crystal === 494, `${what}: the second meal came ${after(l).toFixed(1)} s after the first, want at once (it is no meal on its way); crystal ${crystal}, want 494 (two paid, the refused one off the count)`);
+      else assert(after(l) >= 11.5 && crystal === 497, `${what}: the second meal came ${after(l).toFixed(1)} s after the first, want 12 s or more; crystal ${crystal}, want 497`);
+    }, { env: way12 });
+  });
+});
+t(['DRV-32', 'DRV-40', 'DRV-22'], 'on 0.5.1: a sale answered 409 or 422 whose text says "request timed out" is refused, so it is not on its way: 10 log over a sell line of 5, the sale goes again at once; a 502 or a 408 with the same words is on its way: the sale goes again only after the 12 s; the log is sold once', async () => {
+  await eachCase(async (what, stderr, refused, seen) => {
+    const dir = folder({ over: { items: { crystal: 9, log: 10 } }, config: { sell: { over: 5 } }, rules: { steps: [{ id: 'no', cmd: 'trade', stderr }] } });
+    await live(dir, async () => {
+      await waitFor(() => sales(dir).length >= 1, 40000, 'the first sale'); await ticks(dir, 2); seen.note = firstTrade(dir);
+      const l = await exactly(dir, sales, 2, `sales sent (the first answered ${what})`, { more: 10 });
+      const { log = 0, crystal } = worldOf(dir).items;
+      assert(refused ? after(l) < 8 : after(l) >= 11.5, `${what}: the second sale came ${after(l).toFixed(1)} s after the first, want ${refused ? 'at once' : '12 s or more'}: ${said(l)}`);
+      assert(l[1].n === 10 && log === 0 && crystal === 17, `${what}: ${said(l)}; ${log} log and ${crystal} crystal, want 0 and 17 (one sale of the 10 reached the City)`);
+    }, { env: way12 });
+  });
+});
+// The sale reaches the City, but its answer is lost (the 502 page); the bag shows it some reads later. Over the sell
+// line the driver sells all of the item, in whole batches (CHANGELOG round 4: "`sell 200` sells all of it"), and
+// twigs, which the plan gathers, sell nowhere: so 10 log over a sell line of 5 is one sale of 10 and no more.
+const confirmedSales = (dir) => logOf(dir).filter((l) => l.event === 'confirmed_by_bag' && (Array.isArray(l.act) ? l.act[0] : String(l.act || '').split(' ')[0]) === 'trade');
+for (const [knob, late] of [['tradeLate', { tradeLate: { times: 1, reads: 3 } }], ['lateOn 502', { lateOn: { trade: { times: 1, reads: 6, answer: '502' } } }]]) {
+  t(['DRV-40', 'DRV-18', 'DRV-22'], `on 0.5.1: a sale whose answer was lost (${knob}) and that the bag shows later is logged confirmed_by_bag once, and is not sent again: one sale, 0 log and 17 crystal, also 10 ticks later (60 s of CITY_STARTER_WAY_SECONDS)`, async () => {
+    const dir = folder({ over: { items: { crystal: 9, log: 10 }, ...late }, config: { sell: { over: 5 } } });
+    await live(dir, async () => {
+      await waitFor(() => confirmedSales(dir).length >= 1, 40000, 'confirmed_by_bag for the sale');
+      await ticks(dir, 10);
+      const { log = 0, crystal } = worldOf(dir).items;
+      assert(sales(dir).length === 1 && log === 0 && crystal === 17, `${knob}: sent ${said(sales(dir))}; ${log} log and ${crystal} crystal, want one sale, 0 and 17`);
+      assert(confirmedSales(dir).length === 1, `${knob}: confirmed_by_bag for the trade ${confirmedSales(dir).length} times, want once: ${short(show(confirmedSales(dir)), 700)}`);
+    }, { env: { CITY_STARTER_WAY_SECONDS: '60' } });
+  });
+}
+t(['DRV-40', 'DRV-24', 'DRV-18'], 'on 0.5.1: status shows the lost sale the bag showed later as the last thing done, "seen in the bag" (every gather comes back pending, so nothing else is confirmed)', async () => {
+  const steps = [{ id: 'pend', cmd: 'gather', times: null, stdout: PENDING }];
+  const dir = folder({ over: { items: { crystal: 9, log: 10 }, tradeLate: { times: 1, reads: 3 } }, config: { sell: { over: 5 } }, rules: { steps } });
+  await live(dir, async () => {
+    await waitFor(() => confirmedSales(dir).length >= 1, 40000, 'confirmed_by_bag for the sale');
+    await ticks(dir, 2);
+    const s = await statusSays(dir);
+    const line = s.split('\n').find((x) => /Last confirmed action/i.test(x)) || '';
+    assert(/seen in the bag/i.test(line) && /trade|sale|sold|sell|Wood Buyer/i.test(line), `status's last confirmed action: ${show(line)}, want the sale, "seen in the bag"; the screen: ${short(s, 900)}`);
+  }, { env: { CITY_STARTER_WAY_SECONDS: '60' } });
 });
