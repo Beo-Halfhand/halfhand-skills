@@ -89,6 +89,12 @@ try {
   t('adding a gitleaks config is refused', /gitleaks config/.test(only(commit('gl')).problems.join()));
   put('tools/land.sh', 'l1'); commit('add land\n\nReviewed-by-spec: r'); fs.rmSync(path.join(dir, 'tools/land.sh'));
   t('deleting a gate (tools/land.sh) is refused', /tools\/land\.sh: a gate changed/.test(only(commit('rm land')).problems.join()));
+  for (const f of ['tools/ci-plan.mjs', 'tools/sweep-shard.mjs', 'tools/release.sh', 'tools/ci-plan.test.mjs', 'tools/release.test.sh']) {
+    put(f, 'v1'); t(`adding ${f} is fine (only a change to it needs the review)`, only(commit(`add ${f}`)).problems.length === 0);
+    put(f, 'v2'); t(`changing ${f} (the CI plan, the sweep split or the release script) is refused`, /a gate changed/.test(only(commit(`edit ${f}`)).problems.join()));
+  }
+  put('tools/changelog-section.mjs', 'c1'); commit('add notes'); put('tools/changelog-section.mjs', 'c2');
+  t('changing tools/changelog-section.mjs (release notes, not a gate) is fine', only(commit('notes')).problems.length === 0);
   put('skills/prepublish-leak-check/scripts/redact.mjs', 'r1'); commit('add rules\n\nReviewed-by-spec: r'); put('skills/prepublish-leak-check/scripts/redact.mjs', 'r2');
   t('changing the leak scanner\'s rules is refused', /redact\.mjs: a gate changed/.test(only(commit('rules')).problems.join()));
   put('.github/workflows/w2.yml', '      working-directory: skills/a/scripts\n      run: node dust.mjs self-test\n'); put('skills/a/scripts/dust.mjs', "t('a', 1);\n"); commit('wd\n\nReviewed-by-spec: r');

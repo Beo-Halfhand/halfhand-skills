@@ -7,8 +7,10 @@
 //      comment opened around the checks, failed = 0 before the exit, a helper redefined), so only a NEW test file
 //      passes without the review. A test file is a selftest/.test./.spec. file, anything under test/, tests/, spec/
 //      or held-out/, and any file the CI workflow runs (node <file>, bash <file>);
-//   4. a change to the guard, its test, the land gate, a CI workflow, or one of the gates the repo relies on
-//      (tools/check.mjs, tools/requirements.mjs, tools/freshness.mjs, prepublish-leak-check's scanner and rules),
+//   4. a change to the guard, its test, the land gate, the release script, a CI workflow, or one of the gates the repo
+//      relies on (tools/check.mjs, tools/requirements.mjs, tools/freshness.mjs, tools/ci-plan.mjs, which decides which CI
+//      jobs run and whether they passed, tools/sweep-shard.mjs, which splits the mutant sweeps, prepublish-leak-check's
+//      scanner and rules),
 //      and adding a gitleaks config or ignore file (they switch gitleaks rules off);
 // unless the commit message has a line "Reviewed-by-spec: <who>": a reviewer shown the README or spec and the test
 // change, never the code diff, approved it (SHIP-SKILL section E). Adding tests and assertions is always fine.
@@ -26,7 +28,7 @@ import { fileURLToPath } from 'node:url';
 
 export const TEST_FILE = /(?:^|\/)(?:held-out|tests?|__tests__|spec)\/|(?:^|\/)[^/]*(?:selftest|self-test|\.test\.|\.spec\.|_test\.)[^/]*$/i;
 export const HELD_OUT = /^skills\/[^/]+\/held-out\//;
-export const PROTECTED = /^(?:\.github\/workflows\/|tools\/(?:commit-guard|check|requirements|freshness)(?:\.test)?\.mjs$|tools\/land(?:\.test)?\.sh$|skills\/prepublish-leak-check\/scripts\/(?:leak-check|redact|bip39-english)\.mjs$|skills\/safe-logs\/scripts\/redact\.mjs$)/;
+export const PROTECTED = /^(?:\.github\/workflows\/|tools\/(?:commit-guard|check|requirements|freshness|ci-plan|sweep-shard)(?:\.test)?\.mjs$|tools\/(?:land|release)(?:\.test)?\.sh$|skills\/prepublish-leak-check\/scripts\/(?:leak-check|redact|bip39-english)\.mjs$|skills\/safe-logs\/scripts\/redact\.mjs$)/;
 export const GITLEAKS_CONFIG = /(?:^|\/)\.gitleaks(?:\.toml|ignore)$|(?:^|\/)gitleaks\.toml$/;
 // The files a CI workflow runs as tests: node <file>, bash <file>, sh <file> (read from the workflows of the parent).
 export function ciTestFiles(workflows) {
@@ -53,7 +55,7 @@ export function commitProblems({ message, files, ciTests = new Set() }) {
     const paths = [f.path, f.old].filter(Boolean);
     if (paths.some((p) => HELD_OUT.test(p))) out.push(`${f.path}: a held-out test changed${f.old && f.old !== f.path ? ` (moved from ${f.old})` : ''}`);
     if (paths.some((p) => GITLEAKS_CONFIG.test(p))) out.push(`${f.path}: a gitleaks config or ignore file (it can switch the leak scan's rules off)`);
-    if (paths.some((p) => PROTECTED.test(p)) && f.status !== 'A') out.push(`${f.path}: a gate changed (the guard, the land gate, a CI workflow, the repo check or the leak scanner)`);
+    if (paths.some((p) => PROTECTED.test(p)) && f.status !== 'A') out.push(`${f.path}: a gate changed (the guard, the land gate, the release script, a CI workflow or its plan, the repo check or the leak scanner)`);
     const wasTest = paths.some(isTest);
     if (!wasTest) continue;
     if (f.status === 'D') { out.push(`${f.path}: a test file was deleted`); continue; }
