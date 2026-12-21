@@ -2048,7 +2048,7 @@ const COMMANDS = {
   },
   async block(ctx) {
     const [first, ...rest] = ctx.words, sub = cleanWord(first ?? ''), usage = ctx.cmd('block hacking 30');
-    const noPlan = (c) => new Refuse(`there is no plan with blocks: the agent does one job all the time${(c.mode ?? 'gather') === 'work' ? ' (work)' : Array.isArray(c.jobs) && c.jobs[0] ? ` (${plainOut(c.jobs[0], 40)})` : ''}. Say the whole plan. For example, type: ${ctx.cmd('schedule farming 40 hacking 20')}`);
+    const noPlan = (c, add) => new Refuse(`there is no plan with blocks: the agent does one job all the time${(c.mode ?? 'gather') === 'work' ? ' (work)' : Array.isArray(c.jobs) && c.jobs[0] ? ` (${plainOut(c.jobs[0], 40)})` : ''}. Say the whole plan, the job you have now first. For example, type: ${ctx.cmd(add && ((c.mode ?? 'gather') === 'work' || (Array.isArray(c.jobs) && isPlainId(c.jobs[0]))) ? `schedule ${(c.mode ?? 'gather') === 'work' ? 'work' : c.jobs[0]} 30 ${add}` : 'schedule farming 40 hacking 20')}${add ? ' (30 is only an example: say how long)' : ''}`);
     if (sub === 'add') {
       const w = rest.filter((x) => !FILLER.has(cleanWord(x))), ex = ctx.cmd('block add fishing 30');
       const ci = w.findIndex((x) => cleanWord(x) === 'craft');
@@ -2071,7 +2071,7 @@ const COMMANDS = {
       if (w.length < 2 || w.length > 3) throw new Refuse(`say the skill and the minutes. For example, type: ${ex}`);
       const minutes = minutesOf(w.at(-1), ex), word = w.at(-2), own = w.length === 3 ? w[0] : null;
       if (own !== null && (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,39}$/.test(own) || /^\d+$/.test(own))) throw new Refuse(`"${plainOut(own, 40)}" can't be a block's name: use letters, like lunch. For example, type: ${ctx.cmd('block add lunch fishing 30')}`);
-      { const { c } = readSettings(ctx); if (!planBlocks(c)) { if (c.schedule !== undefined && c.schedule !== null) checkSchedule(c.schedule); throw noPlan(c); } }   // before the City is asked
+      { const { c } = readSettings(ctx); if (!planBlocks(c)) { if (c.schedule !== undefined && c.schedule !== null) checkSchedule(c.schedule); throw noPlan(c, `${plainOut(word, 30)} ${minutes}`); } }   // before the City is asked
       const src = cleanWord(word) === 'work' ? { rows: [], agentId: undefined } : await plainSources(ctx), j = pickSource(word, src.rows, ctx.cmd('sources'), src.skills);
       let label = own ?? autoName(j, new Set());
       const said = changeSettings(ctx, (c) => {

@@ -30,7 +30,7 @@ Run these in the driver's folder. Each one checks what you typed, keeps your old
 | `node driver.mjs keep 20 fish` | Never sells below 20 fish (`"keepAtLeast": {"fish": 20}`). A name of two words is fine: `keep 20 copper ore`. There is no word for "everything": type one line for each item (`prices` lists them) |
 | `node driver.mjs keep all copper_ore` | Never sells that item (`"keep": ["copper_ore"]`). For one item, the last `keep` command wins: `keep 20 fish` after `keep all fish` means 20 |
 | `node driver.mjs keep off fish` | Ends both kinds of keep for that item. Refused when nothing is kept for it |
-| `node driver.mjs sell 200` | Sells an item once the agent has more than 200 of it (2 to 1000000). A food reserve you set (`keepFood`) stays |
+| `node driver.mjs sell 200` | Sells **all** of an item once the agent has more than 200 of it (2 to 1000000). Right after a sale the line is half (100) for 3 ticks. A food reserve you set (`keepFood`) stays |
 | `node driver.mjs sell full` | Sells only when the bag is full |
 | `node driver.mjs sell never` | Sells nothing (`"sell": "never"`) |
 | `node driver.mjs block add craft saw_planks 20` | A block that makes something: 20 minutes of the recipe `saw_planks` in every round of the plan. What the recipe needs is never sold. A recipe's name is the City's id; `craft` with nothing after it lists the ones the agent can make now |

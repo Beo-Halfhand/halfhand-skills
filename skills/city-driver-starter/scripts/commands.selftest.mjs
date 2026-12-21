@@ -130,6 +130,7 @@ for (const [line, why] of [['block', /say the block/], ['block fishing 30', /no 
   const a = await folder({ cfg: one }).run('block off farming'), b = await folder().run('block add wood 5'), c = await folder().run('blocks 20 40'), d = await folder({ cfg: full }).run('block add wood 5'), e = await folder({ cfg: one }).run('block add hack 5');
   check('block off: the only block stays', no(a) && /only block/.test(a.last), show(a));
   check('block add and blocks with no plan: refused, "say the whole plan", and the City is not asked', no(b) && no(c) && /whole plan/.test(b.last) && b.calls.length === 0, show(b));
+  check('block add with one job (round 4 stranger test): the example keeps the job the agent has and adds the block asked for', /the job you have now first\. For example, type: .*schedule [\w.-]+ 30 wood 5 \(30 is only an example/.test(b.last) && !/farming 40 hacking 20/.test(b.last), show(b));
   check('block add: a 25th block is refused', no(d) && /the most/.test(d.last), show(d));
   check('block add works on a plan of one block', good(e) && e.cfg.schedule.length === 2, show(e)); }
 
