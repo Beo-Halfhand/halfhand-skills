@@ -87,9 +87,17 @@ export function bagShows(act, delta, { yieldOf = null, bought = null } = {}) {
   // a gather: its own item when the driver has seen what this job gives (review 5 of 0.5.0); before that, any new item that is not
   // crystal and not something the driver just bought
   if (k === 'gather') return yieldOf ? (delta[yieldOf] ?? 0) > 0 : Object.entries(delta).some(([id, n]) => id !== 'crystal' && id !== bought && n > 0);
-  if (k === 'trade') return (delta[itemId] ?? 0) < 0 || (delta.crystal ?? 0) > 0;
+  // a buy (paid in crystal) shows only as crystal going down: crystal coming in is a sale, never the proof of a meal (outside review of 0.5.1, L1)
+  if (k === 'trade') return itemId === 'crystal' ? (delta.crystal ?? 0) < 0 : (delta[itemId] ?? 0) < 0 || (delta.crystal ?? 0) > 0;
   if (k === 'eat') return Object.values(delta).some((n) => n < 0);
   return Object.keys(delta).length > 0;
+}
+/** A trade whose answer was lost on the way (a 5xx, a time-out, an answer that broke off): it may still go through (0.5.1). A 4xx other than
+ *  408 is the City saying no, never a lost answer, whatever words its text has (outside review of 0.5.1, L2). */
+export function lostAnswer(act, result, r) {
+  if (act?.[0] !== 'trade' || result !== 'error') return false;
+  if (Number.isInteger(r?.httpStatus) && r.httpStatus >= 400 && r.httpStatus < 500 && r.httpStatus !== 408) return false;
+  return !!(isTrouble(r) || /\b(?:terminated|other side closed|aborted|unexpected end of JSON|EPIPE|socket)\b/i.test(r?.error || ''));
 }
 /** A trade on its way is held by its item (one sale of fish, one buy with crystal at a time); null for every other action (0.5.1). */
 export const tradeKey = (act) => (act?.[0] === 'trade' ? `trade ${act[2]}` : null);
@@ -2048,7 +2056,7 @@ export async function run(argv = process.argv.slice(2)) {
       if (d.buys && result !== 'failed' && result !== 'error') bought = d.buys;
       // a trade the City answered with a 5xx or a time-out may still go through: it waits like a `pending` one (0.5.1), or the same items are
       // sold twice and the same meal is paid twice. A trade is held by its item, not its number: a job can change the number in between
-      const unseen = d.act[0] === 'trade' && result === 'error' && (isTrouble(r) || /\b(?:terminated|other side closed|aborted|unexpected end of JSON|EPIPE|socket)\b/i.test(r.error));   // the answer was lost on the way
+      const unseen = lostAnswer(d.act, result, r);   // the answer was lost on the way
       const holdKey = tradeKey(d.act) ?? key;
       if (result === 'pending' || result === 'unknown' || unseen) holds.set(holdKey, { key: holdKey, act: d.act, kind: 'pending', ticks: HOLD_PENDING_TICKS, why: `last "${key}" ${unseen ? 'got a City error, so it may still go through' : `is still ${result}`}; not sending it again until the bag shows it or ${HOLD_PENDING_TICKS} ticks pass` });
       if (result === 'confirmed') { fails.delete(key); lastConfirmed = { act: key, at: new Date().toISOString() }; confirmedSinceReset = true; if (d.act[0] === 'gather' || d.act[0] === 'work') lastProgressAt = Date.now(); if (d.act[0] === 'gather') learnYield = d.act[1]; if (d.act[0] === 'trade' && d.act[2] !== 'crystal') sellRoundTicks = SELL_ROUND_TICKS; }

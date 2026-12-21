@@ -10,7 +10,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { jsonBreakAt, localImports, runnerTakes, checkConfig, plainPath, describePlan, sourceRows, EXAMPLE_CONFIG, readZip, checkCityBundle, citySkillVersion, compareVersions, gitBlobSha, changelogLines, updateUrls, runningDriver, checkSchedule, scheduleStep, statusLines, writeStatus, blockLabel, decide, checkLine, readPause, foodIds, loadConfig, errorLine, DRIVER_VERSION, pauseNames, makeLogger, strictNumber, parseCliNumber, checkAgentId, validTile, validSpace, createGuard, isControlLost, isLeaseLost, disconnectOk, noSession, notHeld, checkUrl, isLeaseGone, city5xx, leaseGoneVerdict, isTrouble, KICKBACK_MS, KICKBACK_QUIET_MS, takeDriverLock, dropDriverLock, sale, checkSell, netAfterFee, bagShows, plainTodo, makeCity, windowsPathProblem, readNeedsControl, cannotReadLine, updateSkillLines } from './driver.mjs';
+import { jsonBreakAt, localImports, runnerTakes, checkConfig, plainPath, describePlan, sourceRows, EXAMPLE_CONFIG, readZip, checkCityBundle, citySkillVersion, compareVersions, gitBlobSha, changelogLines, updateUrls, runningDriver, checkSchedule, scheduleStep, statusLines, writeStatus, blockLabel, decide, checkLine, readPause, foodIds, loadConfig, errorLine, DRIVER_VERSION, pauseNames, makeLogger, strictNumber, parseCliNumber, checkAgentId, validTile, validSpace, createGuard, isControlLost, isLeaseLost, disconnectOk, noSession, notHeld, checkUrl, isLeaseGone, city5xx, leaseGoneVerdict, isTrouble, KICKBACK_MS, KICKBACK_QUIET_MS, takeDriverLock, dropDriverLock, sale, checkSell, netAfterFee, bagShows, lostAnswer, plainTodo, makeCity, windowsPathProblem, readNeedsControl, cannotReadLine, updateSkillLines } from './driver.mjs';
 process.env.CITY_STARTER_TEST = '1';   // lets the children take the test-only flags (--fast, --crash-after)
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -1373,6 +1373,13 @@ for (const stops of [false, true]) {
   check('0.5.1: an answer that broke off on the way (terminated) is the same: one sale', sold(e).length === 1 && e.world.items.fish === 20, sold(e).join(' | '));
   const d = await go({ items: { crystal: 100, fish: 30 }, loadAt: 25, tradeLate: { times: 1, reads: 99 } }, 6);
   check('0.5.1: a sale that never went through is sent again after 3 ticks', sold(d).length === 2 && d.world.items.fish === 20, `${sold(d)} ${JSON.stringify(d.world.items)}`);
+  // outside review of 0.5.1: L1 (a meal is never proven by crystal that came in) and L2 (a 4xx is the City saying no, not a lost answer)
+  const meal = ['trade', 'Stall', 'crystal', 70], fishSale = ['trade', 'Fish Buyer', 'fish', 10];
+  check('0.5.1 review L1: a meal on its way is not proven by crystal coming in (a sale), only by crystal going down', !bagShows(meal, { crystal: 30 }) && bagShows(meal, { crystal: -70 }) && bagShows(meal, { crystal: -70, smoothie: 1 }));
+  check('0.5.1 review L1: a sale is still proven by its item going down or crystal coming in', bagShows(fishSale, { fish: -10 }) && bagShows(fishSale, { crystal: 70 }));
+  check('0.5.1 review L2: a 4xx refusal is not a lost answer, whatever its words; a 5xx, a 408, a time-out and a broken answer are', !lostAnswer(meal, 'error', { httpStatus: 409, error: '409 trade aborted' }) && !lostAnswer(meal, 'error', { httpStatus: 400, error: 'socket closed by rule' })
+    && lostAnswer(meal, 'error', { httpStatus: 502, error: '502 <!DOCTYPE html>' }) && lostAnswer(meal, 'error', { httpStatus: 408, error: '408 aborted' }) && lostAnswer(meal, 'error', { error: 'TypeError: terminated' }) && lostAnswer(meal, 'error', { error: 'request timed out' })
+    && !lostAnswer(meal, 'failed', { httpStatus: 502 }) && !lostAnswer(['gather', 'x'], 'error', { httpStatus: 502 }));
 }
 for (const d of TEMPS) fs.rmSync(d, { recursive: true, force: true });   // the 0.4.0 checks' folders too
 console.log(`\nselftest: ${ok} ok, ${failed} failed${skipped ? `, ${skipped} skipped` : ''}`);
