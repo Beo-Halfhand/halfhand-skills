@@ -1,0 +1,56 @@
+{
+  "_what": "What this skill was last measured on. tools/freshness.mjs compares it with what is current; update it after every measured run.",
+  "skill": "midnight-wallet-door",
+  "version": "0.3.0",
+  "measured": "2026-12-21",
+  "platform": "macOS arm64 (Darwin 27.2)",
+  "runtime": {
+    "node": "26.14.0"
+  },
+  "npm": {
+    "@midnightntwrk/dapp-connector-api": "4.1.0"
+  },
+  "mcp": {},
+  "github": {},
+  "city": null,
+  "other": {
+    "1AM extension (package read, not run)": "6.4.37",
+    "Lace extension (source read, not run)": "2.5.3",
+    "playwright-core": "1.64.1"
+  },
+  "tests": [
+    {
+      "run": "node scripts/self-test.mjs (pretend wallets, no network)",
+      "passed": 191,
+      "total": 191
+    },
+    {
+      "run": "node scripts/mutants.mjs (each safety rule switched off in a copy; the self-test must fail)",
+      "passed": 255,
+      "total": 255
+    },
+    {
+      "run": "node scripts/page-check.mjs in headless Chromium (pretend wallets)",
+      "passed": 36,
+      "total": 36
+    },
+    {
+      "run": "BROWSER=webkit node scripts/page-check.mjs (pretend wallets)",
+      "passed": 34,
+      "total": 34
+    }
+  ],
+  "strangerRun": {
+    "date": "2026-12-21",
+    "where": "an empty folder with an empty HOME, not a container; headless Chromium, pretend wallets",
+    "task": "wire the door into a small page with the usual mistakes, add Preprod, show it works, answer three questions",
+    "result": "run twice, each time by a new agent on the text of the moment. Both times the page worked in every case tried. The docs were not clean: eight gaps, then nine smaller ones, none of them the same. All are fixed; the last text has not been tried by a third agent"
+  },
+  "notMeasured": [
+    "the real 1AM and Lace extensions: references/wallet-checklist.md, by a person",
+    "any wallet other than 1AM and Lace, read or run",
+    "what 1AM or Lace read Preprod through after 30 December 2026",
+    "worker-router.js on a real Cloudflare Worker (offline tests with made-up bindings only)",
+    "Firefox, real phones and pens, assistive tools, the door inside an iframe"
+  ]
+}

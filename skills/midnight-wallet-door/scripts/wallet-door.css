@@ -1,0 +1,39 @@
+/* midnight-wallet-door: the door. A file, not an inline <style>, so a page with a strict CSP (style-src 'self') can use it.
+   It takes the page's own text colour and font, so it sits on a light or a dark page. Restyle freely: the classes are the API.
+   One limit: a pointer press counts only if the point pressed has been inside the button for half a second. Colours, a small
+   hover lift or a press scale are fine. A style that carries a button away from under the pointer (a slide, a large move on
+   hover, a moving container) makes that button need a second press. Your own [data-held] rule may change colour, opacity
+   (not to 0) and cursor. One that hides, moves, resizes or disables the buttons adds half a second to every wait, and with
+   a transition on it the buttons may never become pressable. The same goes for your own [data-chosen] rule (a wallet's
+   button after its first press): colour and weight, nothing that moves or resizes it. */
+.mn-door{display:flex;flex-direction:column;align-items:center;gap:10px;max-width:420px;margin:0 auto;font:inherit;color:inherit;text-align:center}
+.mn-door-guest,.mn-door-body{display:flex;flex-direction:column;align-items:center;gap:8px;width:100%}
+.mn-door-status{margin:0;min-height:1.4em;font-size:.95em;line-height:1.45;overflow-wrap:break-word}
+.mn-door-status:empty{display:none}
+.mn-door-line{margin:0;font-size:.9em;line-height:1.45;overflow-wrap:break-word}
+.mn-door-quiet{opacity:.75}
+.mn-door-warn{padding:6px 10px;border-radius:8px;border:1px solid #c9a227;background:color-mix(in srgb,#c9a227 14%,transparent)}
+.mn-door-alert{padding:6px 10px;border-radius:8px;border:1px solid #d9534f;background:color-mix(in srgb,#d9534f 14%,transparent)}
+.mn-door-btn{font:inherit;font-weight:600;min-height:40px;padding:8px 16px;border-radius:10px;border:1px solid color-mix(in srgb,currentColor 45%,transparent);background:transparent;color:inherit;cursor:pointer;max-width:100%;overflow-wrap:anywhere}
+.mn-door-btn:hover:not(:disabled),.mn-door-btn:focus-visible{background:color-mix(in srgb,currentColor 10%,transparent)}
+.mn-door-btn:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+.mn-door-btn:disabled{opacity:.5;cursor:not-allowed}
+.mn-door-primary{min-height:48px;min-width:min(260px,100%);font-size:1.1em;border-width:2px;border-color:currentColor;background:color-mix(in srgb,currentColor 12%,transparent)}
+.mn-door-link{min-height:32px;padding:4px 8px;border-color:transparent;font-weight:400;font-size:.9em;text-decoration:underline}
+.mn-door-list{display:flex;flex-direction:column;gap:6px;width:100%}
+/* a row keeps a line for its note from the start, so "press again to connect" doesn't make it taller where the note fits on that line (on a very narrow page with large text it wraps, and the rows below move down) */
+.mn-door-wallet{display:grid;grid-template-columns:auto 1fr;grid-template-rows:auto minmax(1.4em,auto);column-gap:10px;align-items:center;width:100%;text-align:left}
+.mn-door-icon{width:24px;height:24px;border-radius:6px;grid-column:1;grid-row:1}
+.mn-door-name{grid-column:2;grid-row:1;min-width:0}
+.mn-door-note{grid-column:1/-1;grid-row:2;font-weight:400;font-size:.8em;opacity:.75;text-align:right}
+.mn-door[aria-busy="true"] .mn-door-status::after{content:"";display:inline-block;width:.7em;height:.7em;margin-left:.5em;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;animation:mn-door-spin 1s linear infinite;vertical-align:-.05em}
+@keyframes mn-door-spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.mn-door[aria-busy="true"] .mn-door-status::after{animation:none;border-right-color:currentColor;opacity:.5}}
+.mn-door-btn{margin:0}
+.mn-door:focus,.mn-door-status:focus{outline:none}
+.mn-door:focus-visible,.mn-door-status:focus-visible{outline:1px dotted currentColor;outline-offset:4px}
+.mn-door-guest{min-height:48px;justify-content:center}
+.mn-door[data-held] .mn-door-btn{opacity:.6;cursor:progress}
+.mn-door-said{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.mn-door-btn[data-chosen]{background:color-mix(in srgb,currentColor 22%,transparent);box-shadow:inset 0 0 0 1px currentColor}
+.mn-door-btn[data-chosen] .mn-door-note{opacity:1;font-weight:600}
