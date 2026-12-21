@@ -13,7 +13,7 @@ Write the list once as `FIELDS` and never reorder it: the order defines the tree
 1. **Lock:** take an exclusive lock file (e.g. `ledger.lock`, created with `O_EXCL`; remove it on exit, and treat one older than a few hours as stale). A second run that finds the lock exits at once.
 2. **Guard:** read your receipts file (`receipts.jsonl`). If today's date already has `ok: true`, log `already anchored for <date>` and exit 0, one per day.
 3. **Build the record** from the agent's own read-only data.
-4. **Prepare:** `prepareDocumentProof(record, FIELDS.map(f => ({ field: f, kind: "uint", scale: 1 })))` → `{ payloadHash, contentRoot, schemaId, salts }`. This call sends the whole record to ODATANO's gateway, which computes the salts. Save the full result (with salts) to a private file, mode 600. `DRY=1` stops here.
+4. **Prepare:** `prepareDocumentProof(record, FIELDS.map(f => ({ field: f, kind: "uint", scale: 1 })))` → `{ payloadHash, contentRoot, schemaId, salts }`. This call sends the whole record to ODATANO's gateway, which computes the salts. Save the full result (with salts) to a private file, mode 600. `DRY=1` stops here: nothing is on chain, but the record has already gone to the gateway.
 5. **Already on chain?** Verify `payloadHash` for your attester (free, no key). If it is already attested (an earlier run failed after this step), skip step 6 and go on from step 7. This is what stops a retry after a partial failure from attesting twice.
 6. **attest** `{ payloadHash, metadataHash: sha256(JSON.stringify({ v:1, kind:"daily-progress", date })) }` → sponsor → wait for the job. Send an `idempotencyKey` of the date plus the first 16 hex of `payloadHash`, and reuse it on any retry of this day's record. A rebuilt transaction under a key that is taken answers 409 `IDEMPOTENCY_KEY_CONFLICT` and names the job that holds it: wait for that job instead of changing the key.
 7. **Wait until the attest is visible** in the indexer (never build the next tx on stale state).
@@ -31,4 +31,4 @@ Run it after the day's activity settles, once a day (launchd, cron, systemd time
 - Final line `VERIFY: attested=true verified=true contentRootOk=true schemaOk=true` = done.
 
 ## Opening one field later
-Hand the verifier the field's value, its salt and its Merkle path from the saved proof file, not the other fields. The MCP's `submit_vault_call` (`proveFieldPredicate`, `proveFieldEquality`, `proveFieldMembership`) and `verify_predicate` cover this: prove a predicate like "xpTotal ≥ N" without revealing the number. Not covered by this skill.
+Hand the verifier the field's value, its salt and its Merkle path from the saved proof file, not the other fields. The MCP's `submit_vault_call` (`proveFieldPredicate`, `proveFieldEquality`, `proveFieldMembership`) and `verify_predicate` cover this: prove a predicate like "xpTotal ≥ N" without showing the public the number (ODATANO's gateway got it in step 4). Not covered by this skill.

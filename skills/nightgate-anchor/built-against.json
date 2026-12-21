@@ -31,6 +31,11 @@
       "total": 6
     },
     {
+      "run": "2026-12-21, scripts/selftest.mjs: steps.mjs in a temp folder, no network",
+      "passed": 60,
+      "total": 60
+    },
+    {
       "run": "2026-11-26, with a key, on the older nightgate-mcp 0.24.1 and nightgate-tx 0.26.1 against gateway 0.47.5: anchor_document, verify_attestation, one-character control",
       "passed": 3,
       "total": 3
@@ -44,10 +49,30 @@
     "preview, mainnet and Windows"
   ],
   "freshAgentRun": {
-    "date": "2026-11-30",
-    "result": "not clean",
-    "where": "Debian 12 container (node:22-slim, arm64), Node 22.23.5, npm 10.9.9, a fresh agent given only this folder, no keys or tokens",
-    "task": "anchor and verify an agent's record through NIGHTGATE on the MCP path with scripts/call.mjs, then verify through the public route; no access key, so writes up to the point the key is needed",
-    "found": "Keyless parts as documented: get_board_status 3 of 3 sponsors ready (gateway 0.47.9), get_usage's no-key message, a made-up record false by MCP and public route, both old argument names refused by name, one ledger-v9 and one ledger-v8, the seed command. Not clean: curl and jq were used but not listed; nothing said how the .env seed reaches the server (the server would make its own); a keyless anchor_document ran 745 s and ended with a plain HTTP 401, against gotcha 14; tee saved that error as anchor.json and the verify line then failed; no real record named for a positive verify. Fixed in the next commit. Incomplete for lack of a key: get_usage, any anchor, a positive verify."
-  }
+    "date": "2026-12-21",
+    "result": "clean, for the part that needs no key",
+    "where": "Debian 12 container (node:22-slim, arm64), Node 22.23.5, a fresh agent given only this folder, no keys or tokens",
+    "task": "name the right client for the live gateway; verify a real record and a control by both routes; get ready to anchor a report beside a placeholder key; read made-up failed answers; say who sees what. No access key",
+    "found": "All five done. Gateway 0.49.1, real record true and control false on both routes, .env undamaged, steps.mjs agreed with the text on 11 kinds of answer. One gap, off the task: a content root's payloadHash is not the file's sha256. Written down since. Not run for lack of a key: any anchor."
+  },
+  "earlierRuns": [
+    {
+      "date": "2026-11-30",
+      "result": "not clean",
+      "where": "Debian 12 container (node:22-slim, arm64), Node 22.23.5, npm 10.9.9, a fresh agent given only this folder, no keys or tokens",
+      "task": "anchor and verify an agent's record through NIGHTGATE on the MCP path with scripts/call.mjs, then verify through the public route; no access key, so writes up to the point the key is needed"
+    },
+    {
+      "date": "2026-12-21",
+      "result": "not clean",
+      "where": "Debian 12 container (node:22-slim, arm64), Node 22.23.5, a fresh agent given only this folder, no keys or tokens",
+      "task": "the same five asks on the first text of 0.1.0. The seed line could damage a .env without a last newline; the retry key changed at midnight UTC; little on what to do after a failure"
+    },
+    {
+      "date": "2026-12-21",
+      "result": "not clean, one point",
+      "where": "Debian 12 container (node:22-slim, arm64), Node 22.23.5, a fresh agent given only this folder, no keys or tokens",
+      "task": "the same five asks on the second text. steps.mjs result said NOT ANCHORED for an unknown failure with a txId and no check"
+    }
+  ]
 }

@@ -41,7 +41,7 @@ A client from the wrong row can still verify (0.24.1 did, against 0.49.1) and th
 
 - **Node.js 22.12 or later.** Nothing else on the machine: no `curl`, no `jq`.
 - **To verify: no key,** no wallet, no seed.
-- **To anchor: an ODATANO access key** (`oda_...`) from [api.odatano.dev](https://api.odatano.dev): free sign-in with a Cardano or a Midnight wallet, a redeem code or a paid pack. A person has to get it.
+- **To anchor: an ODATANO access key** (`oda_...`) from [api.odatano.dev](https://api.odatano.dev): free sign-in with a Cardano or a Midnight wallet, or a paid pack (as the page showed on 2026-12-21), or a redeem code. A person has to get it.
 - **To anchor: a seed,** 64 random bytes as **128 hex characters**. It is the agent's identity in the vault: its attester id is derived from it.
 
 These steps download packages, call ODATANO's API and read one file from halfhand.dev. The full list is under [Network calls and what it runs](#network-calls-and-what-it-runs).
@@ -134,10 +134,10 @@ node steps.mjs result anchor.json
 
 | `result` says | Do |
 |---|---|
-| `REFUSED` | Nothing was sent. Fix what the message names, then run the `anchor_document` line again |
+| `REFUSED` | The gateway said no to the call. Fix what the message names, then run the `anchor_document` line again |
 | `NOT ANCHORED` | It has no effect on chain. Do what `next` says, usually the same line again |
-| `NO CLEAR ANSWER` | Run the `anchor_document` line again with the same `anchor-args.json`: the same key finds the first job |
-| `NOT CONFIRMED` | It may be on chain. **Verify `mine.json` first** (step 6). True: it landed, you are done. False: if the answer was `pending`, run the same line again, which waits for the same job. Otherwise ask again until 30 minutes after the send, because the gateway's indexer can lag and built bytes stay valid that long. Still false: run the same line again |
+| `NO CLEAR ANSWER` | If the message names a wrong argument or version, nothing was sent: see Troubleshooting. Otherwise run the `anchor_document` line again with the same `anchor-args.json`: the same key finds the first job |
+| `NOT CONFIRMED` | It may be on chain. **Verify `mine.json` first** (step 6). True: it landed, you are done. False: if `status` or `chainStatus` was `pending`, run the same line again, which waits for the same job. If `chainStatus` was `failure` or `dropped`, do what `next` says. Otherwise ask again until 30 minutes after the send, because the gateway's indexer can lag and built bytes stay valid that long. Still false: run the same line again |
 | `WRONG RECORD` | The answer is about another record. Start again at `args` |
 
 ### 6. Verify your anchor, then run the control on it
@@ -157,6 +157,8 @@ Keep a receipt: the record, `payloadHash`, `attesterId`, vault, `txId` (the ledg
 - **Content root:** `prepare_document_proof` puts each field in a salted tree, and `anchor_document` with its `payloadHash`, `contentRoot` and `schemaId` anchors both, in two transactions. Later you can prove one field without showing the rest. `txId` and `txHash` are the root's; `anchorTxId` and `anchorTxHash` are the hash's.
 
 **This sends the whole document to ODATANO.** `prepare_document_proof` posts it to the gateway, which computes the tree and the salts and sends them back. The tool's description says nothing is stored there; that is ODATANO's word, not something we can check. If the gateway must not see the record, use a plain hash. (Read in the source of nightgate-mcp 0.26.0 and nightgate-tx 0.28.0.)
+
+**Its `payloadHash` is not your file's sha256.** It is taken over the `canonicalDocument` that `prepare_document_proof` returns, so save that text byte for byte. Use the arguments it gives you, not `steps.mjs args`, and use a new folder: `result` compares with `anchor-args.json` and would say WRONG RECORD. The tool needs an access key. Its arguments are in ODATANO's docs/tools.md.
 
 **The salts are private.** Store the `opening` with the record, mode 600, never on chain or in a repo. Lose it and only the whole record can be proven. Field order is part of the tree: fix the list once.
 
@@ -186,7 +188,7 @@ Start on the sandbox vault. An agent's own vault is one sponsored deploy (see [r
 | `404 Invalid resource path "...verifyAttestationState"` | The client is older than gateway 0.47. Use the version table above |
 | `EraMismatchError`, or a write fails while verify works | Usually the client's compact-runtime is not the gateway's: use the version table above. If the versions match, ask whether the vault is from before ledger 9 |
 | `NIGHTGATE request failed with HTTP 401` on a write | No key, or a bad one, reached the server. The message comes late: on 0.26.0 without a key, `anchor_document` made a seed, downloaded 323 MB and said this after 5 minutes. Set the key before any write |
-| `get_usage needs a key: set ODATANO_ACCESS_KEY` | Same cause, said at once |
+| `get_usage needs a key: set ODATANO_ACCESS_KEY`, or `not a gateway key (expected oda_ followed by 40 hex characters)` | Same cause, said at once: no key in `.env`, or still a placeholder |
 | `sponsorsReady: 0`, or a job ends `SPONSOR_DUST_UNAVAILABLE` | No sponsor can pay now. If the job has no `txId`, nothing was sent: run it again later with the same arguments |
 | `failed` with `CHAIN_EXECUTION_FAILED`, `CHAIN_EXECUTION_FAILED_UNCONFIRMED` or `TX_FAILED` | On chain but not applied, usually because another call changed the vault in that block. Run the tool again: it rebuilds. Never resend the same bytes |
 | `failed` with `BROADCAST_NOT_INCLUDED`, `POOL_INVALID`, `REJECTED`, `SPONSOR_ATTEMPT_REJECTED` or a node code such as `1010/104` | Nothing is on chain, even if there is a `txId`. Run the tool again |

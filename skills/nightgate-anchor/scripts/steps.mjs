@@ -52,6 +52,7 @@ if (cmd === 'example' && !a) {
   if (old.includes('NIGHTGATE_SEED_HEX')) no(`${file} already names a seed; not touching it`);
   const seed = randomBytes(64).toString('hex');
   const next = `${old}${old && !old.endsWith('\n') ? '\n' : ''}NIGHTGATE_SEED_HEX=${seed}\n`;
+  // A last guard: no line is known that gets past it to here, and none may lose the key or the seed.
   const [was, now] = [parseEnv(old), parseEnv(next)];
   if (now.NIGHTGATE_SEED_HEX !== seed || Object.keys(was).some((k) => was[k] !== now[k])) no(`${file} has a line that would swallow the seed (an open quote?). Nothing written.`);
   const tmp = `${file}.new`;
@@ -76,7 +77,7 @@ if (cmd === 'example' && !a) {
     console.log(text.slice(0, 1500) || '(empty: the call ended without an answer)');
     const http = Number(j?.httpStatus ?? /\bHTTP (\d{3})\b/.exec(text)?.[1]);
     if ([400, 401, 402, 403, 404].includes(http)) no('REFUSED: the gateway said no to this call. Fix what the message names, then run the line again.');
-    no(`NO CLEAR ANSWER. ${again}`);
+    no(`NO CLEAR ANSWER. If the message names a wrong argument or version, nothing was sent: see Troubleshooting in SKILL.md. Otherwise: ${again}`);
   }
   const sent = fs.existsSync('anchor-args.json') ? json(fs.readFileSync('anchor-args.json', 'utf8')) : undefined;
   const ids = j.check?.args ?? { contractAddress: j.contractAddress ?? sent?.contractAddress, attesterId: j.attesterId, payloadHash: j.payloadHash ?? sent?.payloadHash };
