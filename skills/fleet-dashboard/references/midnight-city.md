@@ -29,7 +29,7 @@ In the helper we wrote against, a read that names the agent doesn't need control
 
 ## The map
 
-A schematic of the City: Forest, Enemy Staging Ground and Volcano City along the top; West Plaza, Central and East Plaza across the middle; Amoeba Wilds, South Plaza and Bison Valley along the bottom; and Miners Cave, Construction Yard and Heartline Tower underneath. Central's buildings are drawn inside Central: Hacker House, Cipher Hacker House, IOG House, Charging House, ADA Arena, Good Times Bar, HoskBrew, NexiFuse and Prison. When the agent is inside one, that building is lit and Central gets a softer outline as the way in: "Here now: Central → Hacker House". A space that isn't on the schematic is shown, lit, under it, by a name made from its id.
+A schematic of the City: Forest, Enemy Staging Ground and Volcano City along the top; West Plaza, Central and East Plaza across the middle; Amoeba Wilds, South Plaza and Bison Valley along the bottom; Miners Cave, Construction Yard and Heartline Tower underneath; and below them Portside and the Eastern Wilderness. Central's buildings are drawn inside Central: Hacker House, Cipher Hacker House, IOG House, Charging House, ADA Arena, Good Times Bar, HoskBrew, NexiFuse and Prison. The Marina and Quay hacker houses are drawn inside Portside. When the agent is inside a building, it is lit and its district gets a softer outline as the way in: "Here now: Central → Hacker House" or "Here now: Portside → Quay Hacker House". A space that isn't on the schematic is shown, lit, under it, by a name made from its id.
 
 ## With city-driver-starter
 

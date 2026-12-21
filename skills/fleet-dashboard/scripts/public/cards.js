@@ -12,7 +12,7 @@ window.fdCards = (() => {
     const p = freshPlace(a); if (!p) return null;
     const name = p.name ?? nice(p.space);
     const room = map?.rooms?.list?.find((r) => r.id === p.space || r.also?.includes(p.space));
-    const parent = room ? map.tiles.find((t) => t.id === map.rooms.in)?.label : null;
+    const parent = room ? map.tiles.find((t) => t.id === (room.in ?? map.rooms.in))?.label : null;
     return (parent ? `${parent} → ${name}` : name) + (p.area ? `, at ${p.area}` : '');
   }
 

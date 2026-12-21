@@ -10,8 +10,9 @@
 // Sample (every field optional):
 //   { xp: { <skill>: <running total> }, doing: { label, detail }, position: { space, name, area }, counters: { <name>: <number> } }
 // Map:
-//   { title, tiles: [{ id, label, pos }], rooms?: { in: <tile id>, list: [{ id, label, also?: [ids] }] } }
-//   pos is one of nw n ne w c e sw s se (a 3×3 compass) or x1 x2 x3 (a row under it). A space that isn't on the map
+//   { title, tiles: [{ id, label, pos }], rooms?: { in: <tile id>, list: [{ id, label, also?: [ids], in?: <tile id> }] } }
+//   pos is one of nw n ne w c e sw s se (a 3×3 compass) or x1 x2 x3, x4 x5 x6 (two rows under it). A room's own `in`
+//   puts it inside that tile instead of rooms.in. A space that isn't on the map
 //   still shows, as its own lit row under it, by name.
 // Rules for every adapter: read only; never print or return keys, tokens, account ids or home paths; time out.
 import * as fake from './fake.mjs';

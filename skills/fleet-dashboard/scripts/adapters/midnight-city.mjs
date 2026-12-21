@@ -75,18 +75,21 @@ export async function sample(agent, ctx) {
 }
 
 // The City as a schematic, not to scale: compass districts around Central, Central's buildings drawn inside it,
-// and three outlying places in a row underneath. Space ids are the game's; labels are the names players see.
+// and five outlying places in two rows underneath (Portside with its two hacker houses inside it). Space ids are the
+// game's (its static world); labels are the names players see.
 const TILES = [
   { id: 'forest', pos: 'nw', label: 'Forest' }, { id: 'north', pos: 'n', label: 'Enemy Staging Ground' }, { id: 'volcano', pos: 'ne', label: 'Volcano City' },
   { id: 'west', pos: 'w', label: 'West Plaza' }, { id: 'central', pos: 'c', label: 'Central' }, { id: 'east', pos: 'e', label: 'East Plaza' },
   { id: 'forest-rivers', pos: 'sw', label: 'Amoeba Wilds' }, { id: 'south', pos: 's', label: 'South Plaza' }, { id: 'bison-valley', pos: 'se', label: 'Bison Valley' },
   { id: 'miners-cave', pos: 'x1', label: 'Miners Cave' }, { id: 'construction-yard', pos: 'x2', label: 'Construction Yard' }, { id: 'heartline-tower', pos: 'x3', label: 'Heartline Tower' },
+  { id: 'portside', pos: 'x4', label: 'Portside' }, { id: 'wilderness', pos: 'x5', label: 'Eastern Wilderness' },
 ];
 const ROOMS = [
   { id: 'hacker-house-interior', label: 'Hacker House' }, { id: 'cipher-hacker-house-interior', label: 'Cipher Hacker House' },
   { id: 'iog-house-interior', label: 'IOG House', also: ['iog-sleeping-quarters'] }, { id: 'charging-house-interior', label: 'Charging House' },
   { id: 'ada-arena-interior', label: 'ADA Arena' }, { id: 'goodtimes-interior', label: 'Good Times Bar' }, { id: 'hoskbrew-interior', label: 'HoskBrew' },
   { id: 'nexifuse-interior', label: 'NexiFuse' }, { id: 'prison-interior', label: 'Prison' }, { id: 'private-room', label: 'Private room', onlyIfHere: true },
+  { id: 'marina-hacker-house-interior', label: 'Marina Hacker House', in: 'portside' }, { id: 'quay-hacker-house-interior', label: 'Quay Hacker House', in: 'portside' },
 ];
 const NAMES = Object.fromEntries([...TILES, ...ROOMS].flatMap((x) => [[x.id, x.label], ...(x.also ?? []).map((a) => [a, x.label])]));
 const pretty = (sp) => sp.replace(/-interior$/, '').split('-').map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');

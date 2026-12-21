@@ -2,10 +2,10 @@
   "_what": "What this skill was last measured on. tools/freshness.mjs compares it with what is current; update it after every measured run.",
   "skill": "fleet-dashboard",
   "version": "0.2.0",
-  "measured": "2026-11-30",
+  "measured": "2026-12-20",
   "platform": "macOS arm64 (Darwin 27.2)",
   "runtime": {
-    "node": "26.12.1"
+    "node": "26.14.0"
   },
   "npm": {},
   "mcp": {},
@@ -18,8 +18,8 @@
   "tests": [
     {
       "run": "node scripts/selftest.mjs",
-      "passed": 177,
-      "total": 177
+      "passed": 187,
+      "total": 187
     }
   ],
   "notMeasured": [],

@@ -51,8 +51,8 @@ The demo builds a made-up crew of 8 agents in an invented harbour town, in a tem
 Run the self-test once on the machine it will live on:
 
 ```sh
-node <this skill>/scripts/selftest.mjs           # expect: selftest: 177 ok, 0 failed on macOS (about 5 seconds)
-                                                 # Linux: 176, or 177 when systemd-analyze is installed
+node <this skill>/scripts/selftest.mjs           # expect: selftest: 187 ok, 0 failed on macOS (about 5 seconds)
+                                                 # Linux: 186, or 187 when systemd-analyze is installed
 ```
 
 ### 2. Copy it out and write the config

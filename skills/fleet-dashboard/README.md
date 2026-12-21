@@ -17,13 +17,13 @@ All screenshots are of the demo: invented agents in an invented town.
 From this folder:
 
 ```sh
-node scripts/selftest.mjs           # selftest: 177 ok, 0 failed on macOS (no network, no browser); 176 on Linux without systemd-analyze
+node scripts/selftest.mjs           # selftest: 187 ok, 0 failed on macOS (no network, no browser); 186 on Linux without systemd-analyze
 node scripts/deck.mjs --demo        # a made-up fleet → http://localhost:7700
 ```
 
 Then copy `scripts/fleet.example.json` to `fleet.json`, put in your own agents (`references/adapters.md`), and run `node scripts/deck.mjs --config fleet.json --check`: it reads each agent once and writes nothing. Then `--config fleet.json` without `--check`.
 
-**Runs on:** Node 26.12.1, macOS arm64, measured 2026-11-30 (self-test 177/177; in about 30 runs on 2026-11-28 and 11-29, two first runs showed one timing check failing once, and it passed on the next run). Also tested on Node 22, Debian 12 (fresh-agent test). The Midnight City adapter's City skill version was not written down, so the freshness check calls it unknown. Its record: [`built-against.json`](built-against.json).
+**Runs on:** Node 26.14.0, macOS arm64, measured 2026-12-20 (self-test 187/187; in about 30 runs on 2026-11-28 and 11-29, two first runs showed one timing check failing once, and it passed on the next run). Also tested on Node 22, Debian 12 (fresh-agent test). The Midnight City adapter's City skill version was not written down, so the freshness check calls it unknown. Its record: [`built-against.json`](built-against.json).
 
 | File | For |
 |---|---|
@@ -34,7 +34,7 @@ Then copy `scripts/fleet.example.json` to `fleet.json`, put in your own agents (
 | `scripts/adapters/` | `midnight-city`, `command`, `file`, `fake`, and the contract (`index.mjs`) |
 | `scripts/lib/` | Config, sampler, history maths, lights, jobs and "Last:", logs, masking, asks, the web server, the demo |
 | `scripts/public/` | The pages: cards, map, graphs, asks, phone layout. No build step, strict CSP |
-| `scripts/selftest.mjs` | 177 checks, no network, no browser (about 5 seconds); one needs systemd-analyze on Linux |
+| `scripts/selftest.mjs` | 187 checks, no network, no browser (about 5 seconds); one needs systemd-analyze on Linux |
 | `references/config.md` | Every config field, and exactly when a light turns yellow or red |
 | `references/adapters.md` | The Sample and Map shapes, the built-in adapters, writing your own |
 | `references/midnight-city.md` | What the City adapter reads (one read-only call), its map, use with city-driver-starter |

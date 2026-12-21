@@ -10,13 +10,13 @@ window.fdMap = (() => {
     if (!root) return;
     if (!map) { root.hidden = true; return; }
     root.hidden = false;
-    const rooms = map.rooms?.list ?? [], inId = map.rooms?.in ?? null;
+    const rooms = map.rooms?.list ?? [], inId = map.rooms?.in ?? null, roomIn = (r) => r.in ?? inId;   // a room may name its own tile; else rooms.in
     const p = a.place, fresh = p && p.at && Date.now() - p.at <= STALE ? p : null;
     const room = fresh ? rooms.find((r) => r.id === fresh.space || r.also?.includes(fresh.space)) : null;
     const tile = fresh ? map.tiles.find((t) => t.id === fresh.space) : null;
-    const litTile = tile?.id ?? (room ? inId : null), elsewhere = fresh && !tile && !room ? fresh : null;
+    const litTile = tile?.id ?? (room ? roomIn(room) : null), elsewhere = fresh && !tile && !room ? fresh : null;
     const here = () => h('div', { class: 'am-here', 'aria-hidden': 'true' }, sigil(a, 26), h('span', { class: 'am-who' }, a.name));
-    const parent = map.tiles.find((t) => t.id === inId)?.label ?? '';
+    const parent = room ? (map.tiles.find((t) => t.id === roomIn(room))?.label ?? '') : '';
     const placeWords = !fresh ? null : room ? `${parent} → ${room.label}` : `${tile?.label ?? fresh.name ?? fresh.space}${fresh.area ? `, at ${fresh.area}` : ''}`;
 
     const tileEl = (t) => {
@@ -24,7 +24,7 @@ window.fdMap = (() => {
       return h('div', { class: `am-t p-${t.pos}${lit ? (inside ? ' via' : ' lit') : ''}` },
         h('div', { class: 'am-n' }, t.label),
         lit && !inside ? here() : null,
-        t.id === inId && rooms.length ? h('div', { class: 'am-rooms' }, ...rooms.filter((r) => !r.onlyIfHere || r === room).map((r) => {
+        rooms.some((r) => roomIn(r) === t.id) ? h('div', { class: 'am-rooms' }, ...rooms.filter((r) => roomIn(r) === t.id && (!r.onlyIfHere || r === room)).map((r) => {
           const on = r === room;
           return h('div', { class: 'am-r' + (on ? ' lit' : '') }, h('div', { class: 'am-rn' }, r.label), on ? here() : null);
         })) : null);

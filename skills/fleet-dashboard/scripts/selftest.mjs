@@ -181,7 +181,39 @@ console.log(JSON.stringify({ skills: { hacking: { xp: 1200, level: 3 }, mining: 
   const none = await sampleOne({ key: 'c', adapter: 'midnight-city', base: skill, opts: { skillDir: path.join(skill, 'nope'), agentId: 'a-1' } }, { now: NOW });
   check('midnight-city: a missing helper says so', /no scripts\/mcity-control\.mjs/.test(none.err));
   const m = ADAPTERS['midnight-city'].map();
-  check('midnight-city: map has the 12 places and Central\'s buildings', m.tiles.length === 12 && m.rooms.in === 'central' && m.rooms.list.some((r) => r.label === 'Hacker House'));
+  check('midnight-city: map has the 14 places and Central\'s buildings', m.tiles.length === 14 && m.rooms.in === 'central' && m.rooms.list.some((r) => r.label === 'Hacker House'));
+  check('midnight-city: Portside and the Eastern Wilderness on the second row, the Marina and Quay houses inside Portside',
+    JSON.stringify(['portside', 'wilderness'].map((id) => m.tiles.find((t) => t.id === id)?.pos)) === '["x4","x5"]'
+    && ['marina-hacker-house-interior', 'quay-hacker-house-interior'].every((id) => m.rooms.list.find((r) => r.id === id)?.in === 'portside')
+    && m.rooms.list.find((r) => r.id === 'cipher-hacker-house-interior')?.in === undefined);
+  {   // every map: one tile per pos, a pos the page can draw, every room's tile on the map
+    const css = fs.readFileSync(path.join(HERE, 'public', 'deck.css'), 'utf8');
+    const drawn = (pos) => new RegExp(`\\.p-${pos} \\{ grid-area: ${pos}; \\}`).test(css) && new RegExp(`grid-template-areas:[^;]*\\b${pos}\\b`).test(css);
+    for (const [name, ad] of Object.entries(ADAPTERS)) {
+      const mm = ad.map?.(); if (!mm) continue;
+      const poss = mm.tiles.map((t) => t.pos), ids = new Set(mm.tiles.map((t) => t.id));
+      check(`map ${name}: every tile has its own place the page draws`, new Set(poss).size === poss.length && poss.every(drawn), poss.filter((x) => !drawn(x)).join());
+      check(`map ${name}: every room is inside a tile on the map`, (mm.rooms?.list ?? []).every((r) => ids.has(r.in ?? mm.rooms.in)));
+    }
+  }
+  {   // the page's own map and card code (public/map.js, public/cards.js) on stand-ins for the DOM: a room lights its own district
+    const vm = await import('node:vm');
+    const el = (tag, attrs, kids) => ({ tag, cls: attrs?.class ?? '', kids: kids.flat().filter((k) => k !== null && k !== undefined && k !== false) });
+    const fdStub = { h: (tag, attrs, ...kids) => el(tag, attrs, kids), s: (tag, attrs, ...kids) => el(tag, attrs, kids), sigil: () => el('i', {}, []), clock: () => '12:00', ago: () => 'just now', zoneName: () => 'PT', nice: (x) => String(x), fmt: String, compact: String, colorOf: () => '#888', rank: () => 0 };
+    const ctx = vm.createContext({ window: { fd: fdStub }, document: { getElementById: () => null }, Date });   // no #roster: cards.js only defines its helpers
+    for (const f of ['map.js', 'cards.js']) vm.runInContext(fs.readFileSync(path.join(HERE, 'public', f), 'utf8'), ctx);
+    const text = (n) => (typeof n === 'string' ? n : n.kids.map(text).join(''));
+    const all = (n, out = []) => { if (typeof n !== 'string') { out.push(n); n.kids.forEach((k) => all(k, out)); } return out; };
+    const at = (space) => { const root = { hidden: false, replaceChildren(...k) { this.kids = k; } }; ctx.window.fdMap.render(root, { name: 'Ann', place: { space, at: Date.now() } }, m); return root; };
+    const lit = (root) => all({ kids: root.kids }).filter((n) => /^am-(t|r)\b.* (lit|via)$/.test(n.cls)).map((n) => `${n.cls.split(' ').pop()}:${text(n.kids[0])}`);   // tiles and rooms (the legend's swatch is lit too)
+    const quay = at('quay-hacker-house-interior'), hh = at('hacker-house-interior'), wild = at('wilderness');
+    check('map: in the Quay house, Portside is the way in and the house is lit', JSON.stringify(lit(quay)) === '["via:Portside","lit:Quay Hacker House"]' && text({ kids: quay.kids }).includes('Portside → Quay Hacker House'), JSON.stringify(lit(quay)));
+    check('map: Central\'s buildings still light Central (as before)', JSON.stringify(lit(hh)) === '["via:Central","lit:Hacker House"]' && text({ kids: hh.kids }).includes('Central → Hacker House'), JSON.stringify(lit(hh)));
+    check('map: the Eastern Wilderness lights its own tile', JSON.stringify(lit(wild)) === '["lit:Eastern Wilderness"]', JSON.stringify(lit(wild)));
+    check('map: the Portside houses are drawn inside Portside only', (() => { const t = (id) => all({ kids: at('forest').kids }).find((n) => (n.cls ?? '').startsWith('am-t') && text(n.kids[0]) === id); return text(t('Portside')).includes('Marina Hacker House') && !text(t('Central')).includes('Quay Hacker House'); })());
+    const card = (space) => ctx.window.fdCards.where({ place: { space, name: m.rooms.list.find((r) => r.id === space)?.label ?? space, at: Date.now() } }, m);
+    check('card: "Portside → Marina Hacker House" and "Central → Cipher Hacker House"', card('marina-hacker-house-interior') === 'Portside → Marina Hacker House' && card('cipher-hacker-house-interior') === 'Central → Cipher Hacker House', card('marina-hacker-house-interior'));
+  }
 
   const cmd = (run, env) => ({ key: 'x', adapter: 'command', base: HERE, opts: { run, ...(env ? { env } : {}) } });
   const c1 = await sampleOne(cmd([process.execPath, '-e', 'console.log(JSON.stringify({xp:{reading:5},doing:{label:"reading"},env:Object.keys(process.env)}))']), { now: NOW });
