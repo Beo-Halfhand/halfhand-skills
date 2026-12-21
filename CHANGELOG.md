@@ -2,11 +2,18 @@
 
 What changed in each release of the `halfhand` plugin and its skills. Versions follow the plugin version in `.claude-plugin/plugin.json`. Releases are tagged from `v0.7.0` on.
 
-## Unreleased
+## 0.16.2 (2026-12-21)
+
+**city-driver-starter 0.5.1** fixes one way to pay twice. No setting changes, and no skill changes status. No contract or Compact kit changed; the only pins that changed are nightgate-anchor's (below).
 
 **sealed-count-proof** and **capped-cage** get what a MIDSKILLS community listing asks for: a Troubleshooting table, a Tested with section, every network call and script the skill has an agent run, and related skills. Docs only. No rule, kit, contract or pinned package changed, and no skill changes status.
 
 **nightgate-anchor 0.1.0** moves to today's NIGHTGATE and gets what a MIDSKILLS community listing asks for. It stays in development.
+
+### Fixed
+
+- **city-driver-starter 0.5.1: a sale or a meal is not sent twice after a City error.** When the City answered a `trade` with an error (a 5xx, a time-out, an answer that broke off), 0.5.0 sent the same trade again on the next tick. If the City had taken the first one after all and did not show it yet, the second one went through too: food could be sold below `keepFood`, and a hungry agent could pay for one meal two or three times. Now such a trade waits like a `pending` one, until the bag shows it or 3 ticks have passed. A sale that waits never keeps the agent off its job; a meal that waits makes the agent wait too, at most 3 ticks. A trade that waits is known by its item, not its number. A meal counts as seen only when crystal goes down (crystal from a sale is no proof of a meal), and a refusal (a 4xx other than 408) is not held: the City said no. Found in a test against the fake City; nobody has reported it. After `node driver.mjs update`, restart the driver.
+- race kit 0.5.1: the version line only. pig-chase-starter and pup-patrol-starter take 0.3.x, 0.4.x or 0.5.x, so 0.5.1 too.
 
 ### Changed
 
@@ -25,28 +32,13 @@ What changed in each release of the `halfhand` plugin and its skills. Versions f
 
 ### Measured
 
+- **city-driver-starter**: self-test 466 (was 457), held-out 209 (the 8 long ones not run). An outside reviewer ran the six trade cases against 0.5.0: five fail there (the sixth, a sale that never went through, must be sent again, and is). The three checks from that review fail on the code before them. pig-chase-starter 215, pup-patrol-starter 250. Reread against the City's skill of 2026-12-12, which the City still served on 2026-12-21.
 - **nightgate-anchor**, 2026-12-21, preprod, nightgate-mcp 0.26.0 against gateway 0.49.1: one anchor in 36 s, verified true and a one-character control false, each by the MCP and the public route. `steps.mjs` self-test: 72 checks.
 
 ### Not released, and why
 
+- Unchanged from 0.16.1: the three City starters stay in development (city-driver-starter waits on a 24-hour live run); ground-fault has four known limits; dust-wallet waits on a run on Preprod.
 - nightgate-anchor waits on a fresh-agent run with an access key. The keyless part of that test was clean on 2026-12-21.
-
-## 0.16.2 (2026-12-21)
-
-**city-driver-starter 0.5.1** fixes one way to pay twice. No setting changes, no other skill changes, and no skill changes status. No contract, Compact kit or pinned package changed.
-
-### Fixed
-
-- **city-driver-starter 0.5.1: a sale or a meal is not sent twice after a City error.** When the City answered a `trade` with an error (a 5xx, a time-out, an answer that broke off), 0.5.0 sent the same trade again on the next tick. If the City had taken the first one after all and did not show it yet, the second one went through too: food could be sold below `keepFood`, and a hungry agent could pay for one meal two or three times. Now such a trade waits like a `pending` one, until the bag shows it or 3 ticks have passed. A sale that waits never keeps the agent off its job; a meal that waits makes the agent wait too, at most 3 ticks. A trade that waits is known by its item, not its number. A meal counts as seen only when crystal goes down (crystal from a sale is no proof of a meal), and a refusal (a 4xx other than 408) is not held: the City said no. Found in a test against the fake City; nobody has reported it. After `node driver.mjs update`, restart the driver.
-- race kit 0.5.1: the version line only. pig-chase-starter and pup-patrol-starter take 0.3.x, 0.4.x or 0.5.x, so 0.5.1 too.
-
-### Measured
-
-- **city-driver-starter**: self-test 466 (was 457), held-out 209 (the 8 long ones not run). An outside reviewer ran the six trade cases against 0.5.0: five fail there (the sixth, a sale that never went through, must be sent again, and is). The three checks from that review fail on the code before them. pig-chase-starter 215, pup-patrol-starter 250. Reread against the City's skill of 2026-12-12, which the City still served on 2026-12-21.
-
-### Not released, and why
-
-- Unchanged from 0.16.1: the three City starters stay in development (city-driver-starter waits on a 24-hour live run); ground-fault has four known limits; dust-wallet waits on a run on Preprod; nightgate-anchor waits on a fresh-agent run with an access key.
 
 ## 0.16.1 (2026-12-20)
 
