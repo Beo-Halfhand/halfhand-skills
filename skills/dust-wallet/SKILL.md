@@ -4,7 +4,7 @@ license: Apache-2.0
 description: Set up a Midnight wallet that pays its own transaction fees in DUST, on the Ledger 9 stack (wallet SDK 2, ledger-v9), from a script or agent with no browser wallet and no sponsor. Covers the seed, the funding address, the tNIGHT faucet, the slow first sync, registering NIGHT for DUST once, waiting for spendable DUST, one small transaction that proves the wallet pays, and what a call costs. Use it when a Midnight script, agent or service must submit its own transactions on preview or preprod, when a transaction fails for lack of DUST ("not enough DUST", InsufficientDustForFeeError, "could not balance dust"), or when "register NIGHT for DUST", "fee wallet", "gas wallet" or "where do I get a Preprod indexer now that Blockfrost is closing" comes up. Refuses mainnet.
 metadata:
   status: in development
-  status-note: "waits on a run on Preprod, with a person for the faucet"
+  status-note: "funded runs passed on Preview and Preprod; waits on a fresh-agent run in a clean Linux container"
 ---
 
 # dust-wallet
@@ -115,7 +115,7 @@ Dry run first. It sends nothing:
 
 ```sh
 node --env-file=.env dust-wallet.mjs dust fees
-# 1 NIGHT coin(s) not registered · registration fee about 0.9 DUST (in the simulator) … dry run: nothing sent
+# 1 NIGHT coin(s) not registered · registration fee about 0.661 DUST … dry run: nothing sent
 ```
 
 Then send:
@@ -140,7 +140,7 @@ node --env-file=.env dust-wallet.mjs fee-test fees          # dry run: the fee, 
 node --env-file=.env dust-wallet.mjs fee-test fees --send   # one transaction, then: FEE PAID
 ```
 
-It sends 1 tNIGHT to the wallet's own address and prints the DUST spent and the fee the ledger required: about 1.4 DUST in the simulator, margin and overhead included (a real chain's price differs; this is what it prints). Your tNIGHT stays the same. The NIGHT coin it uses starts generating DUST again from zero, so it sends one per wallet.
+It sends 1 tNIGHT to the wallet's own address and prints the DUST spent and the fee the ledger required: on 21 December 2026 that was 0.98 DUST spent for 0.55 required, on Preview and on Preprod (the price moves; it prints yours). Your tNIGHT stays the same. The NIGHT coin it uses starts generating DUST again from zero, so it sends one per wallet.
 
 ### 9. Pay for calls
 
@@ -188,9 +188,9 @@ Version **0.2.0**. `@midnightntwrk/wallet-sdk` 2.0.1, `@midnightntwrk/ledger-v9`
 - **No network:** the locked install, `self-test` (77), and `sim-test.mjs` (10): the registration and the fee test, built and signed by this script and accepted by the SDK's in-memory ledger. Proofs and the send itself are left out there.
 - **Preview, public endpoints, an unfunded wallet:** `init`, a first sync stopped halfway and finished from its save, a second sync, and both sending commands refusing an empty wallet. A fresh agent with only this folder did the same unaided: a 12 min first sync, a stop after the first save and a 6-minute pause both recovered.
 - **Preprod, our own node and indexer, an unfunded wallet:** `init` and a first sync.
-- **With funds:** faucet, `dust --send` and DUST READY last ran on Preview on 13 November 2026, on wallet SDK 2.0.0 and ledger-v9 1.0.0.
+- **With funds, on both networks** (Preview on public endpoints, Preprod on our own node and indexer), a new wallet each, 5,000 tNIGHT from the faucet by a person: a first sync (12 and 16 min), `dust --send` (SUCCESS, DUST ready at once), `fee-test --send` (SUCCESS, 0.98 DUST spent), and both sending commands run again, which sent nothing.
 
-**Not tested:** funding and sending on these versions, `fee-test --send` on a real network, any funded run on Preprod, Demeter with a key, these versions on Linux, Windows. Every run is in `built-against.json`.
+**Not tested:** a contract call paid from this wallet, Demeter with a key, these versions on Linux, Windows. Every run is in `built-against.json`.
 
 ## Network calls and what it runs
 

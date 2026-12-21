@@ -38,13 +38,21 @@
       "run": "on Preview with an unfunded wallet, public endpoints: a first sync run with SYNC_SAVE_MIN=0.5, killed (kill -9) after 40 s just after its first save, and finished from its save (679 s more), a second sync (7 s), dust --send and fee-test --send each refused on the empty wallet",
       "passed": 4,
       "total": 4
+    },
+    {
+      "run": "funded, on Preview (public endpoints), a new wallet, 5,000 tNIGHT from the faucet by a person: first sync (701 s), dust dry run, dust --send (SUCCESS, DUST ready at once), dust --send again (nothing sent), fee-test dry run, fee-test --send (SUCCESS, 0.984 DUST spent, 0.547 required), fee-test --send again (nothing sent), balance",
+      "passed": 8,
+      "total": 8
+    },
+    {
+      "run": "funded, on Preprod (our own node and indexer), a new wallet, 5,000 tNIGHT from the faucet by a person: first sync (945 s), dust dry run, dust --send (SUCCESS, DUST ready at once), dust --send again (nothing sent), fee-test dry run, fee-test --send (SUCCESS, 0.985 DUST spent, 0.547 required), fee-test --send again (nothing sent), balance",
+      "passed": 8,
+      "total": 8
     }
   ],
   "notMeasured": [
-    "funding from the faucet, registering NIGHT for DUST (dust --send), spendable DUST and fee-test --send on a real network with these pins: the first three last ran on wallet SDK 2.0.0 and ledger-v9 1.0.0 (Preview, 13 November 2026)",
-    "any funded run on Preprod",
+    "a contract call paid from this wallet",
     "any hosted Preprod provider: Demeter is described from its own page only",
-    "the DUST spend proof and the prover download from srs.midnight.network on these pins",
     "@polkadot/api 17: the wallet SDK 2.0.1 node client asks for ^16.5.4",
     "Linux: the last run there was 2026-12-07 (Debian 12, Node 22.23.5, the self-test of that build, 34/34)",
     "Windows"

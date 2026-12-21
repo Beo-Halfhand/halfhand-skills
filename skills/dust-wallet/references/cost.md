@@ -23,6 +23,8 @@ What the ledger required, from the public chain on 21 December 2026:
 | Preprod | 33 calls in the newest 100 blocks | 0.27 DUST (0.09 to 1.37) |
 | Preview | 43 calls in the newest 1,000 blocks | 0.38 DUST (0.06 to 3.75) |
 
+This skill's own fee test (a 1 tNIGHT transfer to itself) on 21 December 2026: the ledger required 0.547 DUST and the wallet spent 0.984 on Preview and 0.985 on Preprod, 0.3 of it the overhead.
+
 So with the margin and the default overhead, plan on roughly **0.8 DUST a call**, and measure yours.
 
 ## Making it cheaper

@@ -26,7 +26,7 @@ init ─► address file ─► faucet (user) ─► first sync (slow) ─► tN
 | tNIGHT > 0 · registered 0 · DUST 0 | Funded, not registered | `dust` (dry run), then `dust --send` |
 | registered = coins · DUST 0 | Registered, DUST still accruing (or the dust side is behind) | Wait; run `balance` in a few minutes |
 | registered = coins · DUST > 0 | Ready to pay fees | Use it |
-| registered < coins | A new NIGHT coin arrived (another faucet drop, a payment). Change from your own transaction came back already registered in the simulator; whether a coin from someone else does is untested | `dust` (dry run) says; `dust --send` registers just the new ones |
+| registered < coins | A new NIGHT coin arrived (another faucet drop, a payment). Change from your own transaction came back already registered on both networks; whether a coin from someone else does is untested | `dust` (dry run) says; `dust --send` registers just the new ones |
 
 ## Timings measured (Ledger 9)
 
@@ -36,8 +36,9 @@ init ─► address file ─► faucet (user) ─► first sync (slow) ─► tN
 | First sync, Preview | 12 min on 21 December 2026; 6 min 26 s on 30 November; 65 s on 13 November, a week after the chain was relaunched |
 | First sync, Preprod | 16 min on 21 December 2026, on our own node and indexer, with `skipLedgerV8DustHistory` (below). Without it, on a hosted provider in November: 1 h 40 min for one wallet, about 3 h for another |
 | Later syncs from `state.json` | seconds to a few minutes, depending on how long since the last save |
-| Registration: build | 2 s (Preview, November). A first registration needs no proof |
-| Registration: land on chain | 20 s from submit to SUCCESS on the indexer (Preview, November) |
+| Registration: build | 2 s or less. A first registration needs no proof |
+| Fee test: build and prove | 14 to 16 s, with the in-process prover (21 December 2026) |
+| Registration: land on chain | 20 s from submit to SUCCESS on the indexer on Preview, 24 s on Preprod (21 December 2026) |
 | First spendable DUST after registration | at once: DUST counts from the NIGHT coin's creation. 2.6 DUST for a 5,000 tNIGHT coin a minute old, then about 0.041 DUST a second |
 
 ## Why "synced" is awaited twice on a fresh wallet

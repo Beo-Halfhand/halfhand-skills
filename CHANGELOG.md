@@ -21,10 +21,11 @@ What changed in each release of the `halfhand` plugin and its skills. Versions f
 ### Measured
 
 - **dust-wallet**, 2026-12-21, Node 26.14.0, macOS arm64: `self-test` 77 checks (34 before), `sim-test` 10, a first sync with an unfunded wallet on Preview (12 min) and on Preprod (16 min, our own node and indexer).
+- **dust-wallet, with funds,** 2026-12-21, on Preview (public endpoints) and Preprod (our own node and indexer), a new wallet on each and a person at the faucet: 5,000 tNIGHT arrived, the registration landed and DUST was ready at once, `fee-test --send` landed (0.98 DUST spent, 0.55 required), and running both commands again sent nothing.
 
 ### Not released, and why
 
-- dust-wallet waits on a funded run on Preprod, with a person for the faucet. No funded run has been done on these versions.
+- dust-wallet stays in development: a fresh-agent run in a clean Linux container is still owed.
 
 ## 0.16.2 (2026-12-21)
 

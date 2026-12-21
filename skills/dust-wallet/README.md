@@ -15,7 +15,7 @@ node sim-test.mjs                     # sim-test: 10 ok, 0 failed (about 10 seco
 
 That is all that runs without a network. A real wallet needs a node and indexer address for Preview or Preprod and a faucet request: SKILL.md, steps 2 to 8. It refuses mainnet.
 
-**Runs on:** wallet SDK 2.0.1, ledger-v9 1.0.2, `@polkadot/api` 16.5.6, ws 8.23.4, measured 2026-12-21 on Node 26.14.0, macOS arm64: the locked install, both tests above, and a first sync with an unfunded wallet on Preview (12 min) and on Preprod (16 min, our own node and indexer). Funding, registering NIGHT and spendable DUST were last run on wallet SDK 2.0.0 and ledger-v9 1.0.0 (Preview, 13 November). Its record: [`built-against.json`](built-against.json).
+**Runs on:** wallet SDK 2.0.1, ledger-v9 1.0.2, `@polkadot/api` 16.5.6, ws 8.23.4, measured 2026-12-21 on Node 26.14.0, macOS arm64: the locked install, both tests above, and a funded run on Preview and on Preprod (our own node and indexer): faucet, first sync (12 and 16 min), registering NIGHT, spendable DUST, and one small transaction the wallet paid for itself. Its record: [`built-against.json`](built-against.json).
 
 | File | For |
 |---|---|
