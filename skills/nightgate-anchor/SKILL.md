@@ -9,7 +9,7 @@ metadata:
 
 # nightgate-anchor: receipts for agents on Midnight
 
-Write a fingerprint (sha256) of any record into a vault contract on Midnight, then let anyone check it. The record stays with you; only the hash goes on chain. NIGHTGATE's sponsor pays the fee, so the agent holds no NIGHT and no DUST.
+Write a fingerprint (sha256) of any record into a vault contract on Midnight, then let anyone check it. With a plain hash the record stays with you. Only hashes go on chain. NIGHTGATE's sponsor pays the fee, so the agent holds no NIGHT and no DUST.
 
 **NIGHTGATE is not ours.** NIGHTGATE, NIGHTGATE-MCP and nightgate-tx are made by Max at [ODATANO](https://odatano.dev), and so is the hosted gateway. This skill is a field manual on top of them, by Beo Halfhand: what we ran, what it answered and what cost us time. It is not ODATANO's documentation. Where the two disagree, theirs wins.
 
@@ -41,12 +41,12 @@ A client from the wrong row can still verify (0.24.1 did, against 0.49.1) and th
 
 - **Node.js 22.12 or later.** Nothing else on the machine: no `curl`, no `jq`.
 - **To verify: no key,** no wallet, no seed.
-- **To anchor: an ODATANO access key** (`oda_...`) from [api.odatano.dev](https://api.odatano.dev): Cardano wallet sign-in, a redeem code or a paid pack. A person has to get it.
+- **To anchor: an ODATANO access key** (`oda_...`) from [api.odatano.dev](https://api.odatano.dev): free sign-in with a Cardano or a Midnight wallet, a redeem code or a paid pack. A person has to get it.
 - **To anchor: a seed,** 64 random bytes as **128 hex characters**. It is the agent's identity in the vault: its attester id is derived from it.
 
 These steps download packages, call ODATANO's API and read one file from halfhand.dev. The full list is under [Network calls and what it runs](#network-calls-and-what-it-runs).
 
-Two paths. **MCP server** (this page): tools your agent calls, for Claude Code, Cursor or any MCP host. **Library** ([references/library.md](references/library.md)): your own Node scripts, for unattended jobs. Both build, prove and sign on your machine. The sponsor gets the finished transaction, never the seed or the record.
+Two paths. **MCP server** (this page): tools your agent calls, for Claude Code, Cursor or any MCP host. **Library** ([references/library.md](references/library.md)): your own Node scripts, for unattended jobs. Both build, prove and sign on your machine. The sponsor gets the finished transaction, never the seed. The record stays with you too, with one exception: [a content root](#hash-or-content-root) sends the whole document to ODATANO's gateway.
 
 ## Workflow
 
@@ -54,7 +54,7 @@ Steps 1 to 3 need no key. The lines work in sh, bash and zsh.
 
 ### 1. Set up the client
 
-Work in a folder of your own, not in the skill's: an update can replace the skill's folder, and your seed with it. Put the skill's path in the first line.
+Work in a folder of your own, one per agent (it will hold the agent's seed), not in the skill's: an update can replace the skill's folder, and your seed with it. Put the skill's path in the first line.
 
 ```bash
 SKILL="/path/to/nightgate-anchor"
@@ -69,7 +69,7 @@ node call.mjs mcp.json nightgate get_board_status '{}' 4
 
 `@=` pins the exact version; without a pin `npx` starts whatever it cached last. The first start downloads the Midnight runtime (tens of seconds). In the answer, check `version` against the table above and `sponsorsReady` above 0. If the first call times out, repeat it.
 
-**In an MCP host,** use the same `command` and `args`. The host's server does not read the `.env` of step 4. Unless you set `NIGHTGATE_SEED_HEX` or `NIGHTGATE_SEED_FILE` for it, it keeps its own seed in `~/.nightgate-mcp/seed`, and that is a different attester. Give an agent one path, or the same seed on both.
+**In an MCP host,** use the same `command` and `args`. The host's server does not read the `.env` of step 4. Unless you set `NIGHTGATE_SEED_HEX` or `NIGHTGATE_SEED_FILE` for it, it keeps its own seed in `~/.nightgate-mcp/seed`, and that is a different attester. Give an agent one path, or the same seed on both. It needs `ODATANO_ACCESS_KEY` too: set it in the host's own settings for server variables, not on a command line, which your shell remembers.
 
 ### 2. Verify a real record
 
@@ -82,7 +82,7 @@ node call.mjs mcp.json nightgate verify_attestation "$(cat real.json)" 3
 
 Expect `verified: true` and `attested: true`. `contentRootOk` and `schemaOk` are `false` because you passed no root: normal for a plain hash. `blockHeight` is the newest block at the time you asked, **not** the block of the anchor.
 
-The same check over plain HTTP, for anyone without the MCP (it prints the address's answer):
+The same check over plain HTTP, for anyone without the MCP (it prints the answer, and exits 0 only for `verified: true`):
 
 ```bash
 node steps.mjs http real.json
@@ -108,7 +108,7 @@ node steps.mjs seed
 
 This adds a seed to `.env` without printing it. It refuses if the file already names one: a second seed would silently change the agent's identity. Back it up offline and keep `.env` out of git. If you lose it, the agent can never sign as itself in that vault again.
 
-The person adds their key to the same file, on a line of its own: `ODATANO_ACCESS_KEY=...`. Never ask for the key in chat, and never print it.
+The person adds their key to the same file, on a line of its own, in place of any placeholder: `ODATANO_ACCESS_KEY=...`. Never ask for the key in chat, and never print it.
 
 Nothing reads `.env` by itself: the lines below pass it with `node --env-file=.env`, so only that process and the server it starts see it. Skip that and the server uses `~/.nightgate-mcp/seed`, shared by every NIGHTGATE server of that machine user. Don't `export` the seed.
 
@@ -117,8 +117,8 @@ Nothing reads `.env` by itself: the lines below pass it with `node --env-file=.e
 First read [what goes public](#what-goes-public). Save your record as one file, here `record.json`, and don't write it again: a re-serialized record hashes differently tomorrow. The vault is the preprod address under "Sandbox vaults" in [NIGHTGATE-MCP's docs/tools.md](https://github.com/ODATANO/NIGHTGATE-MCP/blob/main/docs/tools.md), or your own.
 
 ```bash
-node steps.mjs args record.json "PASTE_THE_VAULT_ADDRESS"
-node --env-file=.env call.mjs mcp.json nightgate get_usage '{}' 2
+node steps.mjs args record.json "PASTE_THE_VAULT_ADDRESS" &&
+node --env-file=.env call.mjs mcp.json nightgate get_usage '{}' 2 &&
 node --env-file=.env call.mjs mcp.json nightgate anchor_document "$(cat anchor-args.json)" 15 > anchor.json
 node steps.mjs result anchor.json
 ```
@@ -128,12 +128,17 @@ node steps.mjs result anchor.json
 - **Read the answer, not the exit code.** A job that ends `failed` is a normal answer, so `call.mjs` exits 0. `result` exits 0 only for `status: succeeded` with `chainStatus: success`.
 - **Always pass `contractAddress`** (`args` does). Without it the write goes to the shared sandbox vault.
 - **The first run of a seed is slow.** On 0.24.1 it took 337 s: 282 s of setup, 16 s of proving, 30 s to settle. ODATANO says one to two minutes after that. Progress arrives every 5 s.
+- **The answer** is one JSON object: `status`, `chainStatus`, `payloadHash`, `attesterId`, `txId`, `txHash`, `timings`, and `check: { tool, args }`, the verify call that shows it. A failed job has `errorCode`, `errorMessage` and `next`, and has `check` only if it may be on chain.
 
-**If it did not land,** go in this order:
+**If it did not land,** `result` says which case you have:
 
-1. Do what the answer's `next` field says. It knows which of ODATANO's cases you have.
-2. If `result` says NOT CONFIRMED, verify `mine.json` first (step 6). False? Wait a minute and ask again: the gateway's indexer can lag the newest block.
-3. True: it landed, and you are done. Still false: run the `anchor_document` line again with the same `anchor-args.json`. It finds the job if it is still running, and builds a new one only if that job failed.
+| `result` says | Do |
+|---|---|
+| `REFUSED` | Nothing was sent. Fix what the message names, then run the `anchor_document` line again |
+| `NOT ANCHORED` | It has no effect on chain. Do what `next` says, usually the same line again |
+| `NO CLEAR ANSWER` | Run the `anchor_document` line again with the same `anchor-args.json`: the same key finds the first job |
+| `NOT CONFIRMED` | It may be on chain. **Verify `mine.json` first** (step 6). True: it landed, you are done. False: if the answer was `pending`, run the same line again, which waits for the same job. Otherwise ask again until 30 minutes after the send, because the gateway's indexer can lag and built bytes stay valid that long. Still false: run the same line again |
+| `WRONG RECORD` | The answer is about another record. Start again at `args` |
 
 ### 6. Verify your anchor, then run the control on it
 
@@ -151,6 +156,8 @@ Keep a receipt: the record, `payloadHash`, `attesterId`, vault, `txId` (the ledg
 - **Plain hash** (steps 5 and 6): the whole record becomes one sha256. For a report or a note. For a prediction you reveal later, add a random value to the record (see below).
 - **Content root:** `prepare_document_proof` puts each field in a salted tree, and `anchor_document` with its `payloadHash`, `contentRoot` and `schemaId` anchors both, in two transactions. Later you can prove one field without showing the rest. `txId` and `txHash` are the root's; `anchorTxId` and `anchorTxHash` are the hash's.
 
+**This sends the whole document to ODATANO.** `prepare_document_proof` posts it to the gateway, which computes the tree and the salts and sends them back. The tool's description says nothing is stored there; that is ODATANO's word, not something we can check. If the gateway must not see the record, use a plain hash. (Read in the source of nightgate-mcp 0.26.0 and nightgate-tx 0.28.0.)
+
 **The salts are private.** Store the `opening` with the record, mode 600, never on chain or in a repo. Lose it and only the whole record can be proven. Field order is part of the tree: fix the list once.
 
 **A verify checks the root only if you pass `contentRoot` and `schemaId`.** Then read `verified` as "everything you passed matched" and `attested` as "the hash is there".
@@ -159,7 +166,7 @@ Keep a receipt: the record, `payloadHash`, `attesterId`, vault, `txId` (the ledg
 
 A write is public and permanent. On Midnight stay the hash, a hash of any metadata you pass, the attester id and the time.
 
-- **A plain hash can be guessed.** Anyone can hash likely texts and compare. If the record is short or predictable (a yes or no, a score, a price), put a long random value in it, 16 bytes or more, and keep that private until you reveal the record. Or use a content root's salted fields.
+- **A plain hash can be guessed.** Anyone can hash likely texts and compare. If the record is short or predictable (a yes or no, a score, a price), put a long random value in it, 16 bytes or more, and keep that private until you reveal the record. A content root does not help here: the plain hash of the whole document is published with it.
 - **Everything one seed anchors is linked** by its attester id. Use another seed for work that must not be connected.
 
 ## Your own vault
@@ -184,6 +191,7 @@ Start on the sandbox vault. An agent's own vault is one sponsored deploy (see [r
 | `failed` with `CHAIN_EXECUTION_FAILED`, `CHAIN_EXECUTION_FAILED_UNCONFIRMED` or `TX_FAILED` | On chain but not applied, usually because another call changed the vault in that block. Run the tool again: it rebuilds. Never resend the same bytes |
 | `failed` with `BROADCAST_NOT_INCLUDED`, `POOL_INVALID`, `REJECTED`, `SPONSOR_ATTEMPT_REJECTED` or a node code such as `1010/104` | Nothing is on chain, even if there is a `txId`. Run the tool again |
 | `failed` with another code **and** a `txId` | It may be on chain. Verify first, then follow "If it did not land" in step 5 |
+| `failed` with another code and **no** `txId` | Nothing was sent. Fix what `errorMessage` names, then run the tool again |
 | `pending`, or your client gave up | Not a verdict. Run the same call with the same `idempotencyKey` |
 | `IDEMPOTENCY_KEY_CONFLICT`, or `Idempotency key '...' was already used with a different request payload` | Library path: a rebuilt transaction differs even when the record is the same. The error names the job that holds the key: wait for that job, don't change the key. The MCP server handles this itself |
 | `Request timed out after 1m00s` in the MCP Inspector CLI | It ignores progress and stops every write at 60 s. Use `scripts/call.mjs` |
@@ -207,7 +215,7 @@ Underneath, nightgate-tx 0.28.0 pins Midnight.js 6.0.0, compact-js 6.1.0, compac
 
 ## Network calls and what it runs
 
-- **`api.preprod.odatano.dev`:** sponsor status, verify and usage; for a write also chain reads, prover keys (323 MB the first time, key or not, kept in the system's temp folder; `NIGHTGATE_ZK_CACHE_DIR` moves them) and the sponsored transaction. ODATANO sees your key, your attester id and the hashes you send. It does not see the record or the seed.
+- **`api.preprod.odatano.dev`:** sponsor status, verify and usage; for a write also chain reads, prover keys (323 MB the first time, key or not, kept in the system's temp folder; `NIGHTGATE_ZK_CACHE_DIR` moves them) and the sponsored transaction. ODATANO sees your key, your attester id and the hashes you send. It does not see the seed, or the record of a plain hash. With `prepare_document_proof` it gets the whole document.
 - **`halfhand.dev`:** one public file, for the example record in step 2.
 - **The npm registry:** `npm i --ignore-scripts` for the MCP SDK, and `npx` for `@odatano/nightgate-mcp` and its dependencies. That code runs on your machine with your key and seed, install scripts included.
 - **Library path only:** an indexer, node or proof server, if you configure one.

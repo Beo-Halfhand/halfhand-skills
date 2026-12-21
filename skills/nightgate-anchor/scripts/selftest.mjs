@@ -23,8 +23,9 @@ rm('real.json', 'fake.json');
 for (const [name, env] of [['an empty feed', { STUB: '{}' }], ['a web page', { STUB: '<html>', STATUS: '404' }], ['no network', { STUB: 'down' }], ['a record with a bad id', { STUB: JSON.stringify([{ ...rec, vault: "x'" }]) }]]) { r = run(['example'], env); t(`example: ${name} fails and writes nothing`, r.code === 1 && !has('real.json'), r); }
 
 put('ids.json', { contractAddress: V, attesterId: A, payloadHash: H });
-r = run(['http', 'ids.json'], { STUB: 'echo' }); t('http asks the public route for these ids', r.code === 0 && r.o.includes(`midnight-verify/verifyAttestation(contractAddress='${V}',attesterId='${A}',payloadHash='${H}')`), r);
+r = run(['http', 'ids.json'], { STUB: 'echo' }); t('http asks the public route for these ids', r.o.includes(`midnight-verify/verifyAttestation(contractAddress='${V}',attesterId='${A}',payloadHash='${H}')`), r);
 r = run(['http', 'ids.json'], { STUB: 'nope', STATUS: '404' }); t('http: a 404 is a failure', r.code === 1 && /HTTP 404/.test(r.o), r);
+for (const [v, code] of [['true', 0], ['false', 1], ['"true"', 1]]) { r = run(['http', 'ids.json'], { STUB: `{"verified":${v}}` }); t(`http: verified ${v} exits ${code}`, r.code === code, r); }
 put('bad.json', { payloadHash: "x',y='" }); r = run(['http', 'bad.json'], { STUB: 'echo' }); t('http refuses a value with quotes', r.code === 1, r);
 
 for (const [name, old] of [['no file', null], ['a key without a newline', 'ODATANO_ACCESS_KEY=placeholder'], ['a key with a newline', 'ODATANO_ACCESS_KEY=placeholder\n'], ['Windows line ends', 'ODATANO_ACCESS_KEY=placeholder\r\n']]) {
@@ -36,24 +37,42 @@ for (const [name, old] of [['glued to the key', 'ODATANO_ACCESS_KEY=placeholderN
 
 put('.env', 'X="abc\n'); r = run(['seed']); { const e = parseEnv(read('.env')); t('seed after a line with an open quote still reads back, and that line is unchanged', r.code === 0 && /^[0-9a-f]{128}$/.test(e.NIGHTGATE_SEED_HEX) && e.X === parseEnv('X="abc\n').X, r); }
 
+rm('.env'); put('.env.new', 'X=1'); put('.env', 'K=1'); r = run(['seed']); t('seed: a file left halfway is named, nothing changed', r.code === 1 && /left from a run/.test(r.o) && read('.env') === 'K=1', r); rm('.env', '.env.new');
+put('real.env', 'K=1'); fs.symlinkSync('real.env', path.join(D, '.env')); r = run(['seed']); t('seed: a linked .env stays a link, its target gets the seed', r.code === 0 && fs.lstatSync(path.join(D, '.env')).isSymbolicLink() && parseEnv(read('real.env')).NIGHTGATE_SEED_HEX?.length === 128, r); rm('.env', 'real.env');
+
 put('record.json', 'abc');
 r = run(['args', 'record.json', V]); const a1 = read('anchor-args.json'), j1 = JSON.parse(a1);
 t('args: the sha256 of the bytes', /^ba7816bf8f01cfea[0-9a-f]{32}b410ff61f20015ad$/.test(j1.payloadHash) && j1.contractAddress === V, j1);
+t('args: the idempotency key is made from the hash alone, no date', j1.idempotencyKey === `anchor-${j1.payloadHash.slice(0, 32)}`, j1);
 run(['args', 'record.json', V]); t('args: the same record gives the same idempotency key', read('anchor-args.json') === a1);
 put('record.json', 'abd'); run(['args', 'record.json', V]); t('args: another record gives another key', JSON.parse(read('anchor-args.json')).idempotencyKey !== j1.idempotencyKey);
 put('record.json', ''); r = run(['args', 'record.json', V]); t('args: an empty record is refused', r.code === 1, r);
+for (const [name, args] of [['a missing record', ['args', 'none.json', V]], ['a bad vault', ['args', 'ids.json', 'PASTE_THE_VAULT_ADDRESS']]]) { for (const f of ['anchor-args.json', 'anchor.json', 'mine.json', 'mine-fake.json']) put(f, '{}'); r = run(args); t(`args: ${name} leaves no older files to anchor or verify`, r.code > 0 && !['anchor-args.json', 'anchor.json', 'mine.json', 'mine-fake.json'].some(has), r); }
 
-const check = { tool: 'verify_attestation', args: { contractAddress: V, attesterId: A, payloadHash: H } };
+const check = { tool: 'verify_attestation', args: { contractAddress: V, attesterId: A, payloadHash: H } }, LAND = { status: 'succeeded', chainStatus: 'success', txId: 'x', payloadHash: H, check };
 for (const [name, body, code, say, mine] of [
-  ['landed', { status: 'succeeded', chainStatus: 'success', txId: 'x', check }, 0, /LANDED/, true],
-  ['succeeded, chain failure', { status: 'succeeded', chainStatus: 'failure', next: 'n', check }, 1, /NOT CONFIRMED/, true],
+  ['landed', LAND, 0, /LANDED/, true],
+  ['chain success but not succeeded', { ...LAND, status: 'failed', errorCode: 'NEW' }, 1, /NOT CONFIRMED/, true],
+  ['succeeded, chain failure', { ...LAND, chainStatus: 'failure', next: 'READ-NEXT' }, 1, /READ-NEXT[\s\S]*NOT CONFIRMED/, true],
   ['succeeded, no chain status', { status: 'succeeded', check }, 1, /NOT CONFIRMED/, true],
-  ['pending', { status: 'pending', next: 'run it again', check }, 1, /NOT CONFIRMED/, true],
-  ['failed, may be on chain', { status: 'failed', txId: 'x', errorCode: 'NEW', next: 'run check', check }, 1, /Verify mine.json first/, true],
-  ['failed, not on chain', { status: 'failed', errorCode: 'REJECTED', next: 'Nothing is on chain.' }, 1, /NOT ANCHORED/, false],
-  ['an error text', 'NIGHTGATE request failed with HTTP 401', 1, /HTTP 401/, false],
-  ['an empty file', '', 1, /NOT ANCHORED/, false]]) {
-  rm('mine.json', 'mine-fake.json'); put('anchor.json', body); r = run(['result', 'anchor.json']);
-  t(`result: ${name}`, r.code === code && say.test(r.o) && (code === 0 || !/LANDED\./.test(r.o)) && has('mine.json') === mine, r);
+  ['pending', { status: 'pending', next: 'READ-NEXT', check }, 1, /READ-NEXT[\s\S]*NOT CONFIRMED/, true],
+  ['failed, unknown code, with a txId', { status: 'failed', txId: 'x', errorCode: 'NEW', check }, 1, /NOT CONFIRMED.*mine\.json/, true],
+  ['the same without check: the ids come from the call', { status: 'failed', txId: 'x', errorCode: 'NEW', attesterId: A }, 1, /NOT CONFIRMED.*mine\.json/, true],
+  ['the same without check or attester', { status: 'failed', txId: 'x', errorCode: 'NEW' }, 1, /NOT CONFIRMED/, false],
+  ['failed, unknown code, no txId', { status: 'failed', errorCode: 'NEW', errorMessage: 'WHY' }, 1, /WHY[\s\S]*NOT ANCHORED/, false],
+  ['refused by the chain, with a txId', { status: 'failed', txId: 'x', errorCode: 'REJECTED' }, 1, /NOT ANCHORED\. Nothing/, false],
+  ['refused by the node', { status: 'failed', txId: 'x', errorCode: '1010/104' }, 1, /NOT ANCHORED\. Nothing/, false],
+  ['on chain without effect', { status: 'failed', txId: 'x', errorCode: 'CHAIN_EXECUTION_FAILED' }, 1, /NOT ANCHORED\. On chain/, false],
+  ['a refusal', { httpStatus: 402, code: null, message: 'WHY' }, 1, /WHY[\s\S]*REFUSED/, false],
+  ['HTTP 401 as text', 'NIGHTGATE request failed with HTTP 401', 1, /HTTP 401[\s\S]*REFUSED/, false],
+  ['a silent sponsor', 'the sponsor did not answer; it may have taken the transaction', 1, /NO CLEAR ANSWER/, false],
+  ['HTTP 503', { httpStatus: 503, message: 'busy' }, 1, /NO CLEAR ANSWER/, false],
+  ['an empty file', '', 1, /NO CLEAR ANSWER/, false],
+  ['another record', { ...LAND, check: { args: { ...check.args, payloadHash: '4'.repeat(64) } } }, 1, /WRONG RECORD/, false],
+  ['another vault', { ...LAND, check: { args: { ...check.args, contractAddress: '5'.repeat(64) } } }, 1, /WRONG RECORD/, false]]) {
+  put('anchor-args.json', { payloadHash: H, contractAddress: V }); put('mine.json', 'OLD'); put('mine-fake.json', 'OLD'); put('anchor.json', body); r = run(['result', 'anchor.json']);
+  const right = !mine || (JSON.stringify(JSON.parse(read('mine.json'))) === JSON.stringify(check.args) && JSON.parse(read('mine-fake.json')).payloadHash === '0' + H.slice(1));
+  t(`result: ${name}`, r.code === code && say.test(r.o) && (code === 0 || !/^LANDED/m.test(r.o)) && has('mine.json') === mine && has('mine-fake.json') === mine && right, r);
 }
+rm('anchor.json'); r = run(['result', 'anchor.json']); t('result: no answer file', r.code === 1 && /did not run/.test(r.o), r);
 console.log(bad ? `${bad} of ${n} FAILED` : `selftest: all ${n} passed`); process.exit(bad ? 1 : 0);

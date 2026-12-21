@@ -19,7 +19,7 @@ What changed in each release of the `halfhand` plugin and its skills. Versions f
 - **SKILL.md is shorter, and in steps:** set up, verify a real record, run the control, make a seed, anchor, verify your own. Steps 1 to 3 need no key. The library path and the version history moved to `references/`.
 - **A real record to verify without a key:** an anchored receipt from halfhand.dev's public feed, so a reader sees a true as well as a false. The fresh-agent run of 30 November asked for one.
 - **`scripts/steps.mjs`, with a self-test,** does the small jobs that were long shell lines: take an example record, add a seed to `.env`, build the arguments, read the result. The old seed line could join the seed to the key when `.env` had no newline at its end, and the old retry key changed at midnight UTC.
-- **What goes public:** a plain hash of a short record can be guessed, and one seed's records are linked.
+- **What goes public, and what ODATANO sees:** a plain hash of a short record can be guessed; one seed's records are linked; and a content root sends the whole document to the gateway. The old text said the record never left the machine, which is true for a plain hash only.
 - **New sections:** Troubleshooting, Tested with, Network calls and what it runs, Related skills. The record has a version number for the first time.
 
 ### Not released, and why
