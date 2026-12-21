@@ -1382,9 +1382,12 @@ for (const stops of [false, true]) {
   // 0.6.0 decides refusals in one place, cityRefused (DRV-32); every other answer may still happen (DRV-40). covers: DRV-32@606a2a
   const R = (r, result = 'error') => cityRefused(r, result);
   check('0.5.1 review L2 in 0.6.0: a 4xx other than 408 is a refusal whatever its words, also when the status is only in httpStatus', R({ httpStatus: 409, error: '409 trade aborted' }) && R({ httpStatus: 400, error: 'socket closed by rule' })
-    && R({ httpStatus: 409, error: 'request timed out while the lease was checked' }) && R({ httpStatus: 422, error: 'not enough crystal' }) && R({ error: '409 conflict' }) && R({ error: '429 Too Many Requests' }) && R({}, 'failed'));
+    && R({ httpStatus: 409, error: 'request timed out while the lease was checked' }) && R({ httpStatus: 422, error: 'not enough crystal' }) && R({ error: '409 conflict' }) && R({ error: '429 Too Many Requests' }) && R({}, 'failed')
+    // the status not at the start, with no httpStatus (outside review of the rebase, M1; held-out "on 0.5.1")
+    && R({ error: 'HTTP 409 Conflict: request timed out' }) && R({ error: 'Error: 409 Conflict: request timed out' }) && R({ error: 'trade failed: request timed out (HTTP 409 Conflict)' }) && R({ error: 'HTTP 409 Conflict' }));
   check('0.5.1 review L2 in 0.6.0: a 5xx, a 408, a time-out, a broken answer and a submitted one may still happen', !R({ httpStatus: 502, error: '502 <!DOCTYPE html>' }) && !R({ httpStatus: 408, error: '408 aborted' })
-    && !R({ error: 'TypeError: terminated' }) && !R({ error: 'request timed out' }) && !R({ httpStatus: 409, error: '409', submitted: true }) && !R({}, 'pending') && !R({}, 'unknown') && !R({}, 'confirmed'));
+    && !R({ error: 'TypeError: terminated' }) && !R({ error: 'request timed out' }) && !R({ httpStatus: 409, error: '409', submitted: true }) && !R({}, 'pending') && !R({}, 'unknown') && !R({}, 'confirmed')
+    && !R({ error: 'HTTP 408 Request Timeout' }) && !R({ error: 'Error code 502: Bad Gateway (409 Conflict upstream)' }) && !R({ error: 'sold 409 fish, request timed out' }));
 }
 for (const d of TEMPS) fs.rmSync(d, { recursive: true, force: true });   // the 0.4.0 checks' folders too
 console.log(`\nselftest: ${ok} ok, ${failed} failed${skipped ? `, ${skipped} skipped` : ''}`);

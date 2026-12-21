@@ -437,6 +437,16 @@ export function city5xx(r) {
   if (m) return Number(m[1]);
   return /\b(?:Bad Gateway|Service Unavailable|Gateway Time-?out)\b/i.test(t) ? 500 : null;
 }
+/** The City saying no in a helper answer: a 4xx other than 408, the status the helper printed first, or one written in the text ("HTTP 409
+ *  Conflict", "Error: 409", "(HTTP 409 Conflict)", "409 Conflict"). The code, or null. Never one where city5xx sees a 5xx (outside review
+ *  of the 0.6.0 rebase on 0.5.1, M1). */
+export function city4xx(r) {
+  if (Number.isInteger(r?.httpStatus)) return r.httpStatus >= 400 && r.httpStatus <= 499 && r.httpStatus !== 408 ? r.httpStatus : null;
+  if (city5xx(r) != null) return null;
+  const t = String(r?.error ?? '');
+  const m = /^\s*(?:Error:\s*)?(4\d\d)\b/.exec(t) ?? /\bHTTP\/?[\d.]*\s+(4\d\d)\b/i.exec(t) ?? /\b(4\d\d)\s+(?:Bad Request|Unauthorized|Payment Required|Forbidden|Not Found|Method Not Allowed|Conflict|Gone|Precondition Failed|Unprocessable (?:Entity|Content)|Too Many Requests)\b/i.exec(t);
+  return m && m[1] !== '408' ? Number(m[1]) : null;
+}
 /** A City reset: a reconnect that fails on City trouble is retried this long; a loss this soon after our own reconnect, with no City
  *  trouble between, is someone taking the agent back; at most this many takebacks in this long. */
 export const RESET_RETRY_MS = 10 * 60_000, KICKBACK_MS = 2 * 60_000, KICKBACK_QUIET_MS = 30 * 60_000, TAKEBACK_CAP = 6, TAKEBACK_CAP_WINDOW_MS = 60 * 60_000;
@@ -471,12 +481,12 @@ export const RATE_LIMIT_WAIT_MS = 60_000;
 const leaseLost = (r) => isControlLost(r) || isLeaseLost(r);
 /** What the City refused for sure (DRV-32): `failed`, or an error 4xx other than 408, such as "too many requests", or a lease that was gone.
  *  Anything else may still happen (DRV-40). The helper's own HTTP status decides first: a 4xx other than 408 is the City saying no, whatever
- *  words its text has, and wherever the status is in it (carried from the outside review of 0.5.1, L2). */
+ *  words its text has, and wherever the status is in it (carried from the outside review of 0.5.1, L2; city4xx). */
 export function cityRefused(r, result) {
   if (result === 'failed') return true;
   if (result !== 'error' || r?.submitted === true) return false;
-  if (Number.isInteger(r?.httpStatus) && r.httpStatus >= 400 && r.httpStatus < 500 && r.httpStatus !== 408) return true;
-  return !isTrouble(r) && (/^\s*(?:Error:\s*)?4(?!08)\d\d\b/.test(String(r?.error)) || isRateLimited(r) || isLeaseGone(r) || isLeaseLost(r) || isControlLost(r) || leaseLost(r));
+  if (city4xx(r) != null) return true;
+  return !isTrouble(r) && ( isRateLimited(r) || isLeaseGone(r) || isLeaseLost(r) || isControlLost(r) || leaseLost(r));
 }
 /**
  * A read by agent id that the City won't serve without control: a 404 (as the helper prints it, "404 " with no body; seen by an outside
@@ -3553,7 +3563,7 @@ export async function run(argv = process.argv.slice(2)) {
     for (const w of spend.look(inv, doneQuests)) if (w.kind === 'quest') { log({ event: 'confirmed_by_bag', act: w.act, note: 'the City sent no completion in time, but the bag or the quest list shows it happened' }); lastConfirmed = { act: w.act.join(' '), at: new Date().toISOString(), how: 'seen in the bag' }; confirmedSinceReset = true; }
       // a sale is on its way only while nobody saw its end (a confirmed one is over at once): the bag showing it is the only word that it went
       // through, as 0.5.1 logs it (its checks, run against 0.6.0 on 2026-12-21). Meals and tools stay on their way after a `confirmed` too: not here
-      else if (w.kind === 'sale' && w.act && !toldByBag.has(w)) { log({ event: 'confirmed_by_bag', act: w.act, note: 'the City sent no completion in time, but the bag shows it happened' }); lastConfirmed = { act: w.act.join(' '), at: new Date().toISOString(), how: 'seen in the bag' }; confirmedSinceReset = true; sellRoundTicks = SELL_ROUND_TICKS; }
+      else if (w.kind === 'sale' && w.act && !toldByBag.has(w)) { log({ event: 'confirmed_by_bag', act: w.act, note: 'the City sent no completion in time, but the bag shows it happened' }); lastConfirmed = { act: w.act.join(' '), at: new Date().toISOString(), how: 'seen in the bag' }; }   // a log line only: it may be minutes old, or from before a reset (outside review of the rebase, L1)
     { const w = spend.find('craft'), runs = s.context.agent?.activeAction?.kind === 'craft';
       if (w && runs && !leftCraft) { w.ran = true; spend.still(w); }
       else if (w && !runs && (w.ran || w.failed || craftMade(w, inv) >= w.n || spend.waited(w))) {
@@ -3683,7 +3693,7 @@ export async function run(argv = process.argv.slice(2)) {
         ownJob = null; lastTry = { act: key, result: result === 'pending' ? 'on its way' : result, ...(result !== 'pending' && (o.reason || r.error) ? { reason: String(o.reason || r.error).slice(0, 120) } : {}), at: new Date().toISOString() };
         if (isLeaseGone(r) || leaseLost(r)) { if (!stopping) status({ doing: 'waiting: the City dropped the agent; the walk starts again after the reconnect' }); if (!last) await nap(cfg.tickSeconds * 1000); continue; }
         want.sent = true; want.unsure = result === 'error'; want.still = 0; holds.clear();
-        if (result === 'failed' || (result === 'error' && !isTrouble(r))) { const why = plainText(o.reason || r.error, 120) || 'no reason given'; problem(`the City refused the walk to ${want.label}: ${why}`, plainTodo(why)); want.sent = false; endWant('failed', `the City refused the walk: ${why}`); if (!last) await nap(0); continue; }
+        if (result === 'failed' || (result === 'error' && (!isTrouble(r) || city4xx(r) != null))) { const why = plainText(o.reason || r.error, 120) || 'no reason given'; problem(`the City refused the walk to ${want.label}: ${why}`, plainTodo(why)); want.sent = false; endWant('failed', `the City refused the walk: ${why}`); if (!last) await nap(0); continue; }
         status({ doing: d.why }); if (!last) await nap(cfg.tickSeconds * 1000); continue;
       }
       if (d.buys && result !== 'failed' && result !== 'error') bought = d.buys;

@@ -72,7 +72,7 @@ For `focus`, `go`, `sell-now` and holds (0.6.0), all only with `CITY_STARTER_TES
 | `leaseStatusFails` | `lease-status` fails |
 | `readNeedsConnect` | a read by agent id (`context`, `needs`, `inventory`, `progression`) answers `404 ` with no body unless a `connect` holds the agent, as the City did for an outside user's agent on 2026-12-07 |
 | `otherAgents` | more agent ids for `claimable` to list after `agent.id` (setup's agent list) |
-| `tradeLate` | 0.5.1: `{"times": 1, "reads": 3}`: that many trades answer the 502 page, and each one still happens after that many `context` reads (a sale the City took but answered with an error) |
+| `tradeLate` | 0.5.1: `{"times": 1, "reads": 3}`: that many trades answer the 502 page, and each one still happens after that many `context` reads (a sale the City took but answered with an error). `"says": "…"` answers that text instead of the 502 page |
 | `alwaysPending` | a list of first arguments (source ids, merchant names) whose action always comes back `pending` and does nothing: a stuck job |
 | `knownItems` | 0.6.0: more item ids that `definition item <id>` knows, besides the bag, what shops take or give, and what sources give. `definitionFails: true`: that read fails |
 | `recipes` | 0.6.0: `[{"recipeId": "saw_planks", "inputs": [{"itemId": "log", "quantity": 2}], "outputs": [{"itemId": "plank", "quantity": 1}], "workTicks": 8}]`. `progression` lists a recipe with its `craftableBatches` (from the bag, at most 100; a number in the world replaces it) while the bag has the inputs; a blocked one, with its `failureReason`, only with `--all`. `definition recipe <id>` shows the rest. Optional: `skill`, `requiredLevel`, `failureReason` |
