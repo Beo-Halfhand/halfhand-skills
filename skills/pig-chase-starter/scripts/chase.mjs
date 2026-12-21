@@ -23,7 +23,7 @@ export const VERSION = '0.3.4';
 export const REQUIRES = {
   drivers: ['0.3', '0.4', '0.5', '0.6'],
   driverText: '0.3.x, 0.4.x, 0.5.x or 0.6.x',
-  driverVersion: '0.5.0',
+  driverVersion: '0.6.0',
   installUrl: 'https://github.com/Beo-Halfhand/halfhand-skills/tree/main/skills/city-driver-starter',
   installCmd: 'git clone --depth 1 https://github.com/Beo-Halfhand/halfhand-skills',
 };

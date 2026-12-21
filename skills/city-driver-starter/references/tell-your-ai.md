@@ -77,7 +77,7 @@ Give your AI this page, the [README](../README.md) and your `driver.json`. Never
 - `sell 200` sells **all** of an item once there are more than 200, not only the part above 200.
 - `block` changes one block; `blocks` sets all of them.
 - `hold` and `release`: a named pause for another program.
-- Every tool on the `tools on` list shares one highest price.
+- Every tool on the `tools on` list shares one highest price. Taking one off does not lower it; `tools off` clears the list and the price.
 
 ## Things that take more than one step
 

@@ -226,7 +226,11 @@ for (const [line, why] of [['keep', /start|say how many/], ['keep 20', /which it
   const e = await u({ takeback: false }), g = await u({}, { race: { by: 'race', until: later } }), h = await u({}, { race: { by: 'race', until: past } }), k = await u({ takeback: true });
   check('R4: update --undo to 0.5.0 with "takeback": false: refused, and it says which line to take out', e.code === 1 && !e.back && /"takeback": false/.test(e.out), e.out);
   check('R4: ...with a hold on: refused, and it says what to type', g.code === 1 && !g.back && /node driver\.mjs release race/.test(g.out), g.out);
-  check('R4: ...a hold whose time has passed, or "takeback": true: it goes back', h.code === 0 && h.back && k.code === 0 && k.back, `${h.out} ${k.out}`); }
+  check('R4: ...a hold whose time has passed, or "takeback": true: it goes back', h.code === 0 && h.back && k.code === 0 && k.back, `${h.out} ${k.out}`);
+  // outside review of round 4, L3: a plan where every block crafts: "block off" would refuse the last block, so it says to set a plan; "takeback": false alone is not "Also"
+  const m = await u({ schedule: [{ mode: 'craft', recipe: 'saw_planks', minutes: 20 }] });
+  check('R4 review L3: ...every block crafts: refused, and it says to set a plan, not "block off 1"', m.code === 1 && !m.back && /schedule farming 40 hacking 20/.test(m.out) && !/block off 1/.test(m.out), m.out);
+  check('R4 review L3: ..."takeback": false alone: one plain step, no "Also"', !/Also open/.test(e.out) && /Open driver\.json and take out/.test(e.out), e.out); }
 { const f = folder({ cfg: { jobs: ['wheat'], sell: { over: 5 } } }), cfg = checkConfig(JSON.parse(f.read('driver.json')));
   check('M1: the selling rules are read again before a sale', sellingChanged(f.file, cfg) === false && (await f.run('sell never')).code === 0 && sellingChanged(f.file, cfg) === true);
   // end to end: the helper changes the settings while the driver reads the shops, after it read the settings

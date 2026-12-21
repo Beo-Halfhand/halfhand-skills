@@ -40,7 +40,7 @@ Run these in the driver's folder. Each one checks what you typed, keeps your old
 | `node driver.mjs spend food 10` | At most 10 pieces of food a day (0 to 1000) |
 | `node driver.mjs spend meal 200` | One meal never costs more than 200 crystal (0 to 1000000000). 200 when you set nothing |
 | `node driver.mjs tools` | The tools the shops sell that fit the plan, with the price, and what the agent carries |
-| `node driver.mjs tools on iron_pickaxe` | Buys that tool when the agent has none: **at once** if it has none now, and again after it breaks. It buys nothing while the agent carries that tool or a better one. At most one tool a day. One highest price counts for every tool on your list: the price now of the dearest one you named. `tools off iron_pickaxe` ends it, `tools off` ends it for all |
+| `node driver.mjs tools on iron_pickaxe` | Buys that tool when the agent has none: **at once** if it has none now, and again after it breaks. It buys nothing while the agent carries that tool or a better one. At most one tool a day. One highest price counts for every tool on your list: the price, when you named it, of the dearest one. Taking one tool off does not lower it; `node driver.mjs tools off` (all of them) clears it. `tools off iron_pickaxe` ends it, `tools off` ends it for all |
 | `node driver.mjs quests` | The quests the agent can hand in now, and what each one uses up |
 | `node driver.mjs quests auto` | Hands in ready quests by itself, but never one that costs crystal or takes what you keep. `quests ask` (the start setting): only when you say so |
 | `node driver.mjs run-hours 8` | How long one run lasts (0.5 to 720). Read at the next start |

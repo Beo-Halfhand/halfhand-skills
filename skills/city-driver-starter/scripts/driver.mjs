@@ -779,8 +779,10 @@ export function sellersOf(id, merchants) {
 export function bestMeal(merchants, food, restore, may = () => null) {
   const all = food.flatMap((id) => sellersOf(id, merchants).map((t) => ({ id, ...t, gives: restore.get(id) }))).filter((t) => !(t.gives !== undefined && !(t.gives > 0)));
   if (!all.length) return null;
-  const known = all.filter((t) => t.gives > 0), from = known.length ? known : all, value = (t) => (known.length ? (t.gives * t.pieces) / t.batch : 0);
-  let why = null; const ok = [...from].sort((a, b) => a.batch - b.batch).filter((t) => { const no = may({ kind: 'food', cost: t.batch, pieces: t.pieces }); if (no) why ??= no; return !no; }).sort((a, b) => value(b) - value(a) || a.batch - b.batch);   // why: the cheapest refused offer's
+  // the limits first (outside review of round 4, M1): a food the agent may buy is never dropped for one it may not
+  let why = null; const ok = [...all].sort((a, b) => a.batch - b.batch).filter((t) => { const no = may({ kind: 'food', cost: t.batch, pieces: t.pieces }); if (no) why ??= no; return !no; });   // why: the cheapest refused offer's
+  const known = ok.filter((t) => t.gives > 0);   // then the most food for the crystal among those; with none known, the lowest price
+  if (known.length) return known.sort((a, b) => (b.gives * b.pieces) / b.batch - (a.gives * a.pieces) / a.batch || a.batch - b.batch)[0];
 
   return ok.length ? ok[0] : { why };
 }
@@ -2285,9 +2287,9 @@ const COMMANDS = {
     const [first, ...rest] = ctx.words, sub = cleanWord(first ?? ''), item = rest.map(cleanWord).join('_'), on = ctx.cmd('tools on iron_pickaxe');
     if (sub === 'off') return changeSettings(ctx, (c) => {
       const t = isMap(c.tools) ? c.tools : {}, buy = Array.isArray(t.buy) ? t.buy : [];
-      if (!item) { if (c.tools) c.tools = { ...t, buy: [] }; return 'the driver buys no tools.'; }
+      if (!item) { if (c.tools) { const { maxCrystal: _m, ...keep } = t; c.tools = { ...keep, buy: [] }; } return 'the driver buys no tools, and the highest price for a tool is gone.'; }
       if (!buy.some((x) => String(x).toLowerCase() === item)) throw new Refuse(`"${plainOut(item, 40)}" is not on the list. On it: ${plainOut(buy.join(', '), 200) || 'nothing'}. To buy no tools at all, type: ${ctx.cmd('tools off')}`);
-      c.tools = { ...t, buy: buy.filter((x) => String(x).toLowerCase() !== item) }; return `the driver does not buy ${item} any more.${c.tools.buy.length ? ` Still on the list: ${plainOut(c.tools.buy.join(', '), 200)}.` : ''}`;
+      const left = buy.filter((x) => String(x).toLowerCase() !== item), { maxCrystal: mx, ...keep } = t; c.tools = left.length ? { ...t, buy: left } : { ...keep, buy: left }; return `the driver does not buy ${item} any more.${left.length ? ` Still on the list: ${plainOut(left.join(', '), 200)}, for at most ${num(mx ?? 0)} crystal (taking a tool off does not lower that; to start again, type: ${ctx.cmd('tools off')}, then ${ctx.cmd('tools on <tool>')}).` : ''}`;
     });
     if (first !== undefined && sub !== 'on') throw new Refuse(`say "on" or "off" and the tool. For example, type: ${on}. To see the tools, type: ${ctx.cmd('tools')}`);
     if (sub === 'on' && (!item || !isPlainId(item))) throw new Refuse(`say which tool. For example, type: ${on}. To see the tools, type: ${ctx.cmd('tools')}`);
@@ -2830,9 +2832,10 @@ function undoUpdate({ dir, here, out, cfgFile }) {
         out(`city-driver-starter ${from} does not know all of your settings. Nothing was changed. First type:`);
         for (const id of ids) out(`  node driver.mjs ${cfgPart}keep all ${id}     (${from} has no "keep ${plainOut(c.keepAtLeast[id], 12)}": it would sell all of it)`);
         if (c.sell === 'never') out(`  node driver.mjs ${cfgPart}sell full     (${from} has no "sell never": it would not start)`);
-        for (const [b, i] of crafts.reverse()) out(`  node driver.mjs ${cfgPart}block off ${i + 1}     (${from} can't craft (${plainOut(b.recipe, 60)}): it would not start)`);
+        if (crafts.length && crafts.length === c.schedule.length) out(`  node driver.mjs ${cfgPart}schedule farming 40 hacking 20     (or your own plan without craft: every block crafts, and ${from} can't craft: it would not start)`);   // block off would refuse the last block (round 4 review L3)
+        else for (const [b, i] of crafts.reverse()) out(`  node driver.mjs ${cfgPart}block off ${i + 1}     (${from} can't craft (${plainOut(b.recipe, 60)}): it would not start)`);
         for (const h of held) out(/^[a-z0-9-]{1,32}$/.test(h.name) ? `  node driver.mjs release ${h.name}     (${from} does not see holds: it would take the agent while "${h.name}" holds it)` : `  remove the file holds/${plainOut(h.name, 40)}.json     (${from} does not see holds: it would take the agent)`);
-        if (noTakeback) out(`  Also open ${name} and take out the line "takeback": false. (${from} does not know it: it would take the agent back after a lost lease.)`);
+        if (noTakeback) out(`  Open ${name} and take out the line "takeback": false. (${from} does not know it: it would take the agent back after a lost lease.)`);
         out('Then type: node driver.mjs update --undo'); return 1;
       }
     }

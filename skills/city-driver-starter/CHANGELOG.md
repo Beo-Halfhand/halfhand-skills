@@ -10,6 +10,8 @@ Round 4: the docs, the version, and a highest price for one meal.
 - `node driver.mjs --version` says 0.6.0. `race-kit.mjs` says 0.6.0; nothing else in it changed. pig-chase-starter 0.3.4 and pup-patrol-starter 0.3.3 take driver 0.6.x.
 - `update --undo` back to 0.5.x also refuses while a hold is on or `"takeback": false` is set: 0.5.x would take the agent anyway. It says what to type first.
 - README quick commands for Windows and macOS use the new commands (`stop`, `pause`, `help`, `spend`). SKILL.md has a line for each owner request. setup-and-update.md says how to go from 0.5.x to 0.6.0 and back.
+- Stranger test (two fresh agents, simple English and from Spanish, 28 requests each, then the failed ones again with a third): no edit of `driver.json` where a command existed. Fixed after it: the fake City's `skill` field is documented, `block add` on a one-job plan suggests a plan with that job, "Words that can mislead" in tell-your-ai, `sell 200` sells all of it, the shared tool price is said where it is set.
+- Outside review of round 4: no High. M1, fixed: a cheap food the driver knew nothing about was skipped when the best-known meal cost more than the highest price; now the limits come first, then the best of what is left. Also: `tools off` (all) clears the tool price, and taking one tool off says the price stays; `update --undo` with a plan of only craft blocks says to set a plan; the race runners name 0.6.0 in their install line.
 
 Round 3: the agent makes things, hands in quests, and buys food and tools, inside your limits.
 
