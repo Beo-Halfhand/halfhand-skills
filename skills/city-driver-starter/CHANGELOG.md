@@ -1,6 +1,6 @@
 # Changelog: city-driver-starter
 
-## 0.5.1 (2026-12-16, not released yet)
+## 0.5.1 (2026-12-16, in halfhand 0.16.2)
 
 One fix. No setting changes, and nothing to do after the update but a restart of the driver.
 

@@ -31,6 +31,23 @@ What changed in each release of the `halfhand` plugin and its skills. Versions f
 
 - nightgate-anchor waits on a fresh-agent run with an access key. The keyless part of that test was clean on 2026-12-21.
 
+## 0.16.2 (2026-12-21)
+
+**city-driver-starter 0.5.1** fixes one way to pay twice. No setting changes, no other skill changes, and no skill changes status. No contract, kit or pinned package changed.
+
+### Fixed
+
+- **city-driver-starter 0.5.1: a sale or a meal is not sent twice after a City error.** When the City answered a `trade` with an error (a 5xx, a time-out, an answer that broke off), 0.5.0 sent the same trade again on the next tick. If the City had taken the first one after all and did not show it yet, the second one went through too: food could be sold below `keepFood`, and a hungry agent could pay for one meal up to three times (210 crystal instead of 70 in a test against the fake City). Now such a trade waits like a `pending` one, until the bag shows it or 3 ticks have passed, and the agent keeps working meanwhile. A trade that waits is known by its item, not its number. Found in a test against the fake City; nobody has reported it. After `node driver.mjs update`, restart the driver.
+- race kit 0.5.1: the version line only. pig-chase-starter and pup-patrol-starter take 0.3.x, 0.4.x or 0.5.x, so 0.5.1 too.
+
+### Measured
+
+- **city-driver-starter**: self-test 463 (was 457; four of the new checks fail on 0.5.0), held-out 209 (the 8 long ones not run). pig-chase-starter 215, pup-patrol-starter 250. Reread against the City's skill of 2026-12-12, which the City still served on 2026-12-21.
+
+### Not released, and why
+
+- Unchanged from 0.16.1: the three City starters stay in development (city-driver-starter waits on a 24-hour live run); ground-fault has four known limits; dust-wallet waits on a run on Preprod; nightgate-anchor waits on a fresh-agent run with an access key.
+
 ## 0.16.1 (2026-12-20)
 
 **ground-fault 0.1.1** fixes how it reads a SPEC card's sections. In 0.1.0, a card with sub-headings under "Circuits", or with a second "Circuits" heading, could pass with nothing found. No other rule changes, and no other skill changes. No contract, kit or pinned package changed.

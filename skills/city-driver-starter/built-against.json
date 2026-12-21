@@ -1,8 +1,8 @@
 {
   "_what": "What this skill was last measured on. tools/freshness.mjs compares it with what is current; update it after every measured run.",
   "skill": "city-driver-starter",
-  "version": "0.5.0",
-  "measured": "2026-12-13",
+  "version": "0.5.1",
+  "measured": "2026-12-21",
   "platform": "macOS arm64 (Darwin 27.2)",
   "runtime": {
     "node": "26.14.0"
@@ -12,14 +12,14 @@
   "github": {},
   "city": {
     "skill": "2026-12-04T15:18:53Z",
-    "note": "2026-12-13 (release prep for halfhand 0.16.0): reread against the City skill 2026-12-12T12:10:42Z (downloaded that day): no command or read field the driver uses changed; the helper now claims a lease again by itself after a City restart (compared file to file with 2026-12-11T20:14:54Z), which needs no driver change (references/the-city.md); 2026-12-10T03:09:04Z added trade offers the driver doesn't send (read from a record of the change; the 2026-12-04T15:18:53Z helper was not kept). testedWith stays 2026-12-04T15:18:53Z because DRV-08 and the held-out tests name it. 0.5.0 (2026-12-09): same City skill 2026-12-04T15:18:53Z (the City served the same bundle at 02:16 UTC on 12-10); the City's server changes of 12-08 and 12-09 (sales in place, completion events late, spots per agent, a push at 20:58 UTC) are handled in the driver; inventory foodItemIds is now read as food. 0.4.0 checked on 2026-12-09 against 2026-12-04T15:18:53Z (the bundle the City served that day): mcity-control.mjs and the other helper files are byte-identical to 2026-12-04T08:08:36Z; only the City's food and selling behaviours changed, and inventory now answers foodItemIds. command names and fields read from the City skill of 2026-11-27T20:32:10Z; rechecked on 2026-12-04 against 2026-12-04T03:44:57Z and 2026-12-04T08:08:36Z: the helper (mcity-control.mjs) and every file it imports are byte-identical, and only the City's run behaviours changed (none loaded by the driver). On 2026-12-07 the City still served 2026-12-04T08:08:36Z (bundle downloaded and compared: identical to the installed copy). 0.3.2 logs 2026-12-04T08:08:36Z as testedWith. The self-test runs against a fake City, 310/310 on Node 26.14.0, held-out 115/115 (and with the 0.3.2 symlink check 301 ok, 1 skipped with win32 and a symlink EPERM simulated). On 2026-12-07 a 0.3.2 dry run and sources read a live agent on the 2026-12-04T08:08:36Z skill (5 reads, nothing sent), and an unknown agent id got the City's bare 404 and the plain dry-run stop. 0.3.0 ran a live agent from 2026-12-03 16:00 PT for 6 h 12 min, until the City reset every lease at 06:11 UTC on 12-04; a 24-hour run of the final 0.3.1 started 2026-12-04 22:24 UTC"
+    "note": "2026-12-21 (release prep for halfhand 0.16.2): the City still served skill 2026-12-12T12:10:42Z that day (downloaded, no key); its helper is byte for byte the copy of 2026-12-17, so nothing the driver uses changed. Recipe and quest counts are the same as on 2026-12-16; meat costs 150 now, not 174. 0.5.1 changes how a trade with a lost answer waits, nothing the driver reads. 2026-12-13 (release prep for halfhand 0.16.0): reread against the City skill 2026-12-12T12:10:42Z (downloaded that day): no command or read field the driver uses changed; the helper now claims a lease again by itself after a City restart (compared file to file with 2026-12-11T20:14:54Z), which needs no driver change (references/the-city.md); 2026-12-10T03:09:04Z added trade offers the driver doesn't send (read from a record of the change; the 2026-12-04T15:18:53Z helper was not kept). testedWith stays 2026-12-04T15:18:53Z because DRV-08 and the held-out tests name it. 0.5.0 (2026-12-09): same City skill 2026-12-04T15:18:53Z (the City served the same bundle at 02:16 UTC on 12-10); the City's server changes of 12-08 and 12-09 (sales in place, completion events late, spots per agent, a push at 20:58 UTC) are handled in the driver; inventory foodItemIds is now read as food. 0.4.0 checked on 2026-12-09 against 2026-12-04T15:18:53Z (the bundle the City served that day): mcity-control.mjs and the other helper files are byte-identical to 2026-12-04T08:08:36Z; only the City's food and selling behaviours changed, and inventory now answers foodItemIds. command names and fields read from the City skill of 2026-11-27T20:32:10Z; rechecked on 2026-12-04 against 2026-12-04T03:44:57Z and 2026-12-04T08:08:36Z: the helper (mcity-control.mjs) and every file it imports are byte-identical, and only the City's run behaviours changed (none loaded by the driver). On 2026-12-07 the City still served 2026-12-04T08:08:36Z (bundle downloaded and compared: identical to the installed copy). 0.3.2 logs 2026-12-04T08:08:36Z as testedWith. The self-test runs against a fake City, 310/310 on Node 26.14.0, held-out 115/115 (and with the 0.3.2 symlink check 301 ok, 1 skipped with win32 and a symlink EPERM simulated). On 2026-12-07 a 0.3.2 dry run and sources read a live agent on the 2026-12-04T08:08:36Z skill (5 reads, nothing sent), and an unknown agent id got the City's bare 404 and the plain dry-run stop. 0.3.0 ran a live agent from 2026-12-03 16:00 PT for 6 h 12 min, until the City reset every lease at 06:11 UTC on 12-04; a 24-hour run of the final 0.3.1 started 2026-12-04 22:24 UTC"
   },
   "other": {},
   "tests": [
     {
       "run": "node scripts/selftest.mjs",
-      "passed": 457,
-      "total": 457
+      "passed": 463,
+      "total": 463
     },
     {
       "run": "node held-out/run.mjs",
