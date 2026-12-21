@@ -1,8 +1,8 @@
 // Held-out tests for `node driver.mjs setup` and `node driver.mjs update` (0.4.0): DRV-15, DRV-16, DRV-17.
 // Written from README "What it guarantees", references/setup-and-update.md, SKILL.md and CHANGELOG 0.4.0 only.
 // 0.5.0: setup has 7 steps (a new step 5, "selling for crystal"), so every answer script waits for
-// "Step N of 7"; the starter is 0.5.0, so the fake newer release is 0.5.1 (0.6.0 for one that a
-// race runner taking 0.3.x, 0.4.x or 0.5.x refuses, PIG-09 6b2a68).
+// "Step N of 7". 0.5.1: the starter is 0.5.1, so the fake newer release is 0.5.2 (0.6.0 for one that a
+// race runner taking 0.3.x, 0.4.x or 0.5.x refuses, PIG-09 6b2a68); it was 0.5.1 while the starter was 0.5.0.
 // The setup menu is driven through stdin: each answer waits for its question and picks an option by
 // its words, not by a fixed number. update runs against fake-release.mjs (a fake GitHub, raw files and
 // City zip on 127.0.0.1, CITY_STARTER_TEST=1 + CITY_STARTER_UPDATE_*), never the internet.
@@ -783,7 +783,7 @@ function newerAs(to) {
   const s = F.newerStarter(to);
   return { ...s, 'CHANGELOG.md': Buffer.from(F.changelog(to)) };
 }
-t(['DRV-16'], 'a chase.mjs beside the driver (PIG-09: pig-chase-starter takes 0.3.x, 0.4.x or 0.5.x): a 0.6.0 starter is not installed (starter files unchanged, exit 1) while the City part still goes ahead; 0.5.1 installs', async () => {
+t(['DRV-16'], 'a chase.mjs beside the driver (PIG-09: pig-chase-starter takes 0.3.x, 0.4.x or 0.5.x): a 0.6.0 starter is not installed (starter files unchanged, exit 1) while the City part still goes ahead; 0.5.2 installs', async () => {
   assert(exists(CHASE), `precondition: no pig-chase-starter chase.mjs at ${CHASE}`);
   const f = await updFolder({ raceKit: true });
   fs.copyFileSync(CHASE, path.join(f.dir, 'chase.mjs'));
