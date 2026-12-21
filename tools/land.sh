@@ -17,7 +17,8 @@
 # It never force-pushes. After the push it reads main back from the remote and says whether it moved.
 #
 # Settings (environment): LAND_REMOTE (origin), LAND_CHECK (check), LAND_REPO (owner/repo, read from the remote's
-# URL), LAND_GH (gh), LAND_WORKFLOW (.github/workflows/check.yml). Needs node (it reads GitHub's JSON with it).
+# URL), LAND_GH (gh), LAND_WORKFLOW (.github/workflows/check.yml), LAND_EXPECT_SHA (refuse unless the pushed branch is
+# exactly this commit: tools/release.sh sets it to the one it showed you). Needs node (it reads GitHub's JSON with it).
 # Exit 0 landed (or would land), 1 refused, 2 usage error.
 set -euo pipefail
 
@@ -44,6 +45,9 @@ printf '%s' "$LAND_REPO" | grep -Eq '^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$' || refus
 
 git fetch --quiet "$REMOTE" main "$BRANCH" 2>/dev/null || refuse "could not fetch main and $BRANCH from $REMOTE (is the branch pushed?)"
 SHA="$(git rev-parse --verify --quiet "refs/remotes/$REMOTE/$BRANCH^{commit}")" || refuse "$REMOTE has no branch $BRANCH"
+if [ -n "${LAND_EXPECT_SHA:-}" ] && [ "$SHA" != "$LAND_EXPECT_SHA" ]; then
+  refuse "$BRANCH on $REMOTE is ${SHA:0:7}, not the ${LAND_EXPECT_SHA:0:7} expected (it moved, or the sha is wrong); nothing landed"
+fi
 MAIN="$(git rev-parse --verify "refs/remotes/$REMOTE/main^{commit}")"
 if LOCAL="$(git rev-parse --verify --quiet "refs/heads/$BRANCH^{commit}")" && [ "$LOCAL" != "$SHA" ]; then
   refuse "your local $BRANCH (${LOCAL:0:7}) is not the pushed one (${SHA:0:7}); CI checked the pushed commit, so push or reset first"

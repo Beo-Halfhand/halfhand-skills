@@ -65,6 +65,10 @@ echo c > c; git add c; git commit -qm c
 run feat --dry-run
 t "a local branch ahead of the pushed one → refused" "$([ $code = 1 ] && grep -q 'not the pushed one' <<<"$out"; echo $?)" "$out"
 git reset -q --hard "$SHA"
+green "$SHA"; LAND_EXPECT_SHA=1111111111111111111111111111111111111111 run feat
+t "LAND_EXPECT_SHA names another commit → refused, main unchanged" "$([ $code = 1 ] && grep -q 'not the 1111111 expected' <<<"$out" && [ "$(git ls-remote origin refs/heads/main | cut -f1)" != "$SHA" ]; echo $?)" "$out"
+green "$SHA"; LAND_EXPECT_SHA="$SHA" run feat --dry-run
+t "LAND_EXPECT_SHA that is the pushed commit → goes on" "$([ $code = 0 ] && grep -q 'dry run: would fast-forward' <<<"$out"; echo $?)" "$out"
 green "$SHA"; run feat
 t "green on that exact sha → main fast-forwarded, read back from the remote" "$([ $code = 0 ] && [ "$(git ls-remote origin refs/heads/main | cut -f1)" = "$SHA" ] && grep -q 'landed:' <<<"$out"; echo $?)" "$out"
 run feat
