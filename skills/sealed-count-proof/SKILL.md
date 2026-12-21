@@ -153,6 +153,40 @@ It ends with `PASS: ...` and exit 0, or `FAILED: ...` with the reason. A skipped
 4. What stays trusted (step 8).
 5. If you ran step 9, the final `PASS` or `FAILED` line.
 
+## Troubleshooting
+
+The messages that cost the most time. The full table, with every message the kit and the sweep print, is in [references/tests.md](references/tests.md#when-something-fails).
+
+| Message | Do |
+|---|---|
+| `compact compile +0.37.0` fails with a missing version | `compact update 0.37.0 --no-set-default` (your default compiler stays as it is) |
+| `checkRuntimeVersion` error when the build is imported | Compiler and runtime don't match. Compact 0.37.0 output needs compact-runtime 0.22.0: run `npm ci --ignore-scripts` in the kit and use the lockfile's versions |
+| `Cannot find package '@midnight-ntwrk/compact-runtime'` from a `contract/index.js` | Compile into a folder under the kit (or a project with the runtime installed) |
+| `land` returns false and `w.lastLandError` says `ran out of gas budget` | What landed since the build made this call cost more than it declared, and the chain refuses it the same way. Rebuild on the state now; `land(tx, { wide: true })` shows whether the reads alone would still apply |
+| `N refused(...) call(s) were never awaited`, exit 1 | Add the `await`: without it the check never ran |
+| `the checker gave no answer for <circuit> in 60 s` | A fault, never a refusal: run that test alone and report it |
+| `test process N is still running` in `npm run test:sweep`, in a container | Start the container with an init (`docker run --init`), or run under `tini -s --` |
+| `INCONCLUSIVE: …` and exit 3 from the sweep | Not a verdict on your tests: check the machine isn't swapping, run the mutant alone (`--only <name>`), raise `MUTANT_RETRY_TIMEOUT_MS` if it is just slow |
+| `the default Compact compiler is X; the pinned build needs 0.31.1` (step 9 only) | `compact update 0.31.1` while it runs, then switch back to the default you had |
+
+## Tested with
+
+Compact 0.37.0 (language 0.29.0), compact-runtime 0.22.0, `@midnightntwrk/zkir-v3` 3.2.1, Node 26 on macOS arm64 and Node 22 on Debian 12, in the simulator and the circuit checker (6 December 2026; the same on Compact 0.36.1 with compact-runtime 0.21.0 on 30 November). The `goal` example ran one round on Preview on 28 November. hall-cage's dice tests (step 9) run on Compact 0.31.1 at the pinned commit. Each run is in `built-against.json`.
+
+## Network calls and what it runs
+
+- **Install:** Midnight's Compact installer and `compact update --no-set-default 0.37.0` (Midnight's GitHub releases), and `npm ci --ignore-scripts` in `scripts/kit` (the npm registry: `@midnight-ntwrk/compact-runtime` 0.22.0, `@midnightntwrk/zkir-v3` 3.2.1, from the lockfile, with install scripts off).
+- **After the install, nothing touches the network.** `npm test`, `npm run test:sweep`, `npm run test:held-out` and the sweeps run `compact compile +0.37.0 --skip-zk` and `node --test` on this machine. The sweep and `compileChanged` write scratch folders under `scripts/kit/managed/` and remove them when they exit.
+- **Step 9 only (optional):** `scripts/run-dice-tests.mjs` clones `https://github.com/Beo-Halfhand/hall-cage.git`, checks out the pinned commit, and runs `pnpm install --frozen-lockfile --ignore-scripts` (the npm registry). It needs pnpm 10 (`corepack use pnpm@10` writes a `package.json`, `pnpm-lock.yaml` and `node_modules` into your work folder) and the default compiler set to 0.31.1 while it runs.
+- No chain, no wallet, no keys, no proof server, and no telemetry.
+
+## Related skills
+
+- [capped-cage](https://github.com/Beo-Halfhand/halfhand-skills/tree/main/skills/capped-cage): the money side; its `match` example pays out on this skill's `goal` verdict.
+- [ground-fault](https://github.com/Beo-Halfhand/halfhand-skills/tree/main/skills/ground-fault): before you build, checks what your design's public facts give away together.
+- [dust-wallet](https://github.com/Beo-Halfhand/halfhand-skills/tree/main/skills/dust-wallet): a wallet that pays its own fees, for deploying.
+- In MIDSKILLS: `compact`, `testing` and `midnight-security`.
+
 ## Status
 
 **Released.** A fresh agent did this skill's task from this folder alone on 30 November 2026 (Debian 12, Node 22, in a `node:22-slim` container): the quick start, the kit's tests and both sweeps, a variant of `tally` of its own with a test at each level and its mutations swept, and the dice proof's own tests and sweep; it found nothing wrong or missing. Two runs before it each found something, now fixed. On 6 December, after the move to Compact 0.37.0 and compact-runtime 0.22.0, fresh agents in the same setup ran the quick start, the tests, the tally sweep and the sweep's own tests, and changed an example of their own (five members in `goal`, six values in `tally`) with tests that have teeth; the doc gaps they found are fixed. Every run is in `built-against.json`. The kit runs on Compact 0.37.0, compact-runtime 0.22.0 and zkir-v3 3.2.1, in the simulator and the circuit checker; the goal example also ran one round on Preview (28 November). Not audited.

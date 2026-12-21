@@ -111,6 +111,40 @@ It clones the public repo, checks out the pinned commit and refuses anything els
 4. The limits you're accepting.
 5. If you ran step 6, the final `PASS` or `FAILED` line and the test counts.
 
+## Troubleshooting
+
+The messages that cost the most time. The harness is the same `sim.mjs` and `mutants.mjs` as sealed-count-proof's kit, byte for byte, so [its full table](https://github.com/Beo-Halfhand/halfhand-skills/blob/main/skills/sealed-count-proof/references/tests.md#when-something-fails) covers the harness; hall-cage's runner has its own in [references/tests.md](references/tests.md#when-it-fails).
+
+| Message | Do |
+|---|---|
+| `compact compile +0.37.0` fails with a missing version | `compact update 0.37.0 --no-set-default` (your default compiler stays as it is) |
+| `checkRuntimeVersion` error when a build is imported | Compiler and runtime don't match. Compact 0.37.0 output needs compact-runtime 0.22.0: run `npm ci --ignore-scripts` in `scripts/harness` |
+| `Cannot find package '@midnight-ntwrk/compact-runtime'` from a `contract/index.js` | Compile into a folder under the harness (or a project with the runtime installed) |
+| `land` returns false and `w.lastLandError` says `ran out of gas budget` | What landed first made this call cost more than it declared, and the chain refuses it the same way. Assert which refusal a test means: `land(tx, { wide: true })` takes the budget out, and a rebuild on the state now is what a real client does ([race-harness.md](references/race-harness.md#the-budget)) |
+| `N refused(...) call(s) were never awaited`, exit 1 | Add the `await`: without it the check never ran |
+| `INCONCLUSIVE: …` and exit 3 from the sweep | Not a verdict on your tests: check the machine isn't swapping, run the mutant alone (`--only <name>`), raise `MUTANT_RETRY_TIMEOUT_MS` if it is just slow |
+| `FAILED: the default Compact compiler is X; the pinned builds need 0.31.1` (step 6 only) | `compact update 0.31.1` while it runs, then switch back to the default you had |
+| `FAILED: pnpm X: the lockfile at the pin is pnpm 10's` (step 6 only) | `corepack use pnpm@10` in your work folder |
+
+## Tested with
+
+Compact 0.37.0 (language 0.29.0), compact-runtime 0.22.0, Node 26 on macOS arm64 and Node 22 on Debian 12, in the simulator only (6 December 2026; the same on Compact 0.36.1 with compact-runtime 0.21.0 on 30 November). The examples have never been deployed. hall-cage's own tests (step 6) run on Compact 0.31.1 at the pinned commit. Each run is in `built-against.json`.
+
+## Network calls and what it runs
+
+- **Install:** Midnight's Compact installer and `compact update --no-set-default 0.37.0` (Midnight's GitHub releases), and `npm ci --ignore-scripts` in `scripts/harness` (the npm registry: `@midnight-ntwrk/compact-runtime` 0.22.0, from the lockfile, with install scripts off).
+- **The first compile with keys** (`npm run compile:example` builds `goal` and the simulator's `bank` with keys) fetches the proving parameters it needs from Midnight's server into `~/.cache/midnight/zk-params`; the compiler checks each file against a hash it carries.
+- **After that, nothing touches the network.** `npm test`, `npm run test:sim`, `npm run test:held-out` and the sweeps run `compact compile +0.37.0` and `node --test` on this machine. A sweep can leave `example/managed/.broken-goal-*` folders, which are safe to delete.
+- **Step 6 only (optional):** `scripts/run-cage-tests.mjs` clones `https://github.com/Beo-Halfhand/hall-cage.git`, checks out the pinned commit, and runs `pnpm install --frozen-lockfile --ignore-scripts` (the npm registry). It needs pnpm 10 and the default compiler set to 0.31.1 while it runs.
+- No chain, no wallet, no keys, and no telemetry.
+
+## Related skills
+
+- [sealed-count-proof](https://github.com/Beo-Halfhand/halfhand-skills/tree/main/skills/sealed-count-proof): the verdict side; `match` pays out on its `goal` example's `outcome()`.
+- [ground-fault](https://github.com/Beo-Halfhand/halfhand-skills/tree/main/skills/ground-fault): checks what a design's public facts give away before you build it.
+- [dust-wallet](https://github.com/Beo-Halfhand/halfhand-skills/tree/main/skills/dust-wallet): a wallet that pays its own fees, for deploying.
+- In MIDSKILLS: `compact`, `testing`, `midnight-security`, and the `example-payment-dapp` and `example-locker-dapp` templates, which are contracts of the kind this skill reviews and attack-tests.
+
 ## Status
 
 **Released.** A fresh agent did this skill's task from this folder alone on 30 November 2026 (Debian 12, Node 22, in a `node:22-slim` container): the quick start, the examples' tests and sweeps, a review of the `allowance` example with an attack test of its own, and hall-cage's own tests; it found nothing wrong or missing. Three runs before it each found something, now fixed. On 6 December, after the move to Compact 0.37.0 and compact-runtime 0.22.0, fresh agents in the same setup ran the quick start, the tests and the sweep, and made a change of their own to `allowance` with tests that have teeth; the doc gaps they found are fixed. Every run is in `built-against.json`. The examples run on Compact 0.37.0 with compact-runtime 0.22.0, in the simulator only: never deployed, not audited.

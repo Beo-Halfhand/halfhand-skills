@@ -2,6 +2,17 @@
 
 What changed in each release of the `halfhand` plugin and its skills. Versions follow the plugin version in `.claude-plugin/plugin.json`. Releases are tagged from `v0.7.0` on.
 
+## Unreleased
+
+**sealed-count-proof** and **capped-cage** get what a MIDSKILLS community listing asks for: a Troubleshooting table, a Tested with section, every network call and script the skill has an agent run, and related skills. Docs only. No rule, kit, contract or pinned package changed, and no skill changes status.
+
+### Changed
+
+- **sealed-count-proof, capped-cage: Troubleshooting** in SKILL.md, with the messages that cost the most time, taken from each skill's existing "When it fails" tables, which stay the full lists.
+- **Tested with:** the measured sets from `built-against.json` (Compact 0.37.0, compact-runtime 0.22.0; zkir-v3 3.2.1 for sealed-count-proof), and where each ran.
+- **Network calls and what it runs:** the installer, `compact update`, `npm ci --ignore-scripts`, capped-cage's first compile with keys (proving parameters into `~/.cache/midnight/zk-params`), and the optional hall-cage runners (a GitHub clone and `pnpm install`). After the install, neither touches the network.
+- **Related skills,** in this repo and in MIDSKILLS.
+
 ## 0.16.1 (2026-12-20)
 
 **ground-fault 0.1.1** fixes how it reads a SPEC card's sections. In 0.1.0, a card with sub-headings under "Circuits", or with a second "Circuits" heading, could pass with nothing found. No other rule changes, and no other skill changes. No contract, kit or pinned package changed.
