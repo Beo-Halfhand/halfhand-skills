@@ -1,17 +1,54 @@
 name: check
-# Pushes to branches other than main, and pull requests. main moves only by tools/land.sh, which fast-forwards it to a
-# commit whose check already passed on its branch, and a tag points at such a commit; so neither a push to main nor a tag
-# push runs the check again. (Run 46548059116 re-ran it on main at 64a2ef1, already green on its branch, and a flaky sweep
-# run there turned that commit red for land.sh, which refuses a commit with any failed check run.)
+# Which jobs run is decided by tools/ci-plan.mjs (its header says how; `node tools/ci-plan.mjs` shows it for your branch).
+# The shared job runs every time. A skill's jobs run when a file changed since the branch left main is under that skill,
+# under a skill it uses, or under tools/ or .github/. A tag (v*), the nightly run and a manual run run every job.
+# The jobs run side by side, and the long mutant sweeps are split into parts (tools/sweep-shard.mjs). The last job, `check`,
+# is the one tools/land.sh and branch protection read: it passes only when plan and shared passed, every job the plan asked
+# for passed, and every other job was skipped (tools/ci-plan.mjs --verdict). It is `if: always()`, so in a cancelled run
+# it ends "cancelled" (seen 2026-12-20), never "skipped", which branch protection would count as passed.
+# tools/release.sh needs a run of every job on the commit it releases: a manual run of the branch gives one
+# (gh workflow run check.yml --ref <branch>).
+# A push to main doesn't run this: main moves only by tools/land.sh, to a commit already checked on its branch. (Run
+# 46548059116 re-ran it on main at 64a2ef1, already green on its branch, and a flaky sweep run there turned that commit red
+# for land.sh.) The nightly and tag runs do run on main's commits, after they landed; nothing lands those again.
 on:
   push:
     branches: ['**', '!main']
+    tags: ['v*']
   pull_request:
+  schedule:
+    - cron: '23 10 * * *'   # 10:23 UTC every day (02:23 Pacific), on main: every job
+  workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  # one group per event and branch: a newer push to a branch cancels the older push run, never a manual run of that
+  # branch (tools/release.sh waits for one) nor the nightly run. A cancelled run's check job ends "cancelled", so a
+  # cancelled commit can't be landed. Tags, the nightly run and manual runs are never cancelled.
+  group: check-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/')) }}
 jobs:
-  check:
+  plan:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      full: ${{ steps.plan.outputs.full }}
+      run: ${{ steps.plan.outputs.run }}
+      jobs: ${{ steps.plan.outputs.jobs }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09   # v5.1.0, pinned by commit
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444   # v5.0.0, pinned by commit
+        with: { node-version: 22 }
+      - name: which jobs this change needs (tools/ci-plan.mjs; the run's summary shows the list)
+        id: plan
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: node tools/ci-plan.mjs --github
+
+  shared:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09   # v5.1.0, pinned by commit
         with: { fetch-depth: 0 }
@@ -21,6 +58,8 @@ jobs:
         run: node tools/check.mjs
       - name: the check's own self-test (rules 1, 5, 7, 8 and 12, in a temporary git repo)
         run: node tools/check-selftest.mjs
+      - name: requirement ids (README guarantees and the tests that name them)
+        run: node tools/requirements.mjs
       - name: freshness checker self-test (made-up sources; one git ls-remote of a repo that does not exist)
         run: node tools/freshness.test.mjs
       - name: commits that could weaken tests need "Reviewed-by-spec:" (run from the base commit's copy of the guard)
@@ -31,8 +70,7 @@ jobs:
         run: |
           set -o pipefail
           # a pull request: its commits; a push to a branch: everything it has that main doesn't (so a change can't be
-          # split over two pushes). Pushes to main don't run this workflow (see `on:`); the main case below is kept for
-          # a manual re-run on main.
+          # split over two pushes). A tag, the nightly run and a manual run check main..HEAD, which is empty on main.
           if [ "$GITHUB_REF" != "refs/heads/main" ] && [ -z "$PR_BASE" ]; then BASE=""; fi
           if [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then BASE="$(git merge-base origin/main HEAD)"; fi
           if git cat-file -e "$BASE:tools/commit-guard.mjs" 2>/dev/null; then
@@ -42,55 +80,183 @@ jobs:
           else
             echo "the base commit has no commit guard yet: not run (it applies from the commit after the one that adds it)"
           fi
-      - name: commit guard, requirement ids, land gate and Compact download retry self-tests (temporary repos, stub curl, no network)
+      - name: commit guard, requirement ids, land gate, release script and Compact download self-tests (temporary repos, stub curl and gh, no network)
         run: |
           node tools/commit-guard.test.mjs
           node tools/requirements.test.mjs
           bash tools/land.test.sh
+          bash tools/release.test.sh
           bash tools/ci-compact.test.sh
-      - name: city-driver-starter self-test (fake City, no network)
-        run: node skills/city-driver-starter/scripts/selftest.mjs
+          bash tools/ci-compact-cache.test.sh
+      - name: CI plan, sweep parts and release notes self-tests (no network)
+        run: |
+          node tools/ci-plan.test.mjs
+          node tools/sweep-shard.test.mjs
+          node tools/changelog-section.test.mjs
+      - name: the CI plan matches the repo and this workflow (every skill listed, every use between skills listed, every job gated)
+        run: node tools/ci-plan.mjs --self-check
+      - name: gitleaks 8.30.1, kept between runs (checked against its sha256 on every run)
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25   # v5.1.0, pinned by commit
+        with:
+          path: ~/.cache/ci-gitleaks
+          key: gitleaks-8.30.1-${{ runner.os }}-${{ runner.arch }}
+      - name: gitleaks (history and tree)
+        run: |
+          mkdir -p ~/.cache/ci-gitleaks; G=~/.cache/ci-gitleaks/gitleaks_8.30.1_linux_x64.tar.gz
+          [ -f "$G" ] || curl -sSfL -o "$G" https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          cp "$G" gitleaks.tar.gz
+          # sha256 from the release's gitleaks_8.30.1_checksums.txt; the step stops here if the file (downloaded or kept)
+          # differs. Written in two halves so the repo's own 64-hex leak rule stays quiet (a checksum is public, not a secret).
+          echo "551f6fc83ea457d62a0d98237cbad105""af8d557003051f41f3e7ca7b3f2470eb  gitleaks.tar.gz" | sha256sum -c - || { rm -f "$G"; exit 1; }
+          tar -xzf gitleaks.tar.gz gitleaks && rm gitleaks.tar.gz
+          ./gitleaks git . --redact --no-banner
+          ./gitleaks dir . --redact --no-banner
+
+  light:
+    needs: plan
+    if: ${{ fromJSON(needs.plan.outputs.jobs)['light'] }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09   # v5.1.0, pinned by commit
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444   # v5.0.0, pinned by commit
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            skills/dust-wallet/scripts/package-lock.json
+            skills/page-watch/scripts/package-lock.json
       - name: honest-agent-guards self-test (no model, no network)
+        if: ${{ fromJSON(needs.plan.outputs.run)['honest-agent-guards'] }}
         run: node skills/honest-agent-guards/scripts/selftest.mjs
       - name: fleet-dashboard self-test (fake fleet, no network)
+        if: ${{ fromJSON(needs.plan.outputs.run)['fleet-dashboard'] }}
         run: node skills/fleet-dashboard/scripts/selftest.mjs
       - name: safe-logs self-test (no network)
+        if: ${{ fromJSON(needs.plan.outputs.run)['safe-logs'] }}
         run: node skills/safe-logs/scripts/selftest.mjs
       - name: mirrored-workspace self-test (private tmux server, temporary folders)
+        if: ${{ fromJSON(needs.plan.outputs.run)['mirrored-workspace'] }}
         run: |
           sudo apt-get install -y -qq tmux >/dev/null
           bash skills/mirrored-workspace/scripts/selftest.sh
       - name: agent-owner-controls self-test (temporary folders, no network)
+        if: ${{ fromJSON(needs.plan.outputs.run)['agent-owner-controls'] }}
         run: node skills/agent-owner-controls/scripts/selftest.mjs
       - name: fleet-experiment-kit self-test and gates (invented crew, no network)
+        if: ${{ fromJSON(needs.plan.outputs.run)['fleet-experiment-kit'] }}
         run: |
           node skills/fleet-experiment-kit/scripts/selftest.mjs
           node skills/fleet-experiment-kit/scripts/xk.mjs gates --gates skills/fleet-experiment-kit/scripts/examples/receipt-gate.mjs
       - name: agent-memory-vault self-test (temporary vault, no network)
+        if: ${{ fromJSON(needs.plan.outputs.run)['agent-memory-vault'] }}
         run: bash skills/agent-memory-vault/scripts/selftest.sh
-      - name: pig-chase-starter self-test (fake race and City; needs city-driver-starter 0.3.x, fails without it)
-        run: node skills/pig-chase-starter/scripts/selftest.mjs
       - name: prepublish-leak-check self-test (planted fakes in a temporary repo, no network)
+        if: ${{ fromJSON(needs.plan.outputs.run)['prepublish-leak-check'] }}
         run: node skills/prepublish-leak-check/scripts/selftest.mjs
       - name: dust-wallet self-test (offline; installs the locked tree with no install scripts)
+        if: ${{ fromJSON(needs.plan.outputs.run)['dust-wallet'] }}
         working-directory: skills/dust-wallet/scripts
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
           node dust-wallet.mjs self-test
+      - name: headless Chromium for page-watch, kept between runs (keyed on page-watch's lockfile)
+        if: ${{ fromJSON(needs.plan.outputs.run)['page-watch'] }}
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25   # v5.1.0, pinned by commit
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('skills/page-watch/scripts/package-lock.json') }}
       - name: page-watch self-test (a small site served on 127.0.0.1; installs the locked tree and a headless Chromium)
+        if: ${{ fromJSON(needs.plan.outputs.run)['page-watch'] }}
         working-directory: skills/page-watch/scripts
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
           npx playwright-core install --with-deps chromium-headless-shell
           node selftest.mjs
+
+  city-driver-starter:
+    needs: plan
+    if: ${{ fromJSON(needs.plan.outputs.jobs)['city-driver-starter'] }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09   # v5.1.0, pinned by commit
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444   # v5.0.0, pinned by commit
+        with: { node-version: 22 }
+      - name: city-driver-starter self-test (fake City, no network)
+        run: node skills/city-driver-starter/scripts/selftest.mjs
+
+  pig-chase-starter:
+    needs: plan
+    if: ${{ fromJSON(needs.plan.outputs.jobs)['pig-chase-starter'] }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09   # v5.1.0, pinned by commit
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444   # v5.0.0, pinned by commit
+        with: { node-version: 22 }
+      - name: pig-chase-starter self-test (fake race and City; needs city-driver-starter 0.3.x, fails without it)
+        run: node skills/pig-chase-starter/scripts/selftest.mjs
+
+  pup-patrol-starter:
+    needs: plan
+    if: ${{ fromJSON(needs.plan.outputs.jobs)['pup-patrol-starter'] }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09   # v5.1.0, pinned by commit
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444   # v5.0.0, pinned by commit
+        with: { node-version: 22 }
       - name: pup-patrol-starter self-test (fake game and City; needs city-driver-starter 0.3.x, fails without it)
         run: node skills/pup-patrol-starter/scripts/selftest.mjs
-      - name: Compact compiler 0.37.0 (fixed versions, each checked against its sha256)
+
+  ground-fault:
+    needs: plan
+    if: ${{ fromJSON(needs.plan.outputs.jobs)['ground-fault'] }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09   # v5.1.0, pinned by commit
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444   # v5.0.0, pinned by commit
+        with: { node-version: 22 }
+      - name: ground-fault self-test, mutant sweep and held-out tests (no network)
         run: |
-          bash tools/ci-compact.sh "$RUNNER_TEMP/compact"
+          node skills/ground-fault/scripts/selftest.mjs
+          node skills/ground-fault/scripts/mutants.mjs
+          n=0; for f in skills/ground-fault/held-out/*.test.mjs; do [ -e "$f" ] || continue; node "$f"; n=$((n+1)); done
+          [ "$n" -gt 0 ] || { echo "ground-fault: no held-out tests found"; exit 1; }
+
+  capped-cage:
+    needs: plan
+    if: ${{ fromJSON(needs.plan.outputs.jobs)['capped-cage'] }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09   # v5.1.0, pinned by commit
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444   # v5.0.0, pinned by commit
+        with: { node-version: 22, cache: npm, cache-dependency-path: skills/capped-cage/scripts/harness/package-lock.json }
+      - name: Compact downloads, kept between runs (keyed on tools/ci-compact.sh, which holds the versions and sums)
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25   # v5.1.0, pinned by commit
+        with:
+          path: ~/.cache/ci-compact
+          key: ci-compact-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/ci-compact.sh') }}
+      - name: proving parameters, kept between runs (keyed on the compiler, in tools/ci-compact.sh)
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25   # v5.1.0, pinned by commit
+        with:
+          path: ~/.cache/midnight/zk-params
+          key: zk-params-${{ runner.os }}-${{ hashFiles('tools/ci-compact.sh') }}
+      - name: Compact compiler 0.37.0 (fixed versions, each checked against its sha256, also when it comes from the cache)
+        run: |
+          CI_COMPACT_CACHE="$HOME/.cache/ci-compact" bash tools/ci-compact.sh "$RUNNER_TEMP/compact"
           echo "$RUNNER_TEMP/compact/bin" >> "$GITHUB_PATH"
           echo "COMPACT_DIRECTORY=$RUNNER_TEMP/compact/toolchain" >> "$GITHUB_ENV"
-      - name: capped-cage race harness, its examples, the held-out tests and two mutant sweeps (simulator, no chain; goal is compiled with keys, which fetches proving parameters)
+      - name: capped-cage race harness, its examples, the held-out tests and the match sweep (simulator, no chain; goal is compiled with keys, which fetches proving parameters)
         working-directory: skills/capped-cage/scripts/harness
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
@@ -98,8 +264,65 @@ jobs:
           npm test
           npm run test:sim
           npm run test:held-out
-          npm run sweep:example
-      - name: sealed-count-proof kit, the sweep's own tests, the held-out tests and two mutant sweeps (simulator and circuit checker, no chain, no keys)
+          npm run -s sweep:match
+
+  capped-cage-allowance:
+    needs: plan
+    if: ${{ fromJSON(needs.plan.outputs.jobs)['capped-cage-allowance'] }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]   # each part takes every 2nd mutant of the list; add a number to split it further
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09   # v5.1.0, pinned by commit
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444   # v5.0.0, pinned by commit
+        with: { node-version: 22, cache: npm, cache-dependency-path: skills/capped-cage/scripts/harness/package-lock.json }
+      - name: Compact downloads, kept between runs (keyed on tools/ci-compact.sh, which holds the versions and sums)
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25   # v5.1.0, pinned by commit
+        with:
+          path: ~/.cache/ci-compact
+          key: ci-compact-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/ci-compact.sh') }}
+      - name: proving parameters, kept between runs (keyed on the compiler, in tools/ci-compact.sh)
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25   # v5.1.0, pinned by commit
+        with:
+          path: ~/.cache/midnight/zk-params
+          key: zk-params-${{ runner.os }}-${{ hashFiles('tools/ci-compact.sh') }}
+      - name: Compact compiler 0.37.0 (fixed versions, each checked against its sha256, also when it comes from the cache)
+        run: |
+          CI_COMPACT_CACHE="$HOME/.cache/ci-compact" bash tools/ci-compact.sh "$RUNNER_TEMP/compact"
+          echo "$RUNNER_TEMP/compact/bin" >> "$GITHUB_PATH"
+          echo "COMPACT_DIRECTORY=$RUNNER_TEMP/compact/toolchain" >> "$GITHUB_ENV"
+      - name: capped-cage allowance sweep, one part of ${{ strategy.job-total }} (tools/sweep-shard.mjs runs package.json's sweep:allowance on these mutants)
+        working-directory: skills/capped-cage/scripts/harness
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run compile:example
+          node "$GITHUB_WORKSPACE/tools/sweep-shard.mjs" --script sweep:allowance --shard ${{ strategy.job-index }} --of ${{ strategy.job-total }}
+
+  sealed-count-proof:
+    needs: plan
+    if: ${{ fromJSON(needs.plan.outputs.jobs)['sealed-count-proof'] }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09   # v5.1.0, pinned by commit
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444   # v5.0.0, pinned by commit
+        with: { node-version: 22, cache: npm, cache-dependency-path: skills/sealed-count-proof/scripts/kit/package-lock.json }
+      - name: Compact downloads, kept between runs (keyed on tools/ci-compact.sh, which holds the versions and sums)
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25   # v5.1.0, pinned by commit
+        with:
+          path: ~/.cache/ci-compact
+          key: ci-compact-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/ci-compact.sh') }}
+      - name: Compact compiler 0.37.0 (fixed versions, each checked against its sha256, also when it comes from the cache)
+        run: |
+          CI_COMPACT_CACHE="$HOME/.cache/ci-compact" bash tools/ci-compact.sh "$RUNNER_TEMP/compact"
+          echo "$RUNNER_TEMP/compact/bin" >> "$GITHUB_PATH"
+          echo "COMPACT_DIRECTORY=$RUNNER_TEMP/compact/toolchain" >> "$GITHUB_ENV"
+      - name: sealed-count-proof kit, the sweep's own tests, the held-out tests and the tally sweep (simulator and circuit checker, no chain, no keys)
         working-directory: skills/sealed-count-proof/scripts/kit
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
@@ -107,19 +330,78 @@ jobs:
           npm test
           npm run test:sweep
           npm run test:held-out
-          npm run sweep:example
-      - name: ground-fault self-test, mutant sweep and held-out tests (no network)
+          npm run -s sweep:tally
+
+  sealed-count-proof-goal:
+    needs: plan
+    if: ${{ fromJSON(needs.plan.outputs.jobs)['sealed-count-proof-goal'] }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]   # each part takes every 10th mutant of the 127; add numbers to split it further
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09   # v5.1.0, pinned by commit
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444   # v5.0.0, pinned by commit
+        with: { node-version: 22, cache: npm, cache-dependency-path: skills/sealed-count-proof/scripts/kit/package-lock.json }
+      - name: Compact downloads, kept between runs (keyed on tools/ci-compact.sh, which holds the versions and sums)
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25   # v5.1.0, pinned by commit
+        with:
+          path: ~/.cache/ci-compact
+          key: ci-compact-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/ci-compact.sh') }}
+      - name: Compact compiler 0.37.0 (fixed versions, each checked against its sha256, also when it comes from the cache)
         run: |
-          node skills/ground-fault/scripts/selftest.mjs
-          node skills/ground-fault/scripts/mutants.mjs
-          n=0; for f in skills/ground-fault/held-out/*.test.mjs; do [ -e "$f" ] || continue; node "$f"; n=$((n+1)); done
-          [ "$n" -gt 0 ] || { echo "ground-fault: no held-out tests found"; exit 1; }
-      - name: gitleaks (history and tree)
+          CI_COMPACT_CACHE="$HOME/.cache/ci-compact" bash tools/ci-compact.sh "$RUNNER_TEMP/compact"
+          echo "$RUNNER_TEMP/compact/bin" >> "$GITHUB_PATH"
+          echo "COMPACT_DIRECTORY=$RUNNER_TEMP/compact/toolchain" >> "$GITHUB_ENV"
+      - name: sealed-count-proof goal sweep, one part of ${{ strategy.job-total }} (tools/sweep-shard.mjs runs package.json's sweep:goal on these mutants)
+        working-directory: skills/sealed-count-proof/scripts/kit
         run: |
-          curl -sSfL -o gitleaks.tar.gz https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
-          # sha256 from the release's gitleaks_8.30.1_checksums.txt; the step stops here if the download differs.
-          # Written in two halves so the repo's own 64-hex leak rule stays quiet (a checksum is public, not a secret).
-          echo "551f6fc83ea457d62a0d98237cbad105""af8d557003051f41f3e7ca7b3f2470eb  gitleaks.tar.gz" | sha256sum -c -
-          tar -xzf gitleaks.tar.gz gitleaks && rm gitleaks.tar.gz
-          ./gitleaks git . --redact --no-banner
-          ./gitleaks dir . --redact --no-banner
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run compile:example
+          node "$GITHUB_WORKSPACE/tools/sweep-shard.mjs" --script sweep:goal --shard ${{ strategy.job-index }} --of ${{ strategy.job-total }}
+
+  check:
+    needs: [plan, shared, light, city-driver-starter, pig-chase-starter, pup-patrol-starter, ground-fault, capped-cage, capped-cage-allowance, sealed-count-proof, sealed-count-proof-goal]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09   # v5.1.0, pinned by commit
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444   # v5.0.0, pinned by commit
+        with: { node-version: 22 }
+      - name: every job the plan asked for passed, and no other job ran (tools/ci-plan.mjs --verdict)
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: node tools/ci-plan.mjs --verdict
+
+  release:
+    needs: check
+    if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write   # this job only, on a tag only: to publish the release
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09   # v5.1.0, pinned by commit
+        with: { fetch-depth: 0, persist-credentials: false }   # the write token stays out of .git/config; gh reads GH_TOKEN
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444   # v5.0.0, pinned by commit
+        with: { node-version: 22 }
+      - name: publish the GitHub release from this version's CHANGELOG section (only after every job passed on the tag)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="$GITHUB_REF_NAME"; VERSION="${TAG#v}"
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "release: $TAG is not v<X.Y.Z>; nothing published"; exit 1; }
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "release: $TAG ($GITHUB_SHA) is not on main; nothing published"; exit 1; }
+          node tools/changelog-section.mjs "$VERSION" --plugin .claude-plugin/plugin.json > "$RUNNER_TEMP/notes.md"
+          if gh release view "$TAG" >/dev/null 2>&1; then echo "release: $TAG already has a release; left as it is"; exit 0; fi
+          # "Latest" only when this is the newest v* tag (an older tag pushed later must not take it)
+          NEWEST="$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' | sort -V | tail -1)"
+          LATEST=true; [ "$NEWEST" = "$TAG" ] || LATEST=false
+          gh release create "$TAG" --verify-tag --latest="$LATEST" --title "halfhand-skills $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
+          gh release view "$TAG" --json tagName,name,isDraft,url --jq '"release: published \(.name) (\(.tagName)), draft: \(.isDraft), \(.url)"'

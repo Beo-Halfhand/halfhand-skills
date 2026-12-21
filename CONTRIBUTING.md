@@ -17,11 +17,10 @@ Please leave out keys, tokens, seeds, private URLs and anything from your own ma
 Small fixes (a wrong command, a stale version, a broken link) are welcome. Before you open one:
 
 ```sh
-node tools/check.mjs
-gitleaks git . --redact
+bash tools/quick-check.sh
 ```
 
-Both must be clean. A change to a skill's steps needs to say how you tested it: which agent ran the changed skill, on what task, and what happened.
+It must end `quick-check: clean`. It runs `node tools/check.mjs`, the requirement ids, main's commit guard over your commits and `gitleaks` (history and tree), in seconds, and says which CI jobs your push will run. The self-tests, held-out tests and mutant sweeps run in CI. A change to a skill's steps needs to say how you tested it: which agent ran the changed skill, on what task, and what happened.
 
 ## Tests that get weaker need a spec-only review
 
@@ -30,7 +29,7 @@ Both must be clean. A change to a skill's steps needs to say how you tested it: 
 - changes anything under a skill's `held-out/` folder, or moves a file into or out of one. Held-out tests are written by a reviewer who did not build the skill, and the people building it never edit them;
 - deletes a test file, moves one to a path that isn't a test, or turns one into something else, such as a link. A test file is a `selftest`, `.test.` or `.spec.` file, anything under `test/`, `tests/`, `spec/` or `held-out/`, and any file the CI workflow runs (`node <file>`, `bash <file>`, as dust-wallet's `dust-wallet.mjs self-test`);
 - changes an existing test file in any way, added lines included: a test can be switched off by only adding lines (a comment opened around the checks, `failed = 0` before the exit, a helper redefined). A **new** test file needs no review;
-- changes a gate: the guard itself, its test, the land gate, a CI workflow, `tools/check.mjs`, `tools/requirements.mjs`, `tools/freshness.mjs`, or the leak scanner and its rules; or adds a gitleaks config or ignore file.
+- changes a gate: the guard itself, its test, the land gate, the release script, a CI workflow, `tools/check.mjs`, `tools/requirements.mjs`, `tools/freshness.mjs`, `tools/ci-plan.mjs` (which CI jobs run, and whether they passed), `tools/sweep-shard.mjs` (how the mutant sweeps are split), or the leak scanner and its rules; or adds a gitleaks config or ignore file.
 
 A merge that takes a file exactly as its other parent changed it (main merged into a branch) is not asked again: that change was checked on its own commit. A merge that brings back an older copy is a change like any other.
 
@@ -42,7 +41,7 @@ Reviewed-by-spec: <who>
 
 and only after that reviewer approved it having seen the README or spec and the test change, **not** the code diff. A test should get weaker because the promise changed, never because the code stopped meeting it.
 
-CI runs the copy of the guard **from the base commit** (a pull request's base; for a push to a branch, its merge-base with main, so a change can't be split over two pushes). A push to main doesn't run CI at all: main moves only by `tools/land.sh`, to a commit already checked on its branch. A branch can still change its own CI to skip that step, so `tools/land.sh` runs **main's** copy of the guard again over everything it is about to land, and refuses if it says no. What the guard can't see: the review line is free text (nothing proves who the reviewer was). That is for whoever lands.
+CI runs the copy of the guard **from the base commit** (a pull request's base; for a push to a branch, its merge-base with main, so a change can't be split over two pushes). A push to main doesn't run CI: main moves only by `tools/land.sh`, to a commit already checked on its branch. A branch can still change its own CI to skip that step, so `tools/land.sh` runs **main's** copy of the guard again over everything it is about to land, and refuses if it says no. What the guard can't see: the review line is free text (nothing proves who the reviewer was). That is for whoever lands.
 
 ## Requirement ids
 
@@ -56,6 +55,19 @@ A skill's README can list what it guarantees under a heading of its own (`## Wha
 
 A promise can wrap onto indented lines; they are part of its text and its hash. A test names the promises it checks in a comment, `// covers: LC-01@3f9a1c` (in a `.mjs`, `.js`, `.cjs`, `.ts`, `.sh`, `.py`, `.json` or reference `.md` file; a citation that is almost right is reported). `node tools/requirements.mjs --print` gives each id's current hash. `node tools/check.mjs` fails when a README hash doesn't match its text, and when a test names a hash the promise no longer has: the promise changed after the test was written, so read the test against the new text, then update the reference. A promise no test names is listed, not refused. The hash is short (24 bits): it catches an edit, not someone hunting for a different sentence with the same six characters.
 
+## What CI runs
+
+`.github/workflows/check.yml` runs on every push to a branch other than main, on pull requests, on tags `v*`, every night (10:23 UTC, on main) and by hand (Actions → check → Run workflow). Its jobs run side by side:
+
+- **plan** decides which jobs the change needs (`tools/ci-plan.mjs`; run `node tools/ci-plan.mjs` in your branch to see the same list). A change is everything that differs between the commit and its merge-base with main, so the commit that lands had every job its whole change needs.
+- **shared** runs every time: `tools/check.mjs` and its self-test, the requirement ids, the commit guard, the tools' self-tests, the plan's self-check and gitleaks.
+- each skill's own jobs (self-test, held-out tests, mutant sweeps) run when a file under that skill changed, or under a skill it uses (`SKILLS` in `tools/ci-plan.mjs`; the plan's self-check fails when code in one skill points into another skill that isn't listed). Anything under `tools/` or `.github/`, and any file the plan doesn't know, runs every job. Root docs (`README.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `LICENSE`, `NOTICE`, `.gitignore`) and `.claude-plugin/` run the shared job only.
+- the long mutant sweeps run in parts (`tools/sweep-shard.mjs`: part *i* of *n* takes every *n*th mutant, so the parts together are the whole list).
+- **check**, last, passes only when plan and shared passed, every job the plan asked for passed and every other job was skipped. It's the job `tools/land.sh` and branch protection read. It is `if: always()`, so in a cancelled run it ends "cancelled", never "skipped" (branch protection would count "skipped" as passed).
+- **release**, on a tag only, after **check** passed on that tag: publishes the GitHub release from that version's CHANGELOG section (`tools/changelog-section.mjs`).
+
+A tag, the nightly run and a run by hand run every job. A newer push to the same branch cancels the older push run (not a run by hand). The plan's self-check also holds the list of uses to the code: a reference from one skill's files into another skill's folder, as a path segment, must be a listed use. GitHub turns off the nightly run of a public repo after 60 days without a commit. Downloads are kept between runs (the Compact tool and compiler, gitleaks, npm's cache, page-watch's Chromium, the proving parameters), each keyed on the file that names its version; the Compact files and gitleaks are checked against their sha256 on every run, kept or not.
+
 ## Landing on main
 
 Branches reach `main` only by fast-forward, and only when the `check` CI job passed on that exact commit:
@@ -68,7 +80,26 @@ git show origin/main:tools/land.sh | bash -s -- <branch>               # fast-fo
 
 Run **main's** copy, as above, never the one in your checkout: a branch could change its own `land.sh`.
 
-It looks the CI result up by the commit's sha and needs both: every latest `check` run that GitHub Actions made for that sha passed (GitHub's `filter=latest`, the first 100) (another app's run or a queued re-run can't stand in), and the latest run of `.github/workflows/check.yml` for that sha passed. Then it runs main's own `tools/commit-guard.mjs` over every commit it would land. It refuses anything that isn't a plain branch name, isn't pushed as it is locally, isn't a fast-forward, isn't green, or that main's guard refuses; it never force-pushes, and it reads `main` back afterwards. It needs `gh` (signed in) and `node`. The first landing of the guard itself can't be checked by a guard main doesn't have yet: `LAND_FIRST_GUARD=<that exact sha> tools/land.sh <branch>` lands it once. On GitHub, branch protection on `main` should require the `check` job and refuse direct and force pushes (set once, in the repository's settings; not set on 2026-11-29).
+It looks the CI result up by the commit's sha and needs both: every latest `check` run that GitHub Actions made for that sha passed (GitHub's `filter=latest`, the first 100) (another app's run or a queued re-run can't stand in), and the latest run of `.github/workflows/check.yml` for that sha passed. Then it runs main's own `tools/commit-guard.mjs` over every commit it would land. It refuses anything that isn't a plain branch name, isn't pushed as it is locally, isn't a fast-forward, isn't green, or that main's guard refuses; it never force-pushes, and it reads `main` back afterwards. It needs `gh` (signed in) and `node`. The first landing of the guard itself can't be checked by a guard main doesn't have yet: `LAND_FIRST_GUARD=<that exact sha> tools/land.sh <branch>` lands it once. On GitHub, branch protection on `main` should require the `check` job and refuse direct and force pushes (set once, in the repository's settings; not set on 2026-12-20).
+
+## Releasing
+
+A release branch carries the version in `.claude-plugin/plugin.json` and its section in `CHANGELOG.md` (`## X.Y.Z (YYYY-MM-DD)`). A push runs only the jobs its change needs, so a release also needs a run of **every** job on the same commit. Start one when you push (it runs beside the push run):
+
+```sh
+git push -u origin <branch>
+gh workflow run check.yml --ref <branch>                 # every job, on the branch's commit
+```
+
+Once both are green and every commit the guard flags has its `Reviewed-by-spec:` line:
+
+```sh
+git fetch origin
+bash <(git show origin/main:tools/release.sh) <branch> <version>
+```
+
+It checks everything first and changes nothing: the version is new and newer than every tag, the branch is pushed and on top of main, plugin.json and the CHANGELOG agree with the version, a run of every CI job passed on that exact commit and the latest run there passed, main's guard is clean, and `land.sh --dry-run` passes. Then it prints each step with its shas, and the release notes, and waits for `yes`. After `yes` it lands that exact commit with main's `land.sh` (`LAND_EXPECT_SHA`), tags `v<version>` and pushes the tag, deletes the branch (only while it still points at that commit), and fast-forwards your local main, reading each one back. CI then runs every job on the tag, and its release job publishes the release when they pass. Run it again with the same arguments to finish a release that stopped halfway.
+
 
 ## Skill status
 
