@@ -58,7 +58,7 @@ The helper keeps the lease in a file of its own and renews it before each action
 | Command | When | What the driver logs |
 |---|---|---|
 | `connect [agentId]` | start, after a PAUSE, once when a call says our own lease expired, and after the City drops the lease (0.5.0: unless a real second owner shows; each tick for up to 10 minutes while the City answers with a 5xx or a time-out; never after `control_lost`) | `connected` / `reconnect` (`ok` true or false) / `connect_failed`; `skill_updated` if `connect` returned `skillUpdate.updated: true`, and the driver stops |
-| `heartbeat` | 0.6.0: nothing renewed the lease for a fifth of its time (about a minute), also in the middle of a long tick; and at once when a read of the agent answers 404 | nothing when it works; else `heartbeat_failed`, `lease_lost` or `city_reset` |
+| `heartbeat` | 0.6.0: nothing renewed the lease for a fifth of its time (about a minute), also in the middle of a long tick and between slow reads; and at once when a read of the agent answers 404 | nothing when it works; else `heartbeat_failed`, `lease_lost` or `city_reset` |
 | `eat` | hungry or starving and carrying food | the outcome |
 | `trade <merchant> crystal <n>` | hungry, no food, enough crystal: the offer with the most food for the crystal, inside the owner's limits (DRV-39) | the outcome |
 | `trade <merchant> <item> <n>` | load isn't `normal`, or hungry with no food and too little crystal: sells whole batches of the heaviest item that isn't food, crystal or in `keep`, to a buyer that pays crystal. With `sell` (0.5.0): any item above the line (food above `keepFood`), to the buyer that pays most per item, never a sale under 1 crystal after the 3 % fee. Also while a job runs: it sells in place | the outcome |

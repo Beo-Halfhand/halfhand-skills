@@ -19,7 +19,8 @@ if (process.env.FAKE_CITY_CALLS) fs.appendFileSync(process.env.FAKE_CITY_CALLS, 
 const saveWorld = () => { const t = `${file}.${process.pid}.tmp`; fs.writeFileSync(t, JSON.stringify(w, null, 2)); try { fs.renameSync(t, file); } catch { fs.rmSync(t, { force: true }); fs.writeFileSync(file, JSON.stringify(w, null, 2)); } };
 // 0.6.0: incompleteReads {"needs": 2}: the next 2 answers of that read come without the part a driver needs
 const PART = { context: 'agent', needs: 'hunger', inventory: 'items', merchants: 'merchants', progression: 'capabilities' };
-const out = (v) => { if (w.incompleteReads?.[cmd] > 0 && PART[cmd]) { w.incompleteReads[cmd]--; v = { ...v }; delete v[PART[cmd]]; } saveWorld(); process.stdout.write(JSON.stringify(v, null, 2) + '\n'); };
+const out = (v) => { if (v?.submitted) v = { ...v, lease: leaseNow() };   // as the real helper: every action's answer names the session
+  if (w.incompleteReads?.[cmd] > 0 && PART[cmd]) { w.incompleteReads[cmd]--; v = { ...v }; delete v[PART[cmd]]; } saveWorld(); process.stdout.write(JSON.stringify(v, null, 2) + '\n'); };
 const fail = (m) => { saveWorld(); process.stderr.write(m + '\n'); process.exit(1); };
 const items = (w.items ||= {});
 const food = () => [...new Set([...(w.merchants || []).filter((m) => m.source === 'outlet').map((m) => m.offer.paysItemId), ...(w.foodItemIds || []), ...Object.entries(w.foods || {}).filter(([, n]) => n > 0).map(([id]) => id)])];

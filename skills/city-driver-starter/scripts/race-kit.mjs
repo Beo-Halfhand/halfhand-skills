@@ -425,7 +425,7 @@ export async function raceLoop(spec, opt) {
       // the first connect comes AFTER the pause check: a pause already there at start means the agent is never taken
       if (mode === 'live' && (!guard.connected || leaseRetry)) {
         if (G.stop) break;
-        const first = !triedConnect, afterLease = leaseRetry; triedConnect = true; leaseRetry = false;
+        const first = !triedConnect, afterLease = leaseRetry || guard.leaseRanOut === true; triedConnect = true; leaseRetry = guard.leaseRanOut = false;
         if (!(await guard.connect())) {
           if (first) { say('connect failed; see log.jsonl'); code = 1; break; }
           if (guard.unclear) { guard.stop ||= 'unclear'; break; }
