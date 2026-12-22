@@ -1,6 +1,6 @@
 # Endpoints
 
-The script needs three, for the same network:
+The script needs the first three, for the same network; the fourth is optional:
 
 | Variable | What | Scheme |
 |---|---|---|

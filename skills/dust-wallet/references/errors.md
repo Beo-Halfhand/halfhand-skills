@@ -6,17 +6,21 @@ The lines below are what the script prints after `FAILED:`, or on its own line f
 |---|---|---|
 | `cannot reach the indexer at <host>` | Wrong URL, no network, or a missing or wrong key | Check the three endpoints and the key; see endpoints.md |
 | … `(HTTP 410)` | The host is retired. Midnight's own Preprod hosts answer `ENDPOINT_DECOMMISSIONED` | Use other endpoints: endpoints.md |
+| … `(HTTP 404)` | The host is right, the path isn't | The path ends in `/api/v4/graphql`; the websocket's adds `/ws` |
+| … `(fetch failed)` | The host name is mistyped, or nothing answers there | Check the spelling in `MIDNIGHT_INDEXER`, and your network |
 | … `(HTTP 401)` or `(HTTP 403)` | The provider wants a key, or doesn't know the one you gave | Check the key, and that it is for this network and this service |
 | … `(HTTP 429)` | Your provider's request limit is used up | Wait for the limit to reset |
 | `no sync progress for 5 min` | The node or indexer websocket is down, refusing us, or a request cap was hit | Check the endpoints and your quota, then run `balance` again: a first sync goes on from what it had saved. Raise `SYNC_STALL_MIN` only for a really slow link |
 | `Wallet.Sync: [object ErrorEvent]` with a stack, `1006:: Abnormal Closure` | The connection dropped: often a laptop waking from sleep | Nothing, if `syncing` lines follow: it reconnects by itself. If it stops with "no sync progress", run the same line again |
 | `API/INIT: Error: FATAL: Unable to initialize the API: disconnected …` or `RPC-CORE … disconnected` at startup | Library log lines from the node connection reconnecting | Harmless if the run goes on and ends with `synced`. Hosts only; paths and keys are masked |
+| `node: .env: not found` (from Node itself) | There is no `.env` in this folder | `cd` into your `dust-wallet` folder, or make the file (SKILL.md step 3) |
+| `Cannot find package '…'` (from Node itself) | The packages aren't installed here | `npm ci --ignore-scripts` in this folder |
 | `not set: MIDNIGHT_NODE_WS, …` | No endpoints in the environment | Create `.env` (SKILL.md step 3) and run with `node --env-file=.env` |
 | `MIDNIGHT_NETWORK is not set: set it to preview or preprod` | No network line in `.env` (there is no default). Every command stops here, `init` included, before writing anything. If your endpoint hosts name a network, the message says which | Add `MIDNIGHT_NETWORK=preview` or `MIDNIGHT_NETWORK=preprod` to match your endpoints |
 | `refusing: MIDNIGHT_NETWORK must be preview or preprod` | mainnet, or a typo | This tool is for test networks only. Fix the value |
 | `refusing: the node host names preview but MIDNIGHT_NETWORK is preprod` | Endpoints from a different network. `init` and `address` check this too, for any endpoints that are set | Use the endpoints that match the network |
-| `node: wrong scheme https:` | The node URL must be `ws://` or `wss://` | Use the websocket URL for the node; the indexer one is `https://` |
-| `no seed for this wallet: run init first` | Wrong name or folder | Check `DUST_WALLET_DIR` and the name |
+| `node: wrong scheme https:`, `indexer: not a URL` | `node` is `MIDNIGHT_NODE_WS`, `indexer` is `MIDNIGHT_INDEXER`, `indexerWS` is `MIDNIGHT_INDEXER_WS`. The address starts with the wrong scheme, or with none | `wss://` for the node and the indexer websocket, `https://` for the indexer (`ws://` and `http://` for your own machine) |
+| `no seed for this wallet: run init first` | No wallet of that name here: never made, a mistyped name, or another folder. Settings such as `DUST_FEE_OVERHEAD` are checked only after this | If you did make one, **don't run `init` again**: that makes a second, empty wallet. Check the name, the folder you are in and `DUST_WALLET_DIR` |
 | `seed file mode is 644; run chmod 600 on it first` | The seed is readable by others | `chmod 600 .dust-wallet/<name>/seed`, and ask whether it was copied anywhere |
 | `wallet is in use by process N: one process per wallet` | Another process has the wallet open (or `is just opening this wallet`) | Wait for it to finish. After a power cut the number can belong to an unrelated program: if `ps -p N` shows it isn't this script, delete the file `lock`, nothing else. A lock left by a killed process is taken over by the next run once that pid is gone |
 | `state.json was synced from another indexer`, or `values inserted non-linearly into dust generation tree` | A saved state only fits the indexer that made it | Move `state.json` away and run `balance`: a new first sync. The seed isn't touched |
@@ -24,7 +28,7 @@ The lines below are what the script prints after `FAILED:`, or on its own line f
 | `DUST_FEE_OVERHEAD must be …` | Not a number of DUST above 0 and at most 10 | Fix the value, or leave it out (0.3) |
 | `unknown option --…` | A typo. `dust` takes `--send`; `fee-test` takes `--send` and `--again`; the others take none | Fix it |
 | `SYNC_STALL_MIN must be a number of minutes …` (also `SYNC_SAVE_MIN`, `DUST_WAIT_MIN`) | Not a number above 0 and at most 1440 (a day) | Fix the value, or leave it out |
-| `a URL with user:password@ doesn't work here` | The key sits before an `@` in the URL, and the wallet's requests can't use that | Use the provider's key-in-URL form |
+| `a URL with user:password@ doesn't work here` | The key sits before an `@` in the URL, and the wallet's requests can't use that | Use the form with the key in the path, the query or the host name: endpoints.md |
 | `a fee test already landed: nothing sent`, `ALREADY PROVEN` | Not an error: one that succeeded is on record, with the date. A fee test that landed as failed doesn't count, so the next `--send` sends | `--send --again` if you want another one, for example after the test network was restarted |
 | `this wallet was made for preview and MIDNIGHT_NETWORK is preprod` (or the other way round) | One wallet folder belongs to one network | `init` a new name for the other network, and fund that one |
 | `no tNIGHT yet: fund the address …` | Faucet not used yet, or not synced yet | Fund it, wait a few minutes, `balance` |

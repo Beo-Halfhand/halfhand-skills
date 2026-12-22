@@ -14,7 +14,7 @@ Three parts:
 2. **A margin for a rising price** (`feeBlocksMargin`, 5 blocks here): the SDK works the fee out as if the price had gone up for five blocks.
 3. **A fixed amount on top** (`additionalFeeOverhead`). Default 0.3 DUST, the value in Midnight's own wallet guides.
 
-**The added parts are spent, not returned.** A DUST spend has no refund: the wallet declares an amount and that amount is gone, whatever the ledger needed. (A first registration is the exception.) An earlier version of this page said the opposite; that was wrong.
+**The added parts are spent, not returned.** A DUST spend has no refund: the wallet declares an amount and that amount is gone, whatever the ledger needed. (A first registration pays differently, from the DUST its own coins have generated. On Preview on 21 December 2026 the dry run said 0.661 DUST and the chain recorded a fee of 0.289.) An earlier version of this page said the opposite; that was wrong.
 
 What the ledger required, from the public chain on 21 December 2026:
 
@@ -47,24 +47,44 @@ console.log(`fee ${(Number(fee) / 1e15).toFixed(4)} DUST`);
 
 ## Paying a contract call from this wallet
 
-The script stops at "DUST READY". To pay for your own contract calls, import its `openWallet()` (sync, save) and `submitOnce()` (importing the file doesn't run the command line), and let the facade balance your call's transaction with DUST:
+The script stops at "DUST READY". To pay for your own contract calls, import from it (importing the file doesn't run the command line) and let the facade add the DUST payment to your call's transaction. **Give every call a fixed job id, and look the job up before you build it**:
 
 ```js
-import { config, filesOf, lock, openWallet, submitOnce } from './dust-wallet.mjs';
-const c = config(), f = filesOf('fees'), release = lock(f);
-const w = await openWallet(f, c);   // w.wallet is the WalletFacade; w.open is an earlier transaction that may still land
+import { config, filesOf, lock, openWallet, sentOf, submitOnce } from './dust-wallet.mjs';
+
+// One attempt. Call it again with the SAME jobId, a minute apart, until it says 'paid' or 'failed'.
+let queue = Promise.resolve();   // one at a time: the lock stops another process, not a second call in this one
+export const payAttempt = (jobId, buildCall) => { const mine = queue.then(() => attempt(jobId, buildCall)); queue = mine.catch(() => {}); return mine; };
+
+async function attempt(jobId, buildCall) {
+  const c = config(), f = filesOf('fees'), release = lock(f), kind = `call:${jobId}`;
+  let w;
+  try {
+    w = await openWallet(f, c);                               // syncs, and looks up an earlier transaction
+    const past = sentOf(f).filter((x) => x.kind === kind);    // what landed for this job
+    if (past.some((x) => x.status === 'SUCCESS')) return 'paid';
+    if (past.length) return 'failed';                         // it landed but failed, and the fee is spent: a person decides
+    if (w.open) return 'wait';                                // an earlier one may still land: build nothing
+    const until = Date.now() + 10 * 60_000;
+    const recipe = await w.wallet.balanceFinalizedTransaction(await buildCall(w), { ttl: new Date(until), tokenKindsToBalance: ['dust'] });
+    const tx = await w.wallet.finalizeRecipe(recipe);
+    await submitOnce(c, w, tx, { kind, until: until + 5 * 60_000 });
+    return 'wait';                                            // sent; the next attempt says whether it landed
+  } finally { await w?.wallet.stop().catch(() => {}); release(); }
+}
 ```
 
-```js
-const until = Date.now() + 10 * 60_000;
-const recipe = await w.wallet.balanceFinalizedTransaction(yourFinalizedTx, { ttl: new Date(until), tokenKindsToBalance: ['dust'] });
-const tx = await w.wallet.finalizeRecipe(recipe);
-await submitOnce(c, w, tx, { kind: 'my call', until: until + 5 * 60_000 });   // never resend blind
-```
+If it throws, call it again later with the same id. `buildCall` is yours: it returns your contract call as a finalized transaction, proved and without its fee payment, from your own contract tooling. **No contract call has been paid this way on a real network yet.** The order of the checks was tested offline, with stand-ins for the node and the chain.
 
-`submitOnce` leaves a `pending.json` note until the transaction is known to have landed. The next `submitOnce` or `openWallet` looks it up first: if it landed, it moves to `sent.json` and the new one goes out; if it may still land, the new one is refused with nothing sent, and its coins are freed again (unless it is that same transaction). So one wallet sends one transaction at a time, and a retry loop around it can't pay twice.
+**`submitOnce` alone doesn't stop a double payment.** It refuses a new transaction only while the earlier one may still land. Once that one has landed, the next one goes out. So a loop that catches an error, builds the call again and calls `submitOnce` can pay twice: the first reply was lost, but the transaction landed. An earlier version of this page said such a loop was safe; that was wrong. This skill's own `dust --send` and `fee-test --send` look up what already landed first, so they are not affected.
 
-With Midnight.js, a wallet provider built on the same facade does this for you. hall-cage's `scripts/l9-cage.mjs` (`providersFor`) shows one way: [hall-cage.md](hall-cage.md).
+- **Take the job id from the job itself** (an order number), never from the time or a random number.
+- **Keep `sent.json` and `pending.json`.** They are the memory of what was paid. The check covers this wallet folder only, and the folder depends on where the bot is started: set `DUST_WALLET_DIR` to a full path.
+- **Pay through this one function only.** Two calls at the same moment inside one bot are not stopped by the wallet's lock; the queue above does that.
+- **After about ten attempts in one process** Node can print `MaxListenersExceededWarning`: each opening of the wallet adds its own exit handlers. It doesn't affect payments.
+- **Where a second call would do harm, read the contract's own state first,** or have the contract refuse the second one.
+
+With Midnight.js, a wallet provider built on the same facade can add the DUST payment for you, but it doesn't keep this record: the job check is still yours. hall-cage's `scripts/l9-cage.mjs` (`providersFor`) shows one way to build the provider: [hall-cage.md](hall-cage.md).
 
 ## How long DUST lasts
 

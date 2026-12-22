@@ -18,6 +18,11 @@ What changed in each release of the `halfhand` plugin and its skills. Versions f
 - **dust-wallet: keys in host names are masked** (Demeter puts its key there), as are the exact keys in your endpoint URLs, in crashes too; a saved state is refused on another provider's indexer, and an unknown option is an error, not a dry run.
 - **dust-wallet: new sections** in SKILL.md: Troubleshooting, Tested with, Network calls and what it runs (the in-process prover's downloads from `srs.midnight.network` were not named before), Related skills, and a version number.
 
+### Fixed
+
+- **dust-wallet 0.2.1: a wrong statement about paying twice.** `references/cost.md` said a retry loop around `submitOnce` can't pay twice. It can: once the first transaction has landed, the guard lets the next one go. The page now gives each call a job id, looks it up first, and queues calls made at the same moment. The skill's own `dust --send` and `fee-test --send` were never affected. If you copied that loop, change it.
+- **dust-wallet 0.2.1: documentation gaps** a fresh agent found in a clean Linux container: installing into a copy, what `sim-test` prints, the seed in a container, a mistyped wallet name, and six messages `errors.md` didn't explain. No script changed.
+
 ### Measured
 
 - **dust-wallet**, 2026-12-21, Node 26.14.0, macOS arm64: `self-test` 77 checks (34 before), `sim-test` 10, a first sync with an unfunded wallet on Preview (12 min) and on Preprod (16 min, our own node and indexer).
@@ -25,7 +30,7 @@ What changed in each release of the `halfhand` plugin and its skills. Versions f
 
 ### Not released, and why
 
-- dust-wallet stays in development: a fresh-agent run in a clean Linux container is still owed.
+- dust-wallet stays in development: no contract call has been paid from this wallet yet, and a sync and a send on Linux are not measured.
 
 ## 0.16.2 (2026-12-21)
 

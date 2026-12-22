@@ -47,7 +47,7 @@ On wallet SDK 2 a fresh wallet's first `waitForSyncedState()` can resolve while 
 
 ## Skipping the old DUST history
 
-Preprod ran ledger 8 before ledger 9. At the upgrade the chain wrote its DUST out again as ledger 9 events, so replaying the older ones gives a new wallet nothing. The script sets the SDK's `skipLedgerV8DustHistory`, which starts the DUST side at the upgrade. On 21 December 2026 that skipped the first 1,866,753 event numbers of 2,442,438. It touches fresh starts only, and the one thing it leaves out is the wallet's DUST *history* from before the upgrade. The shielded and unshielded sides still read everything. On Preview, a chain born on ledger 9, it changes nothing.
+Preprod ran ledger 8 before ledger 9. At the upgrade the chain wrote its DUST out again as ledger 9 events, so replaying the older ones gives a new wallet nothing. The script sets the SDK's `skipLedgerV8DustHistory`, which starts the DUST side at the upgrade. On 21 December 2026 that skipped the first 1,866,753 event numbers of 2,442,438. (Numbers, not a count: the DUST side then read about 369,000 events.) It touches fresh starts only, and the one thing it leaves out is the wallet's DUST *history* from before the upgrade. The shielded and unshielded sides still read everything. On Preview, a chain born on ledger 9, it changes nothing.
 
 ## A first sync that stops halfway
 

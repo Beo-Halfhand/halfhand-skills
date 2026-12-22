@@ -1,7 +1,7 @@
 {
   "_what": "What this skill was last measured on. tools/freshness.mjs compares it with what is current; update it after every measured run.",
   "skill": "dust-wallet",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "measured": "2026-12-21",
   "platform": "macOS arm64 (Node 26.14.0; both offline tests on Node 22.24.0 as well)",
   "runtime": {
@@ -30,6 +30,11 @@
       "total": 10
     },
     {
+      "run": "Linux container (Debian 12, arm64, Node 22.23.5, npm 10.9.9, 1 GB of memory, 2 CPUs): npm ci --ignore-scripts (114 packages, 3 s), self-test 77 and sim-test 10 (17 s); peak memory 561 MiB",
+      "passed": 87,
+      "total": 87
+    },
+    {
       "run": "init and a first sync on Preprod with an unfunded wallet, on our own node and indexer: about 510,000 events (369,000 DUST, 141,000 shielded), synced in 958 s, tNIGHT 0 (this was the build before first syncs were saved on the way)",
       "passed": 2,
       "total": 2
@@ -54,15 +59,19 @@
     "a contract call paid from this wallet",
     "any hosted Preprod provider: Demeter is described from its own page only",
     "@polkadot/api 17: the wallet SDK 2.0.1 node client asks for ^16.5.4",
-    "Linux: the last run there was 2026-12-07 (Debian 12, Node 22.23.5, the self-test of that build, 34/34)",
+    "Linux: init, a sync and a send, and how much memory a sync needs (the install and the offline tests are measured)",
     "Windows"
   ],
   "freshAgentRun": {
     "date": "2026-12-21",
-    "result": "clean up to the faucet",
-    "where": "macOS arm64, Node 26.14.0, npm 11.21.3, a fresh agent given only this folder, an empty HOME, no keys or tokens, no container",
-    "task": "set up a wallet that pays its own fees on a test network; is it syncing, how long, what if the laptop sleeps; Preprod in January 2027; what spends and how a crash can't send twice; the other skill where someone else pays",
-    "found": "Done up to the faucet: self-test 69/69 before and after npm ci (114 packages), sim-test 8/8, init, a first Preview sync of 12 min 12 s, kill -9 after the first save resumed, a 5 min 48 s pause (SIGSTOP) recovered by itself, the lock refused a second process, both dry runs refused the empty wallet, the retired Preprod indexer gave HTTP 410. Doc gaps fixed after it: the first save comes at 3 minutes and a run with SYNC_SAVE_MIN=0.5 was not labelled, the fee test's cost and 15-minute window, startup and sleep messages, Midnight's docs answering scripts with a 429 check, a Midnight node needing Cardano, a MIDSKILLS link. It ran an earlier build of 0.2.0 (69 and 8 checks); the fixes after it are docs, and checks covered by self-test",
-    "owed": "the same in a clean Linux container"
+    "result": "ready up to init; one wrong statement in the docs",
+    "where": "a clean Linux container (Debian 12, arm64, Node 22.23.5, 1 GB of memory) holding only the public 0.2.0 folder; an agent with no memory, project files, skills or connectors, able to run commands in that container only",
+    "task": "get a fee wallet ready for a bot and stop before making a wallet (no seed, no faucet, nothing sent); the mistakes a person could make; first sync, cost, Preprod in January 2027, what spends, how a bot that retries never pays twice, the other skill where someone else pays",
+    "found": "Installed and set for Preview, self-test 77/77, sim-test 10/10, every refusal stopped before doing anything. Wrong: cost.md said a retry loop around submitOnce can't pay twice; it can, once the first transaction has landed. Corrected in 0.2.1 with a job id checked first. Also fixed: closing the wallet and reading the result in that example, install into a copy, sim-test's time and its simulated SUCCESS lines, containers and the seed, sleep, shell variables over .env, and messages errors.md didn't explain (404, fetch failed, no .env, packages missing, wrong scheme, a mistyped wallet name). A second fresh agent, on the corrected text, answered the retry question from the skill and found two more, fixed after it: two calls at once inside one program also paid twice in that example, and nohup doesn't keep a sync alive",
+    "earlier": {
+      "date": "2026-12-21",
+      "where": "macOS arm64, Node 26.14.0, npm 11.21.3, a fresh agent given only this folder, an empty HOME, no keys or tokens, no container",
+      "found": "Done up to the faucet: self-test 69/69 before and after npm ci (114 packages), sim-test 8/8, init, a first Preview sync of 12 min 12 s, kill -9 after the first save resumed, a 5 min 48 s pause (SIGSTOP) recovered by itself, the lock refused a second process, both dry runs refused the empty wallet, the retired Preprod indexer gave HTTP 410. Doc gaps fixed after it: the first save comes at 3 minutes and a run with SYNC_SAVE_MIN=0.5 was not labelled, the fee test's cost and 15-minute window, startup and sleep messages, Midnight's docs answering scripts with a 429 check, a Midnight node needing Cardano, a MIDSKILLS link. It ran an earlier build of 0.2.0 (69 and 8 checks); the fixes after it are docs, and checks covered by self-test"
+    }
   }
 }
