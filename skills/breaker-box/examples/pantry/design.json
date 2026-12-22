@@ -1,0 +1,17 @@
+{
+  "settings": "disclosure-kit/0",
+  "name": "Pantry can drive",
+  "unit": "cans",
+  "holders": { "max": 4 },
+  "rounds": { "min_per_round": 3 },
+  "operations": ["add"],
+  "amounts": { "max": 250, "stored_as": "commitment" },
+  "ids": "per_contract",
+  "public": [
+    { "fact": "at_least_goal", "when": "once", "goal_set": "before", "asks": 1, "value": 500 }
+  ],
+  "sees_amounts": "auditor",
+  "accept": [
+    { "rule": "GF-L10", "variant": "linked", "severity": "narrows", "why": "One can drive per contract, so there is nothing to link." }
+  ]
+}

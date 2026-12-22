@@ -1,0 +1,45 @@
+{
+  "_what": "What this skill was last measured on. tools/freshness.mjs compares it with what is current; update it after every measured run.",
+  "skill": "breaker-box",
+  "version": null,
+  "measured": "2026-12-22",
+  "platform": "macOS arm64 (Darwin 27.2)",
+  "runtime": {
+    "node": "26.15.1"
+  },
+  "npm": {},
+  "mcp": {},
+  "github": {},
+  "city": null,
+  "other": {
+    "the tools": "at the same commit: Ground Fault 0.1.1, Sealed Count 0.1.0, Capped Cage 0.1.0",
+    "not tried": "check D (tests and sweep) and check E: no run of this guide has used the Compact compiler yet"
+  },
+  "tests": [
+    {
+      "run": "2026-12-22, one run each by Opus 5.6, Sonnet and Haiku, with an earlier, shorter version of this guide alone, on a pantry project with one contract line changed after its tests: said not ready and named the older results",
+      "passed": 3,
+      "total": 3
+    },
+    {
+      "run": "2026-12-22, the same three models with that guide and a script that kept the results: the same answer, so the script was left out",
+      "passed": 3,
+      "total": 3
+    },
+    {
+      "run": "2026-12-22, Haiku with an earlier version of this guide, on a copy where every file had the same date: found the changed contract by its fingerprint",
+      "passed": 1,
+      "total": 1
+    },
+    {
+      "run": "2026-12-22, Haiku on examples/pantry, with an earlier version of this guide: not ready, tests not run, 300 against 250 found",
+      "passed": 1,
+      "total": 1
+    },
+    {
+      "run": "2026-12-22, Sonnet, just check it, on a SPEC card with no contract, with an earlier version of this guide: two checks run, the rest listed as not run, never said ready",
+      "passed": 1,
+      "total": 1
+    }
+  ]
+}

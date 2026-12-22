@@ -6,6 +6,10 @@ What changed in each release of the `halfhand` plugin and its skills. Versions f
 
 **dust-wallet 0.2.0** still works on Preprod after Blockfrost closes, proves the wallet pays with one small transaction, corrects a wrong statement about fees, and gets what a MIDSKILLS community listing asks for. It stays in development.
 
+### Added
+
+- **breaker-box** (in development): a guide, with no script, to which checks a contract that hides something needs before it goes on a test network, in what order, and what doesn't count as a pass.
+
 ### Changed
 
 - **dust-wallet: a fee correction.** The skill said the 0.3 DUST the wallet adds to each fee is "booked, not burned". It is spent: a DUST spend has no refund. The cost page now splits a fee into what the ledger requires, the price margin and what the wallet adds, with figures from the chain, and plans on 0.8 DUST a call (was 0.3). `DUST_FEE_OVERHEAD` makes the added part smaller. "Measure your own" uses `estimateTransactionFee`; `calculateTransactionFee`, which it named before, leaves out the wallet's own payment.

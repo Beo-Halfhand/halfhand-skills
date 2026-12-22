@@ -1,0 +1,7 @@
+{
+  "network": "preview",
+  "goal": 500,
+  "cap": 300,
+  "members": ["north-door", "school", "church", "library"],
+  "auditor": "treasurer"
+}
