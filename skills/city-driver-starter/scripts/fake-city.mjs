@@ -25,8 +25,16 @@ const items = (w.items ||= {});
 const food = () => [...new Set([...(w.merchants || []).filter((m) => m.source === 'outlet').map((m) => m.offer.paysItemId), ...(w.foodItemIds || []), ...Object.entries(w.foods || {}).filter(([, n]) => n > 0).map(([id]) => id)])];
 const heavy = () => Object.entries(items).filter(([id, n]) => id !== 'crystal' && n > 0).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
 const carried = () => Object.entries(items).filter(([id]) => id !== 'crystal').reduce((n, [, q]) => n + q, 0);
+// The lease runs out by the clock, as in the real City (0.6.0, a live run of 2026-12-21): it lasts leaseTtlMs (default 5 minutes) from the last
+// connect, action or heartbeat. Reads do not renew it. After that the City answers every read of the agent with a bare 404, and the helper's
+// own lease file still says connected, with expired: true. A world with `connected: true` written by hand has no end time.
+const TTL = () => (w.leaseTtlMs > 0 ? w.leaseTtlMs : 300_000);
+const ranOut = () => !!w.connected && w.leaseUntil != null && Date.now() >= w.leaseUntil;
+const renew = () => { if (w.leaseUntil != null) w.leaseUntil = Date.now() + TTL(); };
+const leaseNow = () => ({ sessionId: `s-${w.connects}`, agentId: w.agent.id, ...(w.leaseUntil != null ? { expiresAt: w.leaseUntil } : {}), heartbeatIntervalMs: Math.round(TTL() / 10), leaseTtlMs: TTL() });
 const agentFor = (id) => {
   if (id && id !== w.agent.id) fail(`agent ${id} not found (404)`);
+  if (ranOut()) fail('404 ');
   if (id && w.readNeedsConnect && !w.connected) fail('404 ');   // a test: the City serves a read by id only while someone holds the agent (the live helper prints "404 ", no body; 2026-12-07)
   if (!id && !w.connected) fail('not connected; run connect <agentId> first');
 };
@@ -53,11 +61,13 @@ const late = () => {
 };
 const act = (fn) => {
   if (!w.connected) fail('not connected; run connect <agentId> first');
+  if (ranOut()) { w.connected = false; fail('direct-control lease expired; run connect <agentId> again'); }   // the helper looks at its lease file before it sends an action
   if (w.loseControlOn === cmd) fail('control_lost: another controller took this agent');
   if (w.leaseDropped) { delete w.leaseDropped; w.connected = false; if (w.takeoverHere) w.otherLease = true; fail(GONE); }   // after a City reset: the heartbeat finds the session gone
   if (w.leaseGoneOn === cmd) { if (!(--w.leaseGoneTimes > 0)) { delete w.leaseGoneOn; delete w.leaseGoneTimes; } w.connected = false; if (w.takeoverHere) w.otherLease = true; fail(GONE); }   // a test: another controller took it, with no 5xx (takeoverHere: from this same skill folder)   // a test can make another controller take the agent on one command
   if (w.expireOn === cmd) { delete w.expireOn; w.leaseExpired = true; if (w.pauseOnExpiry) writePause(w.pauseOnExpiry); }   // a test can expire the lease on one command (and have a PAUSE land at that moment)
   if (w.leaseExpired) fail('direct-control lease expired; run connect <agentId> again');
+  renew();
   // a test can force the next outcome: "pending" or "failed:<reason>"; alwaysPending: these first arguments are always "pending" (nothing
   // happens); pendingDoes: a forced "pending" still does the work, as the City since 2026-12-09 (the event comes late, the items arrive)
   if (w.agent.craft && cmd !== 'eat' && !w.leaseDropped) { delete w.agent.craft; w.agent.activeAction = null; }   // a new action takes the place of a craft
@@ -130,21 +140,30 @@ switch (cmd) {
     w.connects = (w.connects || 0) + 1;
     if (w.refuseConnectAfter != null && w.connects > w.refuseConnectAfter) fail('control session changed');   // another controller holds it
     const wasExpired = w.leaseExpired === true;
-    w.connected = true; w.leaseExpired = false;
+    w.connected = true; w.leaseExpired = false; w.leaseUntil = Date.now() + TTL();
     if (wasExpired && w.pauseOnReconnect) writePause(w.pauseOnReconnect);      // a test can have a PAUSE land just as the driver reconnects after a lease ran out
     if (w.connectJunk || (w.connectJunkAfter != null && w.connects > w.connectJunkAfter)) { fs.writeFileSync(file, JSON.stringify(w, null, 2)); process.stdout.write('this is not json\n'); process.exit(0); }   // took control, then printed junk: the caller cannot tell
     const skillUpdate = w.skillUpdate; delete w.skillUpdate;                                                   // a test can fake a self-update
     w.otherLease = false;
-    out({ connected: true, agentId: w.agent.id, lease: { sessionId: `s-${w.connects}`, agentId: w.agent.id }, ...(skillUpdate ? { skillUpdate } : {}) }); break;
+    out({ connected: true, agentId: w.agent.id, lease: leaseNow(), ...(skillUpdate ? { skillUpdate } : {}) }); break;
   }
   // local, like the real helper: what this skill folder's lease file says. Nothing is sent to the City.
   case 'claimable': out({ agentIds: [w.agent.id, ...(Array.isArray(w.otherAgents) ? w.otherAgents : [])] }); break;   // the agents this token can drive (0.4.0, for setup)
   case 'lease-status':
     if (w.leaseStatusFails) fail('Error: lease file unreadable');
     out(w.otherLease ? { connected: true, expired: false, lease: { sessionId: 's-other', agentId: w.agent.id } }
-      : w.connected ? { connected: true, expired: false, lease: { sessionId: `s-${w.connects}`, agentId: w.agent.id } } : { connected: false, lease: null });
+      : w.connected ? { connected: true, expired: ranOut(), lease: leaseNow() } : { connected: false, lease: null });
     break;
-  case 'disconnect': if (!w.connected) fail('not connected; run connect <agentId> first'); if (w.failDisconnect) fail('Error: disconnect refused'); if (w.failDisconnectTimes > 0) { w.failDisconnectTimes--; fs.writeFileSync(file, JSON.stringify(w, null, 2)); fail('Error: disconnect refused (once)'); } if (w.disconnectNotReleased) { out({ released: false }); break; } if (w.disconnectNoSession) { w.connected = false; out({ disconnected: true, released: false }); break; } w.connected = false; out({ disconnected: true, released: true }); break;
+  // renews the lease and does nothing else. After the lease ran out the City has no such session: the helper deletes its lease file and says
+  // GONE, or, with heartbeatClaims (the helper of 2026-12-12 on, when the City says the session was lost), claims the agent again by itself
+  case 'heartbeat':
+    if (!w.connected) fail('not connected; run connect <agentId> first');
+    if (w.loseControlOn === cmd) fail('control_lost: another controller took this agent');
+    if (ranOut() && w.heartbeatClaims) { w.connects = (w.connects || 0) + 1; renew(); }
+    else if (w.leaseDropped || ranOut()) { delete w.leaseDropped; w.connected = false; if (w.takeoverHere) w.otherLease = true; fail(GONE); }
+    if (w.leaseGoneOn === cmd) { if (!(--w.leaseGoneTimes > 0)) { delete w.leaseGoneOn; delete w.leaseGoneTimes; } w.connected = false; if (w.takeoverHere) w.otherLease = true; fail(GONE); }
+    renew(); out({ heartbeat: true, lease: leaseNow() }); break;
+  case 'disconnect': if (!w.connected) fail('not connected; run connect <agentId> first'); if (w.failDisconnect) fail('Error: disconnect refused'); if (w.failDisconnectTimes > 0) { w.failDisconnectTimes--; fs.writeFileSync(file, JSON.stringify(w, null, 2)); fail('Error: disconnect refused (once)'); } if (w.disconnectNotReleased) { out({ released: false }); break; } if (w.disconnectNoSession || ranOut()) { w.connected = false; out({ disconnected: true, released: false }); break; } w.connected = false; out({ disconnected: true, released: true }); break;
   case 'context': {
     agentFor(args[0]);
     if (w.lateTrades) w.lateTrades = w.lateTrades.filter((t) => (--t.reads > 0 ? true : (DO.trade(...t.args), false)));

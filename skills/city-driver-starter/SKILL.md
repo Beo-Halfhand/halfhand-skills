@@ -140,7 +140,7 @@ If the owner asks for something the driver doesn't do (talk, fight), say so plai
 Before your agent, prove the loop on a world you control. [`scripts/fake-city.mjs`](scripts/fake-city.mjs) answers the same commands with the same JSON fields:
 
 ```sh
-node <this skill>/scripts/selftest.mjs           # expect: selftest: N ok, 0 failed (a few minutes); `commands.selftest.mjs` beside it checks the plain commands; `node <this skill>/held-out/run.mjs` runs the held-out set
+node <this skill>/scripts/selftest.mjs           # expect: selftest: N ok, 0 failed (a few minutes); `commands.selftest.mjs` beside it checks the plain commands, `lease.selftest.mjs` a wait longer than the City's lease; `node <this skill>/held-out/run.mjs` runs the held-out set
 ```
 
 To try your own `driver.json` against it, see [references/fake-city.md](references/fake-city.md).
@@ -166,7 +166,7 @@ The first good read also logs `skill_version`: the City skill you have and the o
 node driver.mjs --config driver.json             # Ctrl-C stops the driver and hands control back
 ```
 
-It connects first. **Direct control is exclusive:** if your agent is already driven by something else (the City's hosted AI, another script, a second copy of this driver), they take control from each other. Run one driver per agent. If a call says control was lost (`control_lost`, `control session changed`), or a reconnect after your own lease expired is refused, the driver stops at once (exit 1, `control_lost` in the log), says so, and does not reconnect or disconnect: something else may be driving the agent, and reconnecting would fight it.
+It connects first. While it holds the agent it keeps the City's lease alive, also when it only waits: the lease lasts about 5 minutes and reads do not renew it, so it sends the helper's `heartbeat` about once a minute (0.6.0, DRV-45). **Direct control is exclusive:** if your agent is already driven by something else (the City's hosted AI, another script, a second copy of this driver), they take control from each other. Run one driver per agent. If a call says control was lost (`control_lost`, `control session changed`), or a reconnect after your own lease expired is refused, the driver stops at once (exit 1, `control_lost` in the log), says so, and does not reconnect or disconnect: something else may be driving the agent, and reconnecting would fight it.
 
 **One exception: the City dropping every lease** (a restart or a push; it did on 2026-12-04 at 06:11 UTC and on 2026-12-09 at 20:58 UTC). The helper then says "direct-control lease is no longer active; another controller *may* have claimed this agent", the same words it uses when another controller really did take the agent. From 0.5.0 the driver takes the agent back unless something shows a real second owner (DRV-12). It stops instead when:
 

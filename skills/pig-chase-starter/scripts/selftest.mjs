@@ -390,6 +390,10 @@ const setupFull = (name, cfg) => { const d = setup(name, cfg); fs.copyFileSync(p
 // 0.9.0 review, L1: a read that says the agent was taken is believed: stop, exit 1, no reconnect
 { mk({ ctxControlLostAfter: 2 }); const dir = setupFull('ctx-lost'); const r = await GO(dir, ['--minutes', '0.2', '--fast']);
   ok(r.code === 1 && evs(dir).includes('control_lost') && calls().filter((c) => c === 'connect').length === 1 && /something else has this agent/.test(r.err), `0.9.0 L1: control lost on a read stops the chase with exit 1 and no reconnect (exit ${r.code})`); }
+// a live driver run of 2026-12-21: only what is sent renews the City's lease, reads do not. A runner that waits longer than the lease must keep its agent
+{ mk({ leaseTtlMs: 1500, staleSourceMs: 9_999_000 }); const dir = setupFull('lease-wait'); const r = await GO(dir, ['--minutes', '0.12', '--fast']);
+  const beats = calls().filter((c) => c === 'heartbeat').length;
+  ok(r.code === 0 && beats >= 3 && nConnects() === 1 && !evs(dir).includes('read_failed') && !evs(dir).includes('lease_lost'), `a wait of several lease times sends heartbeats and keeps the agent (heartbeats ${beats}, connects ${nConnects()}, moves ${nMoves()}, exit ${r.code})`); }
 { mk({ ctxLeaseLostAt: 3 }); const dir = setupFull('ctx-lease'); const r = await GO(dir, ['--minutes', '0.2', '--fast']);
   ok(r.code === 0 && logOf(dir).some((l) => l.event === 'lease_lost' && l.on === 'context') && calls().filter((c) => c === 'connect').length === 2, `0.9.0 L1: a lease that ran out on a read is reconnected once at the next tick (connects ${calls().filter((c) => c === 'connect').length}, exit ${r.code})`); }
 

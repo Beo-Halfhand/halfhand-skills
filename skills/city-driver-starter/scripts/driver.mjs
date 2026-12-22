@@ -364,7 +364,7 @@ export function statusLines(dir, now = Date.now(), { alive = pidAlive } = {}) {
   else if (b && st.state !== 'stopped') {
     L.push(`Block now: ${b.index} of ${b.of}, ${b.label}, ${span(Date.parse(b.endsAt) - now)} left (until ${hhmm(Date.parse(b.endsAt))}).`);
     if (st.next) L.push(`Next: ${st.next.label} for ${st.next.minutes} min, from ${hhmm(Date.parse(b.endsAt))}${b.of === 1 ? ' (one block, so it repeats)' : ''}.`);
-  } else if (st.single && st.state !== 'stopped') L.push(`Job: ${st.single}. No schedule, so it keeps this job until you change it.`);
+  } else if (st.single && st.state !== 'stopped') L.push(/^a schedule is set\b/.test(st.single) ? `Job: ${st.single}.` : `Job: ${st.single}. No schedule, so it keeps this job until you change it.`);
   L.push(st.lastConfirmed ? `Last confirmed action: ${st.lastConfirmed.act}, ${ago(Date.parse(st.lastConfirmed.at), now)} (${hhmm(Date.parse(st.lastConfirmed.at))})${st.lastConfirmed.how ? `, ${st.lastConfirmed.how}` : ''}.` : 'Last confirmed action: none yet in this run.');
   if (st.lastTry && (!st.lastConfirmed || Date.parse(st.lastTry.at) > Date.parse(st.lastConfirmed.at))) L.push(`Last try: ${st.lastTry.act}: ${st.lastTry.result}${st.lastTry.reason ? ` (${st.lastTry.reason})` : ''}, ${ago(Date.parse(st.lastTry.at), now)}.`);
   if (st.doing && st.state !== 'stopped') L.push(`Doing now: ${st.doing}.`);
@@ -479,6 +479,15 @@ export const isRateLimited = (r) => /^\s*(Error:\s*)?429\b|too many requests|\br
 /** How long to wait after a rate-limit answer: never less than a minute, never less than one tick. */
 export const RATE_LIMIT_WAIT_MS = 60_000;
 const leaseLost = (r) => isControlLost(r) || isLeaseLost(r);
+/** The City's lease lasts this long when the connect does not say (what it said in December 2026), and a waiting driver renews it at least this often. */
+const LEASE_TTL_MS = 300_000, BEAT_MAX_MS = 60_000, BEAT_RETRY_MS = 15_000;   // the last one: how soon after a heartbeat that failed the next one goes out
+/** The reads that name the agent: the City answers them with a bare 404 when nobody holds it. A 404 to another read says something else. */
+const AGENT_READS = new Set(['context', 'needs', 'inventory', 'progression', 'areas']);
+/** What the driver sends that does not renew the lease: reads, the lease file, and the hand-back. */
+const READ_COMMANDS = new Set([...AGENT_READS, 'merchants', 'definition', 'lease-status', 'claimable', 'disconnect']);
+const isNoCommand = (r) => /unknown command/i.test(r?.error || '');
+/** Failed ticks in a row before `status` calls it a problem. */
+const READS_FAIL_SAY = 3;
 /** What the City refused for sure (DRV-32): `failed`, or an error 4xx other than 408, such as "too many requests", or a lease that was gone.
  *  Anything else may still happen (DRV-40). The helper's own HTTP status decides first: a 4xx other than 408 is the City saying no, whatever
  *  words its text has, and wherever the status is in it (carried from the outside review of 0.5.1, L2; city4xx). */
@@ -1062,16 +1071,20 @@ export function createGuard({ dir, runner = '', city, log, dryRun = false, agent
     g.unclear = true;
     if (!ok) g.connected = true;
   };
+  // the lease (0.6.0): a runner that waits (at a gate, for the feed) only reads, and reads don't renew it. When it was renewed, by both clocks
+  let leaseWall = 0, leaseMono = 0, leaseTtl = LEASE_TTL_MS, noBeat = false, nextBeat = 0;
+  const leaseAge = () => Math.max(Date.now() - leaseWall, performance.now() - leaseMono), renewed = (wall, mono) => { leaseWall = wall; leaseMono = mono; };
   g.requestStop = (why) => { g.stop ||= why; };
   g.lose = (r) => { g.stop = 'control'; g.connected = false; log({ event: 'control_lost', error: String(r?.error || '').slice(0, 200), note: 'not reconnecting: something else may be driving this agent' }); };
   const connectOnce = async () => {
-    const c = await city('connect', agentId);
+    const wall = Date.now(), mono = performance.now(), c = await city('connect', agentId);
     if (c.error) {
       log({ event: 'connect_failed', error: c.error }); if (isControlLost(c)) g.lose(c);
       else if (c.ambiguous && !dryRun) await unclearConnect(c);
       return false;
     }
     g.connected = true; g.unclear = false; log({ event: 'connected' });
+    leaseTtl = c.lease?.leaseTtlMs > 0 && Number.isFinite(c.lease.leaseTtlMs) ? c.lease.leaseTtlMs : LEASE_TTL_MS; renewed(wall, mono);
     if (c.skillUpdate?.updated === true) { log({ event: 'skill_updated', installedVersion: c.skillUpdate.installedVersion ?? null }); g.stop ||= 'skill'; }
     return true;
   };
@@ -1084,7 +1097,9 @@ export function createGuard({ dir, runner = '', city, log, dryRun = false, agent
   const actWith = (city) => async (...args) => {
     const b0 = sendBlocked();
     if (b0) { log({ event: 'wait', why: `not sending ${args[0]}: ${b0}` }); return { skipped: b0 }; }
+    const wall = Date.now(), mono = performance.now();
     let r = await city(...args);
+    if (!r.error) renewed(wall, mono);
     if (isControlLost(r)) { g.lose(r); return r; }
     if (isLeaseLost(r)) {
       g.connected = false; log({ event: 'lease_lost', error: r.error });
@@ -1119,6 +1134,20 @@ export function createGuard({ dir, runner = '', city, log, dryRun = false, agent
     if (isLeaseLost(r)) { g.connected = false; log({ event: 'lease_lost', error: r.error, note: 'the next tick reconnects' }); }
     return r;
   };
+  /** Ask the City to renew the lease. Our own lease that ran out only marks us disconnected: the caller's loop reconnects on its next tick, in order
+   *  with its pause and its finish. "No longer active" before its time stops the runner, as on a move. */
+  g.beat = async () => {
+    if (dryRun || !g.connected || g.stop || g.pausedFor) return;
+    const wall = Date.now(), mono = performance.now(), r = await city('heartbeat');
+    if (!r.error) { renewed(wall, mono); return; }
+    if (g.pausedFor || g.stop) return;
+    if (isLeaseLost(r) || (leaseAge() >= leaseTtl && (isLeaseGone(r) || isNoCommand(r)))) { g.connected = false; log({ event: 'lease_lost', error: r.error, note: 'the next tick reconnects' }); }
+    else if (isControlLost(r)) g.lose(r);
+    else if (isNoCommand(r)) noBeat = true;
+    else { nextBeat = performance.now() + (isRateLimited(r) ? RATE_LIMIT_WAIT_MS : BEAT_RETRY_MS); log({ event: 'heartbeat_failed', error: String(r.error).slice(0, 200) }); }
+  };
+  /** Call often, also while waiting: it sends a heartbeat only when nothing has renewed the lease for a while. */
+  g.keepLease = async () => { if (!noBeat && performance.now() >= nextBeat && leaseAge() >= Math.min(BEAT_MAX_MS, leaseTtl / 5)) await g.beat(); };
   /** Call at the top of every tick. 'run' go on; 'paused' sleep and skip the tick; 'resumed' go on (state was reset); 'resume-failed' skip the tick. */
   g.pauseStep = async () => {
     const p = await pauseNow();
@@ -2958,6 +2987,12 @@ export async function run(argv = process.argv.slice(2)) {
   let lastResetAt = 0, resetUntil = 0, lastConnectErr = null;   // a City reset: when its reconnect last worked; retry deadline; the last refused connect
   let nowSession = null;                     // the session this driver holds now, when its connect said so
   const ourSessions = [];                    // every session id this driver's connects made
+  // the lease (0.6.0, a live run of 2026-12-21): only a connect, an action or a heartbeat renews it, a read never does. When it was last renewed, by
+  // both clocks (a computer that slept stops the second one), and how long it lasts
+  let leaseWall = 0, leaseMono = 0, leaseTtl = LEASE_TTL_MS, beats = 0, nextBeat = 0, noBeat = false, failedSince = null, failedTicks = 0;
+  const leaseRenewed = (wall, mono) => { leaseWall = wall; leaseMono = mono; };
+  const leaseAge = () => Math.max(Date.now() - leaseWall, performance.now() - leaseMono);
+  const beatDue = () => leaseAge() >= Math.min(BEAT_MAX_MS, leaseTtl / 5);
   // when each takeback happened (the cap), kept in the folder so a restart doesn't reset it (review 3 of 0.5.0)
   const takebackFile = path.join(dir, '.takebacks.json');
   const takebacks = (() => { let a = null; try { a = JSON.parse(fs.readFileSync(takebackFile, 'utf8')); } catch { /* the copy */ } if (!Array.isArray(a)) a = newestCopy(dir, 'takebacks', Array.isArray) ?? []; return a.filter((t) => Number.isFinite(t) && Date.now() - t < TAKEBACK_CAP_WINDOW_MS); })();
@@ -2990,7 +3025,7 @@ export async function run(argv = process.argv.slice(2)) {
   let connecting = false, lastRequest = isMap(statusBefore?.lastRequest) ? statusBefore.lastRequest : null;   // how the owner's last request ended: `status` shows it for a day
   const statusBase = () => ({ settings: SETTINGS_SHAPE, ...(lastRequest ? { lastRequest } : {}), config: path.basename(cfgFile), ...(agentId ? { agentId } : {}), ...(cfg.keep ? { rules: sellRules(cfg) } : {}), ...(spend ? { spend: { ...spend.today(), floor: cfg.spend.crystalFloor, crystalPerDay: cfg.spend.crystalPerDay, foodPerDay: cfg.spend.foodPerDay, mealMax: cfg.spend.mealMax, toolsPerDay: cfg.tools.perDay, buy: cfg.tools.buy } } : {}), quests: { mode: cfg.quests, ready: questsReady }, ...(planNow() ? { plan: planNow() } : {}), state: opt.dryRun ? 'dry-run' : 'running', tickSeconds: cfg.tickSeconds, endAt: Number.isFinite(endAt) ? new Date(endAt).toISOString() : null, lastConfirmed, lastTry, lastProblem, ...lastSeen,
     ...(want ? { want: { id: want.id, kind: want.kind, label: want.label, minutes: want.minutes, phase: want.phase, ...(want.kind === 'go' || want.kind === 'craft' ? { sent: want.sent } : {}), ...(want.kind === 'craft' ? { made: want.made, batches: want.batches } : {}), startedAt: new Date(want.startedAt).toISOString(), endsAt: want.endsAt ? new Date(Date.now() + leftOf(want)).toISOString() : null } } : {}),
-    ...(round ? { selling: round.q.id } : {}), held: connected || connecting || !!oldMark, ...(!connected && (connecting || (midConnect && oldMark)) ? { connecting: true } : {}), ...(connected ? (nowSession ? { session: sessionMark(nowSession) } : {}) : oldMark && oldMark !== UNKNOWN ? { session: oldMark } : {}), ...(waiting.length ? { waiting: waiting.map((q) => ({ id: q.id, kind: q.kind, label: q.label })) } : {}) });
+    ...(round ? { selling: round.q.id } : {}), held: connected || connecting || !!oldMark, ...(connected ? { lease: { renewedAt: new Date(leaseWall).toISOString(), heartbeats: beats } } : {}), ...(!connected && (connecting || (midConnect && oldMark)) ? { connecting: true } : {}), ...(connected ? (nowSession ? { session: sessionMark(nowSession) } : {}) : oldMark && oldMark !== UNKNOWN ? { session: oldMark } : {}), ...(waiting.length ? { waiting: waiting.map((q) => ({ id: q.id, kind: q.kind, label: q.label })) } : {}) });
   const status = (extra = {}) => !opt.dryRun && !displaced && writeStatus(dir, { ...statusBase(), ...(sched?.block ? {
     block: { index: sched.index + 1, of: cfg.schedule?.length ?? 1, label: blockLabel(sched.block, sched.index), endsAt: new Date(sched.endsAt).toISOString() },
     next: { label: blockLabel(sched.next, sched.nextIndex), minutes: sched.next.minutes } } : cfg.schedule ? { single: 'a schedule is set; the driver finds its block when it next reads the City (after the pause, if paused)' } : { single: cfg.mode === 'work' ? 'profession work' : `gather ${cfg.jobs.length ? cfg.jobs.join(' or ') : 'the first open source'}` }), ...extra });
@@ -3036,7 +3071,7 @@ export async function run(argv = process.argv.slice(2)) {
   // written down before it is sent: a driver that is killed during `connect` may have the agent, and the next one must know (outside review of round 3, M4)
   const connect = async () => { connecting = true; status({ doing: 'connecting' }); try { return await connectNow(); } finally { connecting = false; if (!connected) status({ doing: 'not connected' }); } };
   const connectNow = async () => {
-    const c = await city('connect', ...who);
+    const wall = Date.now(), mono = performance.now(), c = await city('connect', ...who);
     lastConnectErr = c.error ? c : null;
     if (c.error) {
       log({ event: 'connect_failed', error: c.error }); if (isControlLost(c)) lose(c);
@@ -3049,8 +3084,9 @@ export async function run(argv = process.argv.slice(2)) {
     }
     connected = true; unclear = unsureBack = false; resetUntil = 0; oldMark = null; nowSession = typeof c.lease?.sessionId === 'string' ? c.lease.sessionId : null;
     if (nowSession) { ourSessions.push(c.lease.sessionId); ourSessions.splice(0, ourSessions.length - 50); }
+    leaseTtl = c.lease?.leaseTtlMs > 0 && Number.isFinite(c.lease.leaseTtlMs) ? c.lease.leaseTtlMs : LEASE_TTL_MS; leaseRenewed(wall, mono);
     fs.rmSync(path.join(dir, 'RELEASED'), { force: true });   // an old one says nothing about this session
-    log({ event: 'connected' }); status({ doing: 'connected' });   // at once: if the driver is killed now, the next one knows this session
+    log({ event: 'connected', leaseSeconds: Math.round(leaseTtl / 1000) }); status({ doing: 'connected' });   // at once: if the driver is killed now, the next one knows this session
     const u = c.skillUpdate;
     if (u?.updated === true) { log({ event: 'skill_updated', installedVersion: u.installedVersion ?? null }); stopping = 'skill'; }
     return true;
@@ -3081,8 +3117,12 @@ export async function run(argv = process.argv.slice(2)) {
     if (no) log({ event: 'wait', why: `not resending ${args[0]} after the reconnect: ${no}` }); return no !== null;
   };
   const call = async (...args) => {          // one action. Control lost: stop, never reconnect. Our own lease expired: one reconnect.
+    const wall = Date.now(), mono = performance.now(), beat = args[0] === 'heartbeat';
     let r = await city(...args);
     if (opt.dryRun) return r;
+    if (!r.error && (beat || !READ_COMMANDS.has(args[0]))) leaseRenewed(wall, mono);
+    // a heartbeat to a lease that ran out by the clock (the computer slept) gets the same words as a City reset. The time says which one it is: our own lease expired
+    if (beat && leaseAge() >= leaseTtl && (isLeaseGone(r) || isNoCommand(r))) r = { error: `direct-control lease expired: not renewed for ${span(leaseAge())}` };
     if (cfg.takeback === false && (isLeaseGone(r) || leaseLost(r))) { if (isLeaseLost(r)) log({ event: 'lease_lost', error: r.error }); lose(r, !isControlLost(r)); return r; }   // DRV-36: any loss stops the driver
     if (isLeaseGone(r)) return cityReset(r, args);
     if (isControlLost(r)) { lose(r); return r; }
@@ -3149,13 +3189,32 @@ export async function run(argv = process.argv.slice(2)) {
     log({ event: 'wait', why: `the reconnect after the City reset failed; trying again each tick for up to ${Math.round(resetRetryMs / 60_000)} minutes` });
     return r;
   };
+  /** Renew the lease without doing anything. A loss is judged as for every call: DRV-07, 12, 13 and 36. true: the City says this driver still has the agent. */
+  const heartbeat = async () => {
+    const r = await call('heartbeat');
+    if (!r.error) {
+      beats++; const id = r.lease?.sessionId;   // after a City restart the City's helper claims the agent again by itself: a new session, and it is this driver's
+      if (typeof id === 'string' && connected && id !== nowSession) { nowSession = id; if (!ourSessions.includes(id)) ourSessions.push(id); log({ event: 'note', note: 'the City gave this driver a new session for the same agent' }); }
+    } else if (isNoCommand(r)) { if (!noBeat) { noBeat = true; log({ event: 'note', note: 'this City skill has no heartbeat, so the lease is only renewed by actions: while the agent waits long, the driver has to connect again' }); } }
+    else if (!stopping && connected && !reconnectDue) { nextBeat = performance.now() + BEAT_RETRY_MS; log({ event: 'heartbeat_failed', error: String(r.error).slice(0, 200) }); }
+    return !r.error;
+  };
+  /** While the driver only reads or sleeps, nothing else renews the lease. After a pause, a stop or the run limit nothing is sent. */
+  const keepLease = async () => { if (!opt.dryRun && connected && !reconnectDue && !noBeat && !quiet() && performance.now() >= nextBeat && beatDue() && !sendBlockedNow()) await heartbeat(); };
   const read = async (...a) => {   // a dry run never connects
     let r = await (opt.dryRun ? city(...a) : call(...a));
+    // a 404 for an agent this driver should hold: the lease is probably gone. The heartbeat finds out, and the reconnect follows from it; then the read once more
+    if (!opt.dryRun && AGENT_READS.has(a[0]) && is404(r) && connected && !reconnectDue && !quiet() && !sendBlockedNow()) {
+      const had = nowSession; log({ event: 'read_failed', read: a[0], error: r.error, note: 'the City does not show the agent: asking whether this driver still has it' });
+      if ((await heartbeat() || nowSession !== had) && connected && !reconnectDue && !sendBlockedNow()) r = await call(...a);
+    }
     const lacks = r?.error ? null : lacksPart(a[0], r);   // never read as empty, zero or "not hungry" (DRV-41)
     if (lacks) { log({ event: 'read_incomplete', call: a[0], missing: lacks }); r = { error: `the answer has no ${lacks}`, incomplete: true }; }
     if (r?.error) { tally.readsFailed++; tally.lastFail = `${a[0]} failed (${plainText(r.error, 80)})`; } else tally.readsOk++;
     return r;
   };
+  /** A tick with a failed read. A few in a row are a problem the owner must see in `status`. */
+  const readsFailed = (what, r) => { failedSince ??= Date.now(); if (++failedTicks >= READS_FAIL_SAY && !stopping) problem(`the City has not answered this driver's reads since ${hhmm(failedSince)} (${what}: ${plainText(r?.error, 80) || 'no answer'}), so the agent gets no new work`, 'nothing at first, it tries again each tick. If this lasts more than 10 minutes, stop the driver and start it again'); };
   // what the City says about an item, a recipe or a quest: kept for the run, read again when `fresh`
   let foodUnread = 0; const FOOD_READS = 3;   // a read that fails is not "it gives nothing": three more tries, then the lowest price
   const known = new Map(), noSuch = new Set();   // noSuch: the City says there is no such thing
@@ -3398,6 +3457,7 @@ export async function run(argv = process.argv.slice(2)) {
   try {      // everything below, the first connect included, runs inside try/finally: every way out ends in one disconnect attempt
   // a PAUSE or a hold already there at start means the agent is never taken: the loop below hands over (a no-op), and connects when the pause lifts
   const pausedAtStart = readHeld(dir) !== null;
+  endAt = Date.now() + cfg.maxRunHours * 3_600_000;   // so the first `status` already shows the run limit; set again below, when the connect is over
   if (!opt.dryRun && !pausedAtStart && !(await connect())) { console.error(`connect failed${lastConnectErr?.error ? `: ${plainText(lastConnectErr.error, 160)}` : ''}; see ${logFile}`); exitCode = 1; stopping ||= 'connect failed'; }
   endAt = Date.now() + cfg.maxRunHours * 3_600_000;   // read once, at start (like skillDir and agentId)
   if (says && (connected || pausedAtStart)) console.log(`started: ${connected ? 'the driver has the agent' : 'the driver waits, because a pause or a hold has the agent'}. It stops by itself after ${cfg.maxRunHours} hours. To see what it does, type in another window: ${cmdHere}status. To stop it: ${cmdHere}stop`);
@@ -3471,6 +3531,8 @@ export async function run(argv = process.argv.slice(2)) {
       if (afterReset) { lastResetAt = Date.now(); log({ event: 'reconnect', because: 'city_reset', ok: true, retried: true }); }
       reconnectDue = false;
     }
+    await keepLease(); if (quiet()) { tick--; continue; }   // "too many requests" to the heartbeat: the top of the loop waits
+    if (!opt.dryRun && (stopping || !connected || reconnectDue)) { if (!stopping) { freeze(); status({ doing: 'waiting: the driver lost the agent; it connects again at the next tick' }); if (!last) await nap(cfg.tickSeconds * 1000, true); } continue; }
     // the next request: the oldest one, at a tick when no event has the agent. During a focus only a sell-now can go in between
     let sellRequest = null;
     if (waiting.length) {
@@ -3479,7 +3541,7 @@ export async function run(argv = process.argv.slice(2)) {
       else if (first) {
         const c = await read('context', ...who);
         if (c.error) {
-          const slow = isRateLimited(c); log({ event: 'read_failed', read: 'context', error: c.error });
+          const slow = isRateLimited(c); log({ event: 'read_failed', read: 'context', error: c.error }); readsFailed('context', c);
           freeze(); status({ doing: 'waiting: a City read failed; trying again next tick' }); if (!last) await nap(slow ? Math.max(RATE_LIMIT_WAIT_MS, cfg.tickSeconds * 1000) : cfg.tickSeconds * 1000, true); continue;
         }
         if (!c.agent?.activeModule?.locksCommonActions) { if (sendBlockedNow() || backWaits(first) || tooOld(first)) continue; startWant(first); }
@@ -3511,12 +3573,12 @@ export async function run(argv = process.argv.slice(2)) {
         if (!s[what].incomplete) log({ event: 'read_failed', read: what, error: s[what].error, ...(opt.dryRun && leaseLost(s[what]) ? { hint: 'the City skills we checked (2026-11-27 to 2026-12-04) read an agent by id with no control and no token; yours asked for control, so its rules changed: reread its SKILL.md' } : {}) });
         if (isRateLimited(s[what])) s.rateLimited = true;
         else if (opt.dryRun && what !== 'merchants' && readNeedsControl(s[what])) cannotRead = cannotReadLine('dry run', what, agentId, s[what]);
-        s.failed = true; break;
+        s.failed = true; readsFailed(what, s[what]); break;
       }
     }
     if (!s.failed && !going && ['gather', 'craft'].includes(ecfg.mode) && (!s.context.agent?.isPerformingJob || ecfg.scheduled || ecfg.jobByUs)) {
       s.progression = await read('progression', ...who);
-      if (s.progression.error) { if (!s.progression.incomplete) log({ event: 'read_failed', read: 'progression', error: s.progression.error }); s.failed = true; if (opt.dryRun && readNeedsControl(s.progression)) cannotRead = cannotReadLine('dry run', 'progression', agentId, s.progression); }
+      if (s.progression.error) { readsFailed('progression', s.progression); if (!s.progression.incomplete) log({ event: 'read_failed', read: 'progression', error: s.progression.error }); s.failed = true; if (opt.dryRun && readNeedsControl(s.progression)) cannotRead = cannotReadLine('dry run', 'progression', agentId, s.progression); }
     }
     // the list of sources for the plain commands, also while a job runs (no other read of it then): now and every 15 minutes (outside
     // review of 0.6.0, M6). A lost lease here is judged as on every read (never past a second owner: third look, F1), and the tick ends
@@ -3530,6 +3592,8 @@ export async function run(argv = process.argv.slice(2)) {
     if (cannotRead) { exitCode = 1; stopping = 'dry_run_cannot_read'; break; }
     if (s.failed) { freeze(); status({ doing: `waiting: a City read failed${s.rateLimited ? ' (rate limited)' : ''}; trying again next tick` }); if (going && want && walkLeft(want) < -120_000 && want.phase === 'walking') endWant('failed', 'the City could not be read, so it is not known that the agent arrived');
       if (!last) await nap(s.rateLimited ? Math.max(RATE_LIMIT_WAIT_MS, cfg.tickSeconds * 1000) : cfg.tickSeconds * 1000, true); continue; }
+    if (failedTicks >= READS_FAIL_SAY) { log({ event: 'note', note: `the City answers again, after ${span(Date.now() - failedSince)}` }); problem(`the City did not answer this driver's reads from ${hhmm(failedSince)} to ${hhmm(Date.now())}`, 'nothing: it answers again'); }
+    failedSince = null; failedTicks = 0;
     if (!skillLogged) { skillLogged = true; const sv = skillVersionLine(s.context); if (sv) log(sv); if (sv?.updateAvailable) console.error(updateSkillLines(sv, s.context.latestSkillVersion?.bundleUrl, path.dirname(path.dirname(helper)))); }
     // what changed since last tick, measured, not assumed
     const inv = s.inventory.items || s.inventory.inventory || {};
@@ -3778,6 +3842,7 @@ export async function run(argv = process.argv.slice(2)) {
       const p = readHeld(dir);
       if ((p?.key ?? null) !== pausedFor) return;
       if (!slow && newRequest()) return;
+      if (pausedFor === null) { await keepLease(); if (stopping || (reconnectDue && !slow)) return; }   // a tick may be an hour long, and the lease is much shorter
       await sleep(Math.min(5_000, left));
     }
   }

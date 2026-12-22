@@ -61,6 +61,8 @@ For `focus`, `go`, `sell-now` and holds (0.6.0), all only with `CITY_STARTER_TES
 | `sources[].yields` | the item one `gather` adds |
 | `sources[].skill`, `sources[].requiredLevel`, `sources[].level` | the skill a place is for, the level it needs and the agent's level in that skill. `schedule farming 40` and the other skill words need them: a source without `skill` is never picked for a skill word |
 | `next` | force the next outcome of one command, e.g. `{"gather": "pending"}` or `{"trade": "failed:not_enough_items"}`. A forced `pending` leaves the agent in the middle of an action (`activeAction`) for `pendingReads` context reads (default 1) |
+| `leaseTtlMs` | 0.6.0: how long the lease lasts, in milliseconds (default 300000, as in the City). A `connect`, an action and `heartbeat` renew it; reads do not. After that, reads of the agent answer `404 `, an action says "direct-control lease expired", `heartbeat` says "no longer active", `lease-status` says `expired: true`, and `disconnect` answers `released: false`. The end is in `leaseUntil`. A world with `connected: true` written by hand has no end |
+| `heartbeatClaims` | 0.6.0: `true`: a `heartbeat` after the lease ran out claims the agent again, with a new session, as the City's helper of 2026-12-12 does after a City restart |
 | `expireOn` | expire the lease on the next use of that command, e.g. `"gather"` |
 | `refuseConnectAfter` | refuse every `connect` after this many (another controller holds the agent) |
 | `skillUpdate` | returned once by the next `connect`, e.g. `{"updated": true, "installedVersion": "…"}` |

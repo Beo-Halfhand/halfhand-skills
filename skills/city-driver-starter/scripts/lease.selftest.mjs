@@ -1,0 +1,141 @@
+#!/usr/bin/env node
+// lease.selftest.mjs: the City's lease runs out by the clock, and only a connect, an action or a heartbeat renews it, never a read. In a live
+// run of 2026-12-21 a gather took longer than the 5 minutes, the driver only read meanwhile, lost the agent, and then read 404 for 40 minutes
+// and again for two hours. Here the fake City's lease lasts 2 to 8 seconds. No account, no network. About half a minute.
+//   node lease.selftest.mjs [part of a group's name]        expect "lease selftest: N ok, 0 failed"
+import { execFile, spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createGuard, statusLines } from './driver.mjs';
+
+process.env.CITY_STARTER_TEST = '1';
+const HERE = path.dirname(fileURLToPath(import.meta.url)), ONLY = process.argv[2] ?? '', TEMPS = [], KIDS = new Set();
+process.on('exit', () => { for (const k of KIDS) { try { k.kill('SIGCONT'); k.kill('SIGKILL'); } catch { /* gone */ } } for (const d of TEMPS) fs.rmSync(d, { recursive: true, force: true }); });
+let ok = 0, failed = 0;
+const check = (name, cond, extra = '') => { cond ? ok++ : failed++; console.log(`${cond ? 'ok  ' : 'FAIL'} ${name}${cond || !extra ? '' : `  (${String(extra).slice(0, 600)})`}`); };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const until = async (fn, ms = 20_000) => { const end = Date.now() + ms; while (Date.now() < end) { const v = fn(); if (v) return v; await sleep(50); } return null; };
+const GONE = 'direct-control lease is no longer active; another controller may have claimed this agent. Pause the supervisor for that agent or connect to an unsupervised agent.';
+
+const world = (over = {}) => ({ agent: { id: 'agent-test-1', profession: null, isPerformingJob: false, activeAction: null, activeModule: null }, connected: false, hunger: { state: 'normal', value: 5 }, items: { crystal: 50, ore: 75 }, loadAt: 9999, leaseTtlMs: 2000,
+  merchants: [{ name: 'Ore Buyer', source: 'npc', offer: { acceptsItemId: 'ore', acceptsQuantity: 5, paysItemId: 'crystal', paysQuantity: 6 } }],
+  sources: [{ sourceId: 'signal_box', skill: 'hacking', level: 31, requiredLevel: 31, failureReason: null, yields: 'packet' }], ...over });
+/** The agent is in the middle of one long gather: the driver has nothing to send, it only reads. */
+const LONG = { next: { gather: 'pending' }, pendingReads: 1_000_000 };
+
+function folder({ w = {}, cfg = {}, shim = '' } = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lease-test-')); TEMPS.push(dir);
+  const at = (f) => path.join(dir, f), put = (f, x) => { fs.mkdirSync(path.dirname(at(f)), { recursive: true }); fs.writeFileSync(at(`${f}.t`), typeof x === 'string' ? x : JSON.stringify(x)); fs.renameSync(at(`${f}.t`), at(f)); };
+  const read = (f) => { try { return fs.readFileSync(at(f), 'utf8'); } catch { return ''; } }, json = (f) => { try { return JSON.parse(read(f)); } catch { return null; } };
+  put('world.json', world(w)); put('driver.json', { agentId: 'agent-test-1', tickSeconds: 5, jobs: ['signal_box'], ...cfg });
+  // `shim`: a line of code that sees each command first (a = its words, fail(text) = the helper's error), then the fake City answers
+  if (shim) put('helper.mjs', `import fs from 'node:fs'; const a = process.argv.slice(2), on = fs.existsSync(${JSON.stringify(at('on'))}); const fail = (m) => { fs.appendFileSync(${JSON.stringify(at('calls.log'))}, a.join(' ') + '\\n'); process.stderr.write(m + '\\n'); process.exit(1); };\n${shim}\nawait import(${JSON.stringify(`file://${path.join(HERE, 'fake-city.mjs')}`)});\n`);
+  const env = { ...process.env, MCITY_HELPER: shim ? at('helper.mjs') : path.join(HERE, 'fake-city.mjs'), FAKE_CITY_STATE: at('world.json'), FAKE_CITY_CALLS: at('calls.log') };
+  const log = () => read('log.jsonl').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return {}; } });
+  const calls = (c) => read('calls.log').split('\n').filter((l) => l.split(' ')[0] === c).length;
+  let kid = null, end = null, err = '';
+  const start = async (args = ['--fast']) => {
+    kid = spawn(process.execPath, [path.join(HERE, 'driver.mjs'), '--config', 'driver.json', ...args], { cwd: dir, env, stdio: ['ignore', 'ignore', 'pipe'] }); KIDS.add(kid);
+    const k = kid; k.stderr.on('data', (d) => { err += d; }); end = new Promise((r) => k.on('exit', (c) => { KIDS.delete(k); r(c); })); await until(() => calls('gather') > 0 || k.exitCode !== null);
+  };
+  const over = () => Promise.race([end, sleep(15_000).then(() => 'still running')]);   // a driver that should stop and does not is a failed check, not a test that waits for ever
+  const type = (line) => new Promise((r) => execFile(process.execPath, [path.join(HERE, 'driver.mjs'), ...line.split(' ')], { cwd: dir, env, timeout: 40_000 }, (e, out) => r({ code: e ? e.code : 0, last: out.trim().split('\n').at(-1), out })));
+  // the fake City writes the same file on every call, so a change is made again until it stays
+  const change = async (fn, there) => { for (let i = 0; i < 60; i++) { const x = json('world.json'); if (x) { fn(x); put('world.json', x); } await sleep(100); const y = json('world.json'); if (y && there(y)) return; } };
+  // the computer sleeps: the driver stands still for `ms`, and the City's clock goes on
+  const asleep = async (ms) => { kid.kill('SIGSTOP'); await sleep(ms); kid.kill('SIGCONT'); };
+  const city = (line) => new Promise((r) => execFile(process.execPath, [path.join(HERE, 'fake-city.mjs'), ...line.split(' ')], { env }, (e, out, er) => r({ code: e ? e.code : 0, err: er.trim(), json: (() => { try { return JSON.parse(out); } catch { return null; } })() })));
+  return { dir, at, put, read, json, log, calls, start, type, change, asleep, city, ev: (n) => log().filter((e) => e.event === n), stop: () => { kid.kill('SIGINT'); return over(); }, kill: () => { kid.kill('SIGKILL'); return over(); }, ended: () => over(), err: () => err };
+}
+const sum = (f) => { const n = {}; for (const e of f.log()) { const k = `${e.event}${e.read ? ` ${e.read}` : ''}`; n[k] = (n[k] || 0) + 1; } return JSON.stringify(n); };
+
+const GROUPS = {
+  async 'the fake City: a lease as the real one'() {
+    const f = folder({ w: { leaseTtlMs: 1500 } }); const c = await f.city('connect agent-test-1');
+    check('connect says how long the lease lasts and when it ends', c.json?.lease?.leaseTtlMs === 1500 && c.json.lease.expiresAt > Date.now() && Number.isFinite(c.json.lease.heartbeatIntervalMs), JSON.stringify(c));
+    const t0 = Date.now(); let last = null; while (Date.now() - t0 < 2200) { last = await f.city('context agent-test-1'); if (last.code) break; await sleep(100); }
+    check('reads do not renew it: read all the time, and it is gone after its time, with a bare 404', last.code === 1 && last.err === '404' && Date.now() - t0 >= 1200, `${JSON.stringify(last)} ${Date.now() - t0}`);
+    const [ls, m, g] = [await f.city('lease-status'), await f.city('merchants'), await f.city('gather signal_box')];
+    check('then lease-status says connected and expired, merchants still answers, and an action says our own lease expired', ls.json?.connected === true && ls.json.expired === true && m.code === 0 && g.code === 1 && /lease expired; run connect/.test(g.err), JSON.stringify([ls, m, g]));
+    await f.city('connect agent-test-1'); for (let i = 0; i < 4; i++) { await sleep(600); await f.city(i % 2 ? 'gather signal_box' : 'heartbeat'); }
+    check('a heartbeat and an action each renew it', (await f.city('context agent-test-1')).code === 0);
+    await sleep(1700); const h = await f.city('heartbeat'), h2 = await f.city('heartbeat');
+    check('a heartbeat after its time: "no longer active", and the lease file is gone', h.code === 1 && h.err === GONE && /not connected/.test(h2.err), JSON.stringify([h, h2]));
+    await f.city('connect agent-test-1'); await sleep(1700); const d = await f.city('disconnect'); check('a disconnect after its time: released is false, because the City has no such session', d.json?.disconnected === true && d.json.released === false, JSON.stringify(d));
+  },
+  async 'a gather longer than the lease'() {
+    const f = folder({ w: LONG }); await f.start(); await sleep(6000);
+    const quests = await f.type('quests'), craft = await f.type('craft'), st = f.json('status.json');
+    check('three lease times of only reading: never a 404, one connect, and heartbeats', f.ev('read_failed').length === 0 && f.calls('connect') === 1 && f.calls('heartbeat') >= 4 && f.calls('gather') === 1, `${sum(f)} heartbeats ${f.calls('heartbeat')}`);
+    check('"quests" and "craft" get their answer while the driver waits', quests.code === 0 && craft.code === 0, `${quests.last} | ${craft.last}`);
+    check('status.json says when the lease was renewed; the log says how long it lasts', st.held === true && Date.now() - Date.parse(st.lease?.renewedAt) < 2000 && st.lease.heartbeats >= 4 && f.ev('connected')[0].leaseSeconds === 2, JSON.stringify(st.lease));
+    const sell = f.type('sell-now'); await sleep(1500); await f.change((w) => { w.pendingReads = 0; w.agent.activeAction = null; }, (w) => !w.agent.activeAction); const r = await sell;
+    check('"sell-now", typed during the long gather, sells as soon as it is over', r.code === 0 && /^done: sold 75 ore/.test(r.last), r.last);
+    check('the end: handed back, exit 0', await f.stop() === 0 && f.json('world.json').connected === false && f.log().at(-1).event === 'stop');
+  },
+  async 'a tick longer than the lease'() {
+    const f = folder({ w: { leaseTtlMs: 8000 }, cfg: { tickSeconds: 3600 } }); await f.start([]); await sleep(18_000);
+    check('one tick an hour: the lease is renewed in the middle of the sleep', f.calls('heartbeat') >= 2 && f.calls('connect') === 1 && f.calls('gather') === 1 && f.json('world.json').leaseUntil > Date.now(), `${sum(f)} heartbeats ${f.calls('heartbeat')}`);
+    await f.stop();
+  },
+  async 'the computer slept'() {
+    const f = folder({ w: { ...LONG, leaseTtlMs: 3000 } }); await f.start(); await f.asleep(4500); await until(() => f.calls('connect') > 1); await f.change((w) => { w.pendingReads = 0; w.agent.activeAction = null; }, (w) => !w.agent.activeAction); await until(() => f.calls('gather') > 1);
+    check('its own lease ran out: one reconnect, and the work goes on', f.ev('lease_lost').length === 1 && f.ev('reconnect').length === 1 && f.calls('connect') === 2 && f.calls('gather') > 1, sum(f));
+    check('that is not a City reset: no takeback, nothing loud', f.ev('city_reset').length === 0 && !/TAKEBACK/.test(f.err()) && f.read('.takebacks.json') === '', f.err());
+    check('exit 0', await f.stop() === 0);
+    const g = folder({ w: { ...LONG, leaseTtlMs: 3000, refuseConnectAfter: 1 } }); await g.start(); await g.asleep(4500); const code = await g.ended();
+    check('someone else took the agent meanwhile: the reconnect is refused, it stops with exit 1 and does not fight', code === 1 && g.ev('control_lost').length === 1 && g.calls('connect') === 2 && g.calls('disconnect') === 0, `${code} ${sum(g)}`);
+    const h = folder({ w: { ...LONG, leaseTtlMs: 3000 }, cfg: { takeback: false } }); await h.start(); await h.asleep(4500); const c = await h.ended();
+    check('"takeback": false: it stops, with no reconnect', c === 1 && h.ev('control_lost').length === 1 && h.calls('connect') === 1, `${c} ${sum(h)}`);
+  },
+  async 'the City restarts during a long wait'() {
+    const f = folder({ w: LONG }); await f.start(); await f.change((w) => { w.leaseDropped = true; }, (w) => w.connects > 1 || w.leaseDropped); await until(() => f.ev('city_reset').length && f.calls('connect') > 1);
+    check('the heartbeat finds it: a takeback as after any City reset, loud', f.ev('city_reset').length === 1 && /TAKEBACK/.test(f.err()) && f.calls('connect') === 2, sum(f)); check('...and exit 0 at the end', await f.stop() === 0);
+    const g = folder({ w: { ...LONG, takeoverHere: true } }); await g.start(); await g.change((w) => { w.leaseDropped = true; }, (w) => w.otherLease || w.leaseDropped); const code = await g.ended();
+    check('another session in the lease file: a second owner, so it stops', code === 1 && g.calls('connect') === 1 && g.ev('control_lost').length === 1, `${code} ${sum(g)}`);
+    const h = folder({ w: { ...LONG, leaseTtlMs: 3000, heartbeatClaims: true } }); await h.start(); const before = h.json('status.json').session; await h.asleep(4500); await until(() => h.json('status.json').session !== before, 8000); await sleep(500);
+    check('the City\'s helper claimed the agent again by itself: the driver knows the new session as its own', h.json('status.json').session !== before && h.calls('connect') === 1 && h.ev('control_lost').length === 0 && h.log().some((e) => /new session for the same agent/.test(e.note ?? '')), sum(h));
+    await h.kill(); await h.start(); await until(() => h.ev('connected').length === 2); check('...so the driver after a killed one still knows it', h.ev('connected').length === 2 && !h.log().some((e) => /another program in this skill folder/.test(e.note ?? '')), sum(h)); await h.stop();
+  },
+  async 'a City skill with no heartbeat'() {
+    const f = folder({ w: LONG, shim: "if (a[0] === 'heartbeat') fail('unknown command: heartbeat');" }); await f.start(); await until(() => f.calls('connect') >= 3, 12_000);
+    check('it says so once, and connects again each time the lease ran out', f.log().filter((e) => /has no heartbeat/.test(e.note ?? '')).length === 1 && f.calls('connect') >= 3 && f.ev('control_lost').length === 0 && f.ev('city_reset').length === 0, sum(f)); await f.stop();
+  },
+  async 'no heartbeat where nothing may be sent'() {
+    const f = folder({ w: LONG }); await f.start(); f.put('PAUSE', { by: 'me', at: 'P', until: new Date(Date.now() + 60_000).toISOString() }); await until(() => f.json('RELEASED')?.released); const n = f.calls('heartbeat'); await sleep(3000);
+    check('paused: none', f.calls('heartbeat') === n, `${n} ${f.calls('heartbeat')}`); fs.rmSync(f.at('PAUSE')); await until(() => f.calls('connect') === 2); await until(() => f.calls('heartbeat') > n, 5000);
+    check('after the pause: connected again, and they go on', f.calls('connect') === 2 && f.calls('heartbeat') > n); await f.stop();
+    const d = folder(); await new Promise((r) => execFile(process.execPath, [path.join(HERE, 'driver.mjs'), '--dry-run', '--fast', '--ticks', '40'], { cwd: d.dir, env: { ...process.env, MCITY_HELPER: path.join(HERE, 'fake-city.mjs'), FAKE_CITY_STATE: d.at('world.json'), FAKE_CITY_CALLS: d.at('calls.log') } }, r));
+    check('a dry run: none', d.calls('context') > 5 && d.calls('heartbeat') === 0 && d.calls('connect') === 0);
+    const q = folder({ w: LONG, shim: "if (on && a[0] === 'heartbeat') fail('429 Too Many Requests');" }); await q.start(['--ticks', '1000']); q.put('on', '1'); await until(() => q.ev('rate_limited').length, 12_000); const all = q.read('calls.log').length; await sleep(6000);
+    check('"too many requests" to a heartbeat: nothing more goes out in the quiet minute, and the agent is not given up', q.ev('rate_limited').length === 1 && q.read('calls.log').length === all && q.ev('control_lost').length === 0, sum(q)); await q.stop();
+  },
+  async 'reads that go on failing'() {
+    const f = folder({ w: LONG, shim: "if (on && a[0] === 'context') fail('404 ');" }); await f.start(); f.put('on', '1'); await until(() => f.json('status.json')?.lastProblem, 10_000); const s = (await f.type('status')).out;
+    check('the City says the lease is good and still shows no agent: `status` says since when, and what to do', /Last problem .*has not answered this driver's reads since \d\d:\d\d \(context: 404/.test(s) && /What to do: nothing at first/.test(s) && f.calls('connect') === 1, s);
+    fs.rmSync(f.at('on')); await until(() => /did not answer this driver's reads from/.test(f.json('status.json')?.lastProblem?.what ?? ''), 10_000);
+    check('...and when it is over, `status` says that too', /did not answer this driver's reads from/.test(f.json('status.json')?.lastProblem?.what ?? '') && f.log().some((e) => /the City answers again/.test(e.note ?? '')), sum(f)); await f.stop();
+  },
+  async 'status: two lines that said the wrong thing'() {
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), 'lease-test-')); TEMPS.push(d); const base = { at: new Date().toISOString(), pid: process.pid, state: 'running', tickSeconds: 60, held: true };
+    const lines = (st) => { fs.writeFileSync(path.join(d, 'status.json'), JSON.stringify({ ...base, ...st })); return statusLines(d).lines.join('\n'); };
+    const a = lines({ single: 'a schedule is set; the driver finds its block when it next reads the City (after the pause, if paused)' }), b = lines({ single: 'gather wheat' });
+    check('with a schedule it does not also say "No schedule"', /Job: a schedule is set;/.test(a) && !/No schedule/.test(a) && /Job: gather wheat\. No schedule, so it keeps this job/.test(b), a);
+    const f = folder({ shim: "if (a[0] === 'connect') await new Promise((r) => setTimeout(r, 2500));" }), kid = f.start(); await until(() => f.json('status.json')?.doing === 'connecting'); const s = (await f.type('status')).out; await kid;
+    check('the run limit is there from the first moment, also while it still connects', /Doing now: connecting/.test(s) && /Run limit: it hands control back by itself/.test(s), s); await f.stop();
+  },
+  async 'the race kit: its guard keeps the lease too'() {
+    const rig = async (answers = {}) => { const calls = [], events = []; const city = async (...a) => { calls.push(a[0]); const x = answers[a[0]]; return typeof x === 'function' ? x(calls) : x ?? (a[0] === 'connect' ? { connected: true, lease: { sessionId: 's', leaseTtlMs: 500 } } : { submitted: true, released: true }); };
+      const g = createGuard({ dir: fs.mkdtempSync(path.join(os.tmpdir(), 'lease-test-')), runner: 'chase', city, log: (e) => events.push(e), agentId: 'a' }); await g.connect(); return { g, calls, events, n: (c) => calls.filter((x) => x === c).length }; };
+    { const { g, n } = await rig(); await g.keepLease(); const early = n('heartbeat'); await sleep(150); await g.keepLease(); await g.keepLease(); check('due after a fifth of the lease, and only then', early === 0 && n('heartbeat') === 1 && g.connected, `${early} ${n('heartbeat')}`);
+      await sleep(150); await g.act('move-tile', 1, 2); await g.keepLease(); check('a move renews it as well', n('heartbeat') === 1); await g.finish(); await sleep(150); await g.keepLease(); check('nothing held: none', n('heartbeat') === 1); }
+    { const { g, events } = await rig({ heartbeat: { error: GONE } }); await sleep(600); await g.keepLease(); check('its own lease ran out: not connected, so the loop connects at the next tick; not "someone else"', !g.connected && !g.stop && events.some((e) => e.event === 'lease_lost'), JSON.stringify(events)); }
+    { const { g } = await rig({ heartbeat: { error: GONE } }); await sleep(150); await g.keepLease(); check('gone before its time: it stops, as on a move (the reset rule is the driver\'s only)', g.stop === 'control'); }
+  },
+};
+const names = Object.keys(GROUPS).filter((n) => n.includes(ONLY)), queue = [...names];
+await Promise.all(Array.from({ length: 3 }, async () => { while (queue.length) { const n = queue.shift(); try { await GROUPS[n](); } catch (e) { check(`${n}: the group ran to its end`, false, e.stack); } } }));
+console.log(`\nlease selftest: ${ok} ok, ${failed} failed`);
+process.exit(failed ? 1 : 0);

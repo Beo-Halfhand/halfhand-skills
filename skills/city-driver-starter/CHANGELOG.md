@@ -4,6 +4,14 @@
 
 One plain command for each change, so an owner never edits `driver.json` by hand: the plan, what to keep, selling, "do this now", pauses and holds, crafts, quests, tools and spending limits. A 0.5.x `driver.json` works as it is. Stop the driver with `Ctrl+C`, then `node driver.mjs update`; `node driver.mjs help` lists the new commands. It also has the fix of 0.5.1: a trade whose answer was lost is not sent twice (DRV-40), with the two fixes from 0.5.1's outside review: a meal counts as seen only when crystal goes down, and a refusal (an error 4xx other than 408) is never held as maybe sent, whatever its words.
 
+Round 5: the first 6 hours on a live agent (2026-12-21) found one fault in the driver, and it is fixed.
+
+- **The driver keeps the agent while it waits** (DRV-45). The City's lease lasts about 5 minutes, and reads do not renew it. A gather that took longer cost the driver its agent. It then read 404 every minute, did not connect again, and still said "Last problem: none": 41 minutes, and later 2 hours 14 minutes, of 6 hours. `sell-now`, `quests` and `craft` failed in that time. Now it sends a heartbeat about once a minute while it has nothing else to send, also in the middle of a long tick. A 404 is looked into at once, and after 3 failed ticks `status` says so. Every version before this one has the fault.
+- The race kit does the same: a runner that waits at a gate or for its feed keeps the lease. Pig-chase and pup-patrol owners copy `race-kit.mjs` and `driver.mjs` again.
+- The fake City's lease now runs out by the clock, as the real one's does (`leaseTtlMs`), and it knows `heartbeat`. New self-test: `lease.selftest.mjs`.
+- `status`: the run limit shows from the first moment, and "Job: a schedule is set" no longer goes on with "No schedule".
+- New in the files: `connected` has `leaseSeconds`, `heartbeat_failed` in the log, `lease` in `status.json`.
+
 Round 4: the docs, the version, and a highest price for one meal.
 
 - **`spend meal 200`** (DRV-44): one meal never costs more than 200 crystal unless the owner sets another number. With every offer above it, the agent works on without food, and `status` says why. On 2026-12-21 the dearest food in the shops cost 174.

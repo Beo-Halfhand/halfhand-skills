@@ -351,7 +351,7 @@ export function parseArgs(argv, { config, extraCommands = [], usage }) {
 export const MAX_TICKS = 20_000;       // our limit on ticks in one run, unless --minutes asks for more (then minutes at the config's tick, and a little over)
 export const ACTIONS = new Set(['move-tile']);   // the only thing a race runner ever sends
 export async function raceLoop(spec, opt) {
-  const { readPause, createGuard, makeLogger, isControlLost, isLeaseLost, isRateLimited, RATE_LIMIT_WAIT_MS, skillVersionLine } = driver;
+  const { readPause, createGuard, makeLogger, isControlLost, isLeaseLost, isRateLimited, readNeedsControl, RATE_LIMIT_WAIT_MS, skillVersionLine } = driver;
   const { name, word, label, cfgFile, agentId, city } = spec;
   const dir = path.dirname(cfgFile);
   const mode = opt.watch ? 'watch' : opt.dryRun ? 'dry' : 'live';
@@ -400,6 +400,7 @@ export async function raceLoop(spec, opt) {
         const p = readPause(dir, Date.now(), name);
         if (!G.pausedFor && p && !p.expired) return;
         if (G.pausedFor && (!p || p.expired || p.at !== G.pausedFor)) return;
+        if (mode === 'live' && Date.now() >= restUntil) await guard.keepLease();   // a tick may be an hour long, and the City's lease lasts 5 minutes
       }
       await sleep(Math.min(1000, left));
     }
@@ -433,6 +434,7 @@ export async function raceLoop(spec, opt) {
           log({ event: 'wait', why: 'not connected (the reconnect failed): trying again next tick, sending nothing' }); await nap(cfg.tickSeconds * 1000); continue;
         }
       }
+      if (mode === 'live' && Date.now() >= restUntil) { await guard.keepLease(); if (G.stop) break; if (!guard.connected) continue; }   // waiting for the feed or at a gate sends nothing, and only what is sent renews the lease
       const rf = await spec.readFrame(cfg, { stop: () => !!G.stop });
       if (rf.error) {
         log({ event: 'read_failed', read: spec.feedName, error: clean(rf.error, 300) });
@@ -467,6 +469,7 @@ export async function raceLoop(spec, opt) {
         if (oneLook) { say(`dry run: nothing decided: the City's context: ${ctx.error}`); code = 1; break; }
         if (mode === 'live' && isControlLost(ctx)) { guard.lose(ctx); break; }
         if (mode === 'live' && isLeaseLost(ctx) && guard.connected && !leaseRetry) { leaseRetry = true; log({ event: 'lease_lost', error: ctx.error, on: 'context' }); }
+        else if (mode === 'live' && guard.connected && readNeedsControl(ctx)) await guard.beat();   // a 404 for an agent we should hold: the lease is probably gone
         if (isRateLimited(ctx)) { log({ event: 'rate_limited', read: 'context', waitSeconds: Math.max(RATE_LIMIT_WAIT_MS, cfg.tickSeconds * 1000) / 1000 }); await nap(Math.max(RATE_LIMIT_WAIT_MS, cfg.tickSeconds * 1000)); continue; }
         await nap(cfg.tickSeconds * 1000); continue;
       }
