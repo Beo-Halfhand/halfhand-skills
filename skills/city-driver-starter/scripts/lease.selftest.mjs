@@ -115,11 +115,20 @@ const GROUPS = {
   },
   async 'City trouble while the driver takes its own expired lease back'() {
     const f = folder({ w: { ...LONG, leaseTtlMs: 3000 } }); await f.start(); await f.change((w) => { w.connect5xx = 1; }, (w) => w.connect5xx); await f.asleep(4500); await until(() => f.calls('connect') > 2, 14_000); await sleep(300);
-    check('one 502 is no second owner: tried again, and the work goes on', f.calls('connect') === 3 && f.ev('control_lost').length === 0 && f.json('status.json').held === true, sum(f)); check('exit 0', await f.stop() === 0);
+    check('one 502 is no second owner: tried again, and the work goes on', f.calls('connect') === 3 && f.ev('control_lost').length === 0 && f.json('status.json').held === true && f.ev('reconnect').every((e) => e.because !== 'city_reset'), sum(f)); check('exit 0', await f.stop() === 0);
   },
   async 'another program in the same skill folder'() {
     const f = folder({ w: { ...LONG, leaseTtlMs: 10_000 } }); await f.start([]); await f.city('connect agent-test-1'); const other = (await f.city('lease-status')).json.lease.sessionId, n = f.calls('heartbeat'), code = await f.ended();
     check('its session is not taken for the driver\'s own: no heartbeat for it, exit 1, and it is not ended', code === 1 && f.calls('heartbeat') === n && f.calls('disconnect') === 0 && f.ev('control_lost').length === 1 && (await f.city('lease-status')).json?.lease?.sessionId === other, `${code} ${sum(f)}`);
+  },
+  async 'another program in the same skill folder, while the driver acts at every tick'() {
+    await Promise.all([true, false].map(async (takeback) => {
+      const f = folder({ w: { leaseTtlMs: 300_000 }, cfg: { takeback } }); await f.start([]); await until(() => f.calls('gather') > 1); await f.city('connect agent-test-1'); const other = (await f.city('lease-status')).json.lease.sessionId, n = f.calls('gather'), code = await f.ended();
+      check(`"takeback": ${takeback}: no action goes out in its name, exit 1, and it is not ended`, code === 1 && f.calls('gather') === n && f.calls('disconnect') === 0 && (await f.city('lease-status')).json?.lease?.sessionId === other, `${code} gathers ${n} ${f.calls('gather')} ${sum(f)}`);
+    }));
+    const g = folder({ w: { ...LONG, leaseTtlMs: 20_000 }, shim: "if (a[0] === 'heartbeat' && !fs.existsSync(new URL('once', import.meta.url))) { fs.writeFileSync(new URL('once', import.meta.url), ''); fail('502 Bad Gateway'); }" });
+    await g.start([]); await until(() => g.ev('heartbeat_failed').length); await sleep(300); await g.city('connect agent-test-1'); const n = g.calls('heartbeat'), first = await g.ended(), code = first === 'still running' ? await g.ended() : first;   // the next heartbeat comes after 15 s
+    check('also right after a heartbeat that got a 502', code === 1 && g.calls('heartbeat') === n && g.calls('disconnect') === 0, `${code} ${sum(g)}`);
   },
   async '"takeback": false, and a helper that claims the agent again by itself'() {
     const f = folder({ w: { ...LONG, leaseTtlMs: 3000, heartbeatClaims: true }, cfg: { takeback: false } }); await f.start(); await f.asleep(4500); const code = await f.ended();
@@ -145,8 +154,8 @@ const GROUPS = {
     check('after the pause: connected again, and they go on', f.calls('connect') === 2 && f.calls('heartbeat') > n); await f.stop();
     const d = folder(); await new Promise((r) => execFile(process.execPath, [path.join(HERE, 'driver.mjs'), '--dry-run', '--fast', '--ticks', '40'], { cwd: d.dir, env: { ...process.env, MCITY_HELPER: path.join(HERE, 'fake-city.mjs'), FAKE_CITY_STATE: d.at('world.json'), FAKE_CITY_CALLS: d.at('calls.log') } }, r));
     check('a dry run: none', d.calls('context') > 5 && d.calls('heartbeat') === 0 && d.calls('connect') === 0);
-    const q = folder({ w: LONG, shim: "if (on && a[0] === 'heartbeat') fail('429 Too Many Requests');" }); await q.start(['--ticks', '1000']); q.put('on', '1'); await until(() => q.ev('rate_limited').length, 12_000); const all = q.read('calls.log').length; await sleep(6000);
-    check('"too many requests" to a heartbeat: nothing more goes out in the quiet minute, and the agent is not given up', q.ev('rate_limited').length === 1 && q.read('calls.log').length === all && q.ev('control_lost').length === 0, sum(q)); await q.stop();
+    const q = folder({ w: LONG, shim: "if (on && a[0] === 'heartbeat') fail('429 Too Many Requests');" }); await q.start(['--ticks', '1000']); q.put('on', '1'); await until(() => q.ev('rate_limited').length, 12_000); const sent = () => q.read('calls.log').split('\n').filter((l) => l && l !== 'lease-status').length, all = sent(); await sleep(6000);
+    check('"too many requests" to a heartbeat: nothing more goes out in the quiet minute, and the agent is not given up', q.ev('rate_limited').length === 1 && sent() === all && q.ev('control_lost').length === 0, sum(q)); await q.stop();
   },
   async 'reads that go on failing'() {
     const f = folder({ w: LONG, shim: "if (on && a[0] === 'context') fail('404 ');" }); await f.start(); f.put('on', '1'); await until(() => f.json('status.json')?.lastProblem, 10_000); const s = (await f.type('status')).out;
@@ -168,10 +177,13 @@ const GROUPS = {
     { const { g, n } = await rig(); await g.keepLease(); const early = n('heartbeat'); await sleep(150); await g.keepLease(); await g.keepLease(); check('due after a fifth of the lease, and only then', early === 0 && n('heartbeat') === 1 && g.connected, `${early} ${n('heartbeat')}`);
       await sleep(150); await g.act('move-tile', 1, 2); await g.keepLease(); check('a move renews it as well', n('heartbeat') === 1); await g.finish(); await sleep(150); await g.keepLease(); check('nothing held: none', n('heartbeat') === 1); }
     { const { g, events } = await rig({ heartbeat: { error: GONE } }); await sleep(600); await g.keepLease(); check('its own lease ran out: not connected, so the loop connects at the next tick; not "someone else"', !g.connected && !g.stop && events.some((e) => e.event === 'lease_lost'), JSON.stringify(events)); }
-    { const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lease-test-')); TEMPS.push(dir); const calls = []; let connects = 0, seq = 0, slept = false; const cfg = { tickSeconds: 1, maxFeedAgeSeconds: 60, logMaxMB: 5 };
-      const city = async (c) => { calls.push(c); if (c === 'connect') return ++connects === 1 ? { connected: true, lease: { sessionId: 's', leaseTtlMs: 1000 } } : { error: '409 Conflict {"error":"agent_controlled"}', httpStatus: 409 }; if (c === 'heartbeat') return { error: GONE }; if (c === 'context') { if (!slept) { slept = true; await sleep(1500); } return { agent: {} }; } return { released: true }; };
-      const code = await raceLoop({ name: 'chase', word: 'pig', label: 'chase', cfgFile: path.join(dir, 'c.json'), agentId: 'a', city, cfg, version: '0', feedName: 'feed', newMemory: () => ({}), loadConfig: () => cfg, readFrame: async () => ({ frame: { source: 'x', sequence: String(++seq), subject: { x: 1, y: 1, space: 'c' }, agents: [] } }), freshness: () => ({ fresh: true }), observe: () => null, decide: () => ({ wait: 'gate' }), fieldsDoc: '' }, { minutes: 0.15, ticks: 0 });
-      check('the race loop: its own lease ran out and the reconnect is refused: one try, then it stops with exit 1', code === 1 && calls.filter((c) => c === 'connect').length === 2, `${code} ${calls.filter((c) => c === 'connect').length} connects`); }
+    const race = async (second) => { const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lease-test-')); TEMPS.push(dir); const calls = []; let connects = 0, seq = 0, slept = false; const cfg = { tickSeconds: 1, maxFeedAgeSeconds: 60, logMaxMB: 5 };
+      const city = async (c) => { calls.push(c); if (c === 'connect') return ++connects === 2 ? second : { connected: true, lease: { sessionId: 's', leaseTtlMs: 1000 } }; if (c === 'heartbeat') return slept && connects < 2 ? { error: GONE } : { submitted: true }; if (c === 'context') { if (!slept) { slept = true; await sleep(1500); } return { agent: {} }; } return { released: true }; };
+      const code = await raceLoop({ name: 'chase', word: 'pig', label: 'chase', cfgFile: path.join(dir, 'c.json'), agentId: 'a', city, cfg, version: '0', feedName: 'feed', newMemory: () => ({}), loadConfig: () => cfg, readFrame: async () => ({ frame: { source: 'x', sequence: String(++seq), subject: { x: 1, y: 1, space: 'c' }, agents: [] } }), freshness: () => ({ fresh: true }), observe: () => null, decide: () => ({ wait: 'gate' }), fieldsDoc: '' }, { minutes: 0.12, ticks: 0 });
+      return { code, n: calls.filter((c) => c === 'connect').length }; };
+    const [no, busy] = await Promise.all([race({ error: '409 Conflict {"error":"agent_controlled"}', httpStatus: 409 }), race({ error: '502 Bad Gateway', httpStatus: 502 })]);
+    check('the race loop: its own lease ran out and the reconnect is refused: one try, then it stops with exit 1', no.code === 1 && no.n === 2, JSON.stringify(no));
+    check('...but one 502 there is no second owner: tried again at the next tick', busy.code === 0 && busy.n === 3, JSON.stringify(busy));
     { const { g } = await rig({ heartbeat: { error: GONE } }); await sleep(150); await g.keepLease(); check('gone before its time: it stops, as on a move (the reset rule is the driver\'s only)', g.stop === 'control'); }
   },
 };

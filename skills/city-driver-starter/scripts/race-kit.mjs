@@ -351,7 +351,7 @@ export function parseArgs(argv, { config, extraCommands = [], usage }) {
 export const MAX_TICKS = 20_000;       // our limit on ticks in one run, unless --minutes asks for more (then minutes at the config's tick, and a little over)
 export const ACTIONS = new Set(['move-tile']);   // the only thing a race runner ever sends
 export async function raceLoop(spec, opt) {
-  const { readPause, createGuard, makeLogger, isControlLost, isLeaseLost, isRateLimited, readNeedsControl, RATE_LIMIT_WAIT_MS, skillVersionLine } = driver;
+  const { readPause, createGuard, makeLogger, isControlLost, isLeaseLost, isTrouble, isRateLimited, readNeedsControl, RATE_LIMIT_WAIT_MS, skillVersionLine } = driver;
   const { name, word, label, cfgFile, agentId, city } = spec;
   const dir = path.dirname(cfgFile);
   const mode = opt.watch ? 'watch' : opt.dryRun ? 'dry' : 'live';
@@ -430,6 +430,8 @@ export async function raceLoop(spec, opt) {
           if (first) { say('connect failed; see log.jsonl'); code = 1; break; }
           if (guard.unclear) { guard.stop ||= 'unclear'; break; }
           if (G.stop) break;
+          const busy = isRateLimited(guard.connectErr ?? {}), trouble = busy || isTrouble(guard.connectErr ?? {});   // City trouble says nothing about who has the agent: tried again each tick, until the time limit
+          if (afterLease && trouble) { guard.leaseRanOut = true; log({ event: 'wait', why: 'not connected (City trouble at the reconnect): trying again, sending nothing' }); await nap(Math.max(busy ? RATE_LIMIT_WAIT_MS : 0, cfg.tickSeconds * 1000)); continue; }
           if (afterLease) { guard.lose({ error: 'the reconnect after a lost lease was not granted' }); break; }   // never keep knocking
           log({ event: 'wait', why: 'not connected (the reconnect failed): trying again next tick, sending nothing' }); await nap(cfg.tickSeconds * 1000); continue;
         }
