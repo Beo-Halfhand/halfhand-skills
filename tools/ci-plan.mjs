@@ -35,6 +35,7 @@ export const WORKFLOW = '.github/workflows/check.yml';
 export const SKILLS = {
   'agent-memory-vault': { jobs: ['light'] },
   'agent-owner-controls': { jobs: ['light'], uses: ['city-driver-starter', 'fleet-dashboard'] },
+  'breaker-box': { jobs: [] },
   'capped-cage': { jobs: ['capped-cage', 'capped-cage-allowance'], uses: ['sealed-count-proof'] },
   'city-driver-starter': { jobs: ['city-driver-starter'], uses: ['pig-chase-starter', 'pup-patrol-starter'] },
   'dust-wallet': { jobs: ['light'] },
