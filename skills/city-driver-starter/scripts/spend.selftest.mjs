@@ -154,7 +154,7 @@ const GROUPS = {
     const k = folder({ cfg: { jobs: ['wheat'], sell: { over: 5, keepFood: 20 } }, w: world({ items: { crystal: 5, fish: 30, ricebowl: 20 }, lateOn: { trade: { times: 1, reads: 20, answer: '502' } } }) }); await k.start([], WAY); await until(() => sold(k).length); await until(() => !(k.json('world.json').lateActions ?? []).length); await ticks(k, 4);
     const left = k.json('world.json').items; check('one food on its way: the other food is not sold below keepFood', (left.fish ?? 0) + (left.ricebowl ?? 0) >= 20, `${sold(k).join('|')} ${JSON.stringify(left)}`); await k.kill();
     const r = folder({ w: world({ hunger: HUNGRY }) }); await r.change((w) => { w.merchants = [shop('Smoothies', 'smoothie', 70)]; w.refuseTrades = true; }, (w) => w.refuseTrades);
-    const env = wrapped(r, "if (a[0] === 'trade') fail('409 Conflict {\"error\":\"shop closed\"}');"); await r.start([], env); await until(() => buys(r).length >= 2); check('a buy the City refuses comes off the count', ledger(r).crystal === 0 && ledger(r).food === 0, r.read('.spend.json')); await r.kill();
+    const env = wrapped(r, "if (a[0] === 'trade') fail('409 Conflict {\"error\":\"shop closed\"}');"); await r.start([], env); await until(() => buys(r).length >= 2); await until(() => ledger(r).crystal === 0, 3000); check('a buy the City refuses comes off the count', ledger(r).crystal === 0 && ledger(r).food === 0, r.read('.spend.json')); await r.kill();
   },
   async 'the file of the day: gone, broken, midnight'() {
     const f = folder({ w: world({ hunger: HUNGRY }) }); await f.start(); await until(() => buys(f).length); await f.kill(); f.drop('.spend.json'); await f.change(hungry, (w) => w.round === 1); await f.start(); await ticks(f, 5);

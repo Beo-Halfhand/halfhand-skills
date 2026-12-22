@@ -53,6 +53,11 @@ function folder({ w = {}, cfg = {}, shim = '' } = {}) {
 const sum = (f) => { const n = {}; for (const e of f.log()) { const k = `${e.event}${e.read ? ` ${e.read}` : ''}`; n[k] = (n[k] || 0) + 1; } return JSON.stringify(n); };
 
 const GROUPS = {
+  async 'a reconnect that got a 502, with a long tick'() {   // first, because it takes a minute
+    const f = folder({ w: { leaseTtlMs: 300_000, expireOn: 'gather' }, cfg: { tickSeconds: 120 }, shim: "const g = new URL('g', import.meta.url); if (a[0] === 'connect' && fs.existsSync(g)) fail('502 Bad Gateway'); if (a[0] === 'gather') fs.writeFileSync(g, '');" });
+    await f.start([]); await until(() => f.calls('connect') === 2); await sleep(500); const doing = f.json('status.json').doing; await until(() => f.calls('connect') > 2, 70_000);
+    check('it is tried again within a minute, and `status` says what it waits for', f.calls('connect') === 3 && /^waiting: the reconnect after the lease ran out failed/.test(doing), `${f.calls('connect')} ${doing}`); await f.stop();
+  },
   async 'the fake City: a lease as the real one'() {
     const f = folder({ w: { leaseTtlMs: 1500 } }); const c = await f.city('connect agent-test-1');
     check('connect says how long the lease lasts and when it ends', c.json?.lease?.leaseTtlMs === 1500 && c.json.lease.expiresAt > Date.now() && Number.isFinite(c.json.lease.heartbeatIntervalMs), JSON.stringify(c));
@@ -121,6 +126,22 @@ const GROUPS = {
     const f = folder({ w: { ...LONG, leaseTtlMs: 10_000 } }); await f.start([]); await f.city('connect agent-test-1'); const other = (await f.city('lease-status')).json.lease.sessionId, n = f.calls('heartbeat'), code = await f.ended();
     check('its session is not taken for the driver\'s own: no heartbeat for it, exit 1, and it is not ended', code === 1 && f.calls('heartbeat') === n && f.calls('disconnect') === 0 && f.ev('control_lost').length === 1 && (await f.city('lease-status')).json?.lease?.sessionId === other, `${code} ${sum(f)}`);
   },
+  async 'another program in the same skill folder, and then a stop or a pause'() {
+    const w = { ...LONG, leaseTtlMs: 300_000 }, rig = async (x = {}) => { const f = folder({ w, ...x }); await f.start([]); await sleep(1000); await f.city('connect agent-test-1'); return [f, (await f.city('lease-status')).json.lease.sessionId]; }, left = async (f, id) => f.calls('disconnect') === 0 && f.calls('stop-work') === 0 && (await f.city('lease-status')).json?.lease?.sessionId === id;
+    const [[f, a], [g, b]] = await Promise.all([rig(), rig()]); const code = await f.stop(); check('Ctrl-C: it stops, and the other session is not ended', code === 0 && await left(f, a), `${code} ${sum(f)}`);
+    g.put('PAUSE', { by: 'me', at: 'P' }); const c = await g.ended(); check('a PAUSE: answered, the other session is not ended, and the driver stops, so it does not take the agent back later', c === 1 && g.json('RELEASED')?.released === true && await left(g, b), `${c} ${sum(g)}`);
+  },
+  async 'a session, a pause and a booking at a bad moment'() {
+    const at = (f) => `new URL('${f}', import.meta.url)`;
+    const claims = (when) => `{ const p = ${at('world.json')}, w = JSON.parse(fs.readFileSync(p, 'utf8')); if (${when} && !fs.existsSync(${at('once')})) { fs.writeFileSync(${at('once')}, ''); w.connects++; fs.writeFileSync(p, JSON.stringify(w)); } }`;   // a new session in the lease file
+    const f = folder({ w: { leaseTtlMs: 300_000, expireOn: 'gather' }, shim: claims("a[0] === 'gather' && w.connects === 2") });
+    await f.start([]); await until(() => f.json('status.json')?.session !== undefined && f.calls('gather') >= 4, 25_000);
+    check('the helper claimed again inside the action that is sent again after a reconnect: still the driver\'s own session', f.ev('control_lost').length === 0 && f.calls('gather') >= 4 && f.log().some((e) => /it is this driver's/.test(e.note ?? '')), sum(f)); await f.stop();
+    const p = folder({ w: { leaseTtlMs: 300_000 }, shim: `if (a[0] === 'lease-status' && on && !fs.existsSync(${at('PAUSE')})) fs.writeFileSync(${at('PAUSE')}, JSON.stringify({ by: 'friend', at: 'P' }));` });
+    await p.start([]); await until(() => p.calls('gather') > 1); await sleep(1000); const n = p.calls('gather'); p.put('on', '1'); await until(() => p.json('RELEASED')?.released); check('a PAUSE that comes while it looks at the lease file: the action does not go out', p.calls('gather') === n && p.json('RELEASED')?.released === true, `${n} ${p.calls('gather')}`); await p.stop();
+    const b = folder({ w: { leaseTtlMs: 300_000, hunger: { state: 'hungry', value: 70 }, items: { crystal: 500 }, foods: { bread: 20 }, merchants: [{ name: 'Baker', source: 'outlet', offer: { acceptsItemId: 'crystal', acceptsQuantity: 5, paysItemId: 'bread', paysQuantity: 1 } }] }, cfg: { food: ['bread'] }, shim: `if (a[0] === 'lease-status') fail('Error: lease file unreadable'); ${claims("a[0] === 'trade'")}` });
+    b.start([]); await until(() => b.ev('stop').length, 12_000); check('the lease file cannot be read and the answer to a meal names an unknown session: it stops, and the meal that was bought stays on the count', b.calls('trade') === 1 && b.json('.spend.json')?.food === 1 && b.json('.spend.json').crystal === 5 && b.ev('control_lost').length === 1, b.read('.spend.json') + sum(b));
+  },
   async 'another program in the same skill folder, while the driver acts at every tick'() {
     await Promise.all([true, false].map(async (takeback) => {
       const f = folder({ w: { leaseTtlMs: 300_000 }, cfg: { takeback } }); await f.start([]); await until(() => f.calls('gather') > 1); await f.city('connect agent-test-1'); const other = (await f.city('lease-status')).json.lease.sessionId, n = f.calls('gather'), code = await f.ended();
@@ -188,6 +209,6 @@ const GROUPS = {
   },
 };
 const names = Object.keys(GROUPS).filter((n) => n.includes(ONLY)), queue = [...names];
-await Promise.all(Array.from({ length: 3 }, async () => { while (queue.length) { const n = queue.shift(); try { await GROUPS[n](); } catch (e) { check(`${n}: the group ran to its end`, false, e.stack); } } }));
+await Promise.all(Array.from({ length: 4 }, async () => { while (queue.length) { const n = queue.shift(); try { await GROUPS[n](); } catch (e) { check(`${n}: the group ran to its end`, false, e.stack); } } }));
 console.log(`\nlease selftest: ${ok} ok, ${failed} failed`);
 process.exit(failed ? 1 : 0);

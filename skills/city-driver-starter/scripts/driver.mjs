@@ -492,7 +492,7 @@ const READS_FAIL_SAY = 3;
  *  Anything else may still happen (DRV-40). The helper's own HTTP status decides first: a 4xx other than 408 is the City saying no, whatever
  *  words its text has, and wherever the status is in it (carried from the outside review of 0.5.1, L2; city4xx). */
 export function cityRefused(r, result) {
-  if (result === 'failed') return true;
+  if (result === 'failed' || r?.notSent === true) return true;   // notSent: the driver itself held it back (a pause that came at that moment)
   if (result !== 'error' || r?.submitted === true) return false;
   if (city4xx(r) != null) return true;
   return !isTrouble(r) && ( isRateLimited(r) || isLeaseGone(r) || isLeaseLost(r) || isControlLost(r) || leaseLost(r));
@@ -3096,7 +3096,11 @@ export async function run(argv = process.argv.slice(2)) {
   // Give the agent back. Returns { ok, error }. While this driver holds nothing, the session in the skill folder may be another program's (the
   // holder's own: a race program uses the same folder), and the helper's disconnect would end it: so look first (outside review of round 2, H4)
   let unsureBack = false;                    // a disconnect of ours got City trouble: it may have worked all the same
+  /** Another program connected from the same skill folder: the session in the helper's lease file is none of ours. */
+  const othersHave = async () => { if (!connected || nowSession === null) return false; const id = await sessionInFile(); return id !== null && !ourSessions.includes(id); };
+  const NOT_OURS = 'lease-status shows a session this driver did not make: another program in this skill folder has the agent';
   const handBack = async () => {
+    if (await othersHave()) { connected = false; log({ event: 'note', note: `${NOT_OURS}. No disconnect was sent, this driver holds nothing` }); return { ok: true, none: true }; }   // a disconnect would end that program's session
     if (connected && unsureBack) { const ls = await city('lease-status'); if (ls && !ls.error && ls.connected === false) connected = false; }   // no session is left in the skill folder: this driver holds nothing
     if (!connected) {
       const ls = await city('lease-status');
@@ -3118,9 +3122,19 @@ export async function run(argv = process.argv.slice(2)) {
     const no = why ?? ((want && backWaits(want)) || (round && backWaits(round.q)) ? 'back was typed' : null);
     if (no) log({ event: 'wait', why: `not resending ${args[0]} after the reconnect: ${no}` }); return no !== null;
   };
-  /** The session in the helper's lease file, read locally: nothing goes to the City. null: none, or not readable. */
-  const sessionInFile = async () => { const ls = await city('lease-status'); return ls?.connected === true && typeof ls.lease?.sessionId === 'string' ? ls.lease.sessionId : null; };
-  const stranger = () => { const r = { error: 'control_lost: another session holds the lease in this skill folder' }; log({ event: 'note', note: 'lease-status shows a session this driver did not make: another program in this skill folder has the agent' }); lose(r); return r; };
+  /** The session in the helper's lease file, read locally: nothing goes to the City. null: none, or not readable in 2 tries. */
+  const sessionInFile = async () => { let ls = await city('lease-status'); if (!ls || ls.error) ls = await city('lease-status'); return ls?.connected === true && typeof ls.lease?.sessionId === 'string' ? ls.lease.sessionId : null; };
+  const stranger = () => { const r = { error: 'control_lost: another session holds the lease in this skill folder' }; log({ event: 'note', note: NOT_OURS }); lose(r); return r; };
+  /** After a command that went out: which session has the agent now. `before`: the one in the file just before it. The file held ours, so a new one is
+   *  the helper's own claim, also when the command itself got an error. Not after "no longer active": the helper made no claim then, and
+   *  cityReset() judges what the file shows. false: the driver stops. */
+  const learn = async (r, before) => {
+    if (!connected || nowSession === null || isLeaseGone(r) || isLeaseLost(r) || isControlLost(r)) return true;
+    const id = r.error ? await sessionInFile() : r.lease?.sessionId; if (typeof id !== 'string') return true;
+    if (ourSessions.includes(id)) { nowSession = id; return true; }
+    if (before === null) { stranger(); return false; }   // the file could not be read before it: the command is out, and its real answer is what gets booked
+    return newSession(id);
+  };
   const call = async (...args) => {          // one action. Control lost: stop, never reconnect. Our own lease expired: one reconnect.
     const wall = Date.now(), mono = performance.now(), beat = args[0] === 'heartbeat';
     if (opt.dryRun) return city(...args);
@@ -3129,14 +3143,10 @@ export async function run(argv = process.argv.slice(2)) {
     // owner, so nothing goes out in its name and it is not ended (outside review of 2026-12-22, M3 and N1)
     const before = sends && connected && nowSession !== null ? await sessionInFile() : null;
     if (before !== null && !ourSessions.includes(before)) return stranger();
+    if (before !== null && sendBlockedNow()) { log({ event: 'wait', why: `not sending ${args[0]}: stopping, at the run limit, or paused` }); return { error: 'not sent: a stop, the run limit or a pause came first', notSent: true }; }
     let r = await city(...args);
     if (sends && !r.error) leaseRenewed(wall, mono);
-    // the file held ours just before, so a new session now is the helper's own claim, also when the command itself got an error. Not after "no longer active": the helper made no claim then, and cityReset() judges what the file shows
-    if (sends && connected && nowSession !== null && !isLeaseGone(r) && !isLeaseLost(r) && !isControlLost(r)) {
-      const now = r.error ? await sessionInFile() : r.lease?.sessionId;
-      if (typeof now === 'string' && !ourSessions.includes(now)) { if (before === null) return stranger(); if (await newSession(now) === false) return r; }
-      else if (typeof now === 'string') nowSession = now;
-    }
+    if (sends && !(await learn(r, before))) return r;
     // a heartbeat to a lease that ran out by the clock (the computer slept) gets the same words as a City reset. The time says which one it is: our own lease expired
     if (beat && leaseAge() >= leaseTtl && (isLeaseGone(r) || isNoCommand(r))) r = { error: `direct-control lease expired: not renewed for ${span(leaseAge())}` };
     if (cfg.takeback === false && (isLeaseGone(r) || leaseLost(r))) { if (isLeaseLost(r)) log({ event: 'lease_lost', error: r.error }); lose(r, !isControlLost(r)); return r; }   // DRV-36: any loss stops the driver
@@ -3149,7 +3159,7 @@ export async function run(argv = process.argv.slice(2)) {
       log({ event: 'reconnect', because: r.error, ok: true });
       if (sendBlockedNow()) { log({ event: 'wait', why: `not resending ${args[0]} after the reconnect: stopping, at the run limit, or paused` }); return r; }
       if (staleNow(args)) return r;
-      r = await city(...args); if (isControlLost(r)) lose(r); return r;
+      r = await city(...args); await learn(r, nowSession); if (isControlLost(r)) lose(r); return r;
     }
     if (unclear) { stopping ||= 'unclear'; log({ event: 'reconnect_unclear', held: connected, note: 'stopping; the final disconnect tries again if the hand-back was not confirmed' }); return r; }   // not "someone else": we could not read our own reconnect (review M1)
     if (!stopping && (isRateLimited(lastConnectErr ?? {}) || isTrouble(lastConnectErr ?? {}))) { reconnectDue = ranOut = true; resetUntil = Date.now() + resetRetryMs; return r; }   // "too many requests", a 5xx or no network (a computer that just woke up) says nothing about who has the agent: tried again each tick, for 10 minutes
@@ -3190,7 +3200,7 @@ export async function run(argv = process.argv.slice(2)) {
       log({ event: 'reconnect', because: 'city_reset', ok: true });
       if (sendBlockedNow()) { log({ event: 'wait', why: `not resending ${args[0]} after the reconnect: stopping, at the run limit, or paused` }); return r; }
       if (staleNow(args)) return r;
-      r = await city(...args);
+      r = await city(...args); await learn(r, nowSession);
       if (isLeaseGone(r)) return cityReset(r, args);   // judged again: inside 2 minutes with no trouble this is the kick-back stop
       if (isControlLost(r)) lose(r);
       return r;
@@ -3218,6 +3228,7 @@ export async function run(argv = process.argv.slice(2)) {
   /** Renew the lease without doing anything. A loss is judged as for every call: DRV-07, 12, 13 and 36. true: the City says this driver still has the agent. */
   const heartbeat = async () => {
     const r = await call('heartbeat');
+    if (r.notSent) return false;
     if (!r.error) beats++;
     else if (isNoCommand(r)) { if (!noBeat) { noBeat = true; log({ event: 'note', note: 'this City skill has no heartbeat, so the lease is only renewed by actions: while the agent waits long, the driver has to connect again' }); } }
     else if (!stopping && connected && !reconnectDue) { nextBeat = Math.max(nextBeat, performance.now() + BEAT_RETRY_MS); log({ event: 'heartbeat_failed', error: String(r.error).slice(0, 200) }); }
@@ -3502,9 +3513,10 @@ export async function run(argv = process.argv.slice(2)) {
         // hand-off: never reconnect here (city(), not call()), so a pause can't take control back
         if (want) endWant('interrupted', `a hold or a pause began (${p.by})`);   // before RELEASED: who waits for RELEASED finds the result there
         const ctx = quiet() ? {} : await city('context', ...who);   // "too many requests" a moment ago: only the hand-back itself goes out
-        let stopped = false, released = null;
+        let stopped = false, released = null, others = false;
         if (!opt.dryRun) {
-          if (connected && ctx.agent?.isPerformingJob) stopped = !(await city('stop-work')).error;      // stopping work needs control: with none held (a pause at start) there is nothing of ours to stop
+          others = await othersHave();        // then there is nothing of ours to stop or to hand back
+          if (connected && !others && ctx.agent?.isPerformingJob) stopped = !(await city('stop-work')).error;      // stopping work needs control: with none held (a pause at start) there is nothing of ours to stop
           const d = await handBack(); released = d.ok;
           if (released) connected = false; else log({ event: 'disconnect_failed', while: 'pausing', error: d.error });
         }
@@ -3513,6 +3525,7 @@ export async function run(argv = process.argv.slice(2)) {
         log({ event: 'paused', by: p.by, until: p.until, stoppedWork: stopped, released, ...(opt.dryRun ? { dryRun: true } : {}) });
         for (const h of p.holds) if (h.bad) { log({ event: 'note', note: `holds/${plainOut(h.name, 60)}.json holds the agent, but ${h.bad}: it counts until ${h.until}` }); problem(`the file holds/${plainOut(h.name, 60)}.json holds the agent, but ${h.bad}`, `if nobody needs the agent, delete that file; it counts until ${hhmm(Date.parse(h.until))}`); }
         status({ paused: paused(), doing: 'paused: sending nothing' });
+        if (others) { lose({ error: 'another session holds the lease in this skill folder' }); break; }   // a second owner: after the pause this driver would take the agent from it
       } else if (pausedFor !== p.key) {
         // a new or extended PAUSE or hold while already paused, or one of them gone: answer it, send nothing
         const prev = readReleased();
@@ -3552,7 +3565,7 @@ export async function run(argv = process.argv.slice(2)) {
         if (afterReset && !isTrouble(lastConnectErr ?? {}) && !isRateLimited(lastConnectErr ?? {})) { log({ event: 'note', note: `the reconnect after ${lostHow} was refused without City trouble: not retried` }); lose(lastConnectErr ?? { error: 'reconnect refused' }); break; }
         const what = afterReset ? lostHow : 'a pause';
         log({ event: 'wait', why: `not connected (the reconnect after ${what} failed): trying again next tick` }); problem(`the reconnect after ${what} failed (${plainText(lastConnectErr?.error, 100)}); it tries again each tick`, 'nothing: if it goes on for more than 10 minutes after a City reset or an expired lease, the driver stops and says so');
-        freeze(); status({ doing: `waiting: the reconnect after ${what} failed; trying again each tick` }); if (!last) await nap(Math.min(cfg.tickSeconds * 1000, afterReset ? 60_000 : Infinity)); continue;   // the 10 minutes must hold more than one try, also with a long tick
+        freeze(); status({ doing: `waiting: the reconnect after ${what} failed; trying again each tick` }); if (!last) await nap(cfg.tickSeconds * 1000); continue;
       }
       if (afterReset) { if (!ranOut) lastResetAt = Date.now(); log({ event: 'reconnect', because: ranOut ? 'lease_lost' : 'city_reset', ok: true, retried: true }); }
       reconnectDue = false;
@@ -3825,7 +3838,7 @@ export async function run(argv = process.argv.slice(2)) {
     if (lockId && !displaced) lockLost();   // also when it was already stopping (Ctrl+C before the 5-second look): then the agent is the second driver's
     if (!opt.dryRun && connected) {
       let r = await handBack(); if (!r.ok && unsureBack) r = { ...(await handBack()), first: r.error };   // the first one may have worked: look, and try once more
-      if (!r.ok) notBack(r.first ?? r.error); else { connected = false; log({ event: 'disconnected' }); settleReleased(); }
+      if (!r.ok) notBack(r.first ?? r.error); else { connected = false; if (!r.none) log({ event: 'disconnected' }); settleReleased(); }
     } else if (oldMark) { const r = await handBack(); if (r.ok) settleReleased(); else notBack(r.error); }   // the session of a driver that was killed before this one: one more try
   }
   if (!opt.dryRun) {   // what was asked for and is not done: said now, after the agent was handed back, so no command waits for a driver that is gone
@@ -3861,6 +3874,8 @@ export async function run(argv = process.argv.slice(2)) {
   }
   async function nap(ms, slow = false) {   // sleep in 5 s slices so a PAUSE, a hold, a request or Ctrl-C is seen quickly. slow: the City asked for quiet or fails, so a request does not cut it short
     if (!slow && want) { const left = want.endsAt ? leftOf(want) : want.kind === 'craft' ? craftLeft(want) : walkLeft(want); if (left > 0) ms = Math.min(ms, left); if (want.phase === 'walking') ms = Math.min(ms, 20_000); }
+    // the 10 minutes of tries after a lost lease must hold more than one, also with a long tick
+    if (reconnectDue && resetUntil > 0 && !stopping) { ms = Math.min(ms, 60_000); if (!quiet()) status({ doing: `waiting: the reconnect after ${ranOut ? 'the lease ran out' : 'the City reset'} failed; trying again each tick` }); }
     if (opt.fast) ms = 50;
     ms = Math.min(ms, Math.max(0, endAt - Date.now()));   // never past the run limit (driver review 3, L3)
     const first = opt.fast ? 10 : 250; await sleep(first); ms -= first;   // always a short rest, so Ctrl+C is heard whatever the files say (outside review of round 2, M4)

@@ -266,7 +266,7 @@ ${js}
 note(); const r = spawnSync(process.execPath, [${JSON.stringify(path.join(HERE, 'fake-city.mjs'))}, ...a], { encoding: 'utf8' }); process.stdout.write(r.stdout); process.stderr.write(r.stderr); process.exit(r.status);`);
   return { MCITY_HELPER: file };
 }
-const times = (f) => f.read('times.log').split('\n').filter(Boolean).map((l) => { const [t, ...w] = l.split(' '); return { t: Number(t), call: w.join(' ') }; });
+const times = (f) => f.read('times.log').split('\n').filter(Boolean).map((l) => { const [t, ...w] = l.split(' '); return { t: Number(t), call: w.join(' ') }; }).filter((x) => !/^lease-status/.test(x.call));   // lease-status is read on this computer: no call to the City
 const PENDING = "reply({ submitted: true, outcome: { status: 'pending', reason: 'no event' } })";
 Object.assign(GROUPS, {
   async 'review: a sale on its way'() {

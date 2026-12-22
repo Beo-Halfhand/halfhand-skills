@@ -164,7 +164,7 @@ check('journal: too long is rejected', !checkLine('x'.repeat(201), facts, []).ok
 { const r = await drive({ w: world({ cityResetOn: 'context' }), args: ['--ticks', '5'] });
   const rs = r.log.find((e) => e.event === 'city_reset');
   check('reset (fake City drops every lease after a 502, as on 12-04): one reconnect, the action is resent, the run goes on, exit 0',
-    r.code === 0 && rs?.after5xx === 502 && r.log.some((e) => e.event === 'reconnect' && e.because === 'city_reset' && e.ok === true) && !r.log.some((e) => e.event === 'control_lost') && sent(r, 'connect').length === 2 && sent(r, 'lease-status').length === 1 && acts(r).filter((e) => e.result === 'confirmed').length >= 2, r.calls.join(' | '));
+    r.code === 0 && rs?.after5xx === 502 && r.log.some((e) => e.event === 'reconnect' && e.because === 'city_reset' && e.ok === true) && !r.log.some((e) => e.event === 'control_lost') && sent(r, 'connect').length === 2 && r.calls[r.calls.lastIndexOf('connect agent-test-1') - 1] === 'lease-status' && acts(r).filter((e) => e.result === 'confirmed').length >= 2, r.calls.join(' | '));
   check('reset: the 502 is logged as the read that failed, and the lease-gone action as the reset', r.log.some((e) => e.event === 'read_failed' && /Error code 502/.test(e.error)) && /no longer active/.test(rs?.error ?? '')); }
 { const r = await drive({ w: world({ leaseGoneOn: 'gather' }), args: ['--ticks', '5'] });
   check('0.5.0 reset: lease gone with NO 5xx before it (the 2026-12-09 push, an outside owner\'s log): it takes the agent back, resends, the run goes on, exit 0',
@@ -234,7 +234,7 @@ check('journal: too long is rejected', !checkLine('x'.repeat(201), facts, []).ok
     r.code === 1 && r.log.some((e) => e.event === 'control_lost') && r.log.some((e) => e.event === 'note' && /refused without City trouble/.test(e.note)) && sent(r, 'connect').length === 2 && !r.log.some((e) => e.event === 'city_down'), r.calls.join(' | ')); }
 { const r = await drive({ w: world({ cityResetOn: 'context', connect5xxAfterReset: 5, takeoverDuringOutage: true }), args: ['--ticks', '10'] });
   check('review M2: during the retries the lease file is read again; another session there stops the driver before the next connect',
-    r.code === 1 && r.log.some((e) => e.event === 'note' && /not retrying.*another session/.test(e.note)) && r.log.some((e) => e.event === 'control_lost') && sent(r, 'connect').length === 2 && sent(r, 'lease-status').length === 2, r.calls.join(' | ')); }
+    r.code === 1 && r.log.some((e) => e.event === 'note' && /not retrying.*another session/.test(e.note)) && r.log.some((e) => e.event === 'control_lost') && sent(r, 'connect').length === 2 && r.calls.at(-1) === 'lease-status', r.calls.join(' | ')); }
 // finding 3: every exit disconnects. The old driver threw out of the loop and left the agent connected.
 { const r = await drive({ w: world(), args: ['--ticks', '5', '--crash-after', '1'] });
   check('crash: an exception still ends with one disconnect, a log line and exit 1', r.code === 1 && r.calls.at(-1) === 'disconnect' && r.world.connected === false && r.log.some((e) => e.event === 'crashed') && r.log.some((e) => e.event === 'disconnected') && /crashed/.test(r.stderr)); }
