@@ -53,7 +53,11 @@ function folder({ w = {}, cfg = {}, shim = '' } = {}) {
 const sum = (f) => { const n = {}; for (const e of f.log()) { const k = `${e.event}${e.read ? ` ${e.read}` : ''}`; n[k] = (n[k] || 0) + 1; } return JSON.stringify(n); };
 
 const GROUPS = {
-  async 'a reconnect that got a 502, with a long tick'() {   // first, because it takes a minute
+  async 'a reconnect that got a 429, with a long tick'() {   // these two first, because they take a minute
+    const f = folder({ w: { leaseTtlMs: 300_000, expireOn: 'gather' }, cfg: { tickSeconds: 1200 }, shim: "const g = new URL('g', import.meta.url); if (a[0] === 'connect' && fs.existsSync(g)) fail('429 Too Many Requests'); if (a[0] === 'gather') fs.writeFileSync(g, '');" });
+    await f.start([]); await until(() => f.calls('connect') === 2); const t0 = Date.now(); await until(() => f.calls('connect') > 2, 75_000); const took = Date.now() - t0; check('it is tried again after one minute, not after the tick', f.calls('connect') === 3 && took > 55_000, `${f.calls('connect')} ${took}`); await f.stop();
+  },
+  async 'a reconnect that got a 502, with a long tick'() {
     const f = folder({ w: { leaseTtlMs: 300_000, expireOn: 'gather' }, cfg: { tickSeconds: 120 }, shim: "const g = new URL('g', import.meta.url); if (a[0] === 'connect' && fs.existsSync(g)) fail('502 Bad Gateway'); if (a[0] === 'gather') fs.writeFileSync(g, '');" });
     await f.start([]); await until(() => f.calls('connect') === 2); await sleep(500); const doing = f.json('status.json').doing; await until(() => f.calls('connect') > 2, 70_000);
     check('it is tried again within a minute, and `status` says what it waits for', f.calls('connect') === 3 && /^waiting: the reconnect after the lease ran out failed/.test(doing), `${f.calls('connect')} ${doing}`); await f.stop();
@@ -111,7 +115,7 @@ const GROUPS = {
     await f.change((w) => { w.connectRefuse = '409 Conflict {"error":"agent_controlled"}'; }, (w) => w.connectRefuse); const n = f.calls('connect'); fs.rmSync(f.at('PAUSE')); await until(() => f.calls('connect') > n); await sleep(6000);
     check('after a pause, somebody still has the agent: one try a tick, not one after the other', f.calls('connect') === n + 1, `${f.calls('connect') - n} in 6 s`); await f.stop();
     const g = folder({ w: { ...LONG, leaseTtlMs: 10_000 }, cfg: { tickSeconds: 30 } }); await g.start([]); await g.change((w) => { w.leaseDropped = true; w.connect5xx = 1_000_000; }, (w) => w.connect5xx); await until(() => g.calls('connect') > 1); await sleep(6000);
-    check('the City answers 502 to every reconnect: the takeback\'s own try, one more, then one a tick', g.calls('connect') <= 3 && g.ev('city_reset').length === 1 && g.ev('control_lost').length === 0, `${g.calls('connect')} ${sum(g)}`); await g.stop();
+    check('the City answers 502 to every reconnect: the takeback\'s own try, and the next one waits for the tick', g.calls('connect') === 2 && g.ev('city_reset').length === 1 && g.ev('control_lost').length === 0, `${g.calls('connect')} ${sum(g)}`); await g.stop();
   },
   async 'a short pause at the moment the lease is lost'() {
     const f = folder({ w: { ...LONG, leaseTtlMs: 4000 }, shim: "if (a[0] === 'heartbeat' && !fs.existsSync(new URL('once', import.meta.url))) { fs.writeFileSync(new URL('once', import.meta.url), ''); fs.writeFileSync(new URL('PAUSE', import.meta.url), JSON.stringify({ by: 'friend', at: 'P', until: new Date(Date.now() + 700).toISOString() })); }" });
@@ -137,6 +141,8 @@ const GROUPS = {
     const f = folder({ w: { leaseTtlMs: 300_000, expireOn: 'gather' }, shim: claims("a[0] === 'gather' && w.connects === 2") });
     await f.start([]); await until(() => f.json('status.json')?.session !== undefined && f.calls('gather') >= 4, 25_000);
     check('the helper claimed again inside the action that is sent again after a reconnect: still the driver\'s own session', f.ev('control_lost').length === 0 && f.calls('gather') >= 4 && f.log().some((e) => /it is this driver's/.test(e.note ?? '')), sum(f)); await f.stop();
+    const q = folder({ w: { leaseTtlMs: 300_000 }, shim: claims("a[0] === 'stop-work'") }); await q.start([]); await q.change((w) => { w.agent.isPerformingJob = true; }, (w) => w.agent.isPerformingJob); q.put('PAUSE', { by: 'me', at: 'P' }); await until(() => q.json('RELEASED'));
+    check('the helper claimed again inside the pause\'s stop-work: that session is ours too, and it is handed back', q.calls('stop-work') === 1 && q.calls('disconnect') === 1 && q.json('RELEASED').released === true && q.json('world.json').connected === false, sum(q)); await q.stop();
     const p = folder({ w: { leaseTtlMs: 300_000 }, shim: `if (a[0] === 'lease-status' && on && !fs.existsSync(${at('PAUSE')})) fs.writeFileSync(${at('PAUSE')}, JSON.stringify({ by: 'friend', at: 'P' }));` });
     await p.start([]); await until(() => p.calls('gather') > 1); await sleep(1000); const n = p.calls('gather'); p.put('on', '1'); await until(() => p.json('RELEASED')?.released); check('a PAUSE that comes while it looks at the lease file: the action does not go out', p.calls('gather') === n && p.json('RELEASED')?.released === true, `${n} ${p.calls('gather')}`); await p.stop();
     const b = folder({ w: { leaseTtlMs: 300_000, hunger: { state: 'hungry', value: 70 }, items: { crystal: 500 }, foods: { bread: 20 }, merchants: [{ name: 'Baker', source: 'outlet', offer: { acceptsItemId: 'crystal', acceptsQuantity: 5, paysItemId: 'bread', paysQuantity: 1 } }] }, cfg: { food: ['bread'] }, shim: `if (a[0] === 'lease-status') fail('Error: lease file unreadable'); ${claims("a[0] === 'trade'")}` });

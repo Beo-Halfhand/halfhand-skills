@@ -2971,7 +2971,7 @@ export async function run(argv = process.argv.slice(2)) {
   const wayMs = () => testSeconds('CITY_STARTER_WAY_SECONDS', opt.fast ? 0 : Math.min(600_000, Math.max(180_000, HOLD_PENDING_TICKS * cfg.tickSeconds * 1000)));
   let spend = null;                          // made when this driver has the folder for itself (below)
   const saleWaits = (id, bag) => { const w = spend.find('sale', id); if (!w) return false; if (spend.waited(w) || (bag && soldSeen(w, bag))) { spend.over(w); return false; } return true; };
-  const quiet = () => performance.now() < quietUntil;   // not the clock on the wall: that one can be set back
+  const quiet = () => performance.now() < (reconnectDue && resetUntil > 0 ? Math.min(quietUntil, handBackAt) : quietUntil);   // while a lost lease is being taken back: one minute, also with a long tick. Not the clock on the wall: that one can be set back
   if (opt.sources) {      // one read, no connect: what an owner's words like "farming" or "hacking" can map to, for this agent, now
     const pr = await city('progression', ...who);
     if (pr.error) { console.error(readNeedsControl(pr) ? cannotReadLine('sources', 'progression', agentId, pr) : `could not read progression: ${String(pr.error).replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').slice(0, 200)}`); return 1; }
@@ -3443,7 +3443,7 @@ export async function run(argv = process.argv.slice(2)) {
     tally.sent++; tally.last = `sent ${plainText(key, 80)} (${plainText(result, 30)})`;
     log({ event: 'act', act, why, result, ...(r.error ? { error: r.error } : { submitted: r.submitted === true, ...(o.reason ? { reason: o.reason } : {}) }) });
     lastTry = { act: key, result, ...(reason ? { reason: String(reason).slice(0, 120) } : {}), at: new Date().toISOString() };
-    if (result === 'confirmed') { spend.over(w); lastConfirmed = { act: key, at: new Date().toISOString() }; confirmedSinceReset = true; } else if (refused(r, result)) { spend.refuse(w); if (stopping !== 'control') problem(`${key} was refused: ${reason}`, plainTodo(reason)); }
+    if (result === 'confirmed') { spend.over(w); lastConfirmed = { act: key, at: new Date().toISOString() }; confirmedSinceReset = true; } else if (refused(r, result)) { spend.refuse(w); if (stopping !== 'control' && !r.notSent) problem(`${key} was refused: ${reason}`, plainTodo(reason)); }
     return { r, result, reason };
   };
   const toldByBag = new WeakSet();   // sales on their way that a `pending` hold already logged as confirmed_by_bag (one line each)
@@ -3516,8 +3516,8 @@ export async function run(argv = process.argv.slice(2)) {
         let stopped = false, released = null, others = false;
         if (!opt.dryRun) {
           others = await othersHave();        // then there is nothing of ours to stop or to hand back
-          if (connected && !others && ctx.agent?.isPerformingJob) stopped = !(await city('stop-work')).error;      // stopping work needs control: with none held (a pause at start) there is nothing of ours to stop
-          const d = await handBack(); released = d.ok;
+          if (connected && !others && ctx.agent?.isPerformingJob) { const sw = await city('stop-work'); stopped = !sw.error; await learn(sw, nowSession); }      // stopping work needs control: with none held (a pause at start) there is nothing of ours to stop
+          const d = await handBack(); released = d.ok; others ||= d.none === true;
           if (released) connected = false; else log({ event: 'disconnect_failed', while: 'pausing', error: d.error });
         }
         pausedFor = p.key; releasedOk = released; resetUntil = 0;   // the owner has it now: a resume reconnects as after any pause
@@ -3781,6 +3781,7 @@ export async function run(argv = process.argv.slice(2)) {
       } else if (d.act[0] === 'trade') way = spend.begin({ kind: 'sale', id: d.act[2], act: d.act, qty: Number(d.act[3]), had: snap([d.act[2], 'crystal'], inv) });
       if (!way && d.act[0] === 'trade') { const w = 'a sale can\'t be written down (.spend.json), so nothing is sold'; log({ event: 'wait', why: `not sending trade: ${w}` }); status({ doing: `waiting: ${w}` }); if (!last) await nap(cfg.tickSeconds * 1000); continue; }
       const r = await call(...d.act);
+      if (r.notSent) { if (way) spend.refuse(way); continue; }   // a pause, a stop or the run limit came first: the top of the loop deals with it
       const o = r.outcome || {};
       const result = r.error ? 'error' : o.status || 'unknown';
       tally.sent++; tally.last = `sent ${plainText(d.act.join(' '), 80)} (${r.error ? `error: ${plainText(r.error, 80)}` : plainText(result, 30)})`;
@@ -3879,12 +3880,12 @@ export async function run(argv = process.argv.slice(2)) {
     if (opt.fast) ms = 50;
     ms = Math.min(ms, Math.max(0, endAt - Date.now()));   // never past the run limit (driver review 3, L3)
     const first = opt.fast ? 10 : 250; await sleep(first); ms -= first;   // always a short rest, so Ctrl+C is heard whatever the files say (outside review of round 2, M4)
-    const end = performance.now() + ms;        // the time the City takes to answer a heartbeat counts too, so a long tick never runs past the run limit
+    let end = performance.now() + ms;        // the time the City takes to answer a heartbeat counts too, so a long tick never runs past the run limit
     for (let left = ms; left > 0 && !stopAsked(); left = end - performance.now()) {
       const p = readHeld(dir);
       if ((p?.key ?? null) !== pausedFor) return;
       if (!slow && newRequest()) return;
-      if (pausedFor === null) { const held = connected; await keepLease(); if (stopping || (held && !connected)) return; }   // a tick may be an hour long, and the lease is much shorter. Only a loss found right here ends the sleep: a reconnect that failed waits its tick
+      if (pausedFor === null) { const held = connected; await keepLease(); if (stopping || (held && !connected && !(reconnectDue && resetUntil > 0))) return; if (held && !connected) end = Math.min(end, performance.now() + 60_000); }   // a tick may be an hour long, and the lease is much shorter. A loss found right here ends the sleep; when its reconnect was already tried and met City trouble, the next try waits for the tick, a minute at most
       await sleep(Math.max(0, Math.min(5_000, Math.max(250, leaseTtl / 10), end - performance.now())));   // a short lease is looked at more often
     }
   }
