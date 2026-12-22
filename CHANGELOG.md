@@ -18,6 +18,8 @@ What changed in each release of the `halfhand` plugin and its skills. Versions f
 - **dust-wallet: keys in host names are masked** (Demeter puts its key there), as are the exact keys in your endpoint URLs, in crashes too; a saved state is refused on another provider's indexer, and an unknown option is an error, not a dry run.
 - **dust-wallet: new sections** in SKILL.md: Troubleshooting, Tested with, Network calls and what it runs (the in-process prover's downloads from `srs.midnight.network` were not named before), Related skills, and a version number.
 
+- **capped-cage, sealed-count-proof, dust-wallet, nightgate-anchor, prepublish-leak-check: two README parts.** "Where it plugs in" says what each takes in, hands on and doesn't cover. "If your AI works with it" says what the settings change, how to tell a better result from a worse one, and what must never be loosened to get a pass. Docs only.
+
 ### Fixed
 
 - **dust-wallet 0.2.1: a wrong statement about paying twice.** `references/cost.md` said a retry loop around `submitOnce` can't pay twice. It can: once the first transaction has landed, the guard lets the next one go. The page now gives each call a job id, looks it up first, and queues calls made at the same moment. The skill's own `dust --send` and `fee-test --send` were never affected. If you copied that loop, change it.

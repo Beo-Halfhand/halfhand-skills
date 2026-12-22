@@ -71,6 +71,24 @@ To use it: copy `scripts/kit/` into your project, change the contract, and keep 
 
 Measured on 6 December 2026: Compact compiler 0.37.0 (language 0.29), compact-runtime 0.22.0, `@midnightntwrk/zkir-v3` 3.2.1, Compact tool 0.5.3 (the matrix lists 0.5.1), on Node 26.14.0 (macOS arm64) and Node 22.23.5 (Debian 12 arm64, in a node:22-slim container, by fresh agents following the quick start below: the tests and the tally sweep; the goal sweep ran on macOS). The compiler and runtime are the versions Midnight's compatibility matrix has listed for Mainnet, Preview and Preprod since 4 December (it doesn't list zkir-v3). 77 tests pass and both sweeps catch every mutant (156 in all, four marked equivalent with the reason). CI runs the tests and both sweeps. On 0.36.1 and compact-runtime 0.21.0 (29 and 30 November, also on x86_64) the counts were the same. hall-cage's dice tests at the pinned commit are an older build (compiler 0.31.1) and run with that compiler.
 
+## Where it plugs in
+
+It works alone. In a house's electrical panel this would be **a breaker with a counter on it**: it lets one fact through, the count or "we reached it", and keeps the rest behind the panel.
+
+- **Takes in:** your question, and who may see what. If amounts have to stay hidden, check the design for leaks before you build it.
+- **Hands on:** a test run and a mutant sweep that end 0 or not 0. On chain, `goal` answers one question for other contracts, `outcome()`: met, not met, unproven, or none yet, the goal it is about, and whether the round has started. capped-cage's `match` example pays on it.
+- **Doesn't cover:** whether the money exists, and a first state somebody planted. `references/goal.md` says what to read before you rely on a deployment.
+
+## If your AI works with it
+
+Most people hand this folder to their AI. This is what it should know first.
+
+- **How it works:** `references/pattern.md`, piece by piece. `references/kit.md` puts it on your own contract.
+- **What the settings change** (`goal`; all fixed when it is deployed). *Cap:* the most one member can seal; the goal has to be above it and at most three times it. *Goal, next to the cap:* the higher it is, the more members have to seal before there can be a result at all. *Sealing and proving time:* shorter ends sooner, and more rounds end "unproven" because somebody was late. *Clock slack:* how far a declared time may lag, 30 seconds to 5 minutes.
+- **Better from worse:** better is a refusal shown at a higher level (the circuit says no, not just the client), every mutant caught, and less that an outsider learns. "Unproven" is not a failure to tune away: it is what silence should give.
+- **Try one change:** change one rule or number, compile, run `npm test`, then the sweep, and compare with the run before. The tests use an old build if you don't compile first.
+- **Never loosen these to get a pass:** the random nonce in every seal, the rule that enough members must have sealed, the goal being fixed before anyone seals, and "silence is unproven". Don't mark a mutant "equivalent" unless you can say why it can't matter.
+
 ## Files
 
 | File | For |

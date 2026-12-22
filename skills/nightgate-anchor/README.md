@@ -14,6 +14,21 @@ Teaches an AI agent to anchor a record's sha256 on Midnight through NIGHTGATE, O
 | `references/versions.md` | What each NIGHTGATE release changed, the renamed names, and every run of ours |
 | `built-against.json` | The versions it was last measured on |
 
+## Where it plugs in
+
+It works alone. In a house's electrical panel this would be **the ground rod**: it ties a record to the chain, so nobody can shift it afterwards.
+
+- **Takes in:** one finished file, from any tool.
+- **Hands on:** a receipt anyone can check without a key: the hash, the attester id, the vault and the transaction.
+- **Doesn't cover:** whether the record is true. It shows that this exact text was anchored by this seed.
+
+## If your AI works with it
+
+- **How it works:** `SKILL.md`, "Workflow" and "Hash or content root".
+- **What the choices change.** *Plain hash or content root:* a root lets you show one field later, and sends the whole record to ODATANO's gateway. *One seed or several:* everything one seed anchors is linked. *Shared or own vault:* where the record lives, and who can write there.
+- **Better from worse:** good is `succeeded` with `chainStatus: success`, then a verify that says true, then the control that says false. An exit code of 0 is not enough, and a verify that was never seen to say no shows nothing.
+- **Never loosen these:** the `idempotencyKey` stays the same on a retry, the control always runs, the seed and the access key are never printed, and a short or guessable record gets a random value before it is hashed.
+
 **Needs:** Node 22.12+. To verify, nothing else. To anchor, an ODATANO access key (`oda_...`) and a 128-hex seed per agent. Preprod.
 
 **Version:** 0.1.0, for nightgate-mcp 0.26.0 and nightgate-tx 0.28.0 against gateway 0.49.x.

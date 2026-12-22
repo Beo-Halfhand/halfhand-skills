@@ -41,6 +41,20 @@ Each line is checked by the self-test (`covers:` comments in `scripts/selftest.m
 | `references/redact.md` | Printing names not values; masking a process's output |
 | `references/ci.md` | GitHub Actions job, pre-push hook, the fresh-clone check before going public |
 
+## Where it plugs in
+
+It works alone, on any folder, and needs no Midnight at all. It is the last look before something leaves your machine.
+
+- **Takes in:** a folder, or a repo with its history.
+- **Hands on:** exit 0, 1 or 2, one line per hit (`file:line: rule`, never the text), and a summary line that shows it ran.
+- **Doesn't cover:** what a contract makes public on chain, and pictures.
+
+## If your AI works with it
+
+- **What the settings change.** *`--history`:* also every line ever committed. *`--strict`:* stricter rules and seed phrases in any layout; on by itself on a release branch. *`--served`:* a built site, whatever git ignores. *`LEAK_TERMS`:* your own names and hosts, which no general rule can know.
+- **Better from worse:** better is every hit read and settled, not fewer hits. A clean run with no terms file has not looked for your name.
+- **Never loosen these to get a pass:** no rule taken out, no folder skipped, and no "fake" mark on anything but a planted test fake. Change the text instead.
+
 **Needs:** Node 20+ and [gitleaks](https://github.com/gitleaks/gitleaks) 8.x. Nothing leaves your machine.
 
 The [halfhand-skills](https://github.com/Beo-Halfhand/halfhand-skills) repo's own CI runs the same rules (its checker imports them from `scripts/leak-check.mjs`).

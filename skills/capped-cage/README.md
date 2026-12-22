@@ -73,6 +73,24 @@ To use it: copy `scripts/harness/` into your project, change the contract, and k
 
 Measured on 6 December 2026: Compact compiler 0.37.0 (language 0.29), compact-runtime 0.22.0, Compact tool 0.5.3 (the matrix lists 0.5.1), on Node 26.14.0 (macOS arm64) and Node 22.23.5 (Debian 12 arm64, in a node:22-slim container, by a fresh agent following the quick start below). The compiler and runtime are the versions Midnight's compatibility matrix has listed for Mainnet, Preview and Preprod since 4 December. 54 tests pass (and 5 of the simulator itself, `npm run test:sim`), and both sweeps catch every mutant except one marked equivalent with the reason. CI runs the tests and the sweeps. On 0.36.1 and compact-runtime 0.21.0 (29 and 30 November, also on x86_64) the counts were the same, with 3 simulator tests. hall-cage's own tests at the pinned commit are an older build (compiler 0.31.1) and run with that compiler.
 
+## Where it plugs in
+
+It works alone. In a house's electrical panel this would be **the breaker**: it lets so much through, then it trips.
+
+- **Takes in:** your contract. The `match` example also reads the result of a sealed-count-proof `goal` round, inside the transaction that moves the money.
+- **Hands on:** a test run that ends 0 or not 0, the most an operator can take (one number, from the table in `references/allowance.md`), and one row per rule with the test that shows it.
+- **Doesn't cover:** who can change the contract after it is deployed, and anything that happens on a chain.
+
+## If your AI works with it
+
+Most people hand this folder to their AI. This is what it should know first.
+
+- **How it works:** `SKILL.md` has the steps, `references/race-harness.md` how a late transaction is replayed.
+- **What the settings change** (`allowance`; all fixed when it is deployed). *Cap window:* 0 makes the cap count for the permit's whole life; a window lets the operator take the cap again in each one. *Rescue delay:* longer protects a balance in use, and makes an owner who lost their key wait longer. *Longest permit:* longer means fewer grants to sign, more windows under one permit, and a longer wait after a lost key.
+- **Better from worse:** better is a smaller number for the most an operator can take, more rules with a test that fails when the rule is taken out, and fewer `KNOWN` gaps. More passing tests is not better by itself: a test that also passes on the broken contract shows nothing.
+- **Try one change:** change one switch or one rule, run `npm test`, then the sweep, and compare both with the run before. Keep it only if every rule still has a test that catches it.
+- **Never loosen these to get a pass:** the payout address that is fixed by the first deposit, the owner's way to revoke, the deadline that gets the money out, and a test's reason for failing. Don't mark a mutant "equivalent" unless you can say why it can't matter. A change to a cap or a delay is the owner's to make; an AI can suggest it.
+
 ## Files
 
 | File | For |

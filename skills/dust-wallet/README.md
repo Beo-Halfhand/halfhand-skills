@@ -29,6 +29,21 @@ node sim-test.mjs                     # sim-test: 10 ok, 0 failed (10 to 20 seco
 | `references/endpoints.md` | Node, indexer, faucets, proof server, Preprod after 30 December 2026, and keeping keys out of logs |
 | `references/hall-cage.md` | The same pattern in a public project, at a pinned commit |
 
+## Where it plugs in
+
+It works alone. In a house's electrical panel this would be **the generator**: it makes the power that everything on the chain runs on, and it needs nobody else's.
+
+- **Takes in:** a node and an indexer address, and test NIGHT from a faucet.
+- **Hands on:** a wallet with DUST in it, and what a call costs. Your own code pays with it: [`references/cost.md`](references/cost.md#paying-a-contract-call-from-this-wallet).
+- **Doesn't cover:** what your contract does with the call it paid for.
+
+## If your AI works with it
+
+- **How it works:** `references/flow.md`, the states a wallet goes through.
+- **What the settings change** (in `.env`). *`DUST_FEE_OVERHEAD`:* lower makes each call cheaper, and a call can then be refused when the price moves while you prove. *`DUST_PER_CALL`:* only changes the "about N calls" line. *`DUST_WAIT_MIN`:* how long `dust --send` waits. More NIGHT registered means more DUST, and a higher ceiling for it.
+- **Better from worse:** better is less DUST spent per call that lands, with no call refused for its fee. Compare what was spent with what the ledger required; `fee-test --send` prints both.
+- **Never loosen these:** the mainnet refusal, the lock (one process per wallet), and the send guard's `pending.json`. Never print the seed. Before a retry, look whether the first one landed.
+
 **Needs:** Node 22+, a node and indexer for the network (Preview has Midnight-hosted ones, no key; Preprod needs your own, or a provider's; the script has no default), and a faucet request (a web page). No account with us, no keys from us.
 
 **Status:** in development. See the table in the [halfhand-skills README](https://github.com/Beo-Halfhand/halfhand-skills#skills).
