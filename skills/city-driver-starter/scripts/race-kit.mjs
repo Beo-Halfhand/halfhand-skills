@@ -425,13 +425,13 @@ export async function raceLoop(spec, opt) {
       // the first connect comes AFTER the pause check: a pause already there at start means the agent is never taken
       if (mode === 'live' && (!guard.connected || leaseRetry)) {
         if (G.stop) break;
-        const first = !triedConnect, afterLease = leaseRetry || guard.leaseRanOut === true; triedConnect = true; leaseRetry = guard.leaseRanOut = false;
+        const first = !triedConnect, ranOut = guard.leaseRanOut === true, afterLease = leaseRetry || ranOut; triedConnect = true; leaseRetry = guard.leaseRanOut = false;
         if (!(await guard.connect())) {
           if (first) { say('connect failed; see log.jsonl'); code = 1; break; }
           if (guard.unclear) { guard.stop ||= 'unclear'; break; }
           if (G.stop) break;
-          const busy = isRateLimited(guard.connectErr ?? {}), trouble = busy || isTrouble(guard.connectErr ?? {});   // City trouble says nothing about who has the agent: tried again each tick, until the time limit
-          if (afterLease && trouble) { guard.leaseRanOut = true; log({ event: 'wait', why: 'not connected (City trouble at the reconnect): trying again, sending nothing' }); await nap(Math.max(busy ? RATE_LIMIT_WAIT_MS : 0, cfg.tickSeconds * 1000)); continue; }
+          const busy = isRateLimited(guard.connectErr ?? {}), trouble = busy || isTrouble(guard.connectErr ?? {});   // City trouble says nothing about who has the agent: a loss found by a heartbeat or a move is tried again each tick, until the time limit. One found by a read gets one try (0.2.3, review L1)
+          if (ranOut && trouble) { guard.leaseRanOut = true; log({ event: 'wait', why: 'not connected (City trouble at the reconnect): trying again, sending nothing' }); await nap(Math.max(busy ? RATE_LIMIT_WAIT_MS : 0, cfg.tickSeconds * 1000)); continue; }
           if (afterLease) { guard.lose({ error: 'the reconnect after a lost lease was not granted' }); break; }   // never keep knocking
           log({ event: 'wait', why: 'not connected (the reconnect failed): trying again next tick, sending nothing' }); await nap(cfg.tickSeconds * 1000); continue;
         }
