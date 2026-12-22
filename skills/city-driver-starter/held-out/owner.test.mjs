@@ -217,7 +217,7 @@ t(['DRV-24', 'DRV-07'], 'control lost becomes the last problem (a gather answere
   assert(hasWhatToDo(s.out), `no "What to do" line: ${s.out}`);
 });
 t(['DRV-24', 'DRV-13'], 'a takeback becomes the last problem (the lease gone, lease-status nobody, taken back): Last problem says so (real 5 s tick, about 35 s)', async () => {
-  const steps = [{ id: 'gone', cmd: 'gather', skip: 1, stderr: LEASE_GONE }, { id: 'ls', cmd: 'lease-status', times: null, stdout: { connected: false, lease: null } }];
+  const steps = [{ id: 'gone', cmd: 'gather', skip: 1, stderr: LEASE_GONE }, { id: 'ls', cmd: 'lease-status', times: null, nobody: true }];
   const dir = setup({ config: { jobs: ['pine_logs'] }, rules: { steps } });
   const r = await run(dir, ['--config', 'driver.json', '--ticks', '6'], { test: false, timeoutMs: 90000 });
   assert(r.code === 0 && events(dir, 'reconnect').some((l) => l.because === 'city_reset' && l.ok), `setup: no takeback (exit ${r.code})`);

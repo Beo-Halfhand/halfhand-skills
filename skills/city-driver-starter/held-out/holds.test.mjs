@@ -325,8 +325,7 @@ t(['DRV-30', 'DRV-26'], 'holds lists who has the agent: both live holds by name 
 });
 
 // ---------- DRV-36: "takeback": false ----------
-const NOBODY = { connected: false, lease: null };
-const goneOn = (cmd, skip = 1) => ({ steps: [{ id: 'gone', cmd, skip, stderr: LEASE_GONE }, { id: 'ls', cmd: 'lease-status', times: null, stdout: NOBODY }] });
+const goneOn = (cmd, skip = 1) => ({ steps: [{ id: 'gone', cmd, skip, stderr: LEASE_GONE }, { id: 'ls', cmd: 'lease-status', times: null, nobody: true }] });
 const FULL = { items: { crystal: 9, log: 30 }, loadAt: 10, merchants: [CART, buyer('Wood Buyer', 'log', 5, 4)] };
 const eightTicks = (dir) => run(dir, ['--config', 'driver.json', '--ticks', '8', '--fast'], { timeoutMs: 90000 });
 const tail = (dir) => events(dir, 'control_lost').length + ' control_lost; calls: ' + brief(callsOf(dir).slice(-8));

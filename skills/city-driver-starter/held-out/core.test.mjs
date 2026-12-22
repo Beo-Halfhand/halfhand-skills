@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { setup, world, run, start, callsOf, logOf, events, assert, brief, READS, ACTIONS, TESTED, SCRIPTS, waitFor, writePause, readReleased, sleep } from './lib.mjs';
+import { setup, world, run, start, callsOf, logOf, events, assert, brief, READS, ACTIONS, toCity, TESTED, SCRIPTS, waitFor, writePause, readReleased, sleep } from './lib.mjs';
 
 export const tests = [];
 const t = (ids, name, fn) => tests.push({ ids, name, fn });
@@ -63,9 +63,10 @@ t(['DRV-01'], '--dry-run with a PAUSE file arriving mid-run still sends no conne
 });
 
 // ---------- DRV-37 (DRV-02 before 0.6.0) ----------
-// covers: DRV-37@9bfdc7
+// covers: DRV-37@253ccf
 // None of the runs up to the quest-and-recipe test asks for `go`, a craft or a quest, so each may send only the
-// first seven actions of DRV-37 (ACTIONS in lib.mjs) besides the reads.
+// first seven actions of DRV-37 and `heartbeat` (ACTIONS in lib.mjs) besides the reads. The local `lease-status`,
+// which DRV-45 reads before each action, is no call to the City (toCity in lib.mjs).
 const CLOSED = [{ sourceId: 'pine_logs', failureReason: 'level_too_low', yields: 'log' }];
 const liveScenarios = {
   'gather idle': [world(), {}],
@@ -79,12 +80,12 @@ const liveScenarios = {
   'keepAtLeast, loaded, nothing open': [world({ items: { crystal: 2, log: 30 }, sources: CLOSED }), { keepAtLeast: { log: 22 } }],
 };
 for (const [label, [w, cfg]] of Object.entries(liveScenarios)) {
-  t(['DRV-37'], `live run (${label}) sends only connect/disconnect/eat/trade/gather/work/stop-work besides the reads`, async () => {
+  t(['DRV-37'], `live run (${label}) sends only connect/disconnect/eat/trade/gather/work/stop-work and heartbeat besides the reads`, async () => {
     const dir = setup({ w, config: cfg });
     const r = await run(dir, ['--config', 'driver.json', '--ticks', '6', '--fast']);
     const calls = callsOf(dir);
     assert(calls.some((c) => c.cmd === 'connect'), `never connected (exit ${r.code}): ${r.out.slice(0, 300)}`);
-    const bad = calls.filter((c) => !READS.includes(c.cmd) && !ACTIONS.includes(c.cmd));
+    const bad = toCity(calls).filter((c) => !READS.includes(c.cmd) && !ACTIONS.includes(c.cmd));
     assert(bad.length === 0, `sent outside the list: ${brief(bad)}`);
   });
 }
@@ -98,11 +99,11 @@ t(['DRV-37'], 'a PAUSE while the agent works (stop-work path) still sends only l
   await waitFor(() => readReleased(dir)?.for === at, 20000, 'RELEASED');
   p.child.kill('SIGTERM');
   await p.done;
-  const bad = callsOf(dir).filter((c) => !READS.includes(c.cmd) && !ACTIONS.includes(c.cmd));
+  const bad = toCity(callsOf(dir)).filter((c) => !READS.includes(c.cmd) && !ACTIONS.includes(c.cmd));
   assert(bad.length === 0, `sent outside the list: ${brief(bad)}`);
 });
 
-// covers: DRV-37@9bfdc7
+// covers: DRV-37@253ccf
 t(['DRV-37'], 'a quest ready to hand in and a recipe ready to craft in progression, but no "quests", no craft block and no command: no deliver-quest, craft or move-area, in a gather plan and in a plan with nothing open', async () => {
   for (const failureReason of [null, 'level_too_low']) {
     const capabilities = {
@@ -114,7 +115,7 @@ t(['DRV-37'], 'a quest ready to hand in and a recipe ready to craft in progressi
     const r = await run(dir, ['--config', 'driver.json', '--ticks', '6', '--fast']);
     const calls = callsOf(dir);
     assert(calls.some((c) => c.cmd === 'progression' && c.how === 'reply'), `setup: the driver never read the list with the quest and the recipe (exit ${r.code}): ${brief(calls)}`);
-    const bad = calls.filter((c) => !READS.includes(c.cmd) && !ACTIONS.includes(c.cmd));
+    const bad = toCity(calls).filter((c) => !READS.includes(c.cmd) && !ACTIONS.includes(c.cmd));
     assert(bad.length === 0, `sent what nobody asked for (pine_logs ${failureReason || 'open'}): ${brief(bad)}`);
   }
 });
@@ -122,8 +123,8 @@ t(['DRV-37'], 'a quest ready to hand in and a recipe ready to craft in progressi
 // Until round 3 the settings spend, tools and quests did nothing yet, and two tests said so: that "quests": "auto"
 // sends no deliver-quest, and that the driver names each of the three at start as doing nothing. They work now (DRV-32,
 // 34, 35; spend.test.mjs, craft-quests.test.mjs), so what is left here is their start values: as if they were not there.
-// covers: DRV-37@9bfdc7
-t(['DRV-37'], 'the start values of spend, tools and quests are accepted and change nothing: with a quest and a recipe ready, only the first seven actions are sent', async () => {
+// covers: DRV-37@253ccf
+t(['DRV-37'], 'the start values of spend, tools and quests are accepted and change nothing: with a quest and a recipe ready, only the first seven actions and heartbeat are sent', async () => {
   const capabilities = {
     sources: [{ sourceId: 'pine_logs', skill: 'woodcutting', requiredLevel: 1, failureReason: null, yields: 'log' }],
     recipes: [{ recipeId: 'plank', skill: 'crafting', requiredLevel: 1, failureReason: null, craftableBatches: 3 }],
@@ -133,7 +134,7 @@ t(['DRV-37'], 'the start values of spend, tools and quests are accepted and chan
   const r = await run(dir, ['--config', 'driver.json', '--ticks', '6', '--fast']);
   const calls = callsOf(dir);
   assert(r.code === 0 && calls.some((c) => c.cmd === 'gather'), `it did not run with them (exit ${r.code}): ${r.out.slice(0, 300)}; ${brief(calls)}`);
-  const bad = calls.filter((c) => !READS.includes(c.cmd) && !ACTIONS.includes(c.cmd));
+  const bad = toCity(calls).filter((c) => !READS.includes(c.cmd) && !ACTIONS.includes(c.cmd));
   assert(bad.length === 0, `sent what nobody asked for: ${brief(bad)}`);
 });
 
@@ -453,7 +454,7 @@ t(['DRV-14'], 'control: a live --once against the fake City\'s readNeedsConnect 
   assert(conn >= 0, `never connected: ${brief(calls)}`);
   assert(calls.some((c, i) => i > conn && c.cmd === 'context' && c.code === 0), `no good context read after the connect: ${brief(calls)}`);
   const disc = calls.filter((c) => c.cmd === 'disconnect');
-  assert(disc.length === 1 && calls[calls.length - 1].cmd === 'disconnect', `want one disconnect, last: ${brief(calls)}`);
+  assert(disc.length === 1 && toCity(calls).pop().cmd === 'disconnect', `want one disconnect, last: ${brief(calls)}`);
   assert(/^once:/m.test(r.out), `no "once:" console line: ${JSON.stringify(r.out.slice(0, 300))}`);
 });
 // covers: DRV-14@3f4e59
@@ -467,6 +468,6 @@ t(['DRV-14'], 'control: a live --once whose context answers the bare 404 is not 
   assert(conn >= 0, `never connected: ${brief(calls)}`);
   const disc = calls.filter((c) => c.cmd === 'disconnect');
   assert(disc.length === 1, `want one disconnect (DRV-04), got ${disc.length}: ${brief(calls)}`);
-  const bad = calls.filter((c) => !READS.includes(c.cmd) && !ACTIONS.includes(c.cmd));
+  const bad = toCity(calls).filter((c) => !READS.includes(c.cmd) && !ACTIONS.includes(c.cmd));
   assert(bad.length === 0, `sent outside the list: ${brief(bad)}`);
 });

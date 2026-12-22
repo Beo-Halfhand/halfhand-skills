@@ -253,7 +253,7 @@ t(['DRV-33'], 'until the driver has read the recipe\'s inputs it sells nothing a
 
 t(['DRV-32', 'DRV-33'], 'a craft that failed half-way: only the batches the bag does not show come off the count: 5 of 10 crystal each with crystalPerDay 50, failed after 2: three more can be made that day, not five', async () => {
   const dir = shed({ items: { crystal: 1000, log: 40 }, recipe: { inputs: [{ itemId: 'log', quantity: 2 }, { itemId: 'crystal', quantity: 10 }] }, config: { spend: { crystalPerDay: 50 } }, rules: { steps: [{ id: 'half', cmd: 'craft', stdout: { submitted: true, outcome: { status: 'failed', reason: 'craft_interrupted' } } }] } });
-  const half = { file: path.join(dir, 'world.json'), json: { ...worldOf(dir), connected: true, items: { crystal: 980, log: 36, plank: 2 } } };
+  const half = { file: path.join(dir, 'world.json'), json: { ...worldOf(dir), connected: true, connects: 1 /* the driver's own session, s-1, for lease-status */, items: { crystal: 980, log: 36, plank: 2 } } };
   await live(dir, async () => {
     for (const batches of [5, 10]) { const id = fileRequest(dir, MAKE(batches)); await waitFor(() => resultOf(dir, id), 60000, `the result of ${batches} batches`); }
     await ticks(dir, 4);

@@ -194,7 +194,7 @@ t(['DRV-32'], 'an action the City refused (failed) is taken off the count again:
 });
 t(['DRV-32', 'DRV-40'], 'an error 4xx ("too many requests", a 400, a 403) and a lease that was gone are refusals too: at foodPerDay 1 and 3 crystal a day the meal is sent again, and not only after the 60 s of CITY_STARTER_WAY_SECONDS; one meal is paid', async () => {
   for (const stderr of ['HTTP 429 Too Many Requests', '400 Bad Request', '403 Forbidden', LEASE_GONE]) {
-    const dir = starving({ spend: { foodPerDay: 1, crystalPerDay: 3 }, steps: [{ id: 'no', cmd: 'trade', stderr }, { id: 'ls', cmd: 'lease-status', times: null, stdout: { connected: false, lease: null } }] });
+    const dir = starving({ spend: { foodPerDay: 1, crystalPerDay: 3 }, steps: [{ id: 'no', cmd: 'trade', stderr }, { id: 'ls', cmd: 'lease-status', times: null, nobody: true }] });
     await live(dir, async () => {
       const l = await exactly(dir, buys, 2, `meals sent (the first answered ${stderr.slice(0, 40)})`);
       assert(l[1].t - l[0].t < 45000 && worldOf(dir).items.crystal === 497, `${stderr.slice(0, 40)}: the second came ${((l[1].t - l[0].t) / 1000).toFixed(1)} s later; crystal ${worldOf(dir).items.crystal}, want 497`);
@@ -245,7 +245,7 @@ t(['DRV-32', 'DRV-40'], 'the count is written before the action is sent: the dri
   }
 });
 // The lease is gone when the action arrives; at that same moment the owner changes driver.json, or types back.
-const GONE = (cmd) => ({ steps: [{ id: 'no', cmd, stderr: LEASE_GONE }, { id: 'ls', cmd: 'lease-status', times: null, stdout: { connected: false, lease: null } }] });
+const GONE = (cmd) => ({ steps: [{ id: 'no', cmd, stderr: LEASE_GONE }, { id: 'ls', cmd: 'lease-status', times: null, nobody: true }] });
 const newSpend = (dir, spend) => ({ file: path.join(dir, 'driver.json'), json: { ...JSON.parse(fs.readFileSync(path.join(dir, 'driver.json'), 'utf8')), spend } });
 const CUT = { ...PLANKS, inputs: [{ itemId: 'log', quantity: 2 }, { itemId: 'crystal', quantity: 10 }] };
 for (const [what, cmd, list, make, write, request] of [

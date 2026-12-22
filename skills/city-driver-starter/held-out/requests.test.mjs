@@ -4,7 +4,7 @@
 // covers: DRV-28@ec56e5
 // covers: DRV-29@705ce3
 // covers: DRV-38@ef18b8
-// covers: DRV-37@9bfdc7
+// covers: DRV-37@253ccf
 //
 // Written from those lines, the page "Do it now, then back to the plan",
 // references/requests.md (file shapes) and references/fake-city.md (the walk
@@ -391,7 +391,7 @@ for (const [ids, what, q, on, isIt, over, fresh] of [
 const TOO_MANY = 'HTTP 429 Too Many Requests';
 async function aMinuteOfNothing(dir, cmd) {
   const hit = await waitFor(() => callsOf(dir).find((c) => c.cmd === cmd && c.how === 'fail'), 60000, `the ${cmd} that is answered 429`);
-  const next = await waitFor(() => since(dir, hit.t)[0], 130000, `any call after the 429 to ${cmd}`);
+  const next = await waitFor(() => since(dir, hit.t).find((c) => c.cmd !== 'lease-status'), 130000, `any call after the 429 to ${cmd}`);
   assert(next.t - hit.end >= 60000, `${((next.t - hit.end) / 1000).toFixed(1)} s after "too many requests" to ${hit.args.join(' ')} the driver called ${next.args.join(' ')}, want nothing for 60 s`);
   assert(events(dir, 'rate_limited').some((l) => String(l.read).includes(cmd)), `no rate_limited line that names ${cmd} (log-format.md): ${show(events(dir, 'rate_limited'))}`);
   return hit;
@@ -631,9 +631,8 @@ t(['DRV-29'], 'a walk that never arrives: failed when the walk time is over (her
     assert(moves(dir).length === 1, `${moves(dir).length} move-area, want 1`);
   });
 });
-const NOBODY = { connected: false, lease: null };
 t(['DRV-29', 'DRV-12'], 'the City drops the lease at the move-area itself: the driver takes the agent back and sends that walk once more, not a third time, and the go is done', async () => {
-  const steps = [{ id: 'gone', cmd: 'move-area', stderr: LEASE_GONE }, { id: 'ls', cmd: 'lease-status', times: null, stdout: NOBODY }];
+  const steps = [{ id: 'gone', cmd: 'move-area', stderr: LEASE_GONE }, { id: 'ls', cmd: 'lease-status', times: null, nobody: true }];
   await drive({ over: { walkReads: 1 }, rules: { steps } }, async (dir) => {
     const r = await resultIs(dir, fileRequest(dir, GO(0.05)), 'done', { started: true });
     const m = moves(dir);
@@ -783,7 +782,7 @@ t(['DRV-37', 'DRV-28', 'DRV-38'], 'move-area is sent for a go and for nothing el
     await ticks(dir, 2);
     const seen = callsOf(dir);
     assert(gathers(dir, 'node_rack').length && sales(dir).length && connects(dir).length >= 2, `setup: not all of them did their work: ${brief(sentIn(seen))}`);
-    const bad = sentIn(seen).filter((c) => !['connect', 'disconnect', 'eat', 'trade', 'gather', 'work', 'stop-work'].includes(c.cmd));
+    const bad = sentIn(seen).filter((c) => !['connect', 'disconnect', 'eat', 'trade', 'gather', 'work', 'stop-work', 'heartbeat'].includes(c.cmd));
     assert(bad.length === 0, `sent with no go asked for: ${brief(bad)}`);
     await does(dir, 'go central 0.02');
     await waitFor(() => requestIds(dir).length === 0, 30000, 'the end of the go');

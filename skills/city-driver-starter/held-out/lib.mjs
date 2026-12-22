@@ -10,7 +10,9 @@ export const SCRIPTS = path.join(HERE, '..', 'scripts');
 export const WRAP = path.join(HERE, 'wrap-helper.mjs');
 export const TESTED = '2026-12-04T15:18:53Z'; // README DRV-08 (from 0.4.0; it was 2026-12-04T08:08:36Z in 0.3.1-0.3.2, 2026-11-27T20:32:10Z before)
 export const READS = ['context', 'needs', 'inventory', 'merchants', 'progression', 'definition']; // DRV-01; `definition` from 0.6.0
-export const ACTIONS = ['connect', 'disconnect', 'eat', 'trade', 'gather', 'work', 'stop-work'];
+export const ACTIONS = ['connect', 'disconnect', 'eat', 'trade', 'gather', 'work', 'stop-work', 'heartbeat']; // DRV-37: the first seven, and `heartbeat` (DRV-45)
+// DRV-45: `lease-status` reads the helper's own file, and nothing goes to the City. So it is no call to the City where a test counts or orders calls.
+export const toCity = (calls) => calls.filter((c) => c.cmd !== 'lease-status');
 
 export function world(over = {}) {
   return {

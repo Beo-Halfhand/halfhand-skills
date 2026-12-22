@@ -11,7 +11,10 @@
 //     answers the next `times` (default 1; null = every) matching calls: with
 //     `stderr` (exit 1), with `stdout` (JSON, or a plain string printed as is,
 //     exit 0), or, with `own: true`, as lease-status naming the session the
-//     last good `connect` answered with. Steps are checked first, in order;
+//     last good `connect` answered with, or, with `nobody: true`, as
+//     lease-status with no session, but only while the last "no longer active"
+//     has had no good `connect` after it (else the step lets the call through:
+//     the helper's own file shows the session). Steps are checked first, in order;
 //     the first one waiting on this command decides. Fired steps are recorded
 //     in WRAP_RULES + '.steps' ({ fired: { id: { n, t } }, seen: { id: n } }).
 //     A step with `pass: true` only marks the moment (it fires, then the call is
@@ -23,6 +26,9 @@
 //   gatherSetsJob: true  -> after a forwarded gather the fake City confirms, the
 //     world's agent.isPerformingJob is set true (since 2026-12-09 a gather can
 //     show as a job; CHANGELOG 0.5.0). The fake City's own stop-work ends it.
+//   slow: { "<cmd>": ms }  -> a forwarded call of that command first waits this
+//     long, then reaches the fake City (so a call can still be under way when the
+//     test, or the driver, does something else).
 //   WRAP_WATCH (env): a file path; every logged call records whether it exists
 //     at that moment (`watch`), e.g. driver.lock when the connect arrives.
 import fs from 'node:fs';
@@ -73,6 +79,17 @@ function patchWorld(p) {
   if (p.world) Object.assign(w, p.world);
   fs.writeFileSync(wp, JSON.stringify(w, null, 2));
 }
+// The last call that said "no longer active" had no good connect after it.
+function leaseGone() {
+  let gone = false;
+  try {
+    for (const l of fs.readFileSync(logPath, 'utf8').split('\n').filter(Boolean).map((x) => JSON.parse(x))) {
+      if (/no longer active/.test(l.err)) gone = true;
+      else if (l.cmd === 'connect' && l.code === 0) gone = false;
+    }
+  } catch {}
+  return gone;
+}
 let passedBy = null;
 
 if (Array.isArray(rules.steps) && rulesPath) {
@@ -89,6 +106,7 @@ if (Array.isArray(rules.steps) && rulesPath) {
       const a = st.fired[s.after];
       if (!a || t - a.t < (s.afterMs || 0)) continue;
     }
+    if (s.nobody && !leaseGone()) continue;
     st.seen[id] = (st.seen[id] || 0) + 1;
     if (st.seen[id] <= (s.skip || 0)) break; // this step decides: let the call through
     st.fired[id] = { n: fired + 1, t: st.fired[id]?.t || t, last: t };
@@ -96,6 +114,7 @@ if (Array.isArray(rules.steps) && rulesPath) {
     if (s.patch) patchWorld(s.patch);
     if (s.pass || s.patch) { passedBy = 'pass:' + id; break; }
     if (s.stderr != null) finish(1, '', s.stderr.endsWith('\n') ? s.stderr : s.stderr + '\n', 'step:' + id);
+    if (s.nobody) finish(0, JSON.stringify({ connected: false, lease: null }, null, 2) + '\n', '', 'step:' + id);
     if (s.own) {
       let sessionId = null;
       try {
@@ -115,6 +134,7 @@ if (hit(f)) finish(1, '', (f.stderr || 'failed') + '\n', 'fail');
 const r = rules.reply && rules.reply[cmd];
 if (hit(r)) finish(0, JSON.stringify(r.stdout, null, 2) + '\n', '', 'reply');
 
+if (rules.slow && rules.slow[cmd]) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, rules.slow[cmd]);
 const res = spawnSync(process.execPath, [FAKE, ...args], { env: process.env, encoding: 'utf8' });
 let out = res.stdout || '';
 if (cmd === 'context' && res.status === 0 && rules.contextMerge) {

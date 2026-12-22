@@ -4,12 +4,12 @@
 // covers: DRV-03@fef584
 import { spawn } from 'node:child_process';
 import path from 'node:path';
-import { setup, world, run, start, callsOf, events, assert, brief, READS, ACTIONS, waitFor, writePause, readReleased, sleep, env } from './lib.mjs';
+import { setup, world, run, start, callsOf, events, assert, brief, READS, ACTIONS, toCity, waitFor, writePause, readReleased, sleep, env } from './lib.mjs';
 
 export const tests = [];
 const t = (ids, name, fn) => tests.push({ ids, name, fn });
 const LONG = ['--config', 'driver.json', '--ticks', '99999', '--fast'];
-const sendsAfter = (dir, ms) => callsOf(dir).filter((c) => c.t > ms && !READS.includes(c.cmd));
+const sendsAfter = (dir, ms) => toCity(callsOf(dir)).filter((c) => c.t > ms && !READS.includes(c.cmd));
 const disconnects = (dir) => callsOf(dir).filter((c) => c.cmd === 'disconnect');
 
 async function live(dir, args = LONG) {

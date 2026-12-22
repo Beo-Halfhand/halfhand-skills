@@ -59,11 +59,11 @@ const TICK = ['--config', 'driver.json'];
 const REAL = { test: false };
 const SEEDED = 'owner note written before the driver started';
 
-function resetSteps({ fiveCmd = 'context', fiveErr = HTML_502, fiveSkip = 1, leaseStatus = { stdout: NOBODY }, leaseAfterMs = 0 } = {}) {
+function resetSteps({ fiveCmd = 'context', fiveErr = HTML_502, fiveSkip = 1, leaseStatus = { nobody: true }, leaseAfterMs = 0 } = {}) {
   const steps = [];
   if (fiveCmd) steps.push({ id: 'five', cmd: fiveCmd, skip: fiveSkip, stderr: fiveErr });
   steps.push({ id: 'gone', cmd: 'gather', ...(fiveCmd ? { after: 'five', afterMs: leaseAfterMs } : { skip: 1 }), stderr: LEASE_GONE });
-  if (leaseStatus) steps.push({ id: 'ls', cmd: 'lease-status', times: null, ...leaseStatus });
+  if (leaseStatus) steps.push({ id: 'ls', cmd: 'lease-status', after: 'gone', times: null, ...leaseStatus });
   return steps;
 }
 
@@ -308,7 +308,7 @@ t(['DRV-13', 'DRV-12', 'DRV-07'], 'six takebacks, then a 7th loss in the hour th
     steps.push({ id: `c${k}`, cmd: 'connect', after: `gone${k}`, pass: true });
     if (k < 7) steps.push({ id: `five${k + 1}`, cmd: 'context', after: `c${k}`, stderr: HTML_502 });
   }
-  steps.push({ id: 'ls', cmd: 'lease-status', times: null, stdout: NOBODY });
+  steps.push({ id: 'ls', cmd: 'lease-status', times: null, nobody: true });
   const dir = setup({ rules: { steps } });
   setCfg(path.join(dir, 'driver.json'), { takebackLog: 'takebacks.log' });
   const r = await run(dir, [...TICK, '--ticks', '60'], { ...REAL, timeoutMs: 5 * 60e3 });

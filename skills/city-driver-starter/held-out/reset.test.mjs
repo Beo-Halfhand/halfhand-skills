@@ -44,18 +44,17 @@ export const HTML_502 = [
   '</body>',
   '</html>',
 ].join('\n');
-const NOBODY = { connected: false, lease: null };
 const OTHER = { connected: true, expired: false, lease: { sessionId: 'someone-elses-session', agentId: 'agent-test-1' } };
 const TICK = ['--config', 'driver.json'];
 const REAL = { test: false };
 const ALLOWED = [...READS, ...ACTIONS, 'lease-status'];
 
 // The usual sequence: a 5xx on one call, then the lease is gone on the next gather.
-function resetSteps({ fiveCmd = 'context', fiveErr = HTML_502, fiveSkip = 1, leaseStatus = { stdout: NOBODY }, leaseAfterMs = 0 } = {}) {
+function resetSteps({ fiveCmd = 'context', fiveErr = HTML_502, fiveSkip = 1, leaseStatus = { nobody: true }, leaseAfterMs = 0 } = {}) {
   const steps = [];
   if (fiveCmd) steps.push({ id: 'five', cmd: fiveCmd, skip: fiveSkip, stderr: fiveErr });
   steps.push({ id: 'gone', cmd: 'gather', ...(fiveCmd ? { after: 'five', afterMs: leaseAfterMs } : { skip: 1 }), stderr: LEASE_GONE });
-  if (leaseStatus) steps.push({ id: 'ls', cmd: 'lease-status', times: null, ...leaseStatus });
+  if (leaseStatus) steps.push({ id: 'ls', cmd: 'lease-status', after: 'gone', times: null, ...leaseStatus });
   return steps;
 }
 
@@ -96,8 +95,8 @@ function assertReconnected(dir, r, { five = 502, count = 1 } = {}) {
   const iRe = log.findIndex((l, i) => i > iReset && l.event === 'reconnect' && l.because === 'city_reset');
   assert(iRe > iReset, `no reconnect with because "city_reset" after city_reset: ${JSON.stringify(log.slice(iReset, iReset + 4))}`);
   assert(log[iRe].ok === true, `reconnect after the reset: ${JSON.stringify(log[iRe])}`);
-  const ls = calls.filter((c) => c.cmd === 'lease-status');
-  assert(ls.length >= 1 && ls[0].t >= gone.t, `lease-status was not read after the lease loss (DRV-12: it decides on lease-status): ${brief(ls)}`);
+  const ls = calls.filter((c) => c.cmd === 'lease-status' && c.t >= gone.t); // from 0.6.0 it is read before each action too (DRV-45)
+  assert(ls.length >= 1, `lease-status was not read after the lease loss (DRV-12: it decides on lease-status): ${brief(ls)}`);
   const conn = calls.filter((c) => c.cmd === 'connect' && c.t > gone.t);
   assert(conn.length >= 1 && conn[0].t >= ls[0].t, `no connect after the lease loss and the lease-status read: ${brief(calls.filter((c) => c.t >= gone.t).slice(0, 6))}`);
   const goodConn = conn.find((c) => c.code === 0);
@@ -202,7 +201,7 @@ t(['DRV-12', 'DRV-07'], 'while retrying after a 502 to the reconnect, lease-stat
   const steps = [
     { id: 'five', cmd: 'context', skip: 1, stderr: HTML_502 },
     { id: 'gone', cmd: 'gather', after: 'five', stderr: LEASE_GONE },
-    { id: 'ls1', cmd: 'lease-status', times: 1, stdout: NOBODY },
+    { id: 'ls1', cmd: 'lease-status', times: 1, nobody: true },
     { id: 'c502', cmd: 'connect', after: 'gone', times: null, stderr: HTML_502 },
     { id: 'ls2', cmd: 'lease-status', after: 'c502', times: null, stdout: OTHER },
   ];
@@ -283,8 +282,8 @@ t(['DRV-12', 'DRV-07'], 'lease-status prints something that is not JSON every ti
 t(['DRV-12'], 'lease-status fails twice, then answers nobody: read on the third try, so it takes the agent back, exit 0', async () => {
   const steps = [
     { id: 'gone', cmd: 'gather', skip: 1, stderr: LEASE_GONE },
-    { id: 'lsbad', cmd: 'lease-status', times: 2, stderr: 'lease-status: EBUSY: resource busy or locked' },
-    { id: 'ls', cmd: 'lease-status', after: 'lsbad', times: null, stdout: NOBODY },
+    { id: 'lsbad', cmd: 'lease-status', after: 'gone', times: 2, stderr: 'lease-status: EBUSY: resource busy or locked' },
+    { id: 'ls', cmd: 'lease-status', after: 'lsbad', times: null, nobody: true },
   ];
   const dir = setup({ rules: { steps } });
   const r = await run(dir, [...TICK, '--ticks', '8'], { ...REAL, timeoutMs: 120000 });
@@ -374,7 +373,7 @@ function cycleSteps(n) {
     steps.push({ id: `c${k}`, cmd: 'connect', after: `gone${k}`, pass: true });
     if (k < n) steps.push({ id: `five${k + 1}`, cmd: 'context', after: `c${k}`, stderr: HTML_502 });
   }
-  steps.push({ id: 'ls', cmd: 'lease-status', times: null, stdout: NOBODY });
+  steps.push({ id: 'ls', cmd: 'lease-status', times: null, nobody: true });
   return steps;
 }
 function resetRules(dir, steps) {
@@ -424,7 +423,6 @@ t(['DRV-07', 'DRV-12'], 'a 502, then "control session changed" (not the lease wo
   const steps = [
     { id: 'five', cmd: 'context', skip: 1, stderr: HTML_502 },
     { id: 'gone', cmd: 'gather', after: 'five', stderr: 'control session changed' },
-    { id: 'ls', cmd: 'lease-status', times: null, stdout: NOBODY },
   ];
   const dir = setup({ rules: { steps } });
   const r = await run(dir, [...TICK, '--ticks', '8'], { ...REAL, timeoutMs: 90000 });
@@ -444,14 +442,14 @@ t(['DRV-12', 'DRV-07'], 'after a City reset, the first reconnect is refused with
   assert(conns.length === 1, `connects after the refusal: ${brief(conns)}`);
 });
 
-// ---------- DRV-12: lease-status is read only after the lease words ----------
-t(['DRV-12'], 'a 502 with no lease loss changes nothing: no lease-status read, no city_reset, no reconnect, exit 0', async () => {
-  const dir = setup({ rules: { steps: [{ id: 'five', cmd: 'context', skip: 1, times: 2, stderr: HTML_502 }, { id: 'ls', cmd: 'lease-status', times: null, stdout: NOBODY }] } });
+// ---------- DRV-12: only the lease words are a loss ----------
+// Until DRV-45 this test also wanted no lease-status read; DRV-45 reads it before each action, so that part is gone.
+t(['DRV-12'], 'a 502 with no lease loss changes nothing: no city_reset, no reconnect, exit 0', async () => {
+  const dir = setup({ rules: { steps: [{ id: 'five', cmd: 'context', skip: 1, times: 2, stderr: HTML_502 }] } });
   const r = await run(dir, [...TICK, '--ticks', '5'], { ...REAL, timeoutMs: 90000 });
   const calls = callsOf(dir);
   assert(byHow(calls, 'step:five'), 'the 502 was never served');
   assert(r.code === 0, `exit ${r.code}: ${r.out.slice(0, 200)}`);
-  assert(!calls.some((c) => c.cmd === 'lease-status'), `lease-status read without a lease loss (README: "only after the City says a lease is no longer active"): ${brief(calls.filter((c) => c.cmd === 'lease-status'))}`);
   assert(events(dir, 'city_reset').length === 0 && events(dir, 'reconnect').length === 0, 'city_reset or reconnect without a lease loss');
   assert(calls.filter((c) => c.cmd === 'connect').length === 1, `connects: ${brief(calls.filter((c) => c.cmd === 'connect'))}`);
 });

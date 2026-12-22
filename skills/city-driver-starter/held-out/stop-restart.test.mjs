@@ -131,7 +131,7 @@ function losses(n) {
     steps.push({ id: `gone${k}`, cmd: 'gather', after: `five${k}`, stderr: LEASE_GONE }, { id: `c${k}`, cmd: 'connect', after: `gone${k}`, pass: true });
     if (k < n) steps.push({ id: `five${k + 1}`, cmd: 'context', after: `c${k}`, stderr: HTML_502 });
   }
-  return { steps: [...steps, { id: 'ls', cmd: 'lease-status', times: null, stdout: { connected: false, lease: null } }] };
+  return { steps: [...steps, { id: 'ls', cmd: 'lease-status', times: null, nobody: true }] };
 }
 t(['DRV-42', 'DRV-12'], 'takebacks.<time>.json: none in a run that never lost the agent, one after the first takeback, two after the second', async () => {
   for (const n of [0, 1, 2]) {
