@@ -1,11 +1,11 @@
 {
   "_what": "What this skill was last measured on. tools/freshness.mjs compares it with what is current; update it after every measured run.",
   "skill": "midnight-wallet-door",
-  "version": "0.3.0",
-  "measured": "2026-12-21",
+  "version": "0.4.0",
+  "measured": "2026-12-22",
   "platform": "macOS arm64 (Darwin 27.2)",
   "runtime": {
-    "node": "26.14.0"
+    "node": "26.15.1"
   },
   "npm": {
     "@midnightntwrk/dapp-connector-api": "4.1.0"
@@ -21,33 +21,38 @@
   "tests": [
     {
       "run": "node scripts/self-test.mjs (pretend wallets, no network)",
-      "passed": 191,
-      "total": 191
+      "passed": 91,
+      "total": 91
     },
     {
       "run": "node scripts/mutants.mjs (each safety rule switched off in a copy; the self-test must fail)",
-      "passed": 255,
-      "total": 255
+      "passed": 131,
+      "total": 131
     },
     {
-      "run": "node scripts/page-check.mjs in headless Chromium (pretend wallets)",
-      "passed": 36,
-      "total": 36
+      "run": "node scripts/page-check.mjs --tours 30 in headless Chromium (30 checks and 30 whole tours, pretend wallets)",
+      "passed": 60,
+      "total": 60
     },
     {
-      "run": "BROWSER=webkit node scripts/page-check.mjs (pretend wallets)",
-      "passed": 34,
-      "total": 34
+      "run": "BROWSER=webkit node scripts/page-check.mjs --tours 2 (pretend wallets)",
+      "passed": 32,
+      "total": 32
+    },
+    {
+      "run": "node scripts/first-look.mjs (a replay of the real 1AM that 0.3.0 failed, with a pretend one)",
+      "passed": 16,
+      "total": 16
     }
   ],
   "strangerRun": {
-    "date": "2026-12-21",
-    "where": "an empty folder with an empty HOME, not a container; headless Chromium, pretend wallets",
-    "task": "wire the door into a small page with the usual mistakes, add Preprod, show it works, answer three questions",
-    "result": "run twice, each time by a new agent on the text of the moment. Both times the page worked in every case tried. The docs were not clean: eight gaps, then nine smaller ones, none of them the same. All are fixed; the last text has not been tried by a third agent"
+    "date": "2026-12-22",
+    "where": "the demo, headless Chromium at 390 and 1200 px, pretend 1AM and Lace",
+    "task": "take the tour as somebody who has never connected a wallet, and say where you stopped to think",
+    "result": "finished, but stuck in three places: Try again looked dead right after a no, the lock step promised something 1AM can't do, and a hint named the wrong button. All fixed, with a dozen lines reworded. Nobody new has tried the fixed text, and no new agent has wired 0.4.0 into a page"
   },
   "notMeasured": [
-    "the real 1AM and Lace extensions: references/wallet-checklist.md, by a person",
+    "the real 1AM and Lace extensions with 0.4.0: references/wallet-checklist.md, by a person. 0.3.0 met a real 1AM on 2026-12-22 and failed",
     "any wallet other than 1AM and Lace, read or run",
     "what 1AM or Lace read Preprod through after 30 December 2026",
     "worker-router.js on a real Cloudflare Worker (offline tests with made-up bindings only)",

@@ -144,6 +144,8 @@ const MUTANTS = [
   ["a slow look at one wallet holds up the next", "door/wallet-door.js", "if (looking === api) { lookAgain = true; return; }", "if (looking) { lookAgain = true; return; }"],
   ["letting go and coming back doubles the looking", "door/wallet-door.js", "if (looks === mine) next();", "if (alive()) next();"],
   ["the click that comes back to the page presses Try again", "door/wallet-door.js", "if (st.face === 'failed') guard.hold(); back();", "back();"],
+  ["the few seconds after a no look like a dead button", "door/wallet-door.js", "  if (/requests from this origin are blocked/.test(w)) return", "  if (false) return"],
+  ["Look again says nothing", "door/wallet-door.js", "st.sub = wallets().length ? '' : T.stillNone;", "st.sub = '';"],
   ["press: Connect counts at once where Stop asking was", "door/wallet-door.js", "st.sub === T.stopped ? 2 : 1", "st.sub === T.stopped ? 1 : 1"],
 ];
 if (process.argv[2] === '--check') { // are any entries out of date? Reads only: no test is run

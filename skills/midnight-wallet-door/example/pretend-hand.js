@@ -23,8 +23,10 @@ export function show(host, pretend, touring) {
       body.append(mk('p', '', `${n} is on`), mk('div', 'hand-row', '', NETS.map((net) => btn(label(net), () => pretend.flip(kind, net), '', s.net === net))), btn(`Lock ${n}`, () => pretend.lock(kind)));
       if (kind === 'lace' && s.allowed) body.append(btn('Take this page off its list', () => pretend.drop(kind)));
     }
+    const news = asking && host.dataset.asking !== 'true';
     host.dataset.asking = String(!!asking);
     host.replaceChildren(mk('p', 'hand-what', WHAT), top, body);
+    if (news) host.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); // on a phone it would ask below the screen
   }
   pretend.onChange(draw); setInterval(draw, 400); draw();
 }

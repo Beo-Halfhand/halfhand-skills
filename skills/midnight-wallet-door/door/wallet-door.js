@@ -124,6 +124,7 @@ export function explain(error, { wallet = 'Your wallet', walletKind = 'other', h
   if (/create or restore a wallet|no midnight wallet available/.test(w)) return out('no-account', T.noAccount(wallet), T.noAccountSub(wallet));
   if (/already pending|already in progress|too many (pending|queued) /.test(w)) return out('pending', T.pending(wallet), T.pendingSub(wallet));
   if (/connector functionality may be disabled|wallet api is not available/.test(w)) return out('disabled', T.disabled(wallet), T.disabledSub(wallet), false);
+  if (/requests from this origin are blocked/.test(w)) return out('blocked', T.blocked(wallet), T.blockedSub); // 1AM, for a few seconds after a no
   if (code === 'Rejected' || code === 'PermissionRejected' || /wallet ui disconnected/.test(w)) return out('rejected', T.rejected(wallet), T.rejectedSub);
   if (isExtensionGone(error)) return out('extension', T.extension(wallet), T.extensionSub, false);
   if (/unknown network|invalid network id|unsupported network/.test(w)) return out('network-unknown', T.noNetwork(wallet, net), T.noNetworkSub(wallet), false);
@@ -328,7 +329,7 @@ export function walletDoor(host, opts = {}) {
           act(T.btnConnect(x.name), () => connect(x.id), kind, { icon: x.icon, note, off: !x.ok, id: x.id });
         };
         if (mine && !st.all) { one(mine, 'main'); if (all.length > 1) link(T.btnOther, showAll); } else for (const x of all) one(x, 'main');
-        if (!all.length && st.looked) { if (!st.guest) v.sub = st.sub || T.noWallet; act(T.btnLook, () => { st.sub = ''; render(true); }, ''); }
+        if (!all.length && st.looked) { if (!st.guest) v.sub = st.sub || T.noWallet; act(T.btnLook, () => { st.sub = wallets().length ? '' : T.stillNone; render(true); }, ''); }
         guest();
         if (st.guest && nets().length > 1) { v.foot.unshift({ text: T.guestNet(N(here)) }); for (const id of nets()) if (id !== here) link(T.btnGuestNet(N(id)), () => move(id)); }
         break;

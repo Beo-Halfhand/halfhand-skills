@@ -1,7 +1,8 @@
 // The tour: five steps, one on screen at a time. It watches the door and ticks off what it can see for itself. It asks the person
 // only about what a page can't see (whether a wallet's window opened).
+import { WORDS } from '../door/door-words.js';
 import { labelOf } from '../door/wallet-net.js';
-import { ASK, FIRST, SAW, STEPS, UI } from './tour-words.js';
+import { ANSWER, ASK, FIRST, LET_GO, NO_WALLET, PRACTICE, SAID_YES, SAW, STEPS, UI } from './tour-words.js';
 
 const ORDER = ['connect', 'switch', 'lock', 'no', 'guest'];
 const KEY = 'wallet-door-tour';
@@ -15,7 +16,7 @@ export function startTour(host, { door, pretend = null }) {
   const save = () => { try { sessionStorage.setItem(KEY, JSON.stringify(run)); } catch { /* this visit only */ } };
   const step = () => ORDER[run.at];
   const rec = (id = step()) => (run.steps[id] ??= { saw: [], answers: {}, done: false });
-  const name = () => run.wallet?.name ?? '';
+  const name = () => run.wallet?.name ?? 'your wallet';
   const isLace = () => run.wallet?.kind === 'lace';
 
   // ---- what the page can see ----
@@ -39,15 +40,17 @@ export function startTour(host, { door, pretend = null }) {
       if (s.connected || s.face === 'away') mem.ready = true; // a question straight after connecting is not a switch
       if (s.face === 'question' && mem.ready) { tick(SAW.noticed); mem.noticed = true; }
       if (mem.noticed && s.connected) { tick(SAW.moved(labelOf(s.here))); finish(); }
-      if (mem.noticed && (s.face === 'away' || s.face === 'idle')) { tick(SAW.stayed); finish(); }
+      if (mem.noticed && s.face === 'away') { tick(SAW.stayed); finish(); }
+      if (mem.noticed && s.face === 'idle') { tick(SAW.stayedApart(w)); finish(); }
     } else if (id === 'lock') {
-      mem.since ??= Date.now();
       if (s.face === 'locked') { mem.locked = true; tick(SAW.locked(w)); }
       if (mem.locked && s.connected) { tick(SAW.unlocked); finish(); }
-      if (!mem.locked && !s.connected) { mem.since = Date.now(); if (mem.ask) { mem.ask = false; draw(); } }
-      if (!mem.locked && !isLace() && !mem.ask && !rec().done && Date.now() - mem.since > 7000) { mem.ask = true; draw(); }
+      const ask = s.connected && !isLace() && !mem.locked && !rec().done; // 1AM can't be seen locking: the person has to say
+      if (!!mem.ask !== ask) { mem.ask = ask; draw(); }
     } else if (id === 'no') {
-      if (s.failKind === 'rejected' && s.face === 'failed') { tick(SAW.no); finish(); }
+      if (s.failKind === 'rejected' && s.face === 'failed') { mem.yes = false; tick(SAW.no); finish(); }
+      if (s.face === 'asking') mem.asked = true;
+      else if (mem.asked) { mem.asked = false; if (s.connected && !rec().done) { mem.yes = true; mem.goal = null; draw(); } }
     } else if (id === 'guest') {
       if (s.guest) { tick(SAW.guest); mem.guest ??= Date.now(); if (Date.now() - mem.guest > 2500 && !s.wallet) { tick(SAW.quiet); finish(); } }
     }
@@ -64,19 +67,24 @@ export function startTour(host, { door, pretend = null }) {
   function nowText() {
     const s = STEPS[step()];
     if (!s) return '';
+    const { face, sub, buttons } = door.state; const id = step();
+    if (id === 'connect' && [WORDS.noWallet, WORDS.stillNone].includes(sub)) return NO_WALLET;
+    if (['switch', 'lock'].includes(id) && face === 'asking') return ANSWER(name());
+    if (id === 'guest' && !rec().done && !buttons.includes(WORDS.btnGuest)) { const b = buttons.find((x) => /^Stop /.test(x)); if (b) return LET_GO(b); }
+    if (face !== 'asking' && face !== 'moving') mem.on = ['connected', 'away', 'question'].includes(face);
     const ready = door.state.connected || (step() === 'switch' && ['away', 'question'].includes(door.state.face));
     if (['switch', 'lock'].includes(step()) && !ready && !rec().saw.length && door.state.face !== 'locked') {
       const b = door.el.querySelector('.mn-door-acts .mn-door-btn:enabled .mn-door-label')?.textContent;
       if (b) return FIRST(b);
     }
-    return typeof s.now === 'function' ? s.now(name(), goal(), isLace(), mem.on ??= ['connected', 'away', 'question'].includes(door.state.face)) : s.now;
+    return typeof s.now === 'function' ? s.now(id === 'connect' ? run.wallet?.name : name(), goal(), isLace(), mem.on) : s.now;
   }
-  const seeText = () => { const s = STEPS[step()]; return typeof s.see !== 'function' ? s.see : step() === 'switch' ? s.see(goal()) : s.see(name()); };
+  const seeText = () => { const s = STEPS[step()]; return typeof s.see !== 'function' ? s.see : step() === 'switch' ? s.see(goal()) : s.see(name(), isLace()); };
   function question() {
     const id = step(); const r = rec(); const w = name();
-    if (id === 'connect' && r.done && r.answers.opened === undefined) return { key: 'opened', text: ASK.opened(w) };
-    if (id === 'switch' && mem.noticed && r.answers.byItself === undefined) return { key: 'byItself', text: ASK.byItself(w) };
-    if (id === 'lock' && mem.ask && !r.done) return { key: 'isLocked', text: ASK.isLocked(w), no: UI.notYet };
+    if (id === 'connect' && !pretend && r.done && r.answers.opened === undefined) return { key: 'opened', text: ASK.opened(w) };
+    if (id === 'switch' && !pretend && mem.noticed && r.answers.byItself === undefined) return { key: 'byItself', text: ASK.byItself(w) };
+    if (id === 'lock' && mem.ask && !r.done) return { key: 'isLocked', text: ASK.isLocked(w), only: true };
     return null;
   }
 
@@ -93,14 +101,18 @@ export function startTour(host, { door, pretend = null }) {
       mk('p', 'count', UI.of(run.at + 1, ORDER.length)), h,
       mk('p', 'life', s.life),
       mk('p', 'now', nowText()),
-      mk('p', 'see', seeText()),
     ]);
+    const where = pretend && !r.done && (typeof PRACTICE[id] === 'function' ? PRACTICE[id](isLace()) : PRACTICE[id]);
+    if (where) box.append(mk('p', 'where', where));
+    if (nowText() === NO_WALLET) box.append(mk('div', 'go', '', [btn(UI.practice, () => { location.href = '?pretend#tour'; }, 'primary')]));
+    else box.append(mk('p', 'see', seeText()));
+    if (mem.yes && !r.done) box.append(mk('p', 'where', SAID_YES(name(), isLace())));
     const live = mk('ul', 'saw'); live.setAttribute('aria-live', 'polite');
     for (const t of r.saw) live.append(mk('li', '', t));
     box.append(live);
     if (!r.done && !r.saw.length) box.append(mk('p', 'watching', UI.waiting));
     const q = question();
-    if (q) box.append(mk('div', 'ask', '', [mk('p', '', q.text), btn(UI.yes, () => answer(q.key, true)), btn(q.no ?? UI.no, () => answer(q.key, false))]));
+    if (q) box.append(mk('div', 'ask', '', [mk('p', '', q.text), btn(UI.yes, () => answer(q.key, true)), ...(q.only ? [] : [btn(UI.no, () => answer(q.key, false))])]));
     const last = run.at === ORDER.length - 1;
     box.append(mk('div', 'go', '', [r.done ? btn(last ? UI.finish : UI.next, next, 'primary') : btn(UI.skip, next, 'plain')]));
     host.replaceChildren(box);
@@ -109,7 +121,7 @@ export function startTour(host, { door, pretend = null }) {
   }
   function answer(key, yes) {
     const r = rec();
-    if (key === 'isLocked') { if (!yes) { mem.ask = false; mem.since = Date.now(); draw(); return; } r.answers.isLocked = true; tick(SAW.silent(name())); finish(); return; }
+    if (key === 'isLocked') { r.answers.isLocked = true; tick(SAW.silent(name())); finish(); return; }
     r.answers[key] = yes; save(); draw();
   }
   function next() { rec().done ||= false; run.at += 1; mem = {}; save(); draw(); look(); }

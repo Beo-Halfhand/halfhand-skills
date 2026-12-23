@@ -86,7 +86,7 @@ async function tourOnce(n) {
       // 3 lock
       if (!(await h.st()).connected) { await wait(400); if (!/^You’re not connected/.test(await p.locator('#tour .now').textContent())) throw new Error('step 3 doesn’t say to connect first'); await settle(kind); }
       await h.hand(`Lock ${W}`);
-      if (kind === 'lace') { await h.face('locked'); if (rnd(2)) await wait(700); await h.hand('Unlock it'); await h.face('connected'); } else { await p.locator('#tour .ask').waitFor({ timeout: 12_000 }); await h.tour('Yes'); await h.hand('Unlock it'); }
+      if (kind !== 'lace' && rnd(2)) { did.push('unlocked before answering'); await h.hand('Unlock it'); await h.tour('Yes'); } else if (kind === 'lace') { await h.face('locked'); if (rnd(2)) await wait(700); await h.hand('Unlock it'); await h.face('connected'); } else { await p.locator('#tour .ask').waitFor({ timeout: 12_000 }); await h.tour('Yes'); await h.hand('Unlock it'); }
       await h.until('step 3 to finish', () => [...document.querySelectorAll('#tour button')].some((b) => b.textContent === 'Next step')); await h.tour('Next step');
       // 4 say no
       if (kind === 'lace') { await h.hand('Take this page off its list'); await h.face('ended'); await h.door('Connect Lace'); } else { const now = await p.evaluate(() => window.__pretend.state['1am'].net); await h.hand(L(flipOf(now))); await h.face('question'); await h.door(`Use ${L(flipOf(now))}`); }

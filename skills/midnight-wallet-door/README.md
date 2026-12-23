@@ -2,13 +2,13 @@
 
 Version 0.4.0. Teaches an AI agent to give a Midnight page a "Connect wallet" that pays attention. Plain browser modules, no dependencies, test networks only.
 
-One press connects 1AM, Lace or another connector-4 wallet, wherever it is. The page reads the wallet and says "Your 1AM is on Preprod. Use Preprod?". Then it keeps looking: when the person switches network or account, or locks the wallet, the page says so in plain words and offers the next step. Nobody picks a network first, nothing looks connected unless it is, and no wallet window opens by itself. People without a wallet get in too.
+One press connects 1AM, Lace or another connector-4 wallet, wherever it is. The page reads the wallet and says "Your 1AM is on Preprod. Use Preprod?". Then it keeps looking: when the person switches network or account, or locks Lace, the page says so in plain words and offers the next step. (1AM doesn't tell sites when it locks.) Nobody picks a network first, nothing looks connected unless it is, and no wallet window opens by itself. People without a wallet get in too.
 
 ```sh
 node scripts/serve-example.mjs        # then http://127.0.0.1:8080/example/?pretend  a five-step tour with pretend wallets
-node scripts/self-test.mjs            # self-test: SELFTESTN ok, 0 failed (SELFTESTTIME)
-node scripts/mutants.mjs --check      # mutants: all MUTANTN match the code (a second)
-node scripts/mutants.mjs              # mutants: MUTANTN of MUTANTN caught (MUTANTTIME)
+node scripts/self-test.mjs            # self-test: 91 ok, 0 failed (15 seconds)
+node scripts/mutants.mjs --check      # mutants: all 131 match the code (a second)
+node scripts/mutants.mjs              # mutants: 131 of 131 caught (about 3 minutes)
 ```
 
 | Folder or file | For |

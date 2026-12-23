@@ -21,6 +21,9 @@ button { font: inherit }
 .step p { margin: 0 0 12px; max-width: 56ch }
 .step .count, .step .life, .step .see { color: var(--soft) }
 .step .now { font-size: 1.18em; line-height: 1.45; font-weight: 600; color: #fff }
+.step .where { padding-left: 12px; border-left: 3px solid #f3cf66 }
+#tour { scroll-margin-top: 16px }
+@media (prefers-reduced-motion: reduce) { #hand { scroll-behavior: auto } }
 .saw { list-style: none; margin: 18px 0 0; padding: 0 }
 .saw li { position: relative; padding: 4px 0 4px 32px }
 .saw li::before { content: "✓"; position: absolute; left: 0; top: 7px; width: 21px; height: 21px; border-radius: 50%; background: #58c98b; color: #04210f; font: 800 14px/21px system-ui; text-align: center }

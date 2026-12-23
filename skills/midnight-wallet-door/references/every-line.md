@@ -10,6 +10,7 @@ All of them live in [`door/door-words.js`](../door/door-words.js). Change one th
 | You used 1AM here last time. | They used a wallet here before | `usedBefore` |
 | You’re using this page without a wallet. | They pressed “Continue without a wallet” | `guestNow` |
 | There’s no Midnight wallet in this browser. 1AM and Lace are two you can add. | No wallet turned up in the first second | `noWallet` |
+| We looked again. There’s still no Midnight wallet in this browser. | They pressed “Look again” | `stillNone` |
 | That wallet isn’t in this browser any more. | The wallet they used was removed from the browser | `walletGone` |
 | You stopped asking. Nothing was connected. | They pressed “Stop asking” | `stopped` |
 | This page stopped using 1AM. To take this page off its list too, open 1AM. | They pressed “Stop using 1AM” | `stoppedUsing` |
@@ -103,6 +104,8 @@ All of them live in [`door/door-words.js`](../door/door-words.js). Change one th
 | You said no, or its window was closed. That’s fine: nothing was connected. | Under it | `rejectedSub` |
 | 1AM didn’t answer. | No answer for 90 seconds | `timeout` |
 | Click 1AM’s icon at the top of your browser, unlock it if it asks, then try again. | Under it | `timeoutSub` |
+| 1AM waits a few seconds after a no. | They pressed Try again right after a no | `blocked` |
+| Count to five, then try again. | Under it | `blockedSub` |
 | Unlock 1AM, then try again. | The wallet said it is locked while connecting | `lockedTry` |
 | 1AM needs an update. | The wallet is too old | `old` |
 | Update 1AM, then reload this page. | Under it | `oldSub` |

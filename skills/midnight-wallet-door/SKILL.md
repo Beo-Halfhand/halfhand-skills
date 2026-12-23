@@ -1,7 +1,7 @@
 ---
 name: midnight-wallet-door
 license: Apache-2.0
-description: Add or fix "Connect wallet" on a Midnight page, as plain browser modules with no dependencies. One press connects 1AM, Lace or any connector-4 wallet, wherever it is. The page reads the wallet's network, says "Your 1AM is on Preprod. Use Preprod?", shows what it holds, and notices within seconds when the person switches network or account, or locks the wallet. A connect always ends, a guard stops a send after a switch, and people can carry on without a wallet. Comes in a finished look and one that takes your site's colors. Use it when a page opens the wrong wallet or a blank window, when a button sticks on "Waiting for the wallet", when a page doesn't notice a network switch, when users ask "Preview or Preprod?", when connect fails with "Network ID mismatch", or when one page must serve two networks. Test networks only.
+description: Add or fix "Connect wallet" on a Midnight page, as plain browser modules with no dependencies. One press connects 1AM, Lace or any connector-4 wallet, wherever it is. The page reads the wallet's network, says "Your 1AM is on Preprod. Use Preprod?", shows what it holds, and notices within seconds when the person switches network or account, or locks Lace. A connect always ends, a guard stops a send after a switch, and people can carry on without a wallet. Comes in a finished look and one that takes your site's colors. Use it when a page opens the wrong wallet or a blank window, when a button sticks on "Waiting for the wallet", when a page doesn't notice a network switch, when users ask "Preview or Preprod?", when connect fails with "Network ID mismatch", or when one page must serve two networks. Test networks only.
 metadata:
   version: "0.4.0"
   status: in development
@@ -34,7 +34,7 @@ A page written from the connector's typings alone gets this wrong in five ways, 
 
 ```sh
 node --version                                             # 20 or newer, for the tests and the example server
-node skills/midnight-wallet-door/scripts/self-test.mjs     # SELFTESTTIME; expect: self-test: SELFTESTN ok, 0 failed
+node skills/midnight-wallet-door/scripts/self-test.mjs     # 15 seconds; expect: self-test: 91 ok, 0 failed
 ```
 
 (If you have only this skill's folder, drop `skills/midnight-wallet-door/` from the commands.)
@@ -86,7 +86,7 @@ Whatever can be read, browsed or played without a wallet should be. If the page 
 ```sh
 node skills/midnight-wallet-door/scripts/self-test.mjs
 node skills/midnight-wallet-door/scripts/mutants.mjs --check   # a second: does every switched-off rule still match the code
-node skills/midnight-wallet-door/scripts/mutants.mjs           # only if you changed door/: MUTANTTIME; expect: mutants: MUTANTN of MUTANTN caught
+node skills/midnight-wallet-door/scripts/mutants.mjs           # only if you changed door/: about 3 minutes; expect: mutants: 131 of 131 caught
 ```
 
 Then test the person's own page headless, with no wallet and with the pretend ones. Add `example/pretend-wallet.js` from the test, never from the page (Playwright: `page.addInitScript({ path })` after removing its `export` line, or import it as a module). Its controls are listed at its top: `__pretend.flip('1am', 'preprod')`, `lock`, `unlock`, `drop`, `expire`, `account`, `mode`. In a test, scroll a button into view and wait until the door has no `data-held` before you press. Check:
@@ -135,14 +135,21 @@ Pretend wallets act the way the real ones' code reads. Only a real wallet proves
 
 ## Tested with
 
-TESTEDWITH
+Version 0.4.0, 22 December 2026, Node 26.15.1 on macOS, **with pretend wallets only**:
+
+- `self-test.mjs`: 91 checks. `mutants.mjs`: 131 of 131 switched-off rules caught.
+- `page-check.mjs` in headless Chromium: 30 checks (three widths, contrast, keyboard, touch, less movement, no request to anywhere else) and 30 whole tours, mixing 1AM and Lace, slow answers, locks and closed windows. In headless WebKit: the same checks and 2 tours.
+- `first-look.mjs`, a replay of the day a real 1AM met version 0.3.0: 16 of 16. That version gets 2 of 16.
+- One new agent took the tour as somebody who has never connected a wallet, and got stuck in three places. All three are fixed; nobody new has tried the fixed text.
+
+The pretend wallets follow the code of 1AM 6.4.37 and Lace 2.5.3, which was read, not run.
 
 **Not tested:** the real 1AM and Lace with this version. Version 0.3.0 met a real 1AM on 22 December 2026 and failed (cases.md, number 5), and this version is the answer to that. Also not tested: any other wallet, real phones, Firefox, assistive tools, the door inside an iframe, the router on a real Cloudflare Worker.
 
 ## Network calls and what it runs
 
 - **The door makes no network request.** It talks to the wallet the person chose, and loads its one stylesheet. No telemetry, no package, no font.
-- **What it asks a wallet:** `connect()` after a press; then `getConnectionStatus()` or `getConfiguration()` every 2 seconds while the page is in view, the three balance reads after a connect (again every 15 seconds for Lace; for 1AM only when somebody presses "Check what it holds", or until it has caught up), and `hintUsage([])` once when 1AM hangs up, to hear why. It never calls anything that signs, builds, proves or sends, and never asks for an address or a phrase.
+- **What it asks a wallet:** `connect()` after a press; then `getConnectionStatus()` or `getConfiguration()` every 2 seconds while the page is in view, the three balance reads after a connect (again every 15 seconds for Lace; for 1AM only when somebody presses "Check what it holds", or until it has caught up), and for 1AM `hintUsage([])` with each look: it asks for nothing, and it is how 1AM says why it hung up. It never calls anything that signs, builds, proves or sends, and never asks for an address or a phrase.
 - **What it keeps:** `localStorage` `mn_wallet` (the wallet's id, name and last network), a cookie `mn_net` (the page's network; it goes to your server with each request), and in `sessionStorage` one note and one 30-second "finish connecting" mark across a reload.
 - **`serve-example.mjs`** listens on 127.0.0.1 only. The tour's results stay in the browser until the person copies them.
 - **`self-test.mjs` and `mutants.mjs`** use no network. **`page-check.mjs` and `first-look.mjs`** start a headless browser you already have, and skip if there is none.
