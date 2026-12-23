@@ -1,7 +1,7 @@
 // Held-out tests: DRV-32 (what it may spend, and the day's counts), DRV-35
 // (tools), DRV-39 (meals), DRV-40 (an action whose end nobody saw).
 // City-driver 0.6.0, round 3; the tests at the end are for the CHANGELOG's "On 0.5.1" (0.6.0 rebased on 0.5.1).
-// covers: DRV-32@f97b80
+// covers: DRV-32@d0a6f0
 // covers: DRV-35@dbfd85
 // covers: DRV-39@6ac801
 // covers: DRV-40@aad028
@@ -816,7 +816,7 @@ t(['DRV-32', 'DRV-35', 'DRV-33', 'DRV-34'], 'a City error with a status whose wo
     }
   }
 });
-t(['DRV-32', 'DRV-35'], 'a clock set back by days gives nothing back: on the 16th two of three meals and the one pickaxe are bought; then it is the 12th, the 14th, and the 16th again: at most the third meal, and no pickaxe for the one that broke; the 17th is a new day: three meals, one pickaxe; in one run, and with a restart at every step', async () => {
+t(['DRV-32', 'DRV-35'], 'a clock set back by days gives nothing back: on the 16th two of three meals and the one pickaxe are bought; then it is the 12th and the 14th: nothing; and the 16th again: the third meal, and no pickaxe for the one that broke; the 17th is a new day: three meals, one pickaxe; in one run, and with a restart at every step', async () => {
   const meals = (dir) => buys(dir).filter((b) => b.to === 'Noodle Cart'); const picks = (dir) => buys(dir).filter((b) => b.to === 'Iron Smith');
   for (const restarts of [false, true]) {
     const dir = miner({ crystal: 5000, merchants: [SMITH, CART], over: { foods: { noodles: 24 } }, config: { spend: { foodPerDay: 2 } }, rules: { steps: [STARVE] } });
@@ -827,7 +827,8 @@ t(['DRV-32', 'DRV-35'], 'a clock set back by days gives nothing back: on the 16t
       ...['2026-12-12', '2026-12-14', DAY].map((day) => [day, async () => {
         if (day === '2026-12-12') { if (!restarts) { await ticks(dir, 3); more(); } await broken(); }
         await ticks(dir, 12);
-        assert(meals(dir).length <= 3 && picks(dir).length === 1, `the clock says ${day}${restarts ? ', after a restart' : ''}: ${meals(dir).length} meals and ${picks(dir).length} pickaxes, want at most 3 and 1: ${said(buys(dir))}`);
+        const n = day === DAY ? 3 : 2; // the 12th (four days back) and the 14th (right after that step back, two days further, before the 16th) count as used up; the 16th goes on with its two meals
+        assert(meals(dir).length === n && picks(dir).length === 1, `the clock says ${day}${restarts ? ', after a restart' : ''}: ${meals(dir).length} meals and ${picks(dir).length} pickaxes, want ${n} and 1: ${said(buys(dir))}`);
       }]),
       ['2026-12-17', async () => {
         const n = had.n + 3;
@@ -842,6 +843,37 @@ t(['DRV-32', 'DRV-35'], 'a clock set back by days gives nothing back: on the 16t
     const opts = { env: dayOf(dir) };
     if (!restarts) await live(dir, async () => { for (const s of steps) await step(s); }, opts);
     else for (const [day, fn] of steps) { had.n = meals(dir).length; setDay(dir, day); if (day === '2026-12-12') more(); await live(dir, fn, opts); }
+  }
+});
+// The other sentences about the date. Two meals a day; from the first step back on, three: so a date that goes on with
+// its two meals gives one more, a new day three, and a date that counts as used up none. The numbers are all meals so far.
+t(['DRV-32'], 'each date has one budget: a date reached by going back two days counts as used up, also with counts of its own; one midnight further, still behind, is a normal new day; the date ahead goes on with its own counts (in one run, and with a restart at every step); one day back goes on with the counts of the later day', async () => {
+  const behind = [['2026-12-14', 2], ['2026-12-16', 4], ['2026-12-14', 4], ['2026-12-15', 7], ['2026-12-16', 8], ['2026-12-17', 11]];
+  const oneBack = [['2026-12-16', 2], ['2026-12-15', 3], ['2026-12-16', 3], ['2026-12-17', 6]];
+  for (const [days, back, restarts] of [[behind, 2, false], [behind, 2, true], [oneBack, 1, false]]) {
+    const dir = starving({ spend: { foodPerDay: 2 } });
+    const f = path.join(dir, 'driver.json');
+    const three = () => writeWhole(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f, 'utf8')), spend: { foodPerDay: 3 } }, null, 2));
+    const check = (k) => exactly(dir, buys, days[k][1], `meals by step ${k + 1} of ${days.map((d) => d[0].slice(8)).join(', ')}${restarts ? ', a restart at each' : ''}`);
+    setDay(dir, days[0][0]);
+    const opts = { env: dayOf(dir) };
+    if (restarts) for (const [k, [day]] of days.entries()) { setDay(dir, day); if (k === back) three(); await live(dir, () => check(k), opts); }
+    else await live(dir, async () => { for (const [k, [day]] of days.entries()) { setDay(dir, day); if (k === back) { await ticks(dir, 3); three(); } await check(k); } }, opts);
+  }
+});
+// A clock that was a year ahead once leaves a date with counts far in the future. That may cost the date the clock is
+// put right on, and the next one when it is two days or more further; after that every day is a normal new day, also
+// the first one after days off. Two meals a day, a new run for each date; the numbers are all meals so far.
+t(['DRV-32'], 'a clock a year ahead once, then right: nothing on that date; the next day, and the first day after two days off, are normal new days; with days off right after the step back that next date counts as used up too, and the one after it is normal', async () => {
+  for (const days of [
+    [['2027-12-16', 2], ['2026-12-16', 2], ['2026-12-17', 4], ['2026-12-20', 6]],
+    [['2027-12-16', 2], ['2026-12-16', 2], ['2026-12-20', 2], ['2026-12-23', 4]],
+  ]) {
+    const dir = starving({ spend: { foodPerDay: 2 } });
+    for (const [day, n] of days) {
+      setDay(dir, day);
+      await live(dir, () => exactly(dir, buys, n, `meals by ${day} (the dates: ${days.map((d) => d[0]).join(', ')})`), { env: dayOf(dir) });
+    }
   }
 });
 

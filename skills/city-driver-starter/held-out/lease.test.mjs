@@ -126,10 +126,10 @@ for (const [label, args] of [['--fast', LOOP], ['a real 5 s tick', REAL]]) {
 t(['DRV-45', 'DRV-36'], 'a tick (5 s) longer than the lease (3 s), nothing to do, "takeback": false: it neither loses the agent nor stops', async () => {
   await drive({ over: { leaseTtlMs: 3000, ...NO_WORK }, config: { takeback: false }, args: REAL, ready: (d) => beats(d).length >= 1 }, async (dir, p) => {
     await sleep(12000);
+    await waitFor(() => callsOf(dir).filter((c) => c.cmd === 'context').length >= 3, 60000, 'the third tick (setup; a busy computer needs longer than 12 s)');
     neverLost(dir, 'a tick longer than the lease');
     rhythm(dir, 3000, 'a tick longer than the lease');
     assert(p.child.exitCode === null, 'the driver ended');
-    assert(callsOf(dir).filter((c) => c.cmd === 'context').length >= 3, 'setup: fewer than 3 ticks');
   });
 });
 t(['DRV-45'], 'a tick of 30 s and a lease of 20 s (the driver looks up every 5 s while it waits): the lease never comes near its end (about 40 s)', async () => {
