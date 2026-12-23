@@ -134,7 +134,7 @@ export function startTour(host, { door, pretend = null }) {
     if (id === 'switch' && !pretend && r.done && r.answers.noPress === undefined) return [ASK.noPress(w), keep('noPress')];
     if (id !== 'lock' || r.done) return null;
     if (n?.signed && !r.finding) return [ASK.wasLocked(w), [[UI.yes, () => { r.finding = true; tick(SAW.finding(w)); }], [UI.no, () => { mem.note = { say: 'notLocked' }; draw(); }]]];
-    if (n?.slow && !n.say) return [NOTES.slow(facts()), [[UI.password, () => { n.slow = false; r.refused = true; tick(SAW.wantsPassword(w)); }], [UI.signature, () => { n.say = 'signOpen'; draw(); }]]];
+    if (n?.slow && !n.say && !r.refused) return [NOTES.slow(facts()), [[UI.password, () => { n.slow = false; r.refused = true; tick(SAW.wantsPassword(w)); }], [UI.signature, () => { n.say = 'signOpen'; draw(); }]]];
     return null;
   }
 

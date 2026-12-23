@@ -46,7 +46,7 @@ await Promise.all(['127.0.0.1', 'door.example'].map(async (host) => {
   const connected = !old && await until(/connected to 1AM|^connected: 1AM|your 1AM is on preprod/i);
   check('ONE press on 1AM ends in a connection, or in "Your 1AM is on Preprod. Use Preprod?"', connected && pressed() === 1, await said());
   if (old) { await press(/press again/i); await p.waitForTimeout(1500); await p.waitForSelector('#door-host button'); console.log(`        after a second press [${host}]: windows ${(await w('1am')).windows}, with nothing to approve ${(await w('1am')).empty}, connected ${!!(await w('1am')).session}; lit: ${await lit()}; the page said: ${await said()}`); }
-  check('1AM’s window was opened once, with something in it to approve', (await w('1am')).windows === 1 && (await w('1am')).session !== null, JSON.stringify(await w('1am')));
+  check('1AM’s window was opened once, and ended in a yes', (await w('1am')).windows === 1 && (await w('1am')).session !== null, JSON.stringify(await w('1am')));
   await press(/^Use Preprod/);
   check('the page then says who is connected, where, and what it holds', await until(/connected to 1AM on Preprod.*5 tNIGHT/i), await said());
   await p.waitForTimeout(500);

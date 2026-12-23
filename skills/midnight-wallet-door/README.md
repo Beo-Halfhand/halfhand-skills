@@ -6,16 +6,16 @@ One press connects 1AM, Lace or another connector-4 wallet, wherever it is. The 
 
 ```sh
 node scripts/serve-example.mjs        # then http://127.0.0.1:8080/example/?pretend  a five-step tour with pretend wallets
-node scripts/self-test.mjs            # self-test: 102 ok, 0 failed (15 seconds)
-node scripts/mutants.mjs --check      # mutants: all 144 match the code (a second)
-node scripts/mutants.mjs              # mutants: 144 of 144 caught (about 3 minutes)
+node scripts/self-test.mjs            # self-test: 119 ok, 0 failed (15 seconds)
+node scripts/mutants.mjs --check      # mutants: all 160 match the code (a second)
+node scripts/mutants.mjs              # mutants: 160 of 160 caught (about 3 minutes)
 ```
 
 | Folder or file | For |
 |---|---|
 | `SKILL.md` | The agent: when to use it, the steps, the safety rules |
 | `door/` | What goes on your page: five small modules and one stylesheet |
-| `example/` | The tour, and pretend wallets that act as the real ones' code reads |
+| `example/` | A page that sends, to copy from; the tour; and pretend wallets that act as the real ones' code reads |
 | `scripts/self-test.mjs`, `scripts/mutants.mjs` | The offline checks, and the proof that they can fail |
 | `scripts/page-check.mjs`, `scripts/first-look.mjs` | Optional, in a headless browser you already have: whole tours, and a replay of the day an earlier version failed a real person |
 | `scripts/worker-router.js` | Optional: one address in front of one Cloudflare Worker per network |

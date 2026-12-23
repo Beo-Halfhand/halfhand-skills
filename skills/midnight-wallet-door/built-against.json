@@ -21,23 +21,23 @@
   "tests": [
     {
       "run": "node scripts/self-test.mjs (pretend wallets, no network)",
-      "passed": 102,
-      "total": 102
+      "passed": 119,
+      "total": 119
     },
     {
       "run": "node scripts/mutants.mjs (each safety rule switched off in a copy; the self-test must fail)",
-      "passed": 144,
-      "total": 144
+      "passed": 160,
+      "total": 160
     },
     {
-      "run": "node scripts/page-check.mjs --tours 30 in headless Chromium (22 checks and 30 whole tours, pretend wallets)",
-      "passed": 52,
-      "total": 52
+      "run": "node scripts/page-check.mjs --tours 30 in headless Chromium (68 checks and 30 whole tours, pretend wallets)",
+      "passed": 98,
+      "total": 98
     },
     {
       "run": "BROWSER=webkit node scripts/page-check.mjs --tours 2 (pretend wallets)",
-      "passed": 24,
-      "total": 24
+      "passed": 70,
+      "total": 70
     },
     {
       "run": "node scripts/first-look.mjs (a replay of the real 1AM that 0.3.0 failed, with a pretend one)",
@@ -47,9 +47,9 @@
   ],
   "strangerRun": {
     "date": "2026-12-22",
-    "where": "the demo, headless Chromium at 390 and 1200 px, pretend 1AM and Lace",
-    "task": "take the tour as somebody who has never connected a wallet, and say where you stopped to think",
-    "result": "finished, but stuck in three places: Try again looked dead right after a no, the lock step promised something 1AM can't do, and a hint named the wrong button. All fixed, with a dozen lines reworded. Nobody new has tried the fixed text, and no new agent has wired 0.4.0 into a page"
+    "where": "two small sites, headless Chromium, pretend 1AM and Lace",
+    "task": "put 0.5.0 on an existing page that sends, using only the guides, and say where they failed you (two new agents, one after the other, a different page each)",
+    "result": "both got every case working. The first opened door/ for storage, the guard and the colors, and guessed how a page turns sending on again. After the guides were rewritten and example/sends.html was added, the second opened nothing in door/, and found that the example lost its own warning after a move, and gaps in the way that reloads. All fixed; nobody new has read the last version. Before that, one new agent took the 0.4.0 tour and got stuck in three places, also fixed"
   },
   "notMeasured": [
     "the real Lace with any version, and the real 1AM with 0.5.0: the tour, or references/wallet-checklist.md, by a person",

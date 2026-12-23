@@ -13,8 +13,8 @@ Four situations, from easiest to hardest. When the person presses "Use Preprod",
 The player flipped while a deposit, a stake or a call was between "approve" and "confirmed".
 
 - **Wait for it.** Give the door your `inFlight()` as `sends`: it stops new sends from starting and waits for the running ones. It gives them, and your `beforeLeave`, 20 seconds together; after that the page stays and says so. Whenever a move doesn't happen (your `beforeLeave` failed, cookies are off, the person pressed Stay), sends may start again and the door calls `onStayed`. Meanwhile the door says "Taking you to Preprod… Finishing what you started first."
-- **Then leave.** The next page says what happened to it, from the send's own result.
-- **If the wallet moved *during* the call**, the call may have landed on the old network, the new one, or neither (this is **unchecked** on both wallets). Say what `mayStillLandText({ from })` gives: "That may still land on Midnight Preview. Check your wallet's history there before trying again: this page won't send it again by itself." Do not resend for the player.
+- **Then leave.** The door waits for the function you gave `sends.run()`, then calls `beforeLeave`, then moves. So write the send's result into the network's storage inside that function, and the page that opens next reads it there. `beforeLeave` already sees it.
+- **If the wallet moved *during* the call**, the call may have landed on the old network, the new one, or neither (this is **unchecked** on both wallets). Say what `mayStillLandText({ what, from })` gives (without `what` it starts with "That"): "That may still land on Midnight Preview. Check your wallet's history there before trying again: this page won't send it again by itself." Do not resend for the player.
 - **A send that starts after the wallet moved** never reaches the wallet: `door.guard()` answers no, with a sentence that ends "Nothing was sent." Lace would otherwise build it for the new network.
 
 ## 3. The player holds a stake or a seat
@@ -31,6 +31,8 @@ Pick **one** of two designs per dapp and say which in your list's notes:
   }
   // "Your 20 tNIGHT stake stays on Midnight Preview: tokens can't cross networks. To get it back, switch your wallet back to Preview and cash it out there."
   ```
+
+  Your own ending instead of "switch your wallet back … and cash it out there": `leftBehindText({ what, from, how: 'switch your wallet back to Preview and press "Take mine back"' })`. The door shows 300 characters of a note at most.
 
   When the wallet returns to the old network the page asks to go back, and the stake is there, readable from your list's contract address for that network.
 

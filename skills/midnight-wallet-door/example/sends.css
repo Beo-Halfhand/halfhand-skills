@@ -1,0 +1,7 @@
+body { margin: 0; background: #f4efe6; color: #1e2b33; font: 17px/1.5 system-ui, sans-serif }
+main { max-width: 560px; margin: 0 auto; padding: 32px 20px }
+main > p > button, #open button { font: inherit; min-height: 44px; padding: 8px 18px; border: 1px solid #1e2b33; border-radius: 6px; background: #fff; color: inherit; cursor: pointer }
+button:disabled { opacity: .5; cursor: default }
+[hidden] { display: none !important }
+/* the door in this page's colors: set these on the door's own box, or on anything above it */
+#door { --mn-bg: #fff; --mn-text: #1e2b33; --mn-soft: #45545d; --mn-line: #1e2b33; --mn-accent: #1e2b33; --mn-on-accent: #fff; --mn-radius: 6px; margin: 20px 0 }

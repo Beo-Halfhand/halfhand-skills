@@ -11,7 +11,7 @@
 import { NETWORKS, labelOf, networkOfAddress, normalizeNetworkId } from './networks.js';
 
 export { NETWORKS, labelOf, networkOfAddress, normalizeNetworkId };
-export const VERSION = '0.4.0';
+export const VERSION = '0.5.0';
 export const COOKIE = 'mn_net';
 const NOTE_KEY = 'mn_net.note';
 const ASK_MS = 8000;
@@ -349,18 +349,20 @@ export function netStorage({ here, home, shared = [], storage = () => globalThis
  * say so, and never send it again for the player.
  *   const sends = inFlight();
  *   await sends.run('buy in', () => deposit(...));       // throws Error('leaving') if a switch has begun
+ *   await sends.run('buy in', fn, { forMs: 300_000 });   // and stop waiting after 5 minutes: it may still go out, explain() says so
  *   walletDoor(host, { …, sends })                       // the door waits for them, and lets new ones start after a move
  */
 export function inFlight() {
   const open = new Set();
   let leave = false;
   return {
-    async run(label, fn) {
+    async run(label, fn, { forMs = null } = {}) {
       if (leave) throw Object.assign(new Error('The page is switching networks: nothing new is sent.'), { leaving: true });
       const p = Promise.resolve().then(fn);
       const entry = { label, p };
       open.add(entry);
-      try { return await p; } finally { open.delete(entry); }
+      let timer; const late = forMs ? new Promise((_, no) => { timer = setTimeout(() => no(Object.assign(new Error(''), { kind: 'timeout' })), forMs); }) : null;
+      try { return await (late ? Promise.race([p, late]) : p); } finally { clearTimeout(timer); open.delete(entry); }
     },
     get labels() { return [...open].map((e) => e.label); },
     get busy() { return open.size > 0; },

@@ -239,6 +239,7 @@ function style() {
  *                   each time it becomes ready: after an unlock, or on the new network after a switch
  *   onDisconnected({ reason })   it stopped being ready: 'switched' | 'locked' | 'quiet' | 'ended' | 'player'. Always the other
  *                   half of an onConnected; the page keeps working without a wallet
+ *   onUnlocked()    a 1AM that said no because it was locked is awake again (Lace says that with onConnected): take down your line
  *   onHoldings({ contents, text, warnings })   what it holds, right after onConnected and whenever that changes
  *   onGuest()       the person carries on without a wallet. Leave it out only if your page can do nothing without one
  *   onNetwork({ from, to })   move the page to another network yourself, without a reload. Leave it out and the door saves the
@@ -259,7 +260,7 @@ function style() {
 export function walletDoor(host, opts = {}) {
   const d = doc();
   if (!d || !host) return null;
-  const { list, onConnected = () => {}, onDisconnected = () => {}, onHoldings = () => {}, onGuest = null, onNetwork = null, beforeLeave = async () => {}, onStayed = () => {}, sends = true, storage } = opts;
+  const { list, onConnected = () => {}, onDisconnected = () => {}, onHoldings = () => {}, onUnlocked = () => {}, onGuest = null, onNetwork = null, beforeLeave = async () => {}, onStayed = () => {}, sends = true, storage } = opts;
   const flight = typeof sends?.settled === 'function' ? sends : null; // the page's inFlight(): stopped before a move, started again after it
   const stayed = (m) => { flight?.resume(); tell(onStayed, { to: m.to }); };
   const T = { ...WORDS, ...opts.words };
@@ -342,7 +343,7 @@ export function walletDoor(host, opts = {}) {
         guest();
         break;
       case 'connected':
-        if (st.refused) { v.now = T.wasLocked(name); v.sub = T.wasLockedSub(name); act(T.btnUnlocked, () => { st.refused = null; render(); }, 'main'); } else { v.now = T.connected(name, N(here)); v.sub = holdsLine(); }
+        if (st.refused) { v.now = T.wasLocked(name); v.sub = T.wasLockedSub(name); act(T.btnUnlocked, awake, 'main'); } else { v.now = T.connected(name, N(here)); v.sub = holdsLine(); }
         v.notes.push(...st.warnings);
         if (st.tip) v.ask = T.switchTip(name, N(st.tip));
         if (nets().length > 1) { v.foot.push({ text: T.netLabel, cls: 'mn-door-netlabel' }); for (const id of nets()) v.foot.push({ label: N(id), kind: 'net', net: id, on: id === here, go: () => { st.tip = id === here ? null : id; render(); } }); }
@@ -561,8 +562,10 @@ export function walletDoor(host, opts = {}) {
     if (st.told && (before !== holdsText(c) || had !== st.warnings.join('\n'))) tellHoldings();
   }
 
+  /** It answered, or the person says it is unlocked. */
+  function awake() { if (!st.refused) return; st.refused = null; render(); tell(onUnlocked); }
   /** Read what it holds again: from a press, or after your page sent something. */
-  function refresh() { if (st.refused) { st.refused = null; render(); } return usable() ? readHoldings(st.run) : Promise.resolve(); }
+  function refresh() { awake(); return usable() ? readHoldings(st.run) : Promise.resolve(); }
 
   // ---- looking at the wallet ----
 
@@ -724,7 +727,7 @@ export function walletDoor(host, opts = {}) {
     const w = st.w?.name;
     if (!alive()) return st.face === 'ended' || (st.face === 'question' && w) ? { ok: false, code: 'Disconnected', text: SEND_WORDS.ended(w) } : { ok: false, code: 'NoWallet', text: SEND_WORDS.noWallet };
     await check();
-    if (!usable()) return st.face === 'locked' ? { ok: false, code: 'Locked', text: SEND_WORDS.locked(w) } : alive() ? { ok: false, code: 'NetworkMoved', text: SEND_WORDS.notReady(w, N(here)) } : { ok: false, code: 'Disconnected', text: SEND_WORDS.ended(w) };
+    if (!usable()) return st.face === 'locked' ? { ok: false, code: 'Locked', text: SEND_WORDS.locked(w) } : alive() ? { ok: false, code: 'NetworkMoved', text: (st.net !== here && st.face !== 'moving' ? SEND_WORDS.network : SEND_WORDS.notReady)(w, N(here)) } : { ok: false, code: 'Disconnected', text: SEND_WORDS.ended(w) };
     const g = await guardSend({ here, api: st.api, list, wallet: w, askMs });
     return g.ok && !usable() ? { ok: false, code: 'NetworkMoved', text: SEND_WORDS.notReady(w, N(here)) } : g;
   }
@@ -737,7 +740,7 @@ export function walletDoor(host, opts = {}) {
   function explainSend(e) {
     const out = explain(e, { wallet: st.w?.name, walletKind: st.w?.kind, here, doing: 'send', words: opts.words });
     if (!usable()) return out;
-    if (out.kind === 'locked' && st.w.kind === 'lace') { st.byHoldings = false; set('locked', {}, 'locked'); } else if (out.kind === 'locked' || (st.refused && out.kind !== 'unsure')) { st.refused = out.kind === 'locked' ? 'locked' : null; render(); }
+    if (out.kind === 'locked' && st.w.kind === 'lace') { st.byHoldings = false; set('locked', {}, 'locked'); } else if (out.kind === 'locked') { st.refused = 'locked'; render(); } else if (out.kind !== 'unsure') awake();
     return out;
   }
 

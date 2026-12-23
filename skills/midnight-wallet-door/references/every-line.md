@@ -1,6 +1,6 @@
 # Every line the door can say
 
-All of them live in [`door/door-words.js`](../door/door-words.js). Change one there, or pass your own with `walletDoor(host, { words: { notConnected: 'Hello.' } })`. The last column is its name. `1AM`, `Lace`, `Preview` and `Preprod` stand for whatever is true at that moment. The self-test fails if this page and the code differ.
+All of them live in [`door/door-words.js`](../door/door-words.js). Don’t edit that file; pass your own with `walletDoor(host, { words: { notConnected: 'Hello.' } })`. The last column is its name. `1AM`, `Lace`, `Preview` and `Preprod` stand for whatever is true at that moment. The self-test fails if this page and the code differ.
 
 ### Not connected
 
@@ -181,9 +181,26 @@ The door doesn’t show these. `door.guard()` and `door.explain(e)` hand them to
 | `NoWallet` | Nothing is connected | Bring the door into view |
 | `Disconnected` | The wallet ended the connection, or switched | Show `text`. The door already offers the button |
 | `Locked` | It is locked | Show `text` |
-| `NetworkMoved` | The wallet isn’t on this page’s network | Show `text`. The door already asks |
+| `NetworkMoved` | The wallet isn’t on this page’s network, or the page is just changing | Show `text`. The door already asks, or says where the wallet is |
 | `ReadOnly` | This network is in `read`, not `play` | Show `text` |
 | `NoAnswer` | It didn’t answer in time | Show `text`. Never send on a guess |
+
+`door.explain(e)` gives `{ kind, text, retry }`:
+
+“No” means: not until something has changed.
+
+| `kind` | Try again? | Means |
+|---|---|---|
+| `unsure` | no | It may have gone out. Off with the button until they have looked in their wallet |
+| `rejected` | yes | They said no |
+| `locked` | yes | The door shows it too |
+| `syncing` | yes | The wallet is catching up |
+| `funds` | no | Not enough of what is being sent. The same press would fail again; leave the button on |
+| `dust` | no | Nothing to pay the fee with. The same |
+| `proof` | no | The proof couldn’t be made. The same |
+| `network` | no | The wallet is on another network. The door asks |
+
+Two more lines come from `wallet-net.js`: `sends.run()` throws “The page is switching networks: nothing new is sent.” (with `leaving: true`) while the page changes, and `mayStillLandText()` and `leftBehindText()` are in [mid-switch.md](mid-switch.md). `words` changes the door’s lines, not these: the page shows them, so change them there.
 
 ## Rules for your own lines
 

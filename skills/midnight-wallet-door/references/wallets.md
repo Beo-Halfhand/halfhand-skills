@@ -47,7 +47,7 @@ What follows for a page:
 | Wallet is locked | The promise **stays pending** while Lace shows its own unlock step, then carries on [Lace source 12-21]. To the page this is silence | With a session still alive for the site: answers at once, although locked, and the reads then fail. Without one: 1AM opens its window [1AM package 12-21]; what that shows, and what the page gets, is [unchecked] |
 | The player says no | `Rejected` "Access to wallet api denied" [Lace source 12-21] | `Rejected` "User rejected the connection" [1AM package 12-21] |
 | Right after the player said no | asks again on the next connect [Lace source 12-21] | turns the site away for a few seconds: `Rejected` "Connection was denied — all requests from this origin are blocked" [1AM package 12-21] |
-| The player closes the window without answering | the same `Rejected` [Lace source 12-21] | `InternalError` "Wallet UI disconnected", once no 1AM window, tab or side panel is left open. While one is, it keeps waiting, 5 minutes at most [1AM package 12-21] |
+| The player closes the window without answering | the same `Rejected` [Lace source 12-21] | `InternalError` "Wallet UI disconnected", once no 1AM window, tab or side panel is left open. While one is, it keeps waiting, 5 minutes at most [1AM package 12-21]. During a send the answer is the same, and doesn't tell whether they had approved, so the door says it may have gone out |
 | A second connect while the first is unanswered | [unchecked] | `InternalError` "Connection request already pending" [1AM package 12-21] |
 | The site is known already | connects without a window, unless there is more than one wallet or account [Lace source 12-21] | with a live session: answers at once, no window, **for the network it is on, whatever was asked for** [1AM package 12-21] |
 | Wallet is on another network | `InvalidRequest` **"Network ID mismatch"**. It names no network [Lace source 12-21] | `InvalidRequest` **"Network mismatch. Wallet is on X, requested Y. Switch networks in 1AM and try again."** It names X [1AM package 12-21] |
@@ -101,7 +101,7 @@ Lace's texts are from its published English file, 1AM's from its package, both r
 
 **Why Lace's balances wait for a yes.** See the row above. The door remembers which network Lace last connected for, and reads nothing for another one until the person has pressed "Use …".
 
-**Why 1AM's amounts aren't read on a timer.** The first balance read of a 1AM that is catching up can open its window [1AM package 12-21], and it can fall behind at any time. So the door reads once after a connect, and then only when somebody presses.
+**Why 1AM's amounts aren't read on a timer.** The first balance read of a 1AM that is catching up can open its window [1AM package 12-21], and it can fall behind at any time. So the door reads once after a connect, and then only when somebody presses. While 1AM says it is catching up the door does ask again by itself: 1AM opens its window for that once per connect at most, so asking again opens nothing [1AM package 12-21].
 
 ## Fees and DUST
 

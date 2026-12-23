@@ -50,7 +50,7 @@ The first four are what a page does when it is written from the connector's typi
 
 **Why 191 checks missed it.** The pretend 1AM answered at once and never opened a window. The checks agreed with the pretend wallet, not with the real one.
 
-**The rule.** No network looks chosen until a wallet is connected on it. One press ends in a connection or a plain reason. One place always says which.
+**The rule.** No network looks chosen until a wallet is connected on it, or the door is asking about it by name. One press ends in a connection or a plain reason. One place always says which.
 
 **The test.** `node scripts/first-look.mjs` replays it. On the old door 14 of its 16 checks fail. Mutants: "a network is lit before anything is connected", "nothing looks at the wallet after connect".
 

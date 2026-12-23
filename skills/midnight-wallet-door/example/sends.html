@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'">
+<title>Tide Table: a page that sends</title>
+<link rel="stylesheet" href="sends.css">
+</head>
+<body>
+<main>
+  <h1>Tide Table</h1>
+  <p>For builders: a small page that sends something, wired the way the guide says. The wallets and the contract are pretend.</p>
+  <div id="door"></div>
+  <p>Pebbles on the <span id="where"></span> shore: <b id="count">…</b></p>
+  <p><button id="leave" type="button">Leave a pebble</button></p>
+  <p id="msg" role="status"></p>
+  <div id="open" hidden>
+    <p id="warn" role="status"></p>
+    <p><button id="looked" type="button">I’ve looked in my wallet</button></p>
+  </div>
+</main>
+<script type="module" src="sends.js"></script>
+</body>
+</html>
