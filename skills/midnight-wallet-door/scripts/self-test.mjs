@@ -947,6 +947,11 @@ await t('reader: a wallet that won’t say what it holds, and one that has left 
   const r = await on('lace', 'preview'); for (const k of ['getUnshieldedBalances', 'getShieldedBalances', 'getDustBalance']) r.api[k] = async () => { throw new Error('no idea'); }; await r.door.refresh(); assert.match(r.said(), /^Connected to Lace on Preview\. It didn’t say what it holds\. We’ll ask again\./); r.door.destroy();
   const all = { ...pretend.midnight }; const q = rig({ midnight: () => all }); for (const k of Object.keys(all)) delete all[k]; await q.press('Connect Lace'); assert.match(q.said(), /That wallet isn’t in this browser any more\./); assert.equal(q.door.api, null); assert.equal(P.lace.connects, 0); q.door.destroy();
 });
+await t('reader: a page’s own ending for what stays behind, its own name for what may still land, and a long note cut at 300 letters', async () => {
+  assert.equal(M.leftBehindText({ what: 'your oil', from: 'preview', how: 'press “Take mine back”' }), 'Your oil stays on Midnight Preview: tokens can’t cross networks. To get it back, press “Take mine back”.');
+  assert.match(M.mayStillLandText({ what: 'Your pebble', from: 'preprod' }), /^Your pebble may still land on Midnight Preprod\./);
+  const long = 'x'.repeat(400); for (const o of [{}, { onNetwork: null }]) { const r = await on('1am', 'preprod', { opts: { ...o, beforeLeave: async () => ({ note: long }) } }); await r.press('Use Preprod'); const q = r.reloads ? rig({ keep: r, reset: false }) : r; assert.equal(q.shown().match(/x+…?/)[0].length, 300); q.door.destroy(); r.door.destroy(); }
+});
 await t('router: a kept path keeps its own ?net=, so does a page’s own call; a forwarded request for another network is refused; answers are marked per network', async () => {
   const env = { NET_PREVIEW: { fetch: async () => new Response('from preview', { headers: { vary: 'Accept', 'cache-control': 'public, max-age=600' } }) } };
   const go = (u, headers = {}) => R.routeByNetwork(new Request(`https://example.com${u}`, { headers }), env, { here: 'preprod', bindings: { preview: 'NET_PREVIEW' }, keep: [/^\/admin(\/|$)/] });

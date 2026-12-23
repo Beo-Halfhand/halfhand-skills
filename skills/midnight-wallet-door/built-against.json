@@ -21,13 +21,13 @@
   "tests": [
     {
       "run": "node scripts/self-test.mjs (pretend wallets, no network)",
-      "passed": 119,
-      "total": 119
+      "passed": 120,
+      "total": 120
     },
     {
       "run": "node scripts/mutants.mjs (each safety rule switched off in a copy; the self-test must fail)",
-      "passed": 160,
-      "total": 160
+      "passed": 161,
+      "total": 161
     },
     {
       "run": "node scripts/page-check.mjs --tours 30 in headless Chromium (68 checks and 30 whole tours, pretend wallets)",

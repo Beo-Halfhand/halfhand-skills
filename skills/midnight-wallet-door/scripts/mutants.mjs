@@ -176,6 +176,7 @@ const MUTANTS = [
   ["somebody who stayed is told to try again in a moment", "door/wallet-door.js", "(st.net !== here && st.face !== 'moving' ? SEND_WORDS.network : SEND_WORDS.notReady)", "SEND_WORDS.notReady"],
   ["a send nobody answers holds the page for ever", "door/wallet-net.js", "await (late ? Promise.race([p, late]) : p)", "await p"],
   ["a 1AM that is catching up is connected again by itself", "door/wallet-door.js", "      if ((w.kind !== '1am' || st.blind) &&", "      if (st.blind) w.initial.connect(st.net).catch(() => {});\n      if ((w.kind !== '1am' || st.blind) &&"],
+  ["a page’s note is as long as it likes", "door/wallet-door.js", "const note = clip(out?.note ?? '', 300);", "const note = clip(out?.note ?? '', 9000);"],
 ];
 if (process.argv[2] === '--check') { // are any entries out of date? Reads only: no test is run
   const names = new Set(); const bad = [];

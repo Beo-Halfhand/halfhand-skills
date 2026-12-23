@@ -6,9 +6,9 @@ One press connects 1AM, Lace or another connector-4 wallet, wherever it is. The 
 
 ```sh
 node scripts/serve-example.mjs        # then http://127.0.0.1:8080/example/?pretend  a five-step tour with pretend wallets
-node scripts/self-test.mjs            # self-test: 119 ok, 0 failed (15 seconds)
-node scripts/mutants.mjs --check      # mutants: all 160 match the code (a second)
-node scripts/mutants.mjs              # mutants: 160 of 160 caught (about 3 minutes)
+node scripts/self-test.mjs            # self-test: 120 ok, 0 failed (15 seconds)
+node scripts/mutants.mjs --check      # mutants: all 161 match the code (a second)
+node scripts/mutants.mjs              # mutants: 161 of 161 caught (about 3 minutes)
 ```
 
 | Folder or file | For |

@@ -34,7 +34,7 @@ A page written from the connector's typings alone gets this wrong in five ways, 
 
 ```sh
 node --version                                             # 20 or newer, for the tests and the example server
-node skills/midnight-wallet-door/scripts/self-test.mjs     # 15 seconds; expect: self-test: 119 ok, 0 failed
+node skills/midnight-wallet-door/scripts/self-test.mjs     # 15 seconds; expect: self-test: 120 ok, 0 failed
 ```
 
 **If you have only this skill's folder,** drop `skills/midnight-wallet-door/` from every command on this page.
@@ -90,7 +90,7 @@ Whatever can be read, browsed or played without a wallet should be. If the page 
 ```sh
 node skills/midnight-wallet-door/scripts/self-test.mjs
 node skills/midnight-wallet-door/scripts/mutants.mjs --check   # a second: does every switched-off rule still match the code
-node skills/midnight-wallet-door/scripts/mutants.mjs           # only if you changed door/: about 3 minutes; expect: mutants: 160 of 160 caught
+node skills/midnight-wallet-door/scripts/mutants.mjs           # only if you changed door/: about 3 minutes; expect: mutants: 161 of 161 caught
 ```
 
 Then test the person's own page headless, with no wallet and with the pretend ones. Add `example/pretend-wallet.js` from the test, never from the page. In Playwright:
@@ -153,7 +153,7 @@ Pretend wallets act the way the real ones' code reads. Only a real wallet proves
 
 **With pretend wallets:** version 0.5.0, 22 December 2026, Node 26.15.1 on macOS:
 
-- `self-test.mjs`: 119 checks. `mutants.mjs`: 160 of 160 switched-off rules caught.
+- `self-test.mjs`: 120 checks. `mutants.mjs`: 161 of 161 switched-off rules caught.
 - `page-check.mjs` in headless Chromium: 68 checks (three widths, contrast, keyboard, touch, a double click, less movement, no request to anywhere else, a wallet that signs while locked, the page that sends, both ways) and 30 whole tours, starting on Preview, Preprod, mainnet and a network the page doesn't know. In headless WebKit: the same checks and 2 tours.
 - `first-look.mjs`, a replay of the day a real 1AM met version 0.3.0: 16 of 16. That version gets 2 of 16.
 - One new agent took the 0.4.0 tour as somebody who has never connected a wallet, and got stuck in three places, all fixed.
