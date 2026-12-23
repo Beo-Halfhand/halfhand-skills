@@ -77,28 +77,32 @@ let busy = false;
 async function deposit() {
   if (busy) return;                              // a second click
   busy = true;
-  let from, asked = false;
+  const id = `${Date.now()}-${Math.random()}`;   // this send, and no other
+  let from;
+  const wipe = () => { if (notes(from).getItem('open') === id) notes(from).removeItem('open'); };   // only its own note
   try {
     const g = await door.guard();
     if (!g.ok) return show(g.text);
     from = door.here;
-    if (notes(from).getItem('open')) return askThemToLook();   // an earlier send, or another tab's, may still be out
+    try {
+      if (notes(from).getItem('open')) return askThemToLook();   // an earlier send, or another tab's, may still be out
+      notes(from).setItem('open', id);                           // before the wallet is asked, not after
+    } catch { return show('Your browser doesn’t let this page keep a note, so nothing was sent.'); }
     await sends.run('deposit', async () => {
-      notes(from).setItem('open', '1'); asked = true;          // before the wallet is asked, not after
       await reallyDeposit(door.api);
-      notes(from).removeItem('open');                          // it went through
+      wipe();                                                    // it went through
     });
   } catch (e) {
-    if (e.leaving) return show(e.message);       // the page is changing network: nothing was started
+    if (e.leaving) { wipe(); return show(e.message); }   // the page is changing network: nothing was started
     const said = door.explain(e);
     show(said.text);
-    if (said.kind === 'unsure') askThemToLook();               // the note stays until they have looked
-    else if (asked) notes(from).removeItem('open');            // a clear no: nothing is out
+    if (said.kind === 'unsure') askThemToLook();         // the note stays until they have looked
+    else wipe();                                         // a clear no: nothing is out
   } finally { busy = false; }
 }
 ```
 
-- **Write the note before you ask the wallet,** and wipe it on a clear answer. If the tab closes while the wallet is asking, nothing can be written any more, and the next page would offer the same send again. A second tab reads the same note. `askThemToLook()` is yours: it shows what may be out, and its button wipes the note. Look for a note when the page loads, too. [`example/sends.js`](../example/sends.js) has all of it, and goes on when the browser blocks storage.
+- **Write the note before you ask the wallet,** and wipe it on a clear answer. If the tab closes while the wallet is asking, nothing can be written any more, and the next page would offer the same send again. A second tab reads the same note. `askThemToLook()` is yours: it shows what may be out, and its button wipes the note. Give each send its own id, and let an answer wipe only its own note: a wallet can answer an old send after they looked and sent another. Look for a note when the page loads, too. [`example/sends.js`](../example/sends.js) has all of it, and goes on when the browser blocks storage.
 - Guard before **each** call that builds or submits, not once at the start. Lace stays connected after a switch and answers for the new network.
 - **Hand every error from the wallet to `door.explain(e)`.** It gives you the words, and if the wallet said no because it is locked, the door shows that too, with what to do. For 1AM this is the only way anybody finds out: it never tells a page that it locked, and goes on answering for its amounts. Lace’s lock shows by itself within two seconds.
 - **Only errors that came from the wallet or the send.** The words of anything else would be shown as the wallet’s own. Check your own conditions before you call it.

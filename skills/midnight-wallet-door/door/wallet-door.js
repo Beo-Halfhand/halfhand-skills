@@ -29,7 +29,7 @@ const RESUME_MS = 30_000;
 const CONNECT_MS = 90_000; // a person has to find the window, unlock, read and approve
 const HINT_MS = 8_000;
 const ASK_MS = 8_000;
-const LOOK_MS = 2_000; // 1AM allows a page 20 questions in 10 seconds; one look is one of them, reading what it holds is three
+const LOOK_MS = 2_000; // 1AM allows a page 200 requests in 10 seconds (references/wallets.md); a look at it is two of them, reading what it holds is three more
 const HOLDS_MS = 15_000;
 
 const doc = () => (typeof document === 'undefined' ? null : document);
@@ -651,7 +651,7 @@ export function walletDoor(host, opts = {}) {
     const mine = () => st.move === m && st.face === 'moving' && st.run === run;
     set('moving', { move: m, notes: [] }, 'switched');
     let out;
-    try { out = await within(Promise.resolve().then(async () => { await flight?.settled(); return beforeLeave({ from: here, to }); }), leaveMs, () => { throw new Error(T.notFinished(N(here))); }); } catch (e) {
+    try { out = await within(Promise.resolve().then(async () => { await flight?.settled(); if (!mine()) return undefined; return beforeLeave({ from: here, to }); }), leaveMs, () => { throw new Error(T.notFinished(N(here))); }); } catch (e) {
       if (mine()) goBack(m, T.leaveFailed(N(here), clip(wordsOf(e), 140)));
       return false;
     }
@@ -659,7 +659,7 @@ export function walletDoor(host, opts = {}) {
     const note = clip(out?.note ?? '', 300);
     if (onNetwork) {
       m.loading = true; render(); // the page is changing now: no way back from here, so no Stay button
-      try { await onNetwork({ from: here, to }); } catch (e) { if (mine()) goBack(m, T.leaveFailed(N(here), clip(wordsOf(e), 140))); return false; }
+      try { await onNetwork({ from: here, to }); } catch (e) { if (mine()) goBack(m, T.leaveFailed(N(here), clip(wordsOf(e), 140))); else if (st.face !== 'moving') stayed(m); return false; }
       if (st.face === 'gone') return false;
       setNetwork(to); here = to; flight?.resume();
       if (!mine()) { if (alive()) { place(); check(); } else render(); return true; } // they let go of the wallet meanwhile: the page has moved all the same
@@ -757,7 +757,7 @@ export function walletDoor(host, opts = {}) {
     clearTimeout(st.hintTimer); clearTimeout(lookedTimer); stopLooking(); stopWatch(); guard.destroy();
     try { d.removeEventListener?.('visibilitychange', back); win.removeEventListener?.('focus', focused); win.removeEventListener?.('pageshow', back); } catch { /* nothing was listening */ }
     st.api = null; st.face = 'gone'; el.remove();
-    if (m && !m.loading && m.cookie === undefined) stayed(m); // once the reload is asked for, the page is on its way
+    if (m && m.cookie === undefined) { if (m.loading) flight?.resume(); else stayed(m); } // once the reload is asked for, the page is on its way
     if (told) tell(onDisconnected, { reason: 'player' });
   }
 
@@ -777,7 +777,7 @@ export function walletDoor(host, opts = {}) {
   return {
     el,
     get here() { return here; },
-    get state() { const v = st.face === 'gone' ? { now: '', sub: '', ask: '', notes: [], acts: [] } : view(); return { face: st.face, guest: st.guest, connected: !!usable(), here, walletNet: alive() ? st.net : null, wasOn: alive() ? null : st.net, to: st.face === 'question' ? st.to : null, switched: st.face === 'question' && st.switched, refused: st.refused, wallet: st.w ? { id: st.w.id, name: st.w.name, kind: st.w.kind } : null, now: v.now, sub: v.sub, ask: v.ask, notes: v.notes, buttons: [...v.acts, ...v.foot].filter((a) => a.label).map((a) => a.label), failKind: st.fail?.kind ?? null }; },
+    get state() { const v = st.face === 'gone' ? { now: '', sub: '', ask: '', notes: [], acts: [], foot: [] } : view(); return { face: st.face, guest: st.guest, connected: !!usable(), here, walletNet: alive() ? st.net : null, wasOn: alive() ? null : st.net, to: st.face === 'question' ? st.to : null, switched: st.face === 'question' && st.switched, refused: st.refused, wallet: st.w ? { id: st.w.id, name: st.w.name, kind: st.w.kind } : null, now: v.now, sub: v.sub, ask: v.ask, notes: v.notes, buttons: [...v.acts, ...v.foot].filter((a) => a.label).map((a) => a.label), failKind: st.fail?.kind ?? null }; },
     get api() { return usable(); },
     get wallet() { return usable() ? { id: st.w.id, name: st.w.name, kind: st.w.kind } : null; },
     connect: (id) => connect(id), cancel, use, stay, useGuest, disconnect, forget, guard: guardNow, explain: explainSend, check, refresh, destroy,

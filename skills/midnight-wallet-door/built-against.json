@@ -21,13 +21,13 @@
   "tests": [
     {
       "run": "node scripts/self-test.mjs (pretend wallets, no network)",
-      "passed": 122,
-      "total": 122
+      "passed": 128,
+      "total": 128
     },
     {
       "run": "node scripts/mutants.mjs (each safety rule switched off in a copy; the self-test must fail)",
-      "passed": 161,
-      "total": 161
+      "passed": 176,
+      "total": 176
     },
     {
       "run": "node scripts/page-check.mjs --tours 30 in headless Chromium (107 checks and 30 whole tours, pretend wallets)",
@@ -49,7 +49,7 @@
     "date": "2026-12-22",
     "where": "two small sites, headless Chromium, pretend 1AM and Lace",
     "task": "put 0.5.0 on an existing page that sends, using only the guides, and say where they failed you (two new agents, one after the other, a different page each)",
-    "result": "both got every case working. The first opened door/ for storage, the guard and the colors, and guessed how a page turns sending on again. After the guides were rewritten and example/sends.html was added, the second opened nothing in door/, and found that the example lost its own warning after a move, and gaps in the way that reloads. All fixed. Before that, one new agent took the 0.4.0 tour and got stuck in three places, also fixed. On 2026-12-23 a new agent with only the README and the three-step demo said right away what it is for, and found a dead end without a wallet and no word on where to get it. Both fixed; nobody new has read the last version"
+    "result": "both got every case working. The first opened door/ for storage, the guard and the colors, and guessed how a page turns sending on again. After the guides were rewritten and example/sends.html was added, the second opened nothing in door/, and found that the example lost its own warning after a move, and gaps in the way that reloads. All fixed. Before that, one new agent took the 0.4.0 tour and got stuck in three places, also fixed. On 2026-12-23 a new agent with only the README and the three-step demo said right away what it is for, and found a dead end without a wallet and no word on where to get it. Both fixed. A second outside code review the same day led to fixes in door/, the sending example, the guide and the router; nobody new has built with the guides since"
   },
   "notMeasured": [
     "anything with the real Lace beyond connecting, and any run of 0.5.0 with the real 1AM: references/wallet-checklist.md, by a person, with the wallets' version numbers",
@@ -71,6 +71,6 @@
     "by": "a person",
     "version": "0.5.0",
     "where": "the real Lace (its version was not written down)",
-    "result": "connecting worked. Nothing else is claimed for this run"
+    "result": "connecting worked. Nothing else is claimed for this run. It was before the last fixes: door/ has changed since, connecting has not"
   }
 }

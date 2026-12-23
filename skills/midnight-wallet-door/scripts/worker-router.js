@@ -14,6 +14,8 @@
 //   1. the header x-mn-net, which your page's own fetches should send (`headers: { 'x-mn-net': here }`). Two tabs share one
 //      cookie: without the header, a tab still on Preview would have its calls answered by Preprod after the other tab moved.
 //      A header naming a network that isn't served here gets 421, never another network's answer.
+//      A browser can't put a header on a WebSocket: a socket names its network in its address instead (?net=preview), and gets
+//      421 if it doesn't. EventSource, images and forms can't send the header either: use fetch() for what differs per network.
 //   2. the mn_net cookie, which wallet-net.js sets when the page moves. That is how a page load finds its network.
 //   3. neither: the front Worker answers.
 // ?net=<id> on a GET sets the cookie and redirects to the same page without it (a link that opens the page on a network).
@@ -49,7 +51,9 @@ export async function routeByNetwork(request, env, { here, bindings = {}, keep =
   const url = new URL(request.url);
   const bound = (id) => { const b = known(id) && Object.hasOwn(bindings, id) ? env?.[bindings[id]] : null; return typeof b?.fetch === 'function' ? b : null; };
   if (keep.some((re) => re.test(url.pathname))) return null;
-  const page = (request.headers.get(HEADER) ?? '').trim().toLowerCase(); // the network the page itself says it is on
+  const socket = /^websocket$/i.test(request.headers.get('upgrade') ?? '');
+  const page = (request.headers.get(HEADER) || (socket && url.searchParams.get('net')) || '').trim().toLowerCase(); // the network the page itself says it is on
+  if (socket && !page) return REFUSED(); // two tabs share the cookie, so it can't say which one is asking
   const asked = url.searchParams.get('net');
   if (asked !== null && !page && request.method === 'GET') { // a page's own call may have a `net` of its own
     const id = asked.trim().toLowerCase();

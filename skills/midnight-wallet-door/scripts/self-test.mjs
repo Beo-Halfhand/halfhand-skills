@@ -986,6 +986,66 @@ await t('the guide’s own deposit(), run as it is written: one send at a time, 
   a.end(); await first; assert.deepEqual(disk, {}, 'it went through: no note'); const no = a.deposit(); await wait(); a.end('rejected'); await no; assert.deepEqual([a.look, Object.keys(disk).length], [0, 0], 'a clear no: no note');
   const odd = a.deposit(); await wait(); a.end('unsure'); await odd; a.deposit(); await wait(); assert.deepEqual([a.asked, a.look], [3, 2], 'nobody knows how it ended: not again until they have looked');
 });
+await t('the guide’s own deposit(): a late answer to an old send leaves a newer one’s note alone, and a browser that keeps nothing is told nothing was sent', async () => {
+  const code = /```js\n(const notes = [\s\S]*?)```/.exec(fs.readFileSync(path.join(ROOT, 'references/wire-it-in.md'), 'utf8'))[1].replace(/\n    \}\);/, '\n    }, { forMs: 25 });'); assert.match(code, /forMs: 25/, 'with the time limit the guide advises');
+  const b = box(); let blocked = false; const storage = () => { if (blocked) throw new Error('The operation is insecure.'); return b; };
+  const ends = []; const shown = []; let look = 0; const door = { here: 'preview', api: {}, guard: async () => ({ ok: true }), explain: (e) => ({ kind: e.kind === 'timeout' ? 'unsure' : e.message, text: e.message }) };
+  const deposit = new Function('netStorage', 'door', 'sends', 'reallyDeposit', 'show', 'askThemToLook', `${code}; return deposit;`)((o) => M.netStorage({ ...o, storage }), door, M.inFlight(), () => new Promise((yes, no) => { ends.push({ yes, no }); }), (x) => shown.push(x), () => { look += 1; });
+  for (const late of ['yes', 'no']) { // the old send went through after all, or was refused after all
+    ends.length = 0; look = 0; await deposit(); assert.equal(look, 1, 'no answer in time: go and look'); b.removeItem('net.preview.open'); // “I’ve looked”
+    await deposit(); assert.deepEqual([ends.length, look], [2, 2], 'a second one, also without an answer'); ends[0][late](new Error('rejected')); await wait(); await deposit(); assert.deepEqual([ends.length, look], [2, 3], `the second may still be out (the first: ${late})`);
+    ends[1].yes(); await wait(); assert.equal(b.getItem('net.preview.open'), null, 'its own late answer does wipe it');
+  }
+  blocked = true; shown.length = 0; await deposit(); assert.equal(ends.length, 2, 'the wallet is not asked'); assert.match(shown.join(), /nothing was sent/i); assert.equal(look, 3, 'and nobody is sent to look for it');
+});
+await t('the example that sends: a late answer to an old send leaves a newer one alone, and another tab’s news doesn’t wipe what only this tab knows', async () => {
+  const names = ['document', 'window', 'location', 'history', 'localStorage', 'midnight', 'addEventListener', 'removeEventListener']; const had = names.map((n) => [n, Object.getOwnPropertyDescriptor(globalThis, n)]); const put = (n, value) => Object.defineProperty(globalThis, n, { configurable: true, writable: true, value });
+  let clock = null; const realTimer = globalThis.setTimeout; const news = [];
+  try {
+    const d = fakeDom(); for (const id of ['about', 'door', 'where', 'count', 'leave', 'msg', 'open', 'warn', 'looked']) { const e = d.createElement('div'); e.id = id; d.body.appendChild(e); }
+    const $ = (id) => d.getElementById(id); const kept = box(); const asks = []; ss = box();
+    const api = { getConnectionStatus: async () => ({ status: 'connected', networkId: 'preview' }), getConfiguration: async () => ({ networkId: 'preview' }), getUnshieldedBalances: async () => ({}), getShieldedBalances: async () => ({}), getDustBalance: async () => ({ balance: 1n, cap: 1n }), signData: () => new Promise((yes, no) => { asks.push({ yes, no }); }) };
+    put('document', d); put('window', globalThis); put('location', new URL('http://x.test/example/sends.html?real')); put('history', { state: null, replaceState() {} }); put('localStorage', kept); put('midnight', { k: { rdns: 'com.example.w', name: 'W', apiVersion: '4.1.0', icon: '', connect: async () => api } });
+    put('addEventListener', (k, f) => { if (k === 'storage') news.push(f); }); put('removeEventListener', () => {});
+    globalThis.setTimeout = (f, ms, ...a) => { if (ms === 300_000) { clock = f; return realTimer(() => {}, 0); } return realTimer(f, ms, ...a); }; // the five minutes, when we say so
+    await import('../example/sends.js'); const { __door: door } = globalThis; await door.connect('com.example.w'); await wait(20); const send = async () => { $('leave').onclick(); await wait(15); };
+    await send(); assert.equal(asks.length, 1); clock(); await wait(10); assert.match($('warn').textContent, /may or may not have been sent/); $('looked').onclick(); await wait(5); assert.equal($('leave').disabled, false);
+    await send(); assert.equal(asks.length, 2); asks[0].yes(); await wait(10); assert.ok(kept.getItem('net.preview.open'), 'the second is still out, and another tab must know'); assert.doesNotMatch($('msg').textContent, /shore/, 'nothing says that the second one is done');
+    asks[1].no(Object.assign(new Error('Wallet UI disconnected'), { code: 'InternalError' })); await wait(10); assert.equal($('leave').disabled, true); assert.match($('warn').textContent, /may or may not have been sent/); $('looked').onclick();
+    await send(); clock(); await wait(10); $('looked').onclick(); await send(); clock(); await wait(10); asks[2].yes(); await wait(10); assert.equal($('leave').disabled, true, 'the newest may still be out'); asks[3].yes(); await wait(10); assert.equal($('leave').disabled, false, 'its own late answer clears it'); assert.match($('msg').textContent, /shore/);
+    kept.setItem = () => { throw new Error('full'); }; await send(); asks[4].no(Object.assign(new Error('Wallet UI disconnected'), { code: 'InternalError' })); await wait(10); assert.equal($('leave').disabled, true); for (const f of news) f({ key: 'sound' }); assert.equal($('leave').disabled, true, 'only this tab knows: another tab’s news changes nothing'); $('looked').onclick(); assert.equal($('leave').disabled, false);
+    // Two tabs: the other one looked, and sent its own. Neither send's answer may hide or wipe the other's warning.
+    const theirs = JSON.stringify({ id: 'other tab', text: 'Theirs may be out.' }); const disk = kept.getItem; let stored = null; kept.getItem = (k) => (k === 'net.preview.open' ? stored : disk(k)); kept.setItem = (k, v) => { stored = v; }; kept.removeItem = () => { stored = null; };
+    await send(); stored = theirs; asks[5].no(Object.assign(new Error('Wallet UI disconnected'), { code: 'InternalError' })); await wait(10); assert.match($('warn').textContent, /may or may not have been sent/, 'this tab’s own is shown'); assert.equal(stored, theirs, 'and theirs is still there');
+    stored = null; for (const f of news) f({ key: 'net.preview.open' }); assert.equal($('leave').disabled, true, 'theirs went through: ours still may be out'); stored = theirs; $('looked').onclick(); assert.equal($('warn').textContent, 'Theirs may be out.', 'one look, one send'); $('looked').onclick(); assert.equal($('leave').disabled, false);
+    kept.setItem = () => { throw new Error('full'); }; await send(); stored = theirs; asks[6].yes(); await wait(10); assert.equal(stored, theirs, 'our answer never wipes theirs'); assert.equal($('leave').disabled, true); $('looked').onclick();
+    await wait(20); door.destroy();
+  } finally { globalThis.setTimeout = realTimer; for (const [n, was] of had) { if (was) Object.defineProperty(globalThis, n, was); else delete globalThis[n]; } delete globalThis.__door; }
+});
+await t('second outside review: the page is never told to leave after a Stay, a move that took too long, or a door that is gone', async () => {
+  for (const how of ['stay', 'late', 'gone']) {
+    const sends = M.inFlight(); let done; const left = []; const r = await on('1am', 'preprod', { opts: { sends, leaveMs: how === 'late' ? 25 : 20_000, beforeLeave: async ({ to }) => { left.push(to); } } });
+    const p = sends.run('a', () => new Promise((ok) => { done = ok; })); await r.press('Use Preprod', 2); if (how === 'stay') await r.press('Stay on Preview'); else if (how === 'gone') r.door.destroy(); else await wait(50);
+    assert.ok(r.heard.includes('stayed off preprod'), how); done(); await p; await wait(15); assert.deepEqual(left, [], how); assert.equal(await sends.run('b', () => 5), 5, how); r.door.destroy();
+  }
+});
+await t('second outside review: sends start again when the page draws a new door while it moves, or lets go and then can’t move', async () => {
+  const sends = M.inFlight(); const r = await on('1am', 'preprod', { opts: { sends, onNetwork: async () => { r.door.destroy(); } } }); await r.press('Use Preprod'); assert.equal(r.door.state.face, 'gone'); assert.equal(await sends.run('a', () => 1), 1, 'a new door with the same tracker');
+  const q = await on('1am', 'preprod', { opts: { sends, onNetwork: async () => { q.door.disconnect(); throw new Error('x'); } } }); await q.press('Use Preprod'); assert.equal(q.door.here, 'preview'); assert.equal(await sends.run('b', () => 2), 2, 'let go, and the move failed'); assert.ok(q.heard.includes('stayed off preprod'), 'and the page hears that it stayed'); q.door.destroy();
+  let fail; let times = 0; const n = await on('1am', 'preprod', { opts: { sends, onNetwork: () => { times += 1; return times === 1 ? new Promise((_, no) => { fail = no; }) : new Promise(() => {}); } } }); await n.press('Use Preprod'); n.door.disconnect(); await n.press('Connect 1AM'); await n.press('Use Preprod'); assert.deepEqual([times, n.door.state.face], [2, 'moving']);
+  fail(new Error('x')); await wait(15); await assert.rejects(sends.run('c', () => 3), /switching networks/, 'an old move that fails frees nothing while a newer one is under way'); n.door.destroy();
+});
+await t('second outside review: a door that is gone still answers, and a wallet’s own network name is cut short and cleaned before a send says it', async () => {
+  const r = await on('1am', 'preview'); r.door.destroy(); assert.equal(r.door.state.face, 'gone'); assert.deepEqual(r.door.state.buttons, []);
+  const g = await M.guardSend({ here: 'preview', list: BOTH, wallet: 'W', api: { getConnectionStatus: async () => ({ status: 'connected', networkId: `a\u202e${'b'.repeat(5000)}` }) } }); assert.equal(g.code, 'NetworkMoved'); assert.ok(g.text.length < 140, String(g.text.length)); assert.doesNotMatch(g.text, /\u202e/);
+});
+await t('router: a socket can’t send the header, so it names its network in its address, and is refused if it doesn’t', async () => {
+  const env = { NET_PREVIEW: { fetch: async () => ({ status: 101 }) } };
+  const go = (u, more = {}) => R.routeByNetwork(new Request(`https://example.com${u}`, { headers: { upgrade: 'WebSocket', cookie: 'mn_net=preprod', ...more } }), env, { here: 'preprod', bindings: { preview: 'NET_PREVIEW' } });
+  assert.equal((await go('/live'))?.status, 421, 'the cookie is shared by two tabs: never go by it'); assert.equal(await go('/live?net=preprod'), null); assert.equal(await go('/live', { 'x-mn-net': 'preprod' }), null); for (const id of ['mainnet', 'nope', '']) assert.equal((await go(`/live?net=${id}`))?.status, 421, id);
+  const seen = []; env.NET_PREVIEW.fetch = async (q) => { seen.push(q); return { status: 101 }; }; assert.equal((await go('/live?net=preview')).status, 101); assert.equal(seen.length, 1);
+  assert.equal(await R.routeByNetwork(seen[0], {}, { here: 'preview' }), null, 'the Worker it went to answers it');
+});
 
 console.log(failed.length ? failed.map((f) => `FAIL ${f}`).join('\n') : '');
 console.log(`self-test: ${passed} ok, ${failed.length} failed`);

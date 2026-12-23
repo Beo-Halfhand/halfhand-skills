@@ -47,10 +47,10 @@ The demo sticks to the three things at the top. This list is tested with pretend
 | Wallet | Which version | What was tried |
 |---|---|---|
 | **1AM**, the real one | In Chrome 159, 22 December 2026; 1AM's own version wasn't written down. This was version 0.4.0 of the wallet door | By a person, on Preview and Preprod: connect, switch there and back, Reject, carry on without a wallet. All worked |
-| **Lace**, the real one | 23 December 2026; Lace's own version wasn't written down. This was version 0.5.0 of the wallet door | By a person: connecting, which worked. We claim nothing else for it |
+| **Lace**, the real one | 23 December 2026; Lace's own version wasn't written down. This was version 0.5.0 of the wallet door, before its last fixes | By a person: connecting, which worked. We claim nothing else for it |
 | **Pretend 1AM and Lace** | Written from the code of 1AM 6.4.37 and Lace 2.5.3 | What this README says the door does, in headless Chromium and WebKit |
 
-- **Since the run with Lace,** the demo got shorter, and the page that sends and the guides changed. The door itself, everything in `door/`, is the same.
+- **Since the run with Lace,** the demo got shorter, and an outside review found faults that we fixed in the door, the page that sends and the guides. Connecting didn't change. The fixed version has only been run with pretend wallets.
 - **A locked wallet:** what the real wallets do was read in their code, then tested with the pretend ones. Nobody has recorded it with a real wallet. **A Reject** was read and tested the same way, and the real 1AM took one on 0.4.0.
 - **Not tried:** any other wallet, real phones, Firefox, screen readers.
 
@@ -72,9 +72,9 @@ The demo sticks to the three things at the top. This list is tested with pretend
 | `built-against.json` | What it was last measured on |
 
 ```sh
-node scripts/self-test.mjs            # self-test: 122 ok, 0 failed (15 seconds)
-node scripts/mutants.mjs --check      # mutants: all 161 match the code (a second)
-node scripts/mutants.mjs              # mutants: 161 of 161 caught (about 3 minutes)
+node scripts/self-test.mjs            # self-test: 128 ok, 0 failed (15 seconds)
+node scripts/mutants.mjs --check      # mutants: all 176 match the code (a second)
+node scripts/mutants.mjs              # mutants: 176 of 176 caught (about 3 minutes)
 ```
 
 A mutant is a copy with one safety rule switched off: the self-test has to notice. `scripts/page-check.mjs` and `scripts/first-look.mjs` do the same job in a headless browser you already have.

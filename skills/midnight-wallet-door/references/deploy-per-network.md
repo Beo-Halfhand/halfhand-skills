@@ -50,9 +50,10 @@ export default {
 };
 ```
 
-With one address, three things are yours to do:
+With one address, four things are yours to do:
 
 - **Send `x-mn-net: <here>` with every request the page makes.** Two tabs share one cookie. The router lets this header win, and answers 421 for a network it doesn't serve, never another network's data.
+- **A WebSocket can’t send that header.** Put the network in its address, `wss://…/live?net=preview`: the router goes by that, and answers 421 when a socket names none. `EventSource`, images and plain forms can’t send it either, and there the shared cookie decides. Use `fetch()` for anything that differs per network.
 - **Mark every answer that differs per network.** Otherwise a browser that moved can show the old network's saved copy. The router marks what it passes on; wrap this Worker's own answers the same way: `return perNetwork(await myAnswer(request))`. It sets `Vary: Cookie, x-mn-net` and `Cache-Control: private, no-cache`.
 - **Check the network again on the server** before it signs or pays anything. The header and the cookie come from the browser: they say what the page asked for, and prove nothing.
 

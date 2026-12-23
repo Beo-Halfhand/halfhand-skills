@@ -113,7 +113,7 @@ Lace's texts are from its published English file, 1AM's from its package, both r
 ## Proofs
 
 - **Lace** proves through a "proof generator" the player picks in its Midnight settings. The default on every network is a proof server on the player's own computer, `http://localhost:6300`. Recent releases can also prove inside the wallet, or on a remote proof server [docs 12-21]. `getConfiguration().proverServerUri` is the server's address in the first case and `undefined` otherwise. [Lace source 12-21]
-- When the local proof server isn't running, the page gets whatever Lace's fetch threw, or a plain `Error` "Proof server returned <status>: …". It is not a connector error with a code. [Lace source 12-21] The door's `explain()` matches the words "proof server", "prover" and "proving" for this.
+- When the local proof server isn't running, the page gets whatever Lace's fetch threw, or a plain `Error` "Proof server returned <status>: …". It is not a connector error with a code. [Lace source 12-21] The door's `explain()` goes by "proof server", "failed to prove", "proving failed" and "proof generation failed". Any other words there, such as "Failed to fetch", it calls `unsure`: the safe side.
 - The proof server for the current ledger is 9.0.2. [docs 12-21]
 - **1AM** proves inside the wallet and needs no server. [docs 12-21]
 

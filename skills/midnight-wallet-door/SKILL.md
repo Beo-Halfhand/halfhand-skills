@@ -1,7 +1,7 @@
 ---
 name: midnight-wallet-door
 license: Apache-2.0
-description: Add or fix "Connect wallet" on a Midnight page, as plain browser modules with no dependencies. One press connects a connector-4 wallet, wherever it is; written for 1AM and Lace. The page reads the wallet's network, says "Your 1AM is on Preprod. Use Preprod?", shows what it holds, and notices within seconds when the person switches network or account, or locks Lace. A connect always ends, a guard stops a send after a switch, and people can carry on without a wallet. Comes in a finished look and one that takes your site's colors. Use it when a page opens the wrong wallet or a blank window, when a button sticks on "Waiting for the wallet", when a page doesn't notice a network switch, when users ask "Preview or Preprod?", when connect fails with "Network ID mismatch", or when one page must serve two networks. Test networks only.
+description: Add or fix "Connect wallet" on a Midnight page, as plain browser modules with no dependencies. One press connects a connector-4 wallet, wherever it is; written for 1AM and Lace. The page reads the wallet's network, says "Your 1AM is on Preprod. Use Preprod?", shows what it holds, and notices within seconds when the person switches network, changes the account in 1AM, or locks Lace. A connect always ends, a guard stops a send after a switch, and people can carry on without a wallet. Comes in a finished look and one that takes your site's colors. Use it when a page opens the wrong wallet or a blank window, when a button sticks on "Waiting for the wallet", when a page doesn't notice a network switch, when users ask "Preview or Preprod?", when connect fails with "Network ID mismatch", or when one page must serve two networks. Test networks only.
 metadata:
   version: "0.5.0"
   status: in development
@@ -34,7 +34,7 @@ A page written from the connector's typings alone gets this wrong in five ways, 
 
 ```sh
 node --version                                             # 20 or newer, for the tests and the example server
-node skills/midnight-wallet-door/scripts/self-test.mjs     # 15 seconds; expect: self-test: 122 ok, 0 failed
+node skills/midnight-wallet-door/scripts/self-test.mjs     # 15 seconds; expect: self-test: 128 ok, 0 failed
 ```
 
 **If you have only this skill's folder,** drop `skills/midnight-wallet-door/` from every command on this page.
@@ -90,7 +90,7 @@ Whatever can be read, browsed or played without a wallet should be. If the page 
 ```sh
 node skills/midnight-wallet-door/scripts/self-test.mjs
 node skills/midnight-wallet-door/scripts/mutants.mjs --check   # a second: does every switched-off rule still match the code
-node skills/midnight-wallet-door/scripts/mutants.mjs           # only if you changed door/: about 3 minutes; expect: mutants: 161 of 161 caught
+node skills/midnight-wallet-door/scripts/mutants.mjs           # only if you changed door/: about 3 minutes; expect: mutants: 176 of 176 caught
 ```
 
 Then test the person's own page headless, with no wallet and with the pretend ones. Add `example/pretend-wallet.js` from the test, never from the page. In Playwright:
@@ -152,17 +152,18 @@ Pretend wallets act the way the real ones' code reads. Only a real wallet proves
 **With a real wallet:**
 
 - Version 0.4.0, 22 December 2026, 1AM in Chrome 159 (1AM's own version was not written down), by a person, on Preview and Preprod: it connected in one press, read the right network and amounts, noticed the switch there and back, took no for an answer, and let them in without a wallet. That run also found what 0.5.0 changes: the demo told people to set a network first, didn't say where to press Reject, and showed nothing for a locked 1AM.
-- Version 0.5.0, 23 December 2026, Lace (its version was not written down), by a person: connecting, and it worked. Don't claim more than that for Lace. The demo got shorter after that run; `door/` is the same.
+- Version 0.5.0, 23 December 2026, Lace (its version was not written down), by a person: connecting, and it worked. Don't claim more than that for Lace. After that run the demo got shorter, and an outside review led to fixes in `door/` (leaving a network), the page that sends and the router. Connecting didn't change; the fixed version has only met pretend wallets.
 - **A locked wallet has not been recorded with a real one.** What 1AM and Lace do then was read in their code and tested with pretend ones. A Reject was read and tested the same way, and seen with the real 1AM on 0.4.0.
 
 **With pretend wallets:** version 0.5.0, 23 December 2026, Node 26.15.1 on macOS:
 
-- `self-test.mjs`: 122 checks. `mutants.mjs`: 161 of 161 switched-off rules caught.
+- `self-test.mjs`: 128 checks. `mutants.mjs`: 176 of 176 switched-off rules caught.
 - `page-check.mjs` in headless Chromium: 107 checks (three widths, contrast, keyboard, touch, a double click, less movement, no request to anywhere else, a lock and a no in both wallets, the page that sends, both ways) and 30 whole tours, starting on Preview, Preprod, mainnet and a network the page doesn't know. In headless WebKit: the same checks and 2 tours.
 - `first-look.mjs`, a replay of the day a real 1AM met version 0.3.0: 16 of 16. That version gets 2 of 16.
 - One new agent took the 0.4.0 tour as somebody who has never connected a wallet, and got stuck in three places, all fixed.
 - Two new agents put 0.5.0 on a small page that sends, one after the other, with only the guides. Both got every case working with the pretend wallets. The first guessed its way through sending and storage, and opened the code to do it. After those guides were rewritten the second opened none of it, and found a bug in the example page and gaps in the way that reloads. Those are fixed too.
-- Another new agent, with only this README and the demo, said right away what it is for, and hit a dead end on the demo without a wallet, and an end that didn't say where to get it. Both are fixed; nobody new has read the last version.
+- Another new agent, with only this README and the demo, said right away what it is for, and hit a dead end on the demo without a wallet, and an end that didn't say where to get it. Both are fixed.
+- Two outside code reviews, by new agents: one of 0.4.0, one of 0.5.0. The second found that a wallet’s late answer to an old send could wipe the warning about a newer one, and that a page could be told to leave after somebody pressed "Stay". Both are fixed, with tests that fail on the version it read. Nobody new has built with the guides since.
 
 The pretend wallets follow the code of 1AM 6.4.37 and Lace 2.5.3, which was read. The real wallets above may have been other versions.
 

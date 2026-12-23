@@ -387,7 +387,7 @@ export async function guardSend({ here: hereAsGiven, api, list, wallet = 'Your w
   if (!playsOn(list, here)) return { ok: false, code: 'ReadOnly', text: `${list?.name ?? 'This page'} only shows ${labelOf(here)}: nothing can be sent there from here. Nothing was sent.` };
   const r = await readWalletNetwork(api, { askMs });
   if (r.status === 'connected' && r.networkId === here) return { ok: true };
-  if (r.status === 'connected') return { ok: false, code: 'NetworkMoved', text: `${wallet} is on ${labelOf(r.networkId)}, and this page is on ${labelOf(here)}. Nothing was sent.` };
+  if (r.status === 'connected') return { ok: false, code: 'NetworkMoved', text: `${wallet} is on ${labelOf(String(r.networkId).replace(HIDDEN, ' ').trim().slice(0, 40))}, and this page is on ${labelOf(here)}. Nothing was sent.` };
   if (r.status === 'disconnected') return { ok: false, code: 'Disconnected', text: `${wallet} is no longer connected. Nothing was sent. Connect again.` };
   if (r.locked) return { ok: false, code: 'Locked', text: `${wallet} is locked. Unlock it, then try again. Nothing was sent.` };
   return { ok: false, code: 'NoAnswer', text: `${wallet} didn’t answer, so this page can’t be sure where it is. Nothing was sent.` };

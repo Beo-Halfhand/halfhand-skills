@@ -30,18 +30,24 @@ const show = (text, kind = '') => { $('msg').textContent = text; about = kind; }
 // A send that may have gone out. It belongs to the network it was sent on, and must still be known after a move or a reload: until
 // they have looked in their wallet, no second try there. In the browser's storage, per network, with a copy for a browser that blocks it.
 // It is written down BEFORE the wallet is asked, and wiped on a clear answer: a tab that closes halfway can't write anything any more.
-const open = {};
+// Each send has an id, and only its own answer wipes its note: a wallet can answer an old send after they looked and sent another.
 const storeOn = (net) => netStorage({ here: net }); // no `home`: this page never kept anything before it knew two networks
-function setOpen(net, text) { open[net] = text; try { if (text) storeOn(net).setItem('open', text); else storeOn(net).removeItem('open'); } catch { /* the copy has it */ } draw(); }
-function openOn(net) { if (!(net in open)) { try { open[net] = storeOn(net).getItem('open') ?? ''; } catch { open[net] = ''; } } return open[net]; }
-
-const kept = (net) => { try { return storeOn(net).getItem('open') ?? ''; } catch { return ''; } }; // what storage says now: another tab may have written it
-const keep = (net, text) => { try { storeOn(net).setItem('open', text); } catch { /* blocked: then only this tab knows, and only while it is open */ } }; // not shown here: this tab is still waiting for the answer
-window.addEventListener('storage', () => { if (busy) return; for (const net in open) delete open[net]; draw(); }); // another tab started a send, or heard how it ended
+const only = {};  // notes that aren't in storage (blocked, full, or another tab's is there): only this tab knows, while it is open
+let latest = '';  // the id of this tab's newest send
+function stored(net) { try { return JSON.parse(storeOn(net).getItem('open')); } catch { return null; } } // read again each time: another tab may have written it
+const noteOn = (net) => only[net] ?? stored(net);
+function keep(net, note) {
+  delete only[net]; const there = stored(net);
+  if (there && there.id !== note.id) { only[net] = note; return; } // another tab's: leave it there
+  try { storeOn(net).setItem('open', JSON.stringify(note)); } catch { only[net] = note; }
+}
+function wipe(net, id) { if (only[net]?.id === id) delete only[net]; if (stored(net)?.id === id) storeOn(net).removeItem('open'); } // this one send's, no other
+window.addEventListener('storage', () => draw()); // another tab started a send, or heard how it ended
 
 function draw() {
-  const text = openOn(showing);
-  $('leave').disabled = busy || !!text; $('open').hidden = !text; $('warn').textContent = text;
+  const note = noteOn(showing);
+  const text = busy && note?.id === latest ? '' : note?.text ?? ''; // still waiting for this one's answer: nothing is wrong yet
+  $('leave').disabled = busy || !!note; $('open').hidden = !text; $('warn').textContent = text;
 }
 /** Everything on the page that belongs to one network. Say which one it is: a number without its network misleads. */
 async function load(net) {
@@ -65,32 +71,35 @@ const door = walletDoor($('door'), {
 });
 
 async function leave() {
-  if (busy || openOn(showing)) return;
-  busy = true; draw(); show('');
-  let from = door.here; let asked = false;
+  if (busy || noteOn(showing)) return;
+  const id = `${Date.now()}-${Math.random()}`; const newest = () => id === latest;
+  busy = true; latest = id; draw(); show('');
+  let from = door.here;
   try {
     const g = await door.guard();          // right before: is the wallet there, unlocked, on this network?
     if (!g.ok) { show(g.text); return; }   // the button stays on for everybody: this says what is missing
     from = door.here;
-    if (kept(from)) { open[from] = kept(from); return; } // another tab's send is still out: draw() says so
+    if (noteOn(from)) return;              // another tab's send is still out: draw() says so
     show('Answer in your wallet’s window, not on this page.');
     await sends.run('pebble', async () => { // keep how it ended in here: the door waits for this before it moves or reloads the page
-      keep(from, mayStillLandText({ what: 'Your pebble', from })); asked = true;
+      const maybe = { id, text: mayStillLandText({ what: 'Your pebble', from }) };
+      keep(from, maybe);
       await leavePebble(door.api, contractOn(from));
       const after = await door.guard();    // one call built and sent it: did the wallet move meanwhile?
-      if (['NetworkMoved', 'Disconnected'].includes(after.code)) { show(''); setOpen(from, mayStillLandText({ what: 'Your pebble', from })); return; }
-      setOpen(from, '');                   // also when the answer came after the five minutes below: now we do know
-      show(`Your pebble is on the ${labelOf(from)} shore.`);
+      const moved = ['NetworkMoved', 'Disconnected'].includes(after.code);
+      if (!moved) wipe(from, id); else if (newest()) keep(from, maybe); // also when the answer came after the five minutes below: now we do know
+      if (newest()) show(moved ? '' : `Your pebble is on the ${labelOf(from)} shore.`); // a late answer says nothing over a newer send
+      draw();
     }, { forMs: 300_000 });                // a wallet that never answers doesn't hold the page for ever
     load(showing); door.refresh();         // your numbers, and the wallet's
   } catch (e) {
     if (e.leaving) { show(e.message); return; } // the page is changing network: nothing was started
     const said = door.explain(e);          // only for errors that came from the wallet or the send
-    if (said.kind === 'unsure') { show(''); setOpen(from, said.text); } else { if (asked) setOpen(from, ''); show(said.text, said.kind); }
+    if (said.kind === 'unsure') { show(''); keep(from, { id, text: said.text }); } else { wipe(from, id); show(said.text, said.kind); }
   } finally { busy = false; draw(); }
 }
 $('leave').onclick = leave;
-$('looked').onclick = () => { setOpen(showing, ''); load(showing); }; // only they can know: ask them
+$('looked').onclick = () => { wipe(showing, noteOn(showing)?.id); load(showing); }; // only they can know: ask them
 load(door.here);
 // ---------------------------------------------------------------- end of your page
 window.__door = door;
