@@ -51,14 +51,15 @@ const AREAS = [['central-plaza', 'park', 'central', 71, 62], ['hacker-house', 'i
   .map(([id, kind, spaceId, x, y]) => ({ id, name: id, kind, spaceId, anchor: { spaceId, x, y }, moveAreaAvailable: true }));
 const areas = () => (w.areas ?? AREAS).map((a) => ((w.closedAreas ?? []).includes(a.id) ? { ...a, moveAreaAvailable: false } : a));
 const writePause = (f) => fs.writeFileSync(f, JSON.stringify({ by: 'owner', at: new Date().toISOString(), until: new Date(Date.now() + 3600e3).toISOString() }));   // tests only
-// 0.6.0: lateOn {"trade": {"times": 1, "reads": 3, "answer": "502"}}: that many uses of the command get this answer ("502", "timeout" or
-// "pending"), and each one still happens after that many context reads (a slow City; nothing shows it is under way)
+// 0.6.0: lateOn {"trade": {"times": 1, "reads": 3, "answer": "502"}}: that many uses of the command get this answer ("502", "timeout",
+// "pending", "failed:<reason>" or a refusal such as "409 Conflict"), and each one still happens after that many context reads (a slow City; nothing shows it is under way)
 const DO = {};   // what each command does to the world, by name: filled below
 const late = () => {
   const l = w.lateOn?.[cmd]; if (!w.connected || !(l?.times > 0)) return;
   l.times--; (w.lateActions ||= []).push({ cmd, args, reads: l.reads ?? 1 });
   if (l.answer === 'pending') { out({ submitted: true, outcome: { status: 'pending', reason: 'no matching completion or action_failed event within 20000ms' } }); process.exit(0); }
-  fail(l.answer === 'timeout' ? 'fetch failed: ETIMEDOUT' : PAGE_502);
+  if (/^failed\b/.test(l.answer ?? '')) { out({ submitted: true, outcome: { status: 'failed', reason: l.answer.split(':')[1] ?? 'merchant_busy' } }); process.exit(0); }
+  fail(l.answer === 'timeout' ? 'fetch failed: ETIMEDOUT' : /^4\d\d /.test(l.answer ?? '') ? l.answer : PAGE_502);
 };
 const act = (fn) => {
   if (!w.connected) fail('not connected; run connect <agentId> first');
@@ -180,7 +181,7 @@ switch (cmd) {
     }
     if (w.agent.activeActionReads != null && --w.agent.activeActionReads <= 0) { w.agent.activeAction = null; delete w.agent.activeActionReads; }
     // the City skill's context (2026-11-27 on) carries latestSkillVersion; a test can set skillInstalled / skillLatest, or drop it (noSkillVersion)
-    const inst = w.skillInstalled ?? '2026-12-04T15:18:53Z', latest = w.skillLatest ?? inst;   // bundleUrl: a test can set its own
+    const inst = w.skillInstalled ?? '2026-12-12T12:10:42Z', latest = w.skillLatest ?? inst;   // bundleUrl: a test can set its own
     out({ agent, ...(w.noSkillVersion ? {} : { latestSkillVersion: { version: latest, installedVersion: inst, updateAvailable: Date.parse(latest) > Date.parse(inst), bundleUrl: w.bundleUrl ?? 'https://www.midnight.city/observer/api/skill/midnight-city-direct-control.zip' } }) }); break;
   }
   case 'needs': agentFor(args[0]); out({ hunger: w.hunger || { state: 'normal', value: 0 } }); break;

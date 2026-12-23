@@ -27,7 +27,7 @@ import zlib from 'node:zlib';
 export const DRIVER_VERSION = '0.6.0';
 /** The City direct-control skill version this release was checked against (the City's published bundle, read 2026-12-09; its helper
  *  is byte for byte the one in 2026-12-04T08:08:36Z and 2026-11-27T20:32:10Z). */
-export const TESTED_SKILL_VERSION = '2026-12-04T15:18:53Z';
+export const TESTED_SKILL_VERSION = '2026-12-12T12:10:42Z';
 /** What `context` says about the installed City skill, for a log line: the installed version, the City's newest, and ours. */
 export function skillVersionLine(ctx) {
   const v = ctx?.latestSkillVersion;
@@ -85,11 +85,12 @@ const ROTATE_MS = 60 * 60_000;
  * the helper's 20 s wait, or not at all, while the items still arrive: the bag is the proof.) A gather adds an item; a trade takes the
  * sold item away or adds crystal; eating takes food away; anything else, any change.
  */
-export function bagShows(act, delta, { yieldOf = null, bought = null } = {}) {
+export function bagShows(act, delta, { yieldOf = null, bought = null, not = null } = {}) {
   const [k, , itemId] = act ?? [];
   // a gather: its own item when the driver has seen what this job gives (review 5 of 0.5.0); before that, any new item that is not
   // crystal and not something the driver just bought
-  if (k === 'gather') return yieldOf ? (delta[yieldOf] ?? 0) > 0 : Object.entries(delta).some(([id, n]) => id !== 'crystal' && id !== bought && n > 0);
+  // `not`: the items that are another gather's on hold, or true when a later gather took this one's place: then only its own known item counts
+  if (k === 'gather') return yieldOf ? (delta[yieldOf] ?? 0) > 0 : not !== true && Object.entries(delta).some(([id, n]) => id !== 'crystal' && id !== bought && !not?.has(id) && n > 0);
   // a buy (paid in crystal) shows only as crystal going down: crystal coming in is a sale, never the proof of a meal (outside review of 0.5.1, L1)
   if (k === 'trade') return itemId === 'crystal' ? (delta.crystal ?? 0) < 0 : (delta[itemId] ?? 0) < 0 || (delta.crystal ?? 0) > 0;
   if (k === 'eat') return Object.values(delta).some((n) => n < 0);
@@ -375,6 +376,7 @@ export function statusLines(dir, now = Date.now(), { alive = pidAlive } = {}) {
   const sp = st.spend;
   if (isMap(sp) && st.state !== 'stopped') {
     L.push(sp.usedUp ? 'Spending: it is not known what was spent today, so nothing is bought until 00:00 UTC.' : `Spent today (UTC): ${num(Number(sp.crystal) || 0)}${sp.crystalPerDay != null ? ` of ${num(sp.crystalPerDay)}` : ''} crystal; food ${Number(sp.food) || 0} of ${sp.foodPerDay}${Number.isFinite(sp.mealMax) ? ` (one meal at most ${num(sp.mealMax)} crystal)` : ''}; tools ${Number(sp.tools) || 0} of ${sp.toolsPerDay}.`);
+    if (!sp.usedUp && saidNoLine(sp.saidNo)) L.push(saidNoLine(sp.saidNo));
     if (st.food?.limit) L.push(`The agent is hungry and has no food, and the driver buys none: ${plainOut(st.food.limit, 160)}. It works on without food. To change the limits, type: node driver.mjs spend`);
     if (Array.isArray(sp.buy) && sp.buy.length) L.push(`Tools it buys when the agent has none: ${sp.buy.map((x) => plainOut(x, 60)).join(', ')}.`);
   }
@@ -488,8 +490,8 @@ const READ_COMMANDS = new Set([...AGENT_READS, 'areas', 'merchants', 'definition
 const isNoCommand = (r) => /unknown command/i.test(r?.error || '');
 /** Failed ticks in a row before `status` calls it a problem. */
 const READS_FAIL_SAY = 3;
-/** What the City refused for sure (DRV-32): `failed`, or an error 4xx other than 408, such as "too many requests", or a lease that was gone.
- *  Anything else may still happen (DRV-40). The helper's own HTTP status decides first: a 4xx other than 408 is the City saying no, whatever
+/** What the City said no to: `failed`, or an error 4xx other than 408, such as "too many requests", or a lease that was gone. It is what the
+ *  owner reads, and it is no proof that nothing happened: the counts of the day go by neverSent (DRV-32). The helper's own HTTP status decides first: a 4xx other than 408 is the City saying no, whatever
  *  words its text has, and wherever the status is in it (carried from the outside review of 0.5.1, L2; city4xx). */
 export function cityRefused(r, result) {
   if (result === 'failed' || r?.notSent === true) return true;   // notSent: the driver itself held it back (a pause that came at that moment)
@@ -497,6 +499,10 @@ export function cityRefused(r, result) {
   if (city4xx(r) != null) return true;
   return !isTrouble(r) && ( isRateLimited(r) || isLeaseGone(r) || isLeaseLost(r) || isControlLost(r) || leaseLost(r));
 }
+/** Never sent for sure: the driver held it back, or the helper found the lease gone or over, which it does before it sends anything (read in its
+ *  code, 2026-12-23). Only this comes off the counts of the day (DRV-32). `failed` does not: the helper takes the first failure event that fits,
+ *  and a trade can still land after it. A 4xx does not either. (Outside review of 0.7, H1: 20 crystal allowed, 180 gone.) */
+export const neverSent = (r, result) => r?.notSent === true || (result === 'error' && r?.submitted !== true && city4xx(r) == null && !isTrouble(r) && (isLeaseGone(r) || isLeaseLost(r) || isControlLost(r)));
 /**
  * A read by agent id that the City won't serve without control: a 404 (as the helper prints it, "404 " with no body; seen by an outside
  * user on 2026-12-07 for an agent nobody held, while connect then context worked), or an answer that asks for control. A dry run and
@@ -706,7 +712,13 @@ export function parseSpend(text) {
   if (!isMap(o) || o.v !== 1 || typeof o.day !== 'string' || !/^\d{4}-\d\d-\d\d$/.test(o.day) || !Number.isFinite(Date.parse(`${o.day}T00:00:00Z`))) return null;
   if (![o.crystal, o.food, o.tools].every(isCount) || typeof o.usedUp !== 'boolean' || !Array.isArray(o.way)) return null;
   if (!o.way.every((w) => isMap(w) && WAY_KINDS.includes(w.kind) && typeof w.id === 'string' && Array.isArray(w.act) && isCount(w.cost) && isCount(w.leftMs) && isMap(w.had))) return null;
-  return { day: o.day, crystal: o.crystal, food: o.food, tools: o.tools, usedUp: o.usedUp, way: o.way };
+  return { day: o.day, crystal: o.crystal, food: o.food, tools: o.tools, usedUp: o.usedUp, ...(isMap(o.saidNo) && [o.saidNo.crystal, o.saidNo.food, o.saidNo.tools].every(isCount) ? { saidNo: o.saidNo } : {}), way: o.way };
+}
+/** What the counts of a day hold that the City said no to, in words, or '' (`spend` and `status`). */
+export function saidNoLine(n) {
+  if (!isMap(n)) return '';
+  const parts = [[n.crystal, `${n.crystal} crystal`], [n.food, `${n.food} piece${n.food === 1 ? '' : 's'} of food`], [n.tools, `${n.tools} tool${n.tools === 1 ? '' : 's'}`]].filter(([k]) => isCount(k) && k > 0).map(([, s]) => s);
+  return parts.length ? `The City said no to a part of that (${parts.join(', ')}). It counts all the same: what it refused can still go through late.` : '';
 }
 /** How many batches of the craft `w` the bag shows: what came in, or what was used up (the craft may have been cut short). */
 export function craftMade(w, inv) {
@@ -732,12 +744,14 @@ export function makeSpend(dir, { dryRun = false, wayMs = () => 180_000, countedB
   if (old) { way = old.way.map(({ leftMs, at, ...w }) => {
     const left = Math.min(Math.max(0, leftMs - Math.max(0, Date.now() - (Number.isFinite(at) ? at : Date.now()))), Math.max(wayMs(), 0));   // the clock may have jumped while no driver ran: then three looks at the bag come first, for a sale too (N3)
     return { ...w, ticks: isCount(w.ticks) && !(leftMs > 0 && left === 0 && w.kind === 'sale') ? Math.min(w.ticks, WAY_TICKS) : WAY_TICKS, until: performance.now() + left };
-  }); day = { day: old.day, crystal: old.crystal, food: old.food, tools: old.tools, usedUp: old.usedUp }; }
+  }); day = { day: old.day, crystal: old.crystal, food: old.food, tools: old.tools, usedUp: old.usedUp, ...(old.saidNo ? { saidNo: old.saidNo } : {}) }; }
   else { day = fresh(why !== null); if (why) log({ event: 'spend_unknown', why: `.spend.json ${why}: today's limits count as used up` }); save(); }
   // a new day starts the counts again. A clock that was set back never does; a date more than a day ahead was a wrong clock: that day is used up
   const roll = () => { const t = utcDay(); if (t > day.day) { day = fresh(false); save(); } else if (day.day > dayAfter(t)) { day = fresh(true); log({ event: 'spend_unknown', why: 'the date in .spend.json is far in the future: today\'s limits count as used up' }); save(); } };
   const count = (w, sign) => { day.crystal = Math.max(0, day.crystal + sign * w.cost); if (w.kind === 'food') day.food = Math.max(0, day.food + sign * w.pieces); if (w.kind === 'tool') day.tools = Math.max(0, day.tools + sign); };
   const drop = (w) => { way = way.filter((x) => x !== w); };
+  // the part of the counts the City said no to: only words for the owner, no limit reads it
+  const said = (w, sign) => { if (w.day !== day.day || !(w.cost > 0 || w.kind === 'food' || w.kind === 'tool')) return; const n = day.saidNo ?? { crystal: 0, food: 0, tools: 0 }; day.saidNo = { crystal: Math.max(0, n.crystal + sign * w.cost), food: Math.max(0, n.food + sign * (w.kind === 'food' ? w.pieces : 0)), tools: Math.max(0, n.tools + sign * (w.kind === 'tool' ? 1 : 0)) }; if (!day.saidNo.crystal && !day.saidNo.food && !day.saidNo.tools) delete day.saidNo; };
   return {
     /** Why this may not be sent now, or null. `crystal`: what the bag shows; what is still on its way is taken off it first. */
     may({ kind, cost = 0, pieces = 0 }, crystal, cfg) {
@@ -760,12 +774,12 @@ export function makeSpend(dir, { dryRun = false, wayMs = () => 180_000, countedB
       count(w, 1); way.push(w); if (!save()) { count(w, -1); drop(w); return null; }   // sales and quests too: a restart would not know of them (outside review of round 3, M3)
       return w;
     },
-    /** The City did not take it: off the count again. */
-    refuse(w) { if (w.day === day.day) count(w, -1); drop(w); save(); },
-    /** A craft that failed after `made` batches: only the others come off the count. */
-    part(w, made) { const back = w.n > 0 ? Math.round((w.cost / w.n) * (w.n - made)) : 0; if (w.day === day.day) day.crystal = Math.max(0, day.crystal - back); drop(w); save(); },
+    /** It was never sent (neverSent): off the count again. */
+    unsent(w) { if (w.day === day.day) count(w, -1); drop(w); save(); },
+    /** The City said no to it. That is no proof: it stays on the count, and it waits like one whose end nobody saw (DRV-32, DRV-40). */
+    refused(w) { if (w.saidNo) return; w.saidNo = true; said(w, 1); save(); },
     /** It is over (seen, or given up on): it stays on the count. */
-    over(w) { if (way.includes(w)) { drop(w); save(); } },
+    over(w, seen = false) { if (way.includes(w)) { if (seen && w.saidNo) said(w, -1); drop(w); save(); } },
     /** One look at the bag: what is seen to have happened is over (returned), what waited long enough is let go. A craft is looked at elsewhere. */
     look(inv, done = new Set()) {
       roll(); const seen = [], gone = [];
@@ -773,7 +787,7 @@ export function makeSpend(dir, { dryRun = false, wayMs = () => 180_000, countedB
         const had = (id) => w.had[id] || 0, has = (id) => inv[id] || 0;
         const there = w.kind === 'food' || w.kind === 'tool' ? has(w.id) > had(w.id) : w.kind === 'sale' ? soldSeen(w, inv)
           : w.kind === 'quest' ? done.has(w.id) || ((w.needs ?? []).length > 0 && w.needs.every((x) => had(x.itemId) - has(x.itemId) >= x.quantity)) : false;
-        if (there) { seen.push(w); gone.push(w); } else if (--w.ticks <= 0 && performance.now() >= w.until && w.kind !== 'craft') gone.push(w);
+        if (there) { if (w.saidNo) said(w, -1); seen.push(w); gone.push(w); } else if (--w.ticks <= 0 && performance.now() >= w.until && w.kind !== 'craft') gone.push(w);
       }
       if (way.length) { way = way.filter((w) => !gone.includes(w)); save(); }   // the looks count too, over a restart (`--once` again and again)
       return seen;
@@ -2300,6 +2314,7 @@ const COMMANDS = {
       ctx.out(`  Limits: ${crystalPerDay === null ? 'no limit for a day' : `at most ${num(crystalPerDay)} crystal a day for everything`}, at most ${foodPerDay} pieces of food a day, at most ${num(mealMax)} crystal for one meal, at most ${cfg.tools.perDay} tool${cfg.tools.perDay === 1 ? '' : 's'} a day.`);
       ctx.out(`  Tools, crafts and quests leave at least ${num(crystalFloor)} crystal. A hungry agent with no food may go below that for a meal.`);
       ctx.out(`  Tools it may buy: ${cfg.tools.buy.length ? `${cfg.tools.buy.join(', ')}, for at most ${num(cfg.tools.maxCrystal)} crystal${crystalPerDay !== null && crystalPerDay < cfg.tools.maxCrystal ? `. But your limit for a day is ${num(crystalPerDay)}, so it buys only one that costs at most that` : ''}` : 'none'}.`);
+      if (!lost && saidNoLine(t.saidNo)) ctx.out(`  ${saidNoLine(t.saidNo)}`);
       if (!lost && crystalPerDay !== null && t.crystal >= crystalPerDay) ctx.out(`  The limit of today is used up: nothing that costs crystal is bought before ${newDay(ctx)}, not even a meal.`);
       if (lost) return `it is not known what was spent today (the file .spend.json is gone or broken), so the driver buys nothing until 00:00 UTC (${dayTime(Date.parse(`${day}T00:00:00Z`) + 86_400_000, ctx.now())} here). Nothing was changed.`;
       return `today the driver spent ${num(t.crystal)} crystal. It bought ${t.food} of ${foodPerDay} pieces of food and ${t.tools} of ${cfg.tools.perDay} tool${cfg.tools.perDay === 1 ? '' : 's'}. A new day starts at 00:00 UTC (${dayTime(Date.parse(`${day}T00:00:00Z`) + 86_400_000, ctx.now())} here).`;
@@ -3390,7 +3405,7 @@ export async function run(argv = process.argv.slice(2)) {
       if (maybe) holds.set(key, { key, act: t.act, kind: 'pending', ticks: HOLD_PENDING_TICKS, why: `last "${key}" is still ${result}; not sending it again until the bag shows it or ${HOLD_PENDING_TICKS} ticks pass` });
       const free = () => !stopping && connected && !reconnectDue && limits === asked;
       const over = !maybe || (free() && await saleOver(q));
-      if (!maybe) spend.over(way);
+      if (result === 'confirmed' || neverSent(r, result)) spend.over(way); else if (!maybe) spend.refused(way);
       const after = free() ? await read('inventory', ...who) : null;
       const bag = after && !after.error ? after.items ?? after.inventory ?? null : null;   // an answer with no bag in it is unknown, never an empty bag
       if (result === 'confirmed' || (bag && had - (bag[t.id] || 0) >= t.qty)) { holds.delete(key); spend.over(way); sold.push({ item: t.id, quantity: t.qty }); lastConfirmed = { act: key, at: new Date().toISOString(), ...(result === 'confirmed' ? {} : { how: 'seen in the bag' }) }; confirmedSinceReset = true; }
@@ -3443,7 +3458,7 @@ export async function run(argv = process.argv.slice(2)) {
     tally.sent++; tally.last = `sent ${plainText(key, 80)} (${plainText(result, 30)})`;
     log({ event: 'act', act, why, result, ...(r.error ? { error: r.error } : { submitted: r.submitted === true, ...(o.reason ? { reason: o.reason } : {}) }) });
     lastTry = { act: key, result, ...(reason ? { reason: String(reason).slice(0, 120) } : {}), at: new Date().toISOString() };
-    if (result === 'confirmed') { spend.over(w); lastConfirmed = { act: key, at: new Date().toISOString() }; confirmedSinceReset = true; } else if (refused(r, result)) { spend.refuse(w); if (stopping !== 'control' && !r.notSent) problem(`${key} was refused: ${reason}`, plainTodo(reason)); }
+    if (result === 'confirmed') { spend.over(w); lastConfirmed = { act: key, at: new Date().toISOString() }; confirmedSinceReset = true; } else if (refused(r, result)) { if (neverSent(r, result)) spend.unsent(w); else spend.refused(w); if (stopping !== 'control' && !r.notSent) problem(`${key} was refused: ${reason}`, plainTodo(reason)); }
     return { r, result, reason };
   };
   const toldByBag = new WeakSet();   // sales on their way that a `pending` hold already logged as confirmed_by_bag (one line each)
@@ -3651,8 +3666,12 @@ export async function run(argv = process.argv.slice(2)) {
     // a `pending` action whose effect the bag now shows is done: the City's event came late or not at all (0.5.0, an outside owner's
     // log of 2026-12-09: every gather "pending", the fish still arriving). A back-off is lifted only by its own time, never by a bag a
     // running job keeps filling (follow-up of 2026-12-09, H2)
+    // two gathers on hold: the last one sent took the place of the other. One new item is never the proof of both (round 5: one cloud rice
+    // "confirmed" a fishing trip that had caught nothing, and would have been taken for its catch from then on)
+    const gathers = [...holds.values()].filter((h) => h.kind === 'pending' && h.act[0] === 'gather');
+    const notOf = (h) => (gathers.length < 2 ? null : h === gathers.at(-1) ? new Set(gathers.filter((x) => x !== h).map((x) => yieldOf.get(x.act[1])).filter(Boolean)) : true);
     for (const h of [...holds.values()]) {
-      if (h.kind === 'pending' && changed && bagShows(h.act, delta, { yieldOf: h.act[0] === 'gather' ? yieldOf.get(h.act[1]) : null, bought })) {
+      if (h.kind === 'pending' && changed && bagShows(h.act, delta, { yieldOf: h.act[0] === 'gather' ? yieldOf.get(h.act[1]) : null, bought, not: h.act[0] === 'gather' ? notOf(h) : null })) {
         log({ event: 'confirmed_by_bag', act: h.act, note: 'the City sent no completion in time, but the bag shows it happened' });
         lastConfirmed = { act: h.key, at: new Date().toISOString(), how: 'seen in the bag' }; fails.delete(h.key); confirmedSinceReset = true;
         if (h.act[0] === 'trade' && h.act[2] !== 'crystal') { sellRoundTicks = SELL_ROUND_TICKS; for (const w of spend.all()) if (w.kind === 'sale' && w.act?.join(' ') === h.key) toldByBag.add(w); }
@@ -3670,7 +3689,7 @@ export async function run(argv = process.argv.slice(2)) {
     { const w = spend.find('craft'), runs = s.context.agent?.activeAction?.kind === 'craft';
       if (w && runs && !leftCraft) { w.ran = true; spend.still(w); }
       else if (w && !runs && (w.ran || w.failed || craftMade(w, inv) >= w.n || spend.waited(w))) {
-        const made = craftMade(w, inv); if (w.failed) spend.part(w, made); else spend.over(w); if (made || !w.failed) log({ event: 'craft_end', recipe: w.id, batches: w.n, made });
+        const made = craftMade(w, inv); spend.over(w, made >= w.n); if (made || !w.failed) log({ event: 'craft_end', recipe: w.id, batches: w.n, made });
         if (made) { madeNone = 0; lastConfirmed = { act: w.act.join(' '), at: new Date().toISOString(), how: 'seen in the bag' }; confirmedSinceReset = true; fails.delete(`craft ${w.id}`); } else if (!w.failed) madeNone++;
         if (want?.kind === 'craft' && w.want === want.id) { want.made += made; ecfg.batchesLeft = want.batches - want.made; }
         if (madeNone >= FAILS_BEFORE_BACKOFF && want?.kind !== 'craft') { madeNone = 0; holds.set(`craft ${w.id}`, { key: `craft ${w.id}`, act: ['craft', w.id], kind: 'backoff', ticks: BACKOFF_TICKS, why: `the craft of ${w.id} made nothing ${FAILS_BEFORE_BACKOFF} times; trying again in ${BACKOFF_TICKS} ticks` }); }
@@ -3781,15 +3800,16 @@ export async function run(argv = process.argv.slice(2)) {
       } else if (d.act[0] === 'trade') way = spend.begin({ kind: 'sale', id: d.act[2], act: d.act, qty: Number(d.act[3]), had: snap([d.act[2], 'crystal'], inv) });
       if (!way && d.act[0] === 'trade') { const w = 'a sale can\'t be written down (.spend.json), so nothing is sold'; log({ event: 'wait', why: `not sending trade: ${w}` }); status({ doing: `waiting: ${w}` }); if (!last) await nap(cfg.tickSeconds * 1000); continue; }
       const r = await call(...d.act);
-      if (r.notSent) { if (way) spend.refuse(way); continue; }   // a pause, a stop or the run limit came first: the top of the loop deals with it
+      if (r.notSent) { if (way) spend.unsent(way); continue; }   // a pause, a stop or the run limit came first: the top of the loop deals with it
       const o = r.outcome || {};
       const result = r.error ? 'error' : o.status || 'unknown';
       tally.sent++; tally.last = `sent ${plainText(d.act.join(' '), 80)} (${r.error ? `error: ${plainText(r.error, 80)}` : plainText(result, 30)})`;
       log(r.error
         ? { event: 'act', act: d.act, why: d.why, result, error: r.error }
         : { event: 'act', act: d.act, why: d.why, submitted: r.submitted === true, result, ...(o.reason ? { reason: o.reason } : {}) });
-      if (way) { if (way.kind === 'craft' && result === 'failed') way.failed = true;   // it may have made a part: the next look at the bag says how much
-        else if (refused(r, result)) spend.refuse(way); else if (way.kind === 'sale' && result === 'confirmed') spend.over(way); }
+      if (way) { if (neverSent(r, result)) spend.unsent(way);
+        else if (way.kind === 'craft' && result === 'failed' && !way.cost) way.failed = true;   // it may have made a part: the next look at the bag says how much. One that costs crystal waits its time first
+        else if (refused(r, result)) spend.refused(way); else if (way.kind === 'sale' && result === 'confirmed') spend.over(way); }
       if (['gather', 'work', 'trade', 'craft'].includes(d.act[0])) leftWalk = false;
       if (['gather', 'craft'].includes(d.act[0])) planBack = false;
       if (d.act[0] === 'craft' && want?.kind === 'craft' && !refused(r, result)) want.sent = true;
@@ -3801,7 +3821,7 @@ export async function run(argv = process.argv.slice(2)) {
         status({ doing: d.why }); if (!last) await nap(cfg.tickSeconds * 1000); continue;
       }
       if (d.buys && result !== 'failed' && result !== 'error') bought = d.buys;
-      if ((result === 'pending' || result === 'unknown') && d.act[0] !== 'craft') holds.set(key, { key, act: d.act, kind: 'pending', ticks: HOLD_PENDING_TICKS, why: `last "${key}" is still ${result}; not sending it again until the bag shows it or ${HOLD_PENDING_TICKS} ticks pass` });
+      if ((result === 'pending' || result === 'unknown') && d.act[0] !== 'craft') holds.delete(key), holds.set(key, { key, act: d.act, kind: 'pending', ticks: HOLD_PENDING_TICKS, why: `last "${key}" is still ${result}; not sending it again until the bag shows it or ${HOLD_PENDING_TICKS} ticks pass` });
       if (result === 'confirmed') { fails.delete(key); lastConfirmed = { act: key, at: new Date().toISOString() }; confirmedSinceReset = true; if (['gather', 'work', 'craft'].includes(d.act[0])) lastProgressAt = Date.now(); if (d.act[0] === 'gather') learnYield = d.act[1]; if (d.act[0] === 'trade' && d.act[2] !== 'crystal') sellRoundTicks = SELL_ROUND_TICKS; }
       lastTry = { act: key, result, ...(o.reason || r.error ? { reason: String(o.reason || r.error).slice(0, 120) } : {}), at: new Date().toISOString() };
       // whose job runs now: a gather this driver sent (a gather can show as a job since 2026-12-09); a stop-work ends it

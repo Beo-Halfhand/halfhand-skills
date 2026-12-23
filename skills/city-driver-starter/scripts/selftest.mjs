@@ -629,7 +629,7 @@ for (const d of TEMPS) fs.rmSync(d, { recursive: true, force: true });
 
 // ---- 0.3.0: checked against the City skill of 2026-11-27; the City saying "too many requests" ----
 { const { TESTED_SKILL_VERSION, skillVersionLine, isRateLimited } = await import('./driver.mjs');
-  check('0.4.0: the tested City skill version is the one the City served on 2026-12-09 (its helper is the 2026-12-04T08:08:36Z and 2026-11-27 one, byte for byte)', TESTED_SKILL_VERSION === '2026-12-04T15:18:53Z');
+  check('0.6.0: the tested City skill version is the one of the six live hours of 2026-12-22', TESTED_SKILL_VERSION === '2026-12-12T12:10:42Z');
   let r = await drive({ w: world(), args: ['--dry-run', '--once'] });
   const sv = r.log.find((e) => e.event === 'skill_version');
   check('0.3.0: the first good context read logs the City skill version, ours and the newest', sv && sv.installed === TESTED_SKILL_VERSION && sv.testedWith === TESTED_SKILL_VERSION && !sv.note, JSON.stringify(sv));
@@ -1359,7 +1359,7 @@ for (const stops of [false, true]) {
     stops ? seq.join(' ') === 'trade work' && r.world.agent.isPerformingJob === true : seq.join(' ') === 'trade' && r.world.agent.isPerformingJob === true, seq.join(' '));
 }
 // 0.5.1, carried into 0.6.0: a trade the City answers with a 5xx may still go through (tradeLate: it happens some context reads later). covers: DRV-22@07bca6
-// covers: DRV-40@297ec7
+// covers: DRV-40@aad028
 { const sold = (r) => sent(r, 'trade').filter((c) => c.split(' ')[0] === 'trade' && / fish \d+$/.test(c));
   const FISH = [{ name: 'Fish Market', source: 'npc', offer: { acceptsItemId: 'fish', acceptsQuantity: 1, paysItemId: 'crystal', paysQuantity: 7 } }], STALL = [{ name: 'Smoothies', source: 'outlet', offer: { acceptsItemId: 'crystal', acceptsQuantity: 70, paysItemId: 'smoothie', paysQuantity: 1 } }];
   // 0.6.0 holds a sale on its way for 3 minutes (DRV-40), which --fast makes 0: WAY_SECONDS gives it a real wait, as the held-out tests do
@@ -1379,7 +1379,7 @@ for (const stops of [false, true]) {
   const meal = ['trade', 'Stall', 'crystal', 70], fishSale = ['trade', 'Fish Buyer', 'fish', 10];
   check('0.5.1 review L1: a meal on its way is not proven by crystal coming in (a sale), only by crystal going down', !bagShows(meal, { crystal: 30 }) && bagShows(meal, { crystal: -70 }) && bagShows(meal, { crystal: -70, smoothie: 1 }));
   check('0.5.1 review L1: a sale is still proven by its item going down or crystal coming in', bagShows(fishSale, { fish: -10 }) && bagShows(fishSale, { crystal: 70 }));
-  // 0.6.0 decides refusals in one place, cityRefused (DRV-32); every other answer may still happen (DRV-40). covers: DRV-32@606a2a
+  // 0.6.0 decides in one place, cityRefused, what the owner reads as a no. What comes off the counts is neverSent, in spend.selftest.mjs (DRV-32). covers: DRV-32@ee36a7
   const R = (r, result = 'error') => cityRefused(r, result);
   check('0.5.1 review L2 in 0.6.0: a 4xx other than 408 is a refusal whatever its words, also when the status is only in httpStatus', R({ httpStatus: 409, error: '409 trade aborted' }) && R({ httpStatus: 400, error: 'socket closed by rule' })
     && R({ httpStatus: 409, error: 'request timed out while the lease was checked' }) && R({ httpStatus: 422, error: 'not enough crystal' }) && R({ error: '409 conflict' }) && R({ error: '429 Too Many Requests' }) && R({}, 'failed')
