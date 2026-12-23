@@ -125,6 +125,16 @@ const GROUPS = {
     fs.rmSync(F); check('a craft with no crystal and a sale are not stopped by a file that is gone', (() => { const x = open({ countedBefore: true }); return x.may({ kind: 'craft', cost: 0 }, 0, cfg) === null && x.begin({ kind: 'sale', id: 'fish', act: [], qty: 5 }); })());
     fs.rmSync(F); fs.mkdirSync(F); const x = open(); check('it can\'t be written: nothing that costs crystal is sent', x.may({ kind: 'food', cost: 1, pieces: 1 }, 999, cfg) && x.begin({ kind: 'food', id: 'a', act: [], cost: 1, pieces: 1 }) === null);
     fs.rmdirSync(F); { const y = open(); fs.rmSync(F); fs.mkdirSync(F); const sale = y.begin({ kind: 'sale', id: 'fish', act: [], qty: 5 }), a = sale ?? y.begin({ kind: 'food', id: 'a', act: [], cost: 1, pieces: 1 }), b = y.may({ kind: 'food', cost: 1, pieces: 1 }, 999, cfg), c = y.today().usedUp; fs.rmdirSync(F); check('the file can\'t be written from the middle of the day on: nothing is bought or sold, and it goes on when it can be written again', a === null && /written down/.test(b) && c && y.may({ kind: 'food', cost: 1, pieces: 1 }, 999, cfg) === null); }
+    for (const restart of [false, true]) { // held-out DRV-32: the 16th, then 12th, 14th, 16th: the 14th had a whole budget of its own
+      const x = tmp(), at = (d) => fs.writeFileSync(dayFile, d), L = { spend: { crystalFloor: 0, crystalPerDay: 40, foodPerDay: 20, mealMax: 200 }, tools: { perDay: 9 } }, may = (s, cost) => s.may({ kind: 'tool', cost }, 9999, L) === null;
+      at('2026-12-16'); let s = makeSpend(x, { wayMs: () => 0 }); s.over(s.begin({ kind: 'tool', id: 'a', cost: 20 })); const got = [];
+      for (const d of ['2026-12-12', '2026-12-14', '2026-12-16']) { at(d); if (restart) s = makeSpend(x, { wayMs: () => 0, countedBefore: true }); got.push([may(s, 1), may(s, 20), may(s, 21)].map(Number).join('')); }
+      at('2026-12-17'); check(`a clock set back in two steps${restart ? ', a restart at each' : ''}: nothing is bought until it is right, then what was left of the day, and the next day is new`, got.join() === '000,000,110' && may(s, 40), got.join());
+      // third look at 0.6.0, M1: a clock a year ahead, once, must not block the first day after every day off
+      const y = tmp(); at('2027-12-23'); s = makeSpend(y, { wayMs: () => 0 }); may(s, 1); const left = [];
+      for (const d of ['2026-12-23', '2026-12-26', '2026-12-28', '2027-01-02', '2027-01-09']) { at(d); if (restart) s = makeSpend(y, { wayMs: () => 0, countedBefore: true }); left.push(Number(may(s, 40))); }
+      check(`a clock a year ahead, once${restart ? ', a restart at each' : ''}: used up on that day and at most one more, then a driver that runs only now and then buys again`, left.join('') === '00111', left.join(''));
+    }
     { // second outside review of 0.6.0, A2: whatever the clock does, a date has one budget
       const x = tmp(), at = (s) => fs.writeFileSync(dayFile, s), sp = (o = {}) => makeSpend(x, { wayMs: () => 0, ...o }), L = { spend: { crystalFloor: 0, crystalPerDay: 40, foodPerDay: 20, mealMax: 200 }, tools: { perDay: 9 } }, may = (s, cost = 20) => s.may({ kind: 'tool', cost }, 9999, L) === null;
       at('2026-12-23'); let s = sp(); s.over(s.begin({ kind: 'tool', id: 'a', cost: 40 })); const got = [];

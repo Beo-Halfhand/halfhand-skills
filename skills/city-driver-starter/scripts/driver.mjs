@@ -721,7 +721,7 @@ export function parseSpend(text) {
   if (![o.crystal, o.food, o.tools].every(isCount) || typeof o.usedUp !== 'boolean' || !Array.isArray(o.way)) return null;
   if (!o.way.every((w) => isMap(w) && WAY_KINDS.includes(w.kind) && typeof w.id === 'string' && Array.isArray(w.act) && isCount(w.cost) && isCount(w.leftMs) && isMap(w.had))) return null;
   if (o.later !== undefined && !(Array.isArray(o.later) && o.later.length <= LATER_MOST && o.later.every((d) => isMap(d) && isDay(d.day) && d.day !== o.day && [d.crystal, d.food, d.tools].every(isCount) && typeof d.usedUp === 'boolean'))) return null;
-  return { day: o.day, crystal: o.crystal, food: o.food, tools: o.tools, usedUp: o.usedUp, ...(o.later?.length ? { later: o.later } : {}), ...(isMap(o.saidNo) && [o.saidNo.crystal, o.saidNo.food, o.saidNo.tools].every(isCount) ? { saidNo: o.saidNo } : {}), way: o.way };
+  return { day: o.day, crystal: o.crystal, food: o.food, tools: o.tools, usedUp: o.usedUp, ...(o.back === true ? { back: true } : {}), ...(o.later?.length ? { later: o.later } : {}), ...(isMap(o.saidNo) && [o.saidNo.crystal, o.saidNo.food, o.saidNo.tools].every(isCount) ? { saidNo: o.saidNo } : {}), way: o.way };
 }
 /** What the counts of a day hold that the City said no to, in words, or '' (`spend` and `status`). */
 export function saidNoLine(n) {
@@ -753,7 +753,7 @@ export function makeSpend(dir, { dryRun = false, wayMs = () => 180_000, countedB
   if (old) { way = old.way.map(({ leftMs, at, ...w }) => {
     const left = Math.min(Math.max(0, leftMs - Math.max(0, Date.now() - (Number.isFinite(at) ? at : Date.now()))), Math.max(wayMs(), 0));   // the clock may have jumped while no driver ran: then three looks at the bag come first, for a sale too (N3)
     return { ...w, ticks: isCount(w.ticks) && !(leftMs > 0 && left === 0 && w.kind === 'sale') ? Math.min(w.ticks, WAY_TICKS) : WAY_TICKS, until: performance.now() + left };
-  }); day = { day: old.day, crystal: old.crystal, food: old.food, tools: old.tools, usedUp: old.usedUp, ...(old.later ? { later: old.later } : {}), ...(old.saidNo ? { saidNo: old.saidNo } : {}) }; }
+  }); day = { day: old.day, crystal: old.crystal, food: old.food, tools: old.tools, usedUp: old.usedUp, ...(old.back ? { back: true } : {}), ...(old.later ? { later: old.later } : {}), ...(old.saidNo ? { saidNo: old.saidNo } : {}) }; }
   else { day = fresh(why !== null); if (why) log({ event: 'spend_unknown', why: `.spend.json ${why}: today's limits count as used up` }); save(); }
   // One date, one budget, whatever the clock does (second outside review of 0.6.0, A2: a clock two days back and then right again gave the day anew).
   // A later date starts new counts, or goes on with the ones it had. Set back by one day: the counts of the later date go on. Further back: that
@@ -763,8 +763,14 @@ export function makeSpend(dir, { dryRun = false, wayMs = () => 180_000, countedB
   const roll = () => {
     const t = utcDay(), later = day.later ?? [], full = later.length >= LATER_MOST && later.every((x) => t < x.day);
     const keep = (d) => ({ later: [...later.filter((x) => x.day !== t && x.day !== d.day), d].sort((a, b) => (a.day < b.day ? -1 : 1)).slice(-LATER_MOST).map(({ day: d1, crystal, food, tools, usedUp }) => ({ day: d1, crystal, food, tools, usedUp })) });
-    if (t > day.day) { day = { ...(later.find((x) => x.day === t) ?? fresh(full)), ...keep(day) }; save(); }
-    else if (day.day > dayAfter(t)) { day = { ...fresh(true), ...keep(day) }; log({ event: 'spend_unknown', why: 'the date in .spend.json is far in the future: today\'s limits count as used up' }); save(); }
+    if (t > day.day) {
+      // More than one midnight at once, to a date with no counts, before one that has them: the clock was set again and may still be behind
+      // (16th, 12th, 14th gave the 14th a whole budget). One midnight further is a normal new day. Only the first date after a step back (`back`):
+      // else one start with the clock a year ahead would block the first day after every day off, for a year (third look, M1).
+      const own = later.find((x) => x.day === t), again = !own && day.back === true && t > dayAfter(day.day) && later.some((x) => x.day > t);
+      day = { ...(own ?? fresh(full || again)), ...keep(day) }; if (again) log({ event: 'spend_unknown', why: 'the clock was set back and then forward again, to a date before one that has counts: today\'s limits count as used up' }); save();
+    }
+    else if (day.day > dayAfter(t)) { day = { ...fresh(true), back: true, ...keep(day) }; log({ event: 'spend_unknown', why: 'the date in .spend.json is far in the future: today\'s limits count as used up' }); save(); }
   };
   const count = (w, sign) => { day.crystal = Math.max(0, day.crystal + sign * w.cost); if (w.kind === 'food') day.food = Math.max(0, day.food + sign * w.pieces); if (w.kind === 'tool') day.tools = Math.max(0, day.tools + sign); };
   const drop = (w) => { way = way.filter((x) => x !== w); };
@@ -2334,7 +2340,7 @@ const COMMANDS = {
       ctx.out(`  Tools it may buy: ${cfg.tools.buy.length ? `${cfg.tools.buy.join(', ')}, for at most ${num(cfg.tools.maxCrystal)} crystal${crystalPerDay !== null && crystalPerDay < cfg.tools.maxCrystal ? `. But your limit for a day is ${num(crystalPerDay)}, so it buys only one that costs at most that` : ''}` : 'none'}.`);
       if (!lost && saidNoLine(t.saidNo)) ctx.out(`  ${saidNoLine(t.saidNo)}`);
       if (!lost && crystalPerDay !== null && t.crystal >= crystalPerDay) ctx.out(`  The limit of today is used up: nothing that costs crystal is bought before ${newDay(ctx)}, not even a meal.`);
-      if (lost) return `it is not known what was spent today (the file .spend.json is gone or broken), so the driver buys nothing until 00:00 UTC (${dayTime(Date.parse(`${day}T00:00:00Z`) + 86_400_000, ctx.now())} here). Nothing was changed.`;
+      if (lost) return `it is not known what was spent today (the file .spend.json is gone or broken, or the date of the computer was changed), so the driver buys nothing until 00:00 UTC (${dayTime(Date.parse(`${day}T00:00:00Z`) + 86_400_000, ctx.now())} here). Nothing was changed.`;
       return `today the driver spent ${num(t.crystal)} crystal. It bought ${t.food} of ${foodPerDay} pieces of food and ${t.tools} of ${cfg.tools.perDay} tool${cfg.tools.perDay === 1 ? '' : 's'}. A new day starts at 00:00 UTC (${dayTime(Date.parse(`${day}T00:00:00Z`) + 86_400_000, ctx.now())} here).`;
     }
     const at = w.findIndex((x) => keys.includes(x)), key = w[at], val = w.filter((_, i) => i !== at);

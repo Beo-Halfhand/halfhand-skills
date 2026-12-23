@@ -1379,7 +1379,7 @@ for (const stops of [false, true]) {
   const meal = ['trade', 'Stall', 'crystal', 70], fishSale = ['trade', 'Fish Buyer', 'fish', 10];
   check('0.5.1 review L1: a meal on its way is not proven by crystal coming in (a sale), only by crystal going down', !bagShows(meal, { crystal: 30 }) && bagShows(meal, { crystal: -70 }) && bagShows(meal, { crystal: -70, smoothie: 1 }));
   check('0.5.1 review L1: a sale is still proven by its item going down or crystal coming in', bagShows(fishSale, { fish: -10 }) && bagShows(fishSale, { crystal: 70 }));
-  // 0.6.0 decides in one place, cityRefused, what the owner reads as a no. What comes off the counts is neverSent, in spend.selftest.mjs (DRV-32). covers: DRV-32@f97b80
+  // 0.6.0 decides in one place, cityRefused, what the owner reads as a no. What comes off the counts is neverSent, in spend.selftest.mjs (DRV-32). covers: DRV-32@d0a6f0
   const R = (r, result = 'error') => cityRefused(r, result);
   check('0.5.1 review L2 in 0.6.0: a 4xx other than 408 is a refusal whatever its words, also when the status is only in httpStatus', R({ httpStatus: 409, error: '409 trade aborted' }) && R({ httpStatus: 400, error: 'socket closed by rule' })
     && R({ httpStatus: 409, error: 'request timed out while the lease was checked' }) && R({ httpStatus: 422, error: 'not enough crystal' }) && R({ error: '409 conflict' }) && R({ error: '429 Too Many Requests' }) && R({}, 'failed')

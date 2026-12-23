@@ -36,7 +36,7 @@ One JSON object per line, in the driver's folder. Every line has `t` (ISO time) 
 | `request_start` | `id`, `kind` (`focus`, `go`, `sell-now`, `craft`, `hand-in`), `label`, `minutes` | 0.6.0: the driver started what you asked for ([requests.md](requests.md)) |
 | `craft_end` | `recipe`, `batches`, `made` | 0.6.0: one `craft` is over. `made` is what the bag shows, in batches |
 | `read_incomplete` | `call`, `missing` | 0.6.0: the City's answer came without the part the driver decides on. It is not read as empty or zero: nothing is sent in this tick, and the next tick asks again |
-| `spend_unknown` | `why` | 0.6.0: `.spend.json` is gone, broken or can't be written, so it is not known what was spent today: nothing that costs crystal is sent until the next UTC day |
+| `spend_unknown` | `why` | 0.6.0: `.spend.json` is gone, broken or can't be written, or the clock of the computer was set back, so it is not known what was spent today: nothing that costs crystal is sent until the next UTC day |
 | `arrived` | `id`, `place`, `position` | 0.6.0: the agent of a `go` stands at the place; the minutes count from here |
 | `request_end` | `id`, `kind`, `state` (`done`, `cancelled`, `interrupted`, `failed`, `expired`), `why`, `sold`, `made`, `handedIn` | 0.6.0: a request is over, started or not. The same words are in `focus/<id>.result.json` |
 | `resumed` / `pause_expired` | `by` | the PAUSE was removed / its `until` passed |
