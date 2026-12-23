@@ -42,7 +42,7 @@ export const SKILLS = {
   'fit-check': { jobs: [] },
   'fleet-dashboard': { jobs: ['light'] },
   'fleet-experiment-kit': { jobs: ['light'], uses: ['fleet-dashboard'] },
-  'ground-fault': { jobs: ['ground-fault'] },
+  'ground-fault': { jobs: ['ground-fault', 'ground-fault-sweep'] },
   'honest-agent-guards': { jobs: ['light'] },
   'midnight-wallet-door': { jobs: ['light'] },
   'mirrored-workspace': { jobs: ['light'], uses: ['safe-logs'] },

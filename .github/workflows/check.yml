@@ -231,12 +231,28 @@ jobs:
         with: { fetch-depth: 0 }
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444   # v5.0.0, pinned by commit
         with: { node-version: 22 }
-      - name: ground-fault self-test, mutant sweep and held-out tests (no network)
+      - name: ground-fault self-test and held-out tests (no network; the mutant sweep is the next job)
         run: |
           node skills/ground-fault/scripts/selftest.mjs
-          node skills/ground-fault/scripts/mutants.mjs
           n=0; for f in skills/ground-fault/held-out/*.test.mjs; do [ -e "$f" ] || continue; node "$f"; n=$((n+1)); done
           [ "$n" -gt 0 ] || { echo "ground-fault: no held-out tests found"; exit 1; }
+
+  ground-fault-sweep:
+    needs: plan
+    if: ${{ fromJSON(needs.plan.outputs.jobs)['ground-fault-sweep'] }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]   # each part takes every 16th mutant (one process needs over 6 hours for them all); add a number to split it further
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09   # v5.1.0, pinned by commit
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444   # v5.0.0, pinned by commit
+        with: { node-version: 22 }
+      - name: ground-fault mutant sweep, one part of ${{ strategy.job-total }} (no network)
+        run: node skills/ground-fault/scripts/mutants.mjs --shard "$(( ${{ strategy.job-index }} + 1 ))/${{ strategy.job-total }}"
 
   capped-cage:
     needs: plan
@@ -371,7 +387,7 @@ jobs:
           node "$GITHUB_WORKSPACE/tools/sweep-shard.mjs" --script sweep:goal --shard ${{ strategy.job-index }} --of ${{ strategy.job-total }}
 
   check:
-    needs: [plan, shared, light, city-driver-starter, pig-chase-starter, pup-patrol-starter, ground-fault, capped-cage, capped-cage-allowance, sealed-count-proof, sealed-count-proof-goal]
+    needs: [plan, shared, light, city-driver-starter, pig-chase-starter, pup-patrol-starter, ground-fault, ground-fault-sweep, capped-cage, capped-cage-allowance, sealed-count-proof, sealed-count-proof-goal]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5

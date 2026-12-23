@@ -16,7 +16,7 @@ const ran = (p) => Object.entries(p.run).filter(([, v]) => v).map(([s]) => s).so
 
 // ---- plan ----
 let p = plan({ files: ['skills/ground-fault/scripts/rules.mjs', 'skills/ground-fault/held-out/x.test.mjs', 'CHANGELOG.md', 'README.md', '.claude-plugin/plugin.json'] });
-t('a ground-fault change with its release lines: the ground-fault job only', !p.full && on(p) === 'ground-fault' && ran(p) === 'ground-fault', JSON.stringify(p));
+t('a ground-fault change with its release lines: its two jobs only (tests, and the sweep in parts)', !p.full && on(p) === 'ground-fault,ground-fault-sweep' && ran(p) === 'ground-fault', JSON.stringify(p));
 p = plan({ files: ['tools/check.mjs'] });
 t('a tools/ change: every job, as a shared tool', p.full && JOBS.every((j) => p.jobs[j]) && /^a shared tool changed: tools\/check\.mjs$/.test(p.why), p.why);
 p = plan({ files: ['.github/workflows/check.yml'] });
@@ -49,7 +49,7 @@ p = plan({ files: ['skills/new-skill/SKILL.md'] });
 t('a skill folder the plan doesn\'t list: refused as unknown', p.unknown.length === 1);
 p = plan({ files: ['skills/ground-fault/x'], full: 'the nightly run' });
 t('full (tag, nightly, manual): every job, whatever changed', p.full && JOBS.every((j) => p.jobs[j]) && p.why === 'the nightly run');
-t('every skill is listed with its jobs, and every job belongs to a skill', Object.values(SKILLS).every((s) => Array.isArray(s.jobs)) && JOBS.length === 9);
+t('every skill is listed with its jobs, and every job belongs to a skill', Object.values(SKILLS).every((s) => Array.isArray(s.jobs)) && JOBS.length === 10);
 
 // ---- verdict ----
 const needs = (jobs, results = {}) => {
@@ -61,6 +61,7 @@ const needs = (jobs, results = {}) => {
 const gf = plan({ files: ['skills/ground-fault/a'] }).jobs;
 t('verdict: the planned job passed, the rest skipped → pass', verdict(needs(gf)).ok);
 t('verdict: the planned job failed → fail', !verdict(needs(gf, { 'ground-fault': 'failure' })).ok);
+t('verdict: one part of the ground-fault sweep failed → fail', !verdict(needs(gf, { 'ground-fault-sweep': 'failure' })).ok);
 t('verdict: the planned job was cancelled → fail', !verdict(needs(gf, { 'ground-fault': 'cancelled' })).ok);
 t('verdict: the planned job was skipped → fail (a skip must mean the plan said no)', !verdict(needs(gf, { 'ground-fault': 'skipped' })).ok);
 t('verdict: a job the plan didn\'t ask for ran → fail (workflow and plan disagree)', !verdict(needs(gf, { light: 'success' })).ok);
