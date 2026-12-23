@@ -2,6 +2,43 @@
 
 What changed in each release of the `halfhand` plugin and its skills. Versions follow the plugin version in `.claude-plugin/plugin.json`. Releases are tagged from `v0.7.0` on.
 
+## 0.17.1 (2026-12-23)
+
+**agent-owner-controls: spending limits that hold when two spends happen at the same moment.** Until now, two programs that spent at the same moment could both pass your limit, and a payment right before a crash could be left out of the count. If your agent uses `createLimits`, stop every program that uses it, update this skill, start them again, and compare what your agent really spent with what you allowed.
+
+No other script changes, and no skill changes status. No contract, kit or pinned package changed.
+
+### Fixed
+
+- **agent-owner-controls: the spend is counted before it happens.** `check()` with an amount now writes the spend down and only then says yes. In 0.17.0 and before, it was written down by `record()`, after the payment. In our test on the released code, eight programs that paid 10 each time on a limit of 100 paid 210, and 120 of it was counted. The way you call it stays the same: `check()`, pay, `record()`.
+- **An approval is used once.** `closeAsk()` gives its record to one caller only, and `null` to anyone after that. The example in `SKILL.md` acted first and closed the ask afterwards, so an approved payment that took longer than the loop could be sent twice. If you copied that loop, change it: close, then act. An answer that is older than the ask no longer counts, and an id can't be used again after a crash halfway through closing.
+- **A broken count refuses.** A `spent.json` that could not be read used to mean "nothing spent yet".
+- **A clock that jumps ahead and back** no longer empties the count. Spends are kept per date, and today is everything dated today or later.
+- **fleet-dashboard and nightgate-anchor: the same order in two texts.** `references/asks.md` said "act, then tidy up", and `references/library.md` guarded a deploy with a file written after it. Both now say to write first.
+
+### Changed
+
+- **`check()` with an amount counts.** To ask without spending, use the new `look()`. If your payment surely never went out, use the new `giveBack(id)`. An error or a lost reply stays counted.
+- **Pass the id:** `record(amount, c.id)`. Without it, `record()` finds an earlier `check()` of exactly that amount in the same program. If the real price was another one, or another program records it, the spend is counted twice.
+- **The count is in the folder `spent/`,** one file for each change. `spent.json` is a copy to read, and your count so far is taken over. Programs in another language that write `spent.json` themselves: see "Spending from another language" in `references/protocol.md`.
+- **Stop the old programs first, and keep `spent.json`.** The steps are under "Updating" in `references/limits.md`. While a program with the old version runs next to a new one, some of its spends can be missing from the count.
+- **New commands for programs in another language:** `controls.mjs spend`, `record` and `giveback`. They count the same way as the library.
+- `check()` can now wait, 5 seconds at most, when other programs change the count at the same moment. Nothing else in your program runs in that time.
+- An amount must be a number, a text with a number, or an object from a decimal library. `true`, `""` and lists are refused, and `record()` throws on them. So is an amount too small to add exactly to a very big total.
+- `unfreeze` must run as the user the agent runs as. For another user it stops and says so. Editing or deleting `spent.json` no longer resets the count: see `references/limits.md`.
+- `controls.mjs status` lists the spends with no answer yet, and `doctor` warns about old ones. It also tests whether a count can be read and saved.
+
+### Known limits
+
+- Rates (`rate`, `perMinute`) are still counted per program. Two programs each get the whole rate.
+- The count goes by the computer's clock. If it is behind when the agent spends, the day starts again once it is right.
+- The count is for one computer and a normal local disk with hard links. On another disk (exFAT, some network disks) every spend is refused. Two folders for one agent are two counts.
+- An agent that can write its own folder can still change its own limit. For real money, see "Enforced outside the agent" in `references/limits.md`.
+
+### Measured
+
+- **agent-owner-controls**, 2026-12-23, Node 26.15.1, macOS arm64: `selftest.mjs` 121 checks, unchanged, and the new `limits.selftest.mjs` 105. It kills a program before and after every file step, puts one to sleep at every step while others go on, and uses a slow disk and 60 programs with two of three killed.
+
 ## 0.17.0 (2026-12-23)
 
 **city-driver-starter 0.6.0**: your Midnight City agent, run with plain commands. One line changes one thing: the plan, what to keep, what to sell, "do this now", a pause, crafting, quests, tools, and how much crystal it may spend. Every answer ends with `done:` or `not done:` and what to type. A 0.5.x `driver.json` works as it is. To update: stop the driver, `node driver.mjs update`, start it again. To go back: `node driver.mjs update --undo`.
