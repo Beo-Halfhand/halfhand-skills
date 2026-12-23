@@ -9,11 +9,11 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' };
 
-export function serve(port = 8080) {
+export function serve(port = 8080, root = ROOT) {
   const server = http.createServer((req, res) => {
     let p;
-    try { p = path.normalize(path.join(ROOT, decodeURIComponent(new URL(req.url, 'http://x').pathname))); } catch { res.writeHead(400).end('bad address'); return; }
-    if (!p.startsWith(ROOT + path.sep) && p !== ROOT) { res.writeHead(403).end('no'); return; }
+    try { p = path.normalize(path.join(root, decodeURIComponent(new URL(req.url, 'http://x').pathname))); } catch { res.writeHead(400).end('bad address'); return; }
+    if (!p.startsWith(root + path.sep) && p !== root) { res.writeHead(403).end('no'); return; }
     if (fs.existsSync(p) && fs.statSync(p).isDirectory()) p = path.join(p, 'index.html');
     if (!/\.(html|js|css)$/.test(p) || !fs.existsSync(p)) { res.writeHead(404).end('not found'); return; }
     res.writeHead(200, { 'content-type': TYPES[path.extname(p)], 'cache-control': 'no-store' });

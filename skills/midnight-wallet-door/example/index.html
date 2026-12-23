@@ -3,33 +3,31 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<!-- A strict policy on purpose: the door needs nothing more than this (styles are files, nothing is inline). -->
+<meta name="color-scheme" content="dark">
+<!-- A strict policy on purpose: the door needs nothing more than this (styles are files, nothing is inline, nothing comes from elsewhere). -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'">
-<title>Wallet door example</title>
+<title>Wallet door: try it</title>
 <link rel="stylesheet" href="page.css">
 </head>
 <body>
-<header>
-  <h1>Example dapp</h1>
-  <span id="badge-host"></span>
-</header>
 <main>
-  <p id="intro">A page with a wallet front door. It works without a wallet. Add <code>?pretend</code> to the address to try it with pretend wallets, and <code>?pretend&amp;third</code> for a third one.</p>
-  <div id="door-host"></div>
-  <section id="card" hidden>
-    <h2 id="card-title">You’re in</h2>
-    <p id="who"></p>
-    <p id="contents"></p>
-    <p><button id="count" type="button">Count a click (no wallet needed)</button> <span id="count-state">0</span></p>
-    <p><button id="stake" type="button">Send 1 tNIGHT (pretend, takes 6 seconds)</button> <span id="stake-state"></span></p>
-  </section>
-  <p id="note" role="status"></p>
-  <section id="checklist" hidden aria-label="Real-wallet checklist"></section>
-  <section id="pretend" hidden aria-label="Pretend wallets">
-    <h2>Pretend wallets</h2>
-    <p>Set how a wallet’s next connect goes, or flip its network as a player would in its window. A connected page notices a flip within about four seconds.</p>
-    <div id="pretend-buttons"></div>
-  </section>
+  <header class="lead">
+    <h1>A connect button that pays attention</h1>
+    <p>This is a wallet door for sites on Midnight: it finds your wallet, tells you which network it’s on, and notices when that changes. It’s for people building those sites, and the five steps below let you feel what your visitors would.</p>
+  </header>
+  <p id="practice" class="strip" hidden>These are pretend wallets. Nothing here is real, and nothing can go wrong. <a href="./">Use my own wallet instead</a></p>
+  <div class="stage">
+    <section id="tour" class="tour" aria-label="The tour"></section>
+    <section class="doorside" aria-label="The door">
+      <div id="door-host"></div>
+      <div id="look" class="lookswitch" role="group" aria-label="How the door looks">
+        <button type="button" data-look="glass" aria-pressed="true">Our look</button>
+        <button type="button" data-look="bare" aria-pressed="false">Your site’s colors</button>
+      </div>
+      <div id="hand" hidden aria-label="The pretend wallet"></div>
+    </section>
+  </div>
+  <p id="offer" class="offer">No wallet? <a href="?pretend">Try it with pretend ones</a></p>
 </main>
 <script type="module" src="app.js"></script>
 </body>

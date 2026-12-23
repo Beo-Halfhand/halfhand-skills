@@ -1,4 +1,4 @@
-// The Midnight networks a page can follow. One table, read by net-follow.js, wallet-door.js and the self-test.
+// The Midnight networks a page can follow. One table, read by wallet-net.js, wallet-door.js and the self-test.
 // Public values only: hosts, address prefixes, links. No keys, ever: a provider's key (a project id in a URL) is a server-side secret.
 //
 // Checked 2026-12-21 against Midnight's docs (https://docs.midnight.network/guides/networks-and-environments and
@@ -36,7 +36,7 @@ export const NETWORKS = Object.freeze({
     node: null,
     color: '#c9a227', // gold
   }),
-  // Known so a wallet on mainnet gets a plain sentence instead of a puzzle. Off: net-follow.js ignores it in any list.
+  // Known so a wallet on mainnet gets a plain sentence instead of a puzzle. Off: wallet-net.js ignores it in any list.
   mainnet: Object.freeze({
     id: 'mainnet',
     label: 'Mainnet',

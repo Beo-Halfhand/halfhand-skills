@@ -1,101 +1,179 @@
-// Pretend wallets for the example page and the self-test, so the door can be tried with no extension and no tokens. They act as
-// the real wallets' own code reads (see references/wallets.md for what was read, where, and when). They are NOT a recording of
-// either wallet. 1AM starts on Preview and Lace on Preprod. Loaded only with ?pretend in the address. Drive them from the buttons the page adds, or from the console:
-//   __pretend.flip('1am', 'preprod')          the player switches that wallet's network
-//   __pretend.mode('lace', 'locked')          how the next connect() goes:
-//        'ok'       answers at once
-//        'locked'   never answers until __pretend.unlock(kind): a locked wallet waits behind its own unlock window
-//        'hang'     never answers at all: a blank window, or an extension that lost its background process
-//        'reject'   the player says no
-//        'closed'   the player closes the wallet's window without answering
-//        'pending'  1AM still has an earlier request from this page open
-//        'dead'     throws the browser's own "extension context invalidated"
-//        'slow'     answers after 3 seconds
-//   __pretend.lock('1am')                     locks a wallet that is connected already: 1AM stays connected and answers no reads,
-//                                             Lace answers nothing at all. unlock(kind) ends it
-//   __pretend.drop('lace')                    the player takes this site off the wallet's list
-//   __pretend.expire('1am')                   1AM ends the session (24 hours old, or the account changed)
+// Pretend wallets for the demo page and the tests: no extension, no tokens, nothing real. They act the way the real wallets' own
+// code reads (1AM 6.4.37 and Lace 2.5.3; references/wallets.md says what was read and when). They are not a recording of either.
+//
+// What the first version of this file got wrong, and why 191 checks missed what a person saw in a few minutes: it answered
+// connect() straight away and never opened a window. The real 1AM opens its window FIRST and compares networks inside it, so
+// a wrong network means a window with nothing to approve. This version counts windows, and says which of them were empty.
+//
+// Drive them from the demo page's own buttons, or from the console:
+//   __pretend.flip('1am', 'preprod')   the person switches that wallet's network
+//   __pretend.lock('lace')             it locks; __pretend.unlock('lace')
+//   __pretend.drop('lace')             the person takes this site off the wallet's list
+//   __pretend.expire('1am')            the connection is a day old;  __pretend.account('1am')  another account was picked
+//   __pretend.mode('1am', 'reject')    how it answers the next connect: 'ok' | 'reject' | 'closed' (window closed, no answer) |
+//                                      'hang' (never answers) | 'dead' (the extension restarted) | 'slow' (3 seconds)
+//   __pretend.auto = false             windows now wait for __pretend.answer(kind, 'yes' | 'no' | 'close')
+//   __pretend.state['1am']             connects, asks (times something showed in its window), windows (new ones opened),
+//                                      empty (windows with nothing to approve), strays (windows no connect asked for)
 
 const err = (code, reason) => Object.assign(new Error(reason), { type: 'DAppConnectorAPIError', code, reason });
-const HOLDINGS = { // what each pretend wallet holds on each network (STAR and SPECK)
-  '1am': { preview: { night: 20_000_000n, dust: 1_300_000_000_000_000n, cap: 100_000_000_000_000_000n }, preprod: { night: 5_000_000n, dust: 400_000_000_000_000n, cap: 25_000_000_000_000_000n }, mainnet: { night: 0n, dust: 0n, cap: 0n } },
-  lace: { preview: { night: 5_000_000_000n, dust: 0n, cap: 0n }, preprod: { night: 2_000_000_000n, dust: 0n, cap: 0n }, mainnet: { night: 0n, dust: 0n, cap: 0n } },
-  other: { preview: { night: 1_000_000n, dust: 10_000_000_000_000n, cap: 5_000_000_000_000_000n }, preprod: { night: 0n, dust: 0n, cap: 0n }, mainnet: { night: 0n, dust: 0n, cap: 0n } },
-};
 const NIGHT = '0'.repeat(64);
-const KEY = 'pretend-wallets'; // a real wallet outlives a page reload, so the pretend ones keep which network they are on
-const g = globalThis;
-const saved = (() => { try { return JSON.parse(g.sessionStorage.getItem(KEY)); } catch { return null; } })();
-const mk = (net) => ({ net, session: 0, mode: 'ok', connects: 0, live: null, locked: false, dropped: 0, waiting: [] });
-const state = { '1am': mk(saved?.['1am'] ?? 'preview'), lace: mk(saved?.lace ?? 'preprod'), other: mk(saved?.other ?? 'preview') };
-const save = () => { try { g.sessionStorage.setItem(KEY, JSON.stringify({ '1am': state['1am'].net, lace: state.lace.net, other: state.other.net })); } catch { /* storage blocked: they start where they started */ } };
-const ID = { '1am': ['com.midnight.1am', '1AM (pretend)', '4.0.0'], lace: ['io.lace.wallet', 'lace (pretend)', '4.1.0-canary.pretend'], other: ['example.wallet.pretend', 'Third wallet (pretend)', '4.1.0'] };
+const D = 1_000_000_000_000_000n; // one DUST
+const HOLDINGS = {
+  '1am': { preview: [20_000_000n, 13n * D / 10n, 100n * D], preprod: [5_000_000n, 4n * D / 10n, 25n * D], mainnet: [0n, 0n, 0n] },
+  lace: { preview: [5_000_000_000n, 0n, 0n], preprod: [2_000_000_000n, 0n, 0n], mainnet: [0n, 0n, 0n] },
+};
+const icon = (body) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">${body}</svg>`)}`;
+const FACE = {
+  '1am': { rdns: 'com.midnight.1am', name: '1AM', apiVersion: '4.0.0', icon: icon('<rect width="32" height="32" rx="8" fill="#1b2350"/><path d="M21 21.5A9 9 0 1 1 15 6.6a7.2 7.2 0 0 0 6 14.9z" fill="#f3e9c6"/>') },
+  lace: { rdns: 'io.lace.wallet', name: 'lace', apiVersion: '4.1.0-canary.pretend', icon: icon('<rect width="32" height="32" rx="8" fill="#fff"/><g fill="none" stroke="#7c4dff" stroke-width="2.6"><circle cx="12" cy="13" r="5"/><circle cx="20" cy="13" r="5"/><circle cx="16" cy="20" r="5"/></g>') }, // it really calls itself "lace"
+};
 
-function make(kind) {
+const g = globalThis;
+const KEY = 'pretend-wallets'; // a real wallet outlives a page reload, so these do too
+const fresh = (net) => ({ net, locked: false, mode: 'ok', synced: true, account: 1, session: null, reason: null, allowed: false, bound: null, accounts: 1, blockedUntil: 0, connects: 0, asks: 0, windows: 0, empty: 0, strays: 0 });
+const kept = (() => { try { return JSON.parse(g.sessionStorage.getItem(KEY)); } catch { return null; } })();
+const state = { '1am': { ...fresh('preview'), ...kept?.['1am'] }, lace: { ...fresh('preprod'), ...kept?.lace } };
+const save = () => { try { g.sessionStorage.setItem(KEY, JSON.stringify({ ...state, auto: pretend.auto })); } catch { /* storage blocked: they start fresh */ } };
+const open = { '1am': null, lace: null }; // the wallet's own window: { what, resolve }
+const unlocks = { '1am': [], lace: [] };
+const listeners = new Set();
+const changed = () => { save(); for (const f of listeners) f(); };
+
+/** Something shows in the wallet's own window. Resolves 'yes' | 'no' | 'close'. */
+function show(kind, what) {
   const s = state[kind];
-  const one = kind === '1am';
-  const hold = () => HOLDINGS[kind][s.net];
-  const link = (networkId) => {
-    // 1AM with a session still alive for this site answers at once, for the network it is on, whatever network was asked for
-    if (networkId !== s.net && !(one && s.live === s.net)) {
-      // 1AM checks the network before it asks for approval and names its own; Lace says only "Network ID mismatch"
-      throw err('InvalidRequest', one ? `Network mismatch. Wallet is on ${s.net}, requested ${networkId}. Switch networks in 1AM and try again.` : 'Network ID mismatch');
+  s.asks += 1;
+  if (!open[kind]) s.windows += 1;
+  if (what === 'empty') { s.empty += 1; open[kind] = { what, resolve: () => {} }; closeSoon(kind); changed(); return Promise.resolve('yes'); }
+  return new Promise((resolve) => {
+    open[kind] = { what, resolve };
+    if (pretend.auto) { open[kind] = { what: 'home', resolve: () => {} }; closeSoon(kind); resolve('yes'); }
+    changed();
+  });
+}
+const closing = {};
+function closeSoon(kind) { // left open after an answer, as the real one is; a person closes it a moment later
+  clearTimeout(closing[kind]);
+  closing[kind] = setTimeout(() => { if (open[kind] && open[kind].what !== 'approve') { open[kind] = null; changed(); } }, 1200);
+  closing[kind].unref?.();
+}
+const whenUnlocked = (kind) => (state[kind].locked ? new Promise((ok) => { unlocks[kind].push(ok); }) : Promise.resolve());
+const hold = (kind) => { const [night, dust, cap] = HOLDINGS[kind][state[kind].net] ?? [0n, 0n, 0n]; return { night, dust, cap }; };
+const config = (kind) => ({ networkId: state[kind].net, indexerUri: `https://indexer.${state[kind].net}.invalid/graphql`, indexerWsUri: '', substrateNodeUri: '', ...(kind === 'lace' ? { proverServerUri: 'http://localhost:6300' } : {}) });
+
+async function trouble(kind) { // what can go wrong before a wallet gets as far as asking
+  const m = state[kind].mode;
+  if (m === 'dead') throw new Error('Extension context invalidated.');
+  if (m === 'hang') { show(kind, 'approve'); await new Promise(() => {}); }
+  if (m === 'slow') await new Promise((r) => { setTimeout(r, pretend.slowMs); });
+}
+async function approval(kind) {
+  const m = state[kind].mode;
+  const a = m === 'reject' ? (await show(kind, 'home'), 'no') : m === 'closed' ? (await show(kind, 'home'), 'close') : await show(kind, 'approve');
+  if (open[kind]) { open[kind] = a === 'close' ? null : { what: 'home', resolve: () => {} }; if (a !== 'close') closeSoon(kind); }
+  changed();
+  return a;
+}
+
+// ---------- 1AM ----------
+const one = state['1am'];
+/** 1AM's own check, run by every call: a connection made on another network or account is thrown away, and only the first caller hears why. */
+function check1am() {
+  const s = one.session;
+  const why = !s ? null : s.net !== one.net ? 'Network changed — please reconnect' : s.account !== one.account ? 'Wallet account changed — please reconnect' : s.old ? 'Connection expired — please reconnect' : '';
+  if (why === '') return;
+  one.session = null; save();
+  throw err('Disconnected', why ?? 'Not connected to wallet');
+}
+const api1am = () => {
+  const born = one.connects; let read = false;
+  const balances = async (f) => {
+    check1am();
+    if (!one.synced) {
+      if (one.locked) throw err('InternalError', 'Wallet is locked — open 1AM to unlock it');
+      if (!read) { read = true; if (!open['1am']) one.strays += 1; show('1am', 'home'); }
+      throw err('InternalError', 'Wallet is syncing — open 1AM and wait for sync to finish');
     }
-    const mine = s.session += 1; // a new connect() is a new session
-    s.live = s.net;
-    const boundTo = s.net;
-    let ended = false; // 1AM: once the network or account changes the session is gone for good, even if the wallet flips back
-    const lost = () => { if (one && (mine !== s.session || boundTo !== s.net)) ended = true; return ended; };
-    const born = s.dropped;
-    const guard = () => {
-      if (!one && born !== s.dropped) throw err('InvalidRequest', 'Unauthorized request origin');
-      if (!one && s.locked) throw err('Rejected', 'Wallet is locked. Please unlock the wallet first.');
-      if (lost()) throw err('Disconnected', 'Network changed - please reconnect');
-    };
-    const read = () => { guard(); if (s.locked) throw err('InternalError', 'Wallet is locked — open 1AM to unlock it'); };
-    return {
-      async getConnectionStatus() { if (!one) guard(); return lost() ? { status: 'disconnected' } : { status: 'connected', networkId: s.net }; },
-      async getConfiguration() { guard(); return { networkId: s.net, indexerUri: `https://indexer.${s.net}.invalid/graphql`, indexerWsUri: '', substrateNodeUri: '', ...(kind === 'lace' ? { proverServerUri: 'http://localhost:6300' } : {}) }; },
-      async getUnshieldedBalances() { read(); return hold().night ? { [NIGHT]: hold().night } : {}; },
-      async getShieldedBalances() { read(); return {}; },
-      async getDustBalance() { read(); return { balance: hold().dust, cap: hold().cap }; },
-      async hintUsage() {},
-    };
+    return f(hold('1am')); // answered from what 1AM remembers, even while it is locked
   };
   return {
-    rdns: ID[kind][0],
-    name: ID[kind][1],
-    icon: '',
-    apiVersion: ID[kind][2],
-    connect(networkId) {
-      s.connects += 1;
-      const mode = s.mode;
-      if (mode === 'dead') return Promise.reject(new Error('Extension context invalidated.'));
-      if (mode === 'reject') return Promise.reject(err('Rejected', one ? 'User rejected the connection' : 'Access to wallet api denied'));
-      if (mode === 'closed') return Promise.reject(one ? err('InternalError', 'Wallet UI disconnected') : err('Rejected', 'Access to wallet api denied'));
-      if (mode === 'pending') return Promise.reject(err('InternalError', 'Connection request already pending — please wait'));
-      if (mode === 'hang') return new Promise(() => {});
-      if (mode === 'locked') return new Promise((ok, no) => { s.waiting.push(() => { try { ok(link(networkId)); } catch (e) { no(e); } }); });
-      if (mode === 'slow') return new Promise((ok, no) => { setTimeout(() => { try { ok(link(networkId)); } catch (e) { no(e); } }, 3000); });
-      return new Promise((ok, no) => { try { ok(link(networkId)); } catch (e) { no(e); } });
-    },
+    born,
+    async getConnectionStatus() { try { check1am(); } catch { return { status: 'disconnected' }; } return { status: 'connected', networkId: one.net }; },
+    async getConfiguration() { check1am(); return config('1am'); },
+    getUnshieldedBalances: () => balances((h) => (h.night ? { [NIGHT]: h.night } : {})),
+    getShieldedBalances: () => balances(() => ({})),
+    getDustBalance: () => balances((h) => ({ balance: h.dust, cap: h.cap })),
+    async hintUsage() { check1am(); },
+  };
+};
+async function connect1am(networkId) {
+  one.connects += 1;
+  if (one.mode === 'dead') await trouble('1am');
+  try { check1am(); save(); return api1am(); } catch { /* no live connection: it has to ask */ }
+  await trouble('1am');
+  if (Date.now() < one.blockedUntil) throw err('Rejected', 'Connection was denied — all requests from this origin are blocked');
+  if (open['1am']?.what === 'approve') throw err('InternalError', 'Connection request already pending — please wait');
+  if (one.locked) { show('1am', 'unlock'); await whenUnlocked('1am'); }
+  if (networkId && networkId !== one.net) { // its window is open by now, and has nothing in it to approve
+    show('1am', 'empty');
+    throw err('InvalidRequest', `Network mismatch. Wallet is on ${one.net}, requested ${networkId}. Switch networks in 1AM and try again.`);
+  }
+  const a = await approval('1am');
+  if (a === 'close') throw err('InternalError', 'Wallet UI disconnected');
+  if (a !== 'yes') { one.blockedUntil = Date.now() + pretend.blockMs; save(); throw err('Rejected', 'User rejected the connection'); }
+  one.session = { net: one.net, account: one.account, old: false };
+  save();
+  return api1am();
+}
+
+// ---------- Lace ----------
+const lace = state.lace;
+function checkLace() {
+  if (lace.locked) throw err('Rejected', 'Wallet is locked. Please unlock the wallet first.');
+  if (!lace.allowed) throw err('InvalidRequest', 'Unauthorized request origin');
+}
+const laceBalances = async (f) => {
+  checkLace();
+  if (lace.bound !== lace.net) { lace.strays += 1; show('lace', 'unlock'); throw err('InternalError', 'Wallet is unavailable'); } // the account it lent this site is the other network's
+  return f(hold('lace'));
+};
+async function connectLace(networkId) {
+  lace.connects += 1;
+  await trouble('lace');
+  if (!lace.allowed || lace.accounts > 1) { // it opens its window only when it has something to ask
+    if ((await approval('lace')) !== 'yes') throw err('Rejected', 'Access to wallet api denied');
+    lace.allowed = true;
+  }
+  lace.bound = lace.net; save();
+  if (networkId !== lace.net) throw err('InvalidRequest', ['preview', 'preprod', 'mainnet'].includes(networkId) ? 'Network ID mismatch' : `Invalid network ID: ${networkId}`);
+  if (lace.locked) { show('lace', 'unlock'); await whenUnlocked('lace'); }
+  return {
+    async getConnectionStatus() { checkLace(); return { status: 'connected', networkId: lace.net }; },
+    async getConfiguration() { checkLace(); return config('lace'); },
+    getUnshieldedBalances: () => laceBalances((h) => (h.night ? { [NIGHT]: h.night } : {})),
+    getShieldedBalances: () => laceBalances(() => ({})),
+    getDustBalance: () => laceBalances((h) => ({ balance: h.dust, cap: h.cap })),
+    async hintUsage() { throw new Error('Method not implemented.'); },
   };
 }
 
-g.window ??= g;
-g.window.midnight ??= {};
-// The order here is on purpose: the keys say nothing about which wallet is which, and the first one is not "the" wallet.
-g.window.midnight[g.crypto.randomUUID()] = make('lace'); // Lace installs under a fresh UUID every load
-g.window.midnight['1am'] = make('1am');
-if (new URLSearchParams(g.location?.search ?? '').has('third')) g.window.midnight['pretend-third'] = make('other');
-g.window.__pretend = {
-  state,
-  flip(kind, net) { if (state[kind].net !== net) state[kind].live = null; state[kind].net = net; save(); },
-  mode(kind, mode) { state[kind].mode = mode; },
-  lock(kind) { state[kind].locked = true; },
-  drop(kind) { if (kind === '1am') this.expire(kind); else state[kind].dropped += 1; },
-  unlock(kind) { state[kind].locked = false; state[kind].mode = 'ok'; for (const f of state[kind].waiting.splice(0)) f(); },
-  expire(kind) { state[kind].session += 1; state[kind].live = null; },
-  reset() { for (const k of Object.keys(state)) Object.assign(state[k], mk(k === 'lace' ? 'preprod' : 'preview')); },
-  make,
+const midnight = {};
+midnight[g.crypto?.randomUUID?.() ?? `k${Math.random().toString(16).slice(2)}`] = { ...FACE.lace, connect: connectLace }; // Lace installs under a fresh key every load
+midnight['1am'] = { ...FACE['1am'], connect: connect1am };
+const pretend = {
+  state, midnight, open, auto: kept?.auto ?? true, slowMs: 3000, blockMs: 3000,
+  onChange(f) { listeners.add(f); return () => listeners.delete(f); },
+  answer(kind, a) { const w = open[kind]; if (!w) return; open[kind] = a === 'close' ? null : { what: 'home', resolve: () => {} }; if (a !== 'close') closeSoon(kind); w.resolve(a); changed(); },
+  flip(kind, net) { state[kind].net = net; changed(); },
+  mode(kind, m) { state[kind].mode = m; changed(); },
+  lock(kind) { state[kind].locked = true; changed(); },
+  unlock(kind) { state[kind].locked = false; if (open[kind]?.what === 'unlock') { open[kind] = { what: 'home', resolve: () => {} }; closeSoon(kind); } for (const f of unlocks[kind].splice(0)) f(); changed(); },
+  drop(kind) { if (kind === '1am') one.session = null; else { lace.allowed = false; lace.bound = null; } changed(); },
+  expire() { if (one.session) one.session.old = true; changed(); },
+  account(kind) { state[kind].account += 1; changed(); },
+  reset() { Object.assign(one, fresh('preview')); Object.assign(lace, fresh('preprod')); open['1am'] = null; open.lace = null; changed(); },
 };
+g.window ??= g;
+g.window.__pretend = pretend;
+g.window.midnight ??= midnight; // a page with a real wallet keeps it: the demo hands the door the pretend ones itself

@@ -1,0 +1,5 @@
+.mn-door [hidden]{display:none!important}
+.mn-door-now{display:flex;gap:14px;align-items:center}
+.mn-door-face img,.mn-door-icon{width:24px;height:24px}
+.mn-door p{margin:0}
+.mn-door[data-held="1"] .mn-door-btn{opacity:.7}

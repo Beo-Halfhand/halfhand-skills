@@ -14,13 +14,13 @@
 //   1. the header x-mn-net, which your page's own fetches should send (`headers: { 'x-mn-net': here }`). Two tabs share one
 //      cookie: without the header, a tab still on Preview would have its calls answered by Preprod after the other tab moved.
 //      A header naming a network that isn't served here gets 421, never another network's answer.
-//   2. the mn_net cookie, which net-follow.js sets when the page moves. That is how a page load finds its network.
+//   2. the mn_net cookie, which wallet-net.js sets when the page moves. That is how a page load finds its network.
 //   3. neither: the front Worker answers.
 // ?net=<id> on a GET sets the cookie and redirects to the same page without it (a link that opens the page on a network).
 // Your own answers that differ per network need the same marks, or a browser that moved shows the old network's saved copy:
 //   return perNetwork(await myAnswer(request));
 // `keep`: paths the front always answers itself, ?net= and all. Mainnet is never routed to, whatever the bindings say.
-import { NETWORKS } from './networks.js';
+import { NETWORKS } from '../door/networks.js';
 
 export const COOKIE = 'mn_net';
 export const HEADER = 'x-mn-net';
