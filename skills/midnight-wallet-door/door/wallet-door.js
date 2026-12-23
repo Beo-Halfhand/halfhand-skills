@@ -106,7 +106,7 @@ export function explain(error, { wallet = 'Your wallet', walletKind = 'other', h
     // One loose word is not enough: a circuit may be called "unlock", and a sent transaction may mention DUST.
     const further = kind === 'cancelled' || kind === 'timeout' || /\bsent\b|submi|broadcast|finali[sz]|confirm|\bin (a )?block|included|mempool|failfallible|failentirely|watch/.test(w);
     const before = isNetworkRefusal(error) || /\bwallet is locked\b|\bwallet is (still )?syncing\b|not enough dust|insufficient dust|no dust|could not balance dust|proof server|failed to prove|proving failed|proof generation failed/.test(w);
-    if (refused ? /broadcast|mempool|\bnode\b/.test(w) : further || !before) return unsure();
+    if (refused ? /broadcast|mempool|\bnode\b|\bledger\b|submitted|\bwas sent\b/.test(w.replace(/\b(not|never) (submitted|sent)/g, '')) : further || !before) return unsure();
     if (isNetworkRefusal(error)) return out('network', S.network(wallet, net), '', false);
     if (/\bwallet is locked\b/.test(w)) return out('locked', S.locked(wallet));
     if (/\bwallet is (still )?syncing\b/.test(w)) return out('syncing', S.syncing(wallet));
@@ -241,22 +241,25 @@ function style() {
  *   onHoldings({ contents, text, warnings })   what it holds, right after onConnected and whenever that changes
  *   onGuest()       the person carries on without a wallet. Leave it out only if your page can do nothing without one
  *   onNetwork({ from, to })   move the page to another network yourself, without a reload. Leave it out and the door saves the
- *                   choice, reloads the page, and finishes connecting there
+ *                   choice, reloads the page, and finishes connecting there. May be async; the door waits for it, so make sure it ends
  *   beforeLeave({ from, to })   finish what is in flight before the page changes network. May return { note } to show after.
  *                   It gets leaveMs (20 s); if it throws or runs out of time the page stays. onStayed({ to }) says so
- *   sends           true: warn about DUST and proofs. false: a page that only reads or signs in
+ *   sends           your inFlight(): the door waits for running sends before it changes network, and lets new ones start after.
+ *                   true (default): only warn about DUST and proofs. false: a page that only reads or signs in
  *   look            'glass' (default) our finished look, or 'bare' to take your page's own colors (see wallet-door.css)
  *   words           your own lines over WORDS (door-words.js)
  *   storage, midnight, reload, armMs, timeoutMs, hintMs, askMs, lookMs, holdsMs, leaveMs, watchMs   for tests and unusual pages.
  *                   armMs 0 turns the press guard off: never ship that
  * Returns { el, state, api, wallet, here, connect(id), cancel(), use(), stay(), useGuest(), disconnect(), forget(), guard(),
- * check(), destroy() }.
+ * check(), refresh(), destroy() }. After your page has sent something, refresh() reads what the wallet holds again.
  *   api     the connected wallet, or null whenever it isn't ready on the page's network. Read it at the moment of each call
  */
 export function walletDoor(host, opts = {}) {
   const d = doc();
   if (!d || !host) return null;
   const { list, onConnected = () => {}, onDisconnected = () => {}, onHoldings = () => {}, onGuest = null, onNetwork = null, beforeLeave = async () => {}, onStayed = () => {}, sends = true, storage } = opts;
+  const flight = typeof sends?.settled === 'function' ? sends : null; // the page's inFlight(): stopped before a move, started again after it
+  const stayed = (m) => { flight?.resume(); tell(onStayed, { to: m.to }); };
   const T = { ...WORDS, ...opts.words };
   const num = (v, least, most, normal) => (Number.isFinite(v) && v >= least ? Math.min(v, most) : normal); // nonsense gets the normal value
   const armMs = num(opts.armMs, 0, 5000, 500);
@@ -282,7 +285,7 @@ export function walletDoor(host, opts = {}) {
   const st = {
     face: 'idle', sub: '', guest: false, all: false, looked: false, notes: [],
     w: null, api: null, net: null, bound: null, run: 0, attempt: null, late: null, hint: false, hintTimer: null, finishing: null,
-    to: null, switched: false, stay: null, tip: null, fail: null, misses: 0, missedAt: 0, dropped: false, holds: null, config: null, warnings: [], readAt: 0, reading: false, blind: false, byHoldings: false,
+    to: null, switched: false, stay: null, tip: null, fail: null, misses: 0, missedAt: 0, dropped: false, holds: null, config: null, warnings: [], readAt: 0, reading: null, blind: false, byHoldings: false,
     told: false, move: null, trouble: '',
   };
 
@@ -342,6 +345,7 @@ export function walletDoor(host, opts = {}) {
         v.notes.push(...st.warnings);
         if (st.tip) v.ask = T.switchTip(name, N(st.tip));
         if (nets().length > 1) { v.foot.push({ text: T.netLabel, cls: 'mn-door-netlabel' }); for (const id of nets()) v.foot.push({ label: N(id), kind: 'net', net: id, on: id === here, go: () => { st.tip = id === here ? null : id; render(); } }); }
+        if (w.kind === '1am' && st.holds) link(T.btnRefresh, refresh);
         stop();
         break;
       case 'question': {
@@ -360,9 +364,9 @@ export function walletDoor(host, opts = {}) {
         break;
       case 'elsewhere': {
         const where = andList(nets().map(N));
-        v.now = st.net ? T.notHere(name, N(st.net)) : T.somewhere(name);
+        v.now = !st.net ? T.somewhere(name) : alive() ? T.notHere(name, N(st.net)) : T.wasThere(name, N(st.net));
         v.sub = st.net === 'mainnet' ? T.mainnetSub(name, where) : T.notHereSub(name, where);
-        if (alive()) stop(); else { act(T.btnAgain, () => connect(w.id), 'main'); other(); guest(); }
+        if (alive()) stop(); else { v.sub += ` ${T.thenAgain}`; act(T.btnAgain, () => connect(w.id), 'main'); other(); guest(); }
         break;
       }
       case 'locked': v.now = T.locked(name); v.sub = T.lockedSub; stop(); break;
@@ -373,7 +377,7 @@ export function walletDoor(host, opts = {}) {
         if (st.fail.retry !== false) act(T.btnAgain, () => connect(w.id), 'main');
         other(); guest();
         break;
-      case 'moving': v.now = T.moving(N(st.move.to)); v.sub = T.movingSub; act(T.btnStay(N(here)), stayHere); break;
+      case 'moving': v.now = T.moving(N(st.move.to)); v.sub = st.move.loading ? T.movingNow : T.movingSub; if (!st.move.loading) act(T.btnStay(N(here)), stayHere); break;
       default:
     }
     if (st.trouble) v.notes.push(T.pageTrouble(st.trouble));
@@ -437,7 +441,7 @@ export function walletDoor(host, opts = {}) {
       const same = face !== 'idle' ? [...acts.children, ...foot.children].find((b) => b.textContent === was && !b.dataset?.id) : null;
       if (same && face === 'connected') same.focus?.(); else top.focus?.();
     }
-    guard.hold();
+    guard.hold(face === 'failed' || st.sub === T.stopped ? 2 : 1); // a wallet's button now stands where "Stop asking" was a moment ago
   }
   /** The page is told "connected" exactly when the wallet becomes ready, and "disconnected" exactly when it stops. */
   function set(face, more = {}, reason = 'ended') {
@@ -458,8 +462,9 @@ export function walletDoor(host, opts = {}) {
 
   // ---- asking a wallet ----
 
+  let waitingFor = null; // after a reload they asked for: finish connecting as soon as this wallet is there
   function dropLate() { st.late?.cancel(); st.late = null; }
-  function showAll() { if (['asking', 'moving', 'gone'].includes(st.face)) return; dropLate(); st.run += 1; hangUp(); st.all = true; set('idle', { sub: '' }, 'player'); }
+  function showAll() { if (['asking', 'moving', 'gone'].includes(st.face)) return; dropLate(); waitingFor = null; st.run += 1; hangUp(); st.all = true; set('idle', { sub: '' }, 'player'); }
   /** Let go of the wallet, without a word to it: there is no call for that. */
   function hangUp() { st.api = null; st.net = null; st.bound = null; st.holds = null; st.config = null; st.warnings = []; st.blind = false; st.trouble = ''; stopLooking(); }
 
@@ -487,7 +492,7 @@ export function walletDoor(host, opts = {}) {
   /** Connect wallet `id`. Only ever called from a press on that wallet's button, or to finish what such a press began. */
   async function connect(id, { first = null, wanted = null, finishing = null } = {}) {
     if (['asking', 'moving', 'connected', 'gone'].includes(st.face)) return null; // one at a time
-    dropLate();
+    dropLate(); waitingFor = null;
     const w = find(id);
     if (!w) { st.run += 1; hangUp(); set('idle', { sub: T.walletGone, w: null, all: true }); return null; }
     const last = loadChoice(storage);
@@ -535,12 +540,12 @@ export function walletDoor(host, opts = {}) {
   // ---- what it holds ----
 
   async function readHoldings(run) {
-    if (!alive() || st.reading || st.bound !== st.net) return; // Lace opens its window if it is asked for another network's account
-    st.reading = true; st.readAt = Date.now();
+    if (!alive() || st.reading === st.api || st.bound !== st.net) return; // Lace opens its window if it is asked for another network's account
+    st.reading = st.api; st.readAt = Date.now();
     const api = st.api; const w = st.w; const net = st.net;
-    const c = await readWallet(api, { askMs }).catch(() => null);
+    const c = await readWallet(api, { askMs, only: net }).catch(() => null);
     const config = sends && c && !st.config ? await within(Promise.resolve().then(() => api.getConfiguration()), askMs, () => null).catch(() => null) : st.config;
-    st.reading = false;
+    if (st.reading === api) st.reading = null;
     if (st.run !== run || st.api !== api || st.net !== net) return;
     if (!c || c.network !== net) return; // it moved, locked or hung up meanwhile: the next look says which
     st.config = config;
@@ -554,33 +559,40 @@ export function walletDoor(host, opts = {}) {
     if (st.told && (before !== holdsText(c) || had !== st.warnings.join('\n'))) tellHoldings();
   }
 
+  /** Read what it holds again: from a press, or after your page sent something. */
+  function refresh() { return usable() ? readHoldings(st.run) : Promise.resolve(); }
+
   // ---- looking at the wallet ----
 
-  let lookTimer = null; let looking = false; let lookAgain = false;
-  function startLooking() { stopLooking(); const next = () => { lookTimer = setTimeout(async () => { if (doc()?.visibilityState !== 'hidden') await check(); if (lookTimer !== null) next(); }, lookMs); lookTimer.unref?.(); }; next(); }
-  function stopLooking() { clearTimeout(lookTimer); lookTimer = null; }
+  let lookTimer = null; let looks = 0; let looking = null; let lookAgain = false;
+  function startLooking() { stopLooking(); const mine = looks; const next = () => { lookTimer = setTimeout(async () => { if (doc()?.visibilityState !== 'hidden') await check(); if (looks === mine) next(); }, lookMs); lookTimer.unref?.(); }; next(); }
+  function stopLooking() { clearTimeout(lookTimer); looks += 1; }
   async function check() {
     if (!alive() || st.face === 'moving' || st.face === 'gone') return;
-    if (looking) { lookAgain = true; return; }
-    looking = true;
-    try { do { lookAgain = false; await lookOnce(); } while (lookAgain && alive()); } finally { looking = false; }
+    const { api } = st;
+    if (looking === api) { lookAgain = true; return; } // one look at a time for each connection: a slow one doesn't hold up the next wallet
+    looking = api;
+    try { do { lookAgain = false; await lookOnce(); } while (lookAgain && st.api === api); } finally { if (looking === api) looking = null; }
   }
-  async function lookOnce() {
+  async function lookOnce(moving = false) {
     const { api, run, w } = st;
     let why = null;
     // 1AM says why it hung up only to the first call after it happened, and getConnectionStatus() swallows the reason. This one asks
     // for nothing, opens nothing, and carries it.
-    if (w.kind === '1am' && typeof api.hintUsage === 'function') {
-      try { await within(Promise.resolve().then(() => api.hintUsage([])), askMs, () => null); } catch (e) { if (isSessionLost(e)) why = e; }
+    if (w.kind === '1am') {
+      try { if (typeof api.hintUsage === 'function') await within(Promise.resolve().then(() => api.hintUsage([])), askMs, () => null); } catch (e) { if (isSessionLost(e)) why = e; }
     }
     const r = why ? { status: 'disconnected', error: why } : await readWalletNetwork(api, { askMs });
-    if (st.run !== run || st.api !== api || st.face === 'moving' || st.face === 'gone') return;
+    if (st.run !== run || st.api !== api || (st.face === 'moving' && !moving) || st.face === 'gone') return;
     if (r.status === 'connected') {
+      if (w.kind === 'lace') { const c = loadChoice(storage); if (c?.id === w.id && c.net && c.net !== st.bound) { st.bound = c.net; if (r.networkId === st.net) { Object.assign(st, { holds: null, warnings: [], switched: true, stay: null }); place(); return; } } } // another tab may have connected Lace since: it lends a site one network's account at a time
       st.misses = 0; st.missedAt = 0; st.dropped = false;
       if (r.networkId !== st.net) { Object.assign(st, { net: r.networkId, holds: null, warnings: [], blind: false, switched: true, stay: null, byHoldings: false }); place(); if (st.net === st.bound) readHoldings(run); return; }
       if (st.face === 'locked' && st.byHoldings) { await readHoldings(run); return; }
       if (st.face === 'locked' || st.face === 'quiet') place();
-      if (Date.now() - st.readAt >= holdsMs) await readHoldings(run);
+      // 1AM may open its window when it is asked for amounts while it is catching up, so it is not asked again unless somebody
+      // presses. Once it has said it is catching up, asking again opens nothing.
+      if ((w.kind !== '1am' || st.blind) && Date.now() - st.readAt >= holdsMs) await readHoldings(run);
       return;
     }
     if (r.status === 'disconnected') { ended(r.error); return; }
@@ -605,7 +617,7 @@ export function walletDoor(host, opts = {}) {
       : { kind: 'lost', retry: true, ...(/account changed/.test(said) ? { now: T.account(w.name), sub: T.accountSub }
         : /network changed/.test(said) ? { now: T.switchedUnnamed(w.name), sub: T.endedSub }
           : /expired/.test(said) ? { now: T.ended(w.name), sub: T.expiredSub }
-            : /unauthorized request origin|no account is connected/.test(said) ? { now: T.removed(w.name), sub: T.endedSub }
+            : /unauthorized request origin/.test(said) ? { now: T.removed(w.name), sub: T.endedSub }
               : { now: T.ended(w.name), sub: T.endedSub }) };
     set('ended', { fail }, 'ended');
   }
@@ -634,19 +646,22 @@ export function walletDoor(host, opts = {}) {
     const mine = () => st.move === m && st.face === 'moving' && st.run === run;
     set('moving', { move: m, notes: [] }, 'switched');
     let out;
-    try { out = await within(Promise.resolve().then(() => beforeLeave({ from: here, to })), leaveMs, () => { throw new Error(T.notFinished(N(here))); }); } catch (e) {
+    try { out = await within(Promise.resolve().then(async () => { await flight?.settled(); return beforeLeave({ from: here, to }); }), leaveMs, () => { throw new Error(T.notFinished(N(here))); }); } catch (e) {
       if (mine()) goBack(m, T.leaveFailed(N(here), clip(wordsOf(e), 140)));
       return false;
     }
     if (!mine()) return false;
     const note = clip(out?.note ?? '', 300);
     if (onNetwork) {
+      m.loading = true; render(); // the page is changing now: no way back from here, so no Stay button
       try { await onNetwork({ from: here, to }); } catch (e) { if (mine()) goBack(m, T.leaveFailed(N(here), clip(wordsOf(e), 140))); return false; }
       if (st.face === 'gone') return false;
-      setNetwork(to); here = to; // from here on there is no way back: the page has moved
-      if (!mine()) return true;
-      st.move = null; st.notes = note ? [note] : [];
-      if (alive()) { place(); check(); } else set('idle');
+      setNetwork(to); here = to; flight?.resume();
+      if (!mine()) { if (alive()) { place(); check(); } else render(); return true; } // they let go of the wallet meanwhile: the page has moved all the same
+      st.notes = note ? [note] : [];
+      if (alive()) await lookOnce(true); // nobody looked while the page was busy, and the wallet may have moved again
+      if (mine()) { if (alive()) place(); else set('idle'); }
+      if (st.move === m) st.move = null;
       return true;
     }
     if (note) leaveNote(note);
@@ -661,10 +676,10 @@ export function walletDoor(host, opts = {}) {
     st.move = null; st.notes = words ? [words] : [];
     if (m.cookie !== undefined && m.cookie !== m.to && chosenNetwork() === m.to) setNetwork(m.cookie ?? here); // a reload that never came
     takeResume();
-    if (alive()) { st.stay = st.net !== here ? st.net : null; place(); } else set('idle');
-    tell(onStayed, { to: m.to });
+    if (alive()) { st.stay = st.net !== here ? st.net : null; place(); check(); } else set('idle');
+    stayed(m);
   }
-  function stayHere() { if (st.face === 'moving') { const m = st.move; takeNote(); goBack(m, ''); } }
+  function stayHere() { if (st.face === 'moving' && !st.move.loading) { const m = st.move; takeNote(); goBack(m, ''); } }
 
   function keepResume(v) { try { sessionStorage.setItem(RESUME_KEY, JSON.stringify({ ...v, at: Date.now() })); } catch { /* they press Connect once more */ } }
   function takeResume() {
@@ -684,7 +699,7 @@ export function walletDoor(host, opts = {}) {
   }
   function useGuest() {
     if (['moving', 'connected', 'gone'].includes(st.face)) return;
-    st.run += 1; dropLate(); st.finishing = null;
+    st.run += 1; dropLate(); st.finishing = null; waitingFor = null;
     st.attempt?.cancel(); st.attempt = null;
     hangUp(); st.w = null; st.guest = true;
     set('idle', { sub: '', all: false }, 'player');
@@ -693,12 +708,12 @@ export function walletDoor(host, opts = {}) {
   function disconnect() {
     if (st.face === 'gone') return;
     const had = st.api ? st.w : null; const m = st.face === 'moving' ? st.move : null;
-    st.run += 1; dropLate(); st.finishing = null; st.move = null;
+    st.run += 1; dropLate(); st.finishing = null; st.move = null; waitingFor = null;
     st.attempt?.cancel(); st.attempt = null;
     if (m) { takeNote(); takeResume(); if (m.cookie !== undefined && m.cookie !== m.to && chosenNetwork() === m.to) setNetwork(m.cookie ?? here); }
     hangUp(); st.notes = [];
     set('idle', { sub: had ? T.stoppedUsing(had.name) : '', all: false }, 'player');
-    if (m) tell(onStayed, { to: m.to });
+    if (m && !m.loading) stayed(m);
   }
   function forget() { if (st.face === 'gone') return; clearChoice(storage); disconnect(); st.w = null; st.guest = false; set('idle', { sub: '' }); }
 
@@ -713,24 +728,26 @@ export function walletDoor(host, opts = {}) {
   }
 
   const back = () => { if (doc()?.visibilityState !== 'hidden') check(); };
+  // Said no in the wallet, then clicked the page to come back to it: that click must not land on "Try again".
+  const focused = () => { if (st.face === 'failed') guard.hold(); back(); };
   const win = d.defaultView ?? globalThis;
-  try { d.addEventListener?.('visibilitychange', back); win.addEventListener?.('focus', back); win.addEventListener?.('pageshow', back); } catch { /* no events here: the timer looks */ }
+  try { d.addEventListener?.('visibilitychange', back); win.addEventListener?.('focus', focused); win.addEventListener?.('pageshow', back); } catch { /* no events here: the timer looks */ }
 
   function destroy() {
     if (st.face === 'gone') return;
     const told = st.told; const m = st.face === 'moving' ? st.move : null;
     st.run += 1; dropLate(); st.attempt?.cancel(); st.attempt = null; st.told = false; st.move = null;
     clearTimeout(st.hintTimer); clearTimeout(lookedTimer); stopLooking(); stopWatch(); guard.destroy();
-    try { d.removeEventListener?.('visibilitychange', back); win.removeEventListener?.('focus', back); win.removeEventListener?.('pageshow', back); } catch { /* nothing was listening */ }
+    try { d.removeEventListener?.('visibilitychange', back); win.removeEventListener?.('focus', focused); win.removeEventListener?.('pageshow', back); } catch { /* nothing was listening */ }
     st.api = null; st.face = 'gone'; el.remove();
-    if (m) tell(onStayed, { to: m.to });
+    if (m && !m.loading && m.cookie === undefined) stayed(m); // once the reload is asked for, the page is on its way
     if (told) tell(onDisconnected, { reason: 'player' });
   }
 
   // Extensions can add themselves after this script ran: look again for a few seconds.
   const resume = takeResume();
   const watchMs = num(opts.watchMs, 0, 60_000, 3000);
-  let waitingFor = resume?.id ?? null; // the reload the person asked for: finish connecting as soon as that wallet is there
+  waitingFor = resume?.id ?? null;
   const finish = () => { if (!waitingFor || st.face !== 'idle' || !find(waitingFor)?.ok) return; const id = waitingFor; waitingFor = null; connect(id, { first: here, wanted: here, finishing: here }); };
   const stopWatch = watchWallets(() => { finish(); if (st.face === 'idle') render(); }, { midnight, forMs: watchMs });
   const lookedTimer = setTimeout(() => { st.looked = true; if (st.face === 'idle') render(); }, Math.min(1000, watchMs)); // don't say "no wallet" before one had a chance to turn up
@@ -746,7 +763,7 @@ export function walletDoor(host, opts = {}) {
     get state() { const v = st.face === 'gone' ? { now: '', sub: '', ask: '', notes: [], acts: [] } : view(); return { face: st.face, guest: st.guest, connected: !!usable(), here, walletNet: alive() ? st.net : null, wallet: st.w ? { id: st.w.id, name: st.w.name, kind: st.w.kind } : null, now: v.now, sub: v.sub, ask: v.ask, notes: v.notes, buttons: [...v.acts, ...v.foot].filter((a) => a.label).map((a) => a.label), failKind: st.fail?.kind ?? null }; },
     get api() { return usable(); },
     get wallet() { return usable() ? { id: st.w.id, name: st.w.name, kind: st.w.kind } : null; },
-    connect: (id) => connect(id), cancel, use, stay, useGuest, disconnect, forget, guard: guardNow, check, destroy,
+    connect: (id) => connect(id), cancel, use, stay, useGuest, disconnect, forget, guard: guardNow, check, refresh, destroy,
     set look(v) { el.dataset.look = v === 'bare' ? 'bare' : 'glass'; },
   };
 }

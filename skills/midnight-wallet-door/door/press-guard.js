@@ -99,12 +99,12 @@ export function pressGuard(el, buttons, { armMs = 500 } = {}) {
     if (until !== Infinity) holdTimer = setTimeout(showHeld, Math.max(0, until - clock()) + 15);
   }
   /** Call after every redraw. */
-  function hold() {
+  function hold(times = 1) {
     if (armMs === 0 || gone) return;
     const n = holdNo += 1;
     armedAt = Infinity;
     showHeld();
-    afterPaint(() => { if (n !== holdNo || gone) return; armedAt = clock() + armMs; sample(); showHeld(); }, () => n === holdNo && !gone);
+    afterPaint(() => { if (n !== holdNo || gone) return; armedAt = clock() + armMs * times; sample(); showHeld(); }, () => n === holdNo && !gone);
   }
 
   const happened = (e) => Math.min(clock(), Number.isFinite(e?.timeStamp) && e.timeStamp > 0 ? e.timeStamp : Infinity);

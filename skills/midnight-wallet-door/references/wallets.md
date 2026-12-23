@@ -9,7 +9,7 @@ Read this before you trust a line in it. Each fact carries a tag that says how i
 - **[seen]**: seen with the real extension on a page of ours.
 - **[unchecked]**: inferred, or reported once. Needs a real-wallet run before you tell a player.
 
-**Status.** The pretend wallets in this skill's example and self-test act as these rows read. They are not a recording of either wallet. Wallets update often: re-check a row before you rely on it, and run [wallet-checklist.md](wallet-checklist.md) with the real extensions before you write "tested with 1AM and Lace" anywhere.
+**Status.** The pretend wallets in this skill's demo and self-test act as these rows read. They are not a recording of either wallet. The first version of them got one row wrong (they never opened a window), and 191 checks passed on a door that failed a person with a real 1AM within minutes, on 22 December 2026. Rows marked **[seen 12-22]** are what that person saw; the rows around them were read again that day. Wallets update often: re-check a row before you rely on it, and run [wallet-checklist.md](wallet-checklist.md) with the real extensions before you write "tested with 1AM and Lace" anywhere.
 
 ## The connector (4.1.0, the newest release)
 
@@ -49,9 +49,10 @@ What follows for a page:
 | Right after the player said no | asks again on the next connect [Lace source 12-21] | turns the site away for a few seconds: `Rejected` "Connection was denied — all requests from this origin are blocked" [1AM package 12-21] |
 | The player closes the window without answering | the same `Rejected` [Lace source 12-21] | `InternalError` "Wallet UI disconnected", once no 1AM window, tab or side panel is left open. While one is, it keeps waiting, 5 minutes at most [1AM package 12-21] |
 | A second connect while the first is unanswered | [unchecked] | `InternalError` "Connection request already pending" [1AM package 12-21] |
-| The site has a session already | asks for access again on every connect [Lace source 12-21] | answers at once **for the network it is on, whatever network was asked for**, and asks the player nothing [1AM package 12-21] |
+| The site is known already | connects without a window, unless there is more than one wallet or account [Lace source 12-21] | with a live session: answers at once, no window, **for the network it is on, whatever was asked for** [1AM package 12-21] |
 | Wallet is on another network | `InvalidRequest` **"Network ID mismatch"**. It names no network [Lace source 12-21] | `InvalidRequest` **"Network mismatch. Wallet is on X, requested Y. Switch networks in 1AM and try again."** It names X [1AM package 12-21] |
-| Order of the checks | Asks the player for access **first**, then checks the network. A refusal can come after the player approved [Lace source 12-21] | Its window can open first; it then checks the network **before** it asks, so on a mismatch there is nothing to approve [1AM package 12-21]. (6.4.20 was read as opening no window) |
+| Order of the checks | Asks the person for access **first** (a window only if this site isn't allowed yet, or there is more than one wallet or account), then checks the network, then asks to be unlocked [Lace source 12-21] | With no live session it **always opens its window first**, and only that window compares networks. On a mismatch it stays open **with nothing in it to approve** [seen 12-22] |
+| Asked again straight after a mismatch | Nothing blocks it. It may ask for access again if there is more than one account [Lace source 12-21] | Nothing blocks it: a mismatch doesn't count as a no. The approval shows in the window that is already open [1AM package 12-21] |
 | A network id it doesn't know or has turned off | `InvalidRequest` "Invalid network ID: …" or "Unsupported network ID: …", followed by a list of networks [Lace source 12-21] | `InvalidRequest` "Unknown network: …" [1AM package 12-21] |
 | No Midnight wallet set up | `InternalError` "No Midnight wallet available. Please create or restore a wallet first." [Lace source 12-21] | [unchecked] |
 | Dapp connection turned off | `InternalError` "Midnight wallet API is not available. The DApp connector functionality may be disabled." [Lace source 12-21] | [unchecked] |
@@ -62,7 +63,8 @@ What follows for a page:
 - **A connect can stay silent for ever.** A locked wallet, a window hidden behind the page, a window that opened blank, an extension whose background process died: none of them answers. Every connect needs a timeout and a Cancel.
 - **Lace's refusal lists networks in two of its texts.** That list is what Lace supports, not where the wallet is. `networkOfError()` reads only 1AM's "wallet is on X" form.
 - **Read the network after every connect.** "It connected" doesn't mean "it is on the network I asked for": 1AM with a live session answers for its own.
-- **Don't try `connect()` network by network** to find a Lace wallet's network. Each try can open Lace's access window, and only the first has the click behind it. Ask the player.
+- **One press can be enough.** 1AM's refusal names its network, so ask again for that one at once, inside the same press. Lace names nothing, so with two networks try the other one. That is what `reach()` in the door does. Never do it outside a press.
+- **Ask first for the network that wallet was on last.** Then 1AM's window almost never opens empty.
 
 ## After connect, the player switches network in the wallet
 
@@ -71,16 +73,20 @@ What follows for a page:
 | The session | **Stays.** Lace never throws `Disconnected` in its Midnight connector [Lace source 12-21] | **Ends** [1AM package 12-21]. [seen] on a staging page on 20 November 2026: a real 1AM flipped Preview, Preprod, Preview and the page followed each time |
 | `getConnectionStatus()` | `connected` with the **new** `networkId` [Lace source 12-21] | `{ status: 'disconnected' }` [1AM package 12-21] |
 | Any other call | Answers for the network Lace is on now. Nothing throws for the change itself | `Disconnected` "Network changed - please reconnect" (1AM writes some of these with a long dash) [1AM package 12-21] |
-| A call on a locked wallet | `Rejected` "Wallet is locked. Please unlock the wallet first." [Lace source 12-21] | `InternalError` "Wallet is locked — open 1AM to unlock it"; `getConnectionStatus()` still says `connected` [1AM package 12-21] |
+| A call on a locked wallet | `Rejected` "Wallet is locked. Please unlock the wallet first." [Lace source 12-21] | Balances are answered from memory, as if nothing happened, so **a page can't know that 1AM is locked**. Only a wallet that hasn't caught up says `InternalError` "Wallet is locked — open 1AM to unlock it" [1AM package 12-21] |
+| A balance read after a switch | **Can open Lace's unlock window**, unasked: the account it lent the site belongs to the other network [Lace source 12-21]. Connect again first | fails with `Disconnected` [1AM package 12-21] |
+| Why it ended | says nothing | The first call after the change hears the reason ("Network changed", "Wallet account changed", "Connection expired"); later ones hear "Not connected". `getConnectionStatus()` swallows it. `hintUsage([])` passes it on and opens nothing [1AM package 12-21] |
 | Other ways a session ends | A lost binding is `InternalError` "No account is connected for this dApp. Please reconnect." [Lace source 12-21] | After 24 hours, or when the wallet or account changes [1AM package 12-21] |
 | Page-side limits | none found | 200 requests per 10 s, 100 pending, 5 minutes per request, each failing `InternalError` [1AM package 12-21] |
 | Methods that throw | `getTxHistory()` and `hintUsage()` throw a plain "Method not implemented." [Lace source 12-21] | none of the connector's own: both are there [1AM package 12-21] |
 
-**Why `guardSend` exists.** On Lace nothing fails when the network changes. A page that doesn't compare the network before it builds a transaction will build it with the new network's balances for the old network's contract.
+**Why the guard exists.** On Lace nothing fails when the network changes. A page that doesn't compare the network before it builds a transaction will build it with the new network's balances for the old network's contract.
 
-**Why the follower stops after one failed reconnect.** With 1AM, a `disconnected` status usually means a network change, and the only way to learn the new network is one fresh `connect(here)`: it works (still here) or is refused with "Wallet is on X". Anything else (the player said no, no answer, an expired session asking for approval again) is not an answer. A page that asks again on every poll opens a wallet window every few seconds.
+**Why the door asks and doesn't act.** After a 1AM switch, the only way to learn the new network is a fresh `connect()`, and that opens 1AM's window. So the door says "You switched networks in 1AM. Use Preprod now?" (with two networks, the other one is the only guess, and pressing finds out if it was wrong), and the press does the asking. For the same reason a plain reload connects nothing.
 
-**Why the door doesn't reconnect by itself.** That one fresh `connect(here)` is a connect nobody pressed for. When 1AM is on the page's network it can make 1AM show an approval window out of nowhere. So the door's default is to say "1AM ended its connection… Press Connect 1AM to carry on", and the press does the asking. `quietRelink: true` turns the quiet connect on, capped at one for each time the player pressed Connect. Lace needs neither: it keeps its session and reports the new network.
+**Why Lace's balances wait for a yes.** See the row above. The door remembers which network Lace last connected for, and reads nothing for another one until the person has pressed "Use …".
+
+**Why 1AM's amounts aren't read on a timer.** The first balance read of a 1AM that is catching up can open its window [1AM package 12-21], and it can fall behind at any time. So the door reads once after a connect, and then only when somebody presses.
 
 ## Fees and DUST
 

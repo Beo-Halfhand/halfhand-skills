@@ -13,7 +13,7 @@ The page follows the wallet. **The server side follows nothing.** Each network y
 | DUST | | register each network's NIGHT once, then wait. If you registered before Preprod's ledger 9 upgrade on 9 November 2026 or Preview's restart on 7 November 2026, register again: [Midnight's notes](https://docs.midnight.network/relnotes/ledger-9) say those registrations are gone, unless cNIGHT backs them. The [dust-wallet](https://github.com/Beo-Halfhand/halfhand-skills/tree/main/skills/dust-wallet) skill walks through it |
 | Indexer and node | | see below |
 | Server processes (a judge, a house, a relayer) | | their own folder, state, logs and schedule |
-| Browser storage | things that belong to the browser: sound, the chosen wallet, terms read | anything a network's server or contract handed out: `netStorage()`, [wire-it-in.md](wire-it-in.md) step 5 |
+| Browser storage | things that belong to the browser: sound, the chosen wallet, terms read | anything a network's server or contract handed out: `netStorage()`, [wire-it-in.md](wire-it-in.md) part 4 |
 
 ## Reading Preview and Preprod
 
@@ -24,7 +24,7 @@ The page follows the wallet. **The server side follows nothing.** Each network y
 1. **The wallet's own.** `getConfiguration().indexerUri` names it. No key of yours, nothing to run. A page can't always reach it (CORS, or a proxy only the extension can use), and a guest has no wallet: so have a second way, or show guests less.
 2. **Your own node and indexer.** No third party and no limit, but it is a server job: Midnight's [node](https://docs.midnight.network/nodes) follows Cardano too, and both must catch up first. Use the versions the support matrix lists for Preprod.
 3. **A provider with a key.** On 21 December 2026 we found one that takes new accounts for both the indexer and the node: Demeter, by TxPipe ([its Midnight page](https://demeter.run/docs/midnight)), with a free tier, in beta, with no uptime promise. Its indexer refuses `connect`, `disconnect` and `shieldedTransactions`: fine for reading a contract from your page, but a wallet that needs those calls can't sync through it. **We haven't run this skill's example against it.**
-4. **Play on Preview only,** and leave Preprod off your list. A 1AM on Preprod is then told your dapp isn't there yet; a Lace is told to switch to Preview.
+4. **Play on Preview only,** and leave Preprod off your list. A wallet on Preprod is then told that your page works on Preview.
 
 **A provider's key is a secret.** Keep it on your server, behind a small proxy that passes only the queries your page needs, with a timeout and a size limit, and that checks the Origin. A key in a page is a key anyone can copy.
 
@@ -40,7 +40,7 @@ If the **server** differs per network, there are two shapes:
 2. **One address for all.** A front server reads which network a request is for and passes it on. [`scripts/worker-router.js`](../scripts/worker-router.js) does this for Cloudflare Workers, with a service binding to each network's Worker:
 
 ```js
-import { routeByNetwork } from './worker-router.js';   // copy networks.js beside it
+import { routeByNetwork } from './worker-router.js';   // it imports door/networks.js: keep the two folders side by side, or change that line
 export default {
   async fetch(request, env) {
     const r = await routeByNetwork(request, env, { here: 'preprod', bindings: { preview: 'NET_PREVIEW' } });

@@ -11,7 +11,7 @@ export const WORDS = {
   walletGone: 'That wallet isn’t in this browser any more.',
   stopped: 'You stopped asking. Nothing was connected.',
   stoppedUsing: (w) => `This page stopped using ${w}. To take this page off its list too, open ${w}.`,
-  stayed: (w, net) => `${w} is on another network now. This page stays on ${net}.`,
+  stayed: (w, net) => `You switched networks in ${w}. This page stays on ${net}.`,
   needsUpdate: 'needs an update',
   // asking
   asking: (w) => `Asking ${w}…`,
@@ -41,6 +41,8 @@ export const WORDS = {
   notHereSub: (w, nets) => `This page works on ${nets}. Switch ${w} to one of them.`,
   mainnetSub: (w, nets) => `That’s real money. This page is for practice tokens, on ${nets}. Switch ${w} to one of them.`,
   somewhere: (w) => `${w} is on another network.`,
+  wasThere: (w, net) => `${w} was on another network: ${net}.`, // it isn't connected, so this is only what it said last
+  thenAgain: 'Then press “Try again”.',
   localNet: 'a network this page doesn’t know',
   // locked, or silent
   locked: (w) => `${w} is locked.`,
@@ -57,6 +59,7 @@ export const WORDS = {
   // moving
   moving: (net) => `Taking you to ${net}…`,
   movingSub: 'Finishing what you started first.',
+  movingNow: 'Nearly there.',
   cookiesOff: (net) => `Your browser didn’t keep the change, so this page stays on ${net}. Allow cookies for this site to switch.`,
   leaveFailed: (net, words) => `This page couldn’t leave ${net} yet: ${words}`,
   notFinished: (net) => `something you started on ${net} hasn’t finished.`,
@@ -95,6 +98,7 @@ export const WORDS = {
   btnUse: (net) => `Use ${net}`,
   btnStay: (net) => `Stay on ${net}`,
   btnNotNow: 'Not now',
+  btnRefresh: 'Check what it holds',
   btnStopUsing: (w) => `Stop using ${w}`,
   // the network buttons
   netLabel: 'Network',

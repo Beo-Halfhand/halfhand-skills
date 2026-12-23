@@ -122,16 +122,18 @@ function better(a, b) {
 }
 export function listWallets(midnight = typeof window !== 'undefined' ? window.midnight : null) {
   const byId = new Map();
-  let entries = [];
-  try { entries = Object.entries(midnight ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)); } catch { return []; } // by key, so nothing below depends on injection order
-  for (const [key, w] of entries) {
+  let keys = [];
+  try { keys = Object.keys(midnight ?? {}).sort(); } catch { return []; } // by key, so nothing below depends on injection order
+  for (const key of keys) {
     try {
+      const w = midnight[key]; // read one by one: an entry that throws hides only itself
       if (!w || typeof w.connect !== 'function') continue;
       const name = nameOf(String(w.name ?? '').replace(HIDDEN, ' ').replace(/\s+/g, ' ').trim().slice(0, 40)) || 'Unnamed wallet';
       const rawRdns = typeof w.rdns === 'string' ? w.rdns.trim().slice(0, 80) : '';
       const rdns = /^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/i.test(rawRdns) ? rawRdns : ''; // reverse-DNS characters only, so an rdns can never spell another wallet's "name:" id
       const apiVersion = String(w.apiVersion ?? '').slice(0, 40);
-      const icon = typeof w.icon === 'string' && /^data:image\/(png|jpeg|gif|webp|svg\+xml)[;,]/i.test(w.icon) && w.icon.length < 200_000 ? w.icon : '';
+      const pic = w.icon; // read once: what was checked is what is shown
+      const icon = typeof pic === 'string' && /^data:image\/(png|jpeg|gif|webp|svg\+xml)[;,]/i.test(pic) && pic.length < 200_000 ? pic : '';
       const entry = { id: rdns || `name:${name}`, key, name, rdns, kind: walletKind(rdns), apiVersion, ok: /^4\./.test(apiVersion), icon, initial: w };
       if (!rdns) { // no rdns to tell two wallets apart: same-named ones are listed separately, in key order
         let n = 1; const base = entry.id;
@@ -246,12 +248,14 @@ export const fmtDust = (speck) => units(BigInt(speck), SPECK, 4);
  * What the wallet holds on the network it is on now. Each read stands alone: one that fails is named, the others still show.
  * → { network, night: bigint|null, dust: { balance, cap }|null, shielded: number|null, failed: [names] }
  * `network` is the wallet's own answer (getConnectionStatus), never the page's: the point is to say where the money is.
+ * With `only`, nothing is asked for unless the wallet is on that network.
  * `shielded` is how many shielded token types have a balance above zero.
  */
-export async function readWallet(api, { askMs = ASK_MS } = {}) {
+export async function readWallet(api, { askMs = ASK_MS, only = null } = {}) {
   const net = await readWalletNetwork(api, { askMs });
   const out = { network: net.status === 'connected' ? net.networkId : null, night: null, dust: null, shielded: null, failed: [], locked: false, syncing: false };
   if (net.status !== 'connected') { out.failed.push('network'); out.locked = !!net.locked; return out; }
+  if (only && net.networkId !== only) return out; // Lace opens a window if it is asked for another network's account
   const ask = (name, fn) => within(Promise.resolve().then(fn), askMs).catch((e) => { out.failed.push(name); if (isLocked(e)) out.locked = true; if (/\bsyncing\b/i.test(wordsOf(e))) out.syncing = true; return null; }); // 1AM stays connected while it is locked, and answers no reads
   const [unshielded, shielded, dust] = await Promise.all([
     ask('NIGHT', () => api.getUnshieldedBalances()),
@@ -345,7 +349,7 @@ export function netStorage({ here, home, shared = [], storage = () => globalThis
  * say so, and never send it again for the player.
  *   const sends = inFlight();
  *   await sends.run('buy in', () => deposit(...));       // throws Error('leaving') if a switch has begun
- *   follow({ beforeLeave: () => sends.settled() })
+ *   walletDoor(host, { …, sends })                       // the door waits for them, and lets new ones start after a move
  */
 export function inFlight() {
   const open = new Set();

@@ -347,6 +347,16 @@ await t('words: the door uses every line it lists, and says nothing that is not 
   for (const k of Object.keys(SEND_WORDS)) assert.match(src, new RegExp(`\\b(S|SEND_WORDS)\\.${k}\\b`), `SEND_WORDS.${k} is never used`);
   for (const m of src.matchAll(/\bT\.(\w+)/g)) assert.ok(m[1] in WORDS, `T.${m[1]} is not in WORDS`);
 });
+await t('references/every-line.md names every line, with the words the code has now', () => {
+  const md = fs.readFileSync(path.join(ROOT, 'references/every-line.md'), 'utf8');
+  const row = (k) => md.split('\n').filter((l) => l.endsWith(`| \`${k}\` |`)).map((l) => l.split(' | ')[0].slice(2));
+  const fits = (v, said) => { const parts = (typeof v === 'function' ? v('\u0001', '\u0001') : v).split('\u0001').map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')); return new RegExp(`^${parts.join('.*')}$`).test(said); };
+  for (const [k, v] of [...Object.entries(WORDS), ...Object.entries(SEND_WORDS)]) assert.ok(row(k).some((said) => fits(v, said)), `${k} is missing, or its words changed`);
+});
+await t('the long sheet: 25 lines, each says why it is there, none asks for a phrase or real money', () => {
+  const rows = fs.readFileSync(path.join(ROOT, 'references/wallet-checklist.md'), 'utf8').split('\n').filter((l) => /^\| \d+ \|/.test(l)).map((l) => l.split(' | '));
+  assert.equal(rows.length, 25); rows.forEach((r, i) => { assert.equal(r.length, 4, r[0]); assert.equal(r[0], `| ${i + 1}`); assert.ok(r[3].length > 20); assert.doesNotMatch(r.join(' '), /phrase|seed|mainnet/i); assert.doesNotMatch(r.join(' '), BANNED); });
+});
 await t('holdsText: what a wallet holds, in a few words; nothing told is null', () => {
   const c = (o) => ({ network: 'preview', night: 5_000_000n, dust: { balance: 4n * 10n ** 14n, cap: 0n }, shielded: 0, failed: [], ...o });
   assert.equal(M.holdsText(c()), '5 tNIGHT and 0.4 DUST');
@@ -501,13 +511,13 @@ await t('1AM switched while connected (it hangs up and won’t say where it went
 });
 await t('1AM switched, and "Stay": it says 1AM is elsewhere, never brings it up again, and one press reads it again', async () => {
   const r = await on('1am', 'preview'); pretend.flip('1am', 'preprod'); await r.look(); const c = P['1am'].connects;
-  await r.press('Stay on Preview'); assert.equal(r.said(), 'Not connected. 1AM is on another network now. This page stays on Preview.');
+  await r.press('Stay on Preview'); assert.equal(r.said(), 'Not connected. You switched networks in 1AM. This page stays on Preview.');
   for (let i = 0; i < 4; i += 1) await r.look(); assert.equal(P['1am'].connects, c); assert.equal(r.door.state.face, 'idle');
   await r.press('Connect 1AM'); assert.match(r.now(), /^Your 1AM is on Preprod\.$/); r.door.destroy();
 });
 await t('1AM went somewhere the door didn’t guess (mainnet): pressing finds out, nothing is connected, and Try again works once it is back', async () => {
   const r = await on('1am', 'preview'); pretend.flip('1am', 'mainnet'); await r.look(); assert.match(r.said(), /Use Preprod now\?$/);
-  await r.press('Use Preprod'); assert.equal(r.said(), '1AM is on another network: Mainnet. That’s real money. This page is for practice tokens, on Preview and Preprod. Switch 1AM to one of them.'); assert.equal(r.door.api, null); assert.equal(P['1am'].session, null);
+  await r.press('Use Preprod'); assert.equal(r.said(), '1AM was on another network: Mainnet. That’s real money. This page is for practice tokens, on Preview and Preprod. Switch 1AM to one of them. Then press “Try again”.'); assert.equal(r.door.api, null); assert.equal(P['1am'].session, null);
   pretend.flip('1am', 'preview'); await r.press('Try again'); assert.match(r.now(), /^Connected to 1AM on Preview/); r.door.destroy();
 });
 await t('1AM switched there and straight back between two looks: still connected, nothing said', async () => {
@@ -535,7 +545,7 @@ await t('locked: Lace says so and the door says so; unlocked, it picks up where 
 });
 await t('locked 1AM: it answers from memory and stays connected; if it does say it is locked, the door says so until it answers again', async () => {
   const r = await on('1am', 'preview'); pretend.lock('1am'); await r.look(); assert.match(r.now(), /^Connected to 1AM/);
-  P['1am'].synced = false; await r.look(); assert.equal(r.said(), '1AM is locked. Unlock it and we’ll pick up where you were.'); assert.equal(r.door.api, null);
+  P['1am'].synced = false; await r.look(); assert.equal(r.door.state.connected, true, 'not asked again by itself'); await r.press('Check what it holds'); assert.equal(r.said(), '1AM is locked. Unlock it and we’ll pick up where you were.'); assert.equal(r.door.api, null);
   await r.look(); assert.equal(r.door.state.face, 'locked'); pretend.unlock('1am'); P['1am'].synced = true; await r.look(); assert.match(r.now(), /^Connected to 1AM on Preview/); r.door.destroy();
 });
 await t('1AM still catching up: connected, and it says why there is no amount yet', async () => {
@@ -694,9 +704,55 @@ await t('guard never says yes while the door holds the wallet back, even if the 
   const g = await r.door.guard(); assert.equal(g.ok, false); assert.equal(r.door.api, null); r.door.destroy();
 });
 
-// ================= which presses count =================
 const armed = (o = {}) => rig({ opts: { armMs: 60, ...o.opts }, ...o });
 const click = (b, e = {}) => b.handlers.click({ detail: 1, timeStamp: performance.now(), ...e });
+
+// ================= from the outside review, 22 December (each failed before its fix) =================
+await t('review: once onNetwork has begun there is no way back, so no Stay; letting go meanwhile still leaves the door on the page’s real network', async () => {
+  let go; const slow = () => new Promise((ok) => { go = ok; }); const r = await on('lace', 'preprod', { opts: { onNetwork: slow } }); await r.press('Use Preprod');
+  assert.equal(r.said(), 'Taking you to Preprod… Nearly there.'); assert.deepEqual(r.labels(), []); go(); await wait(15); assert.match(r.now(), /^Connected to Lace on Preprod/); assert.equal(r.door.here, 'preprod'); r.door.destroy();
+  const q = rig({ opts: { onNetwork: slow } }); await q.press('Continue without a wallet'); await q.press('Look at Preprod instead'); q.door.disconnect(); go(); await wait(15); assert.equal(q.door.here, 'preprod'); assert.match(q.shown(), /You’re looking at Preprod/); assert.ok(!q.heard.includes('stayed off preprod')); q.door.destroy();
+});
+await t('review: given your inFlight(), the door waits for sends, and lets new ones start after every kind of move', async () => {
+  const sends = M.inFlight(); let done; const r = await on('1am', 'preprod', { opts: { sends } }); const p = sends.run('a', () => new Promise((ok) => { done = ok; })); await r.press('Use Preprod'); assert.equal(r.door.state.face, 'moving'); await assert.rejects(sends.run('b', () => 1), /switching networks/);
+  done('sent'); assert.equal(await p, 'sent'); await wait(15); assert.match(r.now(), /^Connected to 1AM on Preprod/); assert.equal(await sends.run('c', () => 7), 7, 'after a move'); r.door.destroy();
+  const q = await on('1am', 'preprod', { opts: { sends, beforeLeave: () => new Promise(() => {}) } }); await q.press('Use Preprod'); await q.press('Stay on Preview'); assert.equal(await sends.run('d', () => 8), 8, 'after a Stay'); q.door.destroy();
+});
+await t('review: a wallet that moved again while the page was changing is never handed out as ready', async () => {
+  let go; const r = await on('lace', 'preprod', { opts: { beforeLeave: () => new Promise((ok) => { go = ok; }) } }); await r.press('Use Preprod'); pretend.flip('lace', 'preview'); go(); await wait(20);
+  assert.deepEqual(r.heard.filter((x) => /^[+-]/.test(x)), []); assert.equal(r.said(), 'You switched Lace to Preview. Use Preview now?'); assert.equal(r.door.api, null); assert.equal(P.lace.strays, 0); r.door.destroy();
+});
+await t('review: a 1AM that starts catching up is not asked for amounts until somebody presses', async () => {
+  const r = await on('1am', 'preview'); await wait(1300); P['1am'].synced = false; for (let i = 0; i < 4; i += 1) await r.look(); assert.equal(P['1am'].strays, 0); assert.match(r.said(), /It holds 20/);
+  await r.press('Check what it holds'); assert.match(r.said(), /still catching up/); P['1am'].synced = true; await r.look(); assert.match(r.said(), /It holds 20/); r.door.destroy();
+});
+await t('review: another tab that connects Lace elsewhere never makes this one open a window', async () => {
+  const a = await on('lace', 'preview'); pretend.flip('lace', 'preprod'); const b = rig({ keep: { d: fakeDom(), storage: a.storage }, reset: false, opts: { here: 'preprod' } }); await b.press('Connect Lace'); assert.match(b.now(), /^Connected to Lace on Preprod/); pretend.flip('lace', 'preview'); globalThis.document = a.d;
+  assert.equal((await a.door.guard()).ok, false); await a.look(); assert.equal(P.lace.strays, 0); assert.equal(a.said(), 'You switched Lace to Preview. Use Preview now?'); await a.press('Use Preview'); assert.match(a.now(), /^Connected to Lace on Preview/); a.door.destroy(); b.door.destroy();
+  let asked = 0; const c = await M.readWallet({ getConnectionStatus: async () => ({ status: 'connected', networkId: 'preprod' }), getUnshieldedBalances: async () => { asked += 1; return {}; }, getShieldedBalances: async () => ({}), getDustBalance: async () => null }, { only: 'preview' }); assert.equal(asked, 0); assert.equal(c.network, 'preprod');
+});
+await t('review: after the reload, somebody who carries on as a guest is not connected when the wallet turns up late', async () => {
+  const a = await on('1am', 'preprod', { opts: { onNetwork: null } }); await a.press('Use Preprod'); const n = P['1am'].connects; let here = {}; const r = rig({ keep: a, reset: false, midnight: () => here, opts: { watchMs: 2000 } }); await r.press('Continue without a wallet'); here = pretend.midnight; await wait(300); assert.equal(P['1am'].connects, n); assert.equal(r.door.state.guest, true); r.door.destroy();
+});
+await t('review: a refusal that says the transaction went out is never “Nothing was sent”', () => {
+  for (const [c, m] of [['Rejected', 'Transaction submitted but rejected by the ledger'], ['InsufficientFunds', 'Transaction submitted; fee payment failed']]) assert.equal(W.explain(apiErr(c, m), { doing: 'send' }).kind, 'unsure', m);
+});
+await t('review: one entry that throws hides only itself; an icon is checked and shown from one reading', () => {
+  const m = { ok: w1am.initial }; Object.defineProperty(m, 'bad', { enumerable: true, get() { throw new Error('no'); } }); assert.deepEqual(M.listWallets(m).map((w) => w.name), ['1AM']);
+  let n = 0; const sly = { name: 'Sly', rdns: 'sly.example', apiVersion: '4.0.0', connect() {}, get icon() { n += 1; return n < 3 ? 'data:image/png;base64,AAAA' : 'https://tracker.example/x.png'; } }; assert.match(M.listWallets({ sly })[0].icon, /^data:/);
+});
+await t('review: a slow look at the last wallet doesn’t hold up the next one, and letting go and coming back doesn’t double the looking', async () => {
+  const r = await on('1am', 'preview', { opts: { askMs: 400 } }); r.api.hintUsage = () => new Promise(() => {}); r.door.check(); r.door.disconnect(); await r.press('Use another wallet'); pretend.flip('lace', 'preview'); await r.press('Connect Lace'); pretend.lock('lace'); await r.look(); assert.equal(r.door.state.face, 'locked'); r.door.destroy();
+  const q = await on('lace', 'preview', { opts: { lookMs: 40, holdsMs: 100_000 } }); let looks = 0; const spy = (api, ms) => { const f = api.getConnectionStatus; api.getConnectionStatus = async () => { looks += 1; await wait(ms); return f(); }; }; spy(q.api, 80); while (!looks) await wait(5); q.door.disconnect(); await q.press('Connect Lace'); spy(q.api, 5); await wait(80); looks = 0; await wait(600); assert.ok(looks <= 14, `${looks} looks`); q.door.destroy();
+  const z = await on('1am', 'preview', { opts: { lookMs: 10 } }); Object.defineProperty(z.api, 'hintUsage', { get() { throw new Error('gone'); } }); await wait(30); pretend.flip('1am', 'preprod'); await wait(60); assert.notEqual(z.door.state.face, 'connected'); z.door.destroy();
+});
+await t('review: coming back from the wallet’s window with a click never presses “Try again”; nor does a second press where “Stop asking” was', async () => {
+  const hear = {}; const d = fakeDom(); d.addEventListener = (k, f) => { (hear[k] ??= []).push(f); }; d.removeEventListener = () => {}; d.defaultView = { addEventListener: d.addEventListener, removeEventListener() {} };
+  const r = armed({ keep: { d } }); await wait(90); pretend.mode('1am', 'reject'); click(r.find('Connect 1AM')); await wait(200); assert.equal(r.door.state.face, 'failed'); const n = P['1am'].connects; hear.focus.forEach((f) => f()); click(r.find('Try again')); await wait(5); assert.equal(P['1am'].connects, n); await wait(200); click(r.find('Try again')); await wait(5); assert.equal(P['1am'].connects, n + 1); r.door.destroy();
+  const q = armed(); await wait(90); pretend.auto = false; click(q.find('Connect 1AM')); await wait(90); click(q.find('Stop asking')); await wait(80); click(q.find('Connect 1AM')); await wait(5); assert.equal(P['1am'].connects, 1, 'a little over one wait is not enough here'); q.door.destroy(); pretend.auto = true;
+});
+
+// ================= which presses count =================
 await t('press: a button just drawn ignores presses for half a second by default, and is dimmed meanwhile; then ONE press connects', async () => {
   const r = rig({ opts: { armMs: undefined } }); await wait(60); click(r.find('Connect 1AM')); await wait(5); assert.equal(P['1am'].connects, 0); assert.equal(r.door.el.dataset.held, '1'); await wait(560); assert.equal(r.door.el.dataset.held, undefined); click(r.find('Connect 1AM')); await wait(10); assert.equal(P['1am'].connects, 1); assert.equal(r.door.state.connected, true); r.door.destroy();
 });
