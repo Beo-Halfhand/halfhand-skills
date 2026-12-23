@@ -1,7 +1,7 @@
 // Held-out tests: DRV-18 (a `pending` action confirmed by the bag), DRV-19 (eat
 // and sell during a job; a gather job the driver started), DRV-20 (a job the
 // City's `progression` leaves out), DRV-22 (the `sell` rule). City-driver 0.5.0.
-// covers: DRV-18@93e14f
+// covers: DRV-18@1b581a
 // covers: DRV-19@1d121e
 // covers: DRV-20@79c173
 // covers: DRV-22@07bca6
@@ -23,6 +23,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { setup, world, run, start, callsOf, logOf, events, assert, brief, ACTIONS, waitFor, sleep } from './lib.mjs';
+import { change, ticks } from './request-helpers.mjs';
+import { folder, live, trap } from './spend-helpers.mjs';
 
 export const tests = [];
 const t = (ids, name, fn, extra = {}) => tests.push({ ids, name, fn, ...extra });
@@ -150,6 +152,32 @@ t(['DRV-18'], 'once a gather of the job has given log, a later pending gather is
   const late = bag.filter((l) => Date.parse(l.t) >= logp.t && actVerb(l) === 'gather');
   assert(late.length >= 1, `no confirmed_by_bag when the job's log arrived: ${show(logOf(dir).slice(-8))}`);
 });
+
+// CHANGELOG 0.6.0, "Round 5, second run": one new item is never the proof of two gathers. DRV-18 `1b581a`: before a job's
+// own item is known, a new item is proof "only when no other gather went out after it". Here the gather of the new job
+// went out after the one it replaced; back at the old job, its new gather is the last one, so its pebble is the proof.
+for (const [how, waiting] of [['the new gather is confirmed', ['old_mine']], ['the new gather is pending too', ['old_mine', 'pine_logs']]]) {
+  t(['DRV-18'], `a change of job while a gather is pending (${how}): the first item of the new job is not logged as confirmed_by_bag for the gather it replaced, nor taken for what the old job gives: back at the old job, its own item still is the proof`, async () => {
+    const dir = folder({ over: { alwaysPending: waiting }, config: { jobs: ['old_mine'] } }); // old_mine gives pebbles, pine_logs twigs
+    const file = path.join(dir, 'driver.json');
+    const cfg = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const proofs = (source) => events(dir, 'confirmed_by_bag').filter((l) => [].concat(l.act).join(' ').includes(source));
+    const gathersOf = (source) => sent(dir, 'gather').filter((c) => c.args[1] === source);
+    await live(dir, async () => {
+      await waitFor(() => gathersOf('pine_logs').length >= 1, 40000, `a gather of the new job (${how})`);
+      if (waiting.length === 2) await change(dir, { items: { twig: 1 } });
+      await waitFor(() => (worldOf(dir).items.twig || 0) >= 1 && events(dir, 'inventory_changed').some((l) => l.delta?.twig), 40000, 'the first twig in the bag');
+      await ticks(dir, 3);
+      assert(proofs('old_mine').length === 0, `${how}: the twig was taken as the proof of the replaced gather: ${show(proofs('old_mine'))}`);
+      if (waiting.length === 2) assert(proofs('pine_logs').length === 1, `${how}: one twig, and confirmed_by_bag for pine_logs ${proofs('pine_logs').length} times, want 1`);
+      const before = gathersOf('old_mine').length;
+      fs.writeFileSync(file + '.tmp', JSON.stringify(cfg)); fs.renameSync(file + '.tmp', file);
+      await waitFor(() => gathersOf('old_mine').length > before, 40000, 'a gather of the old job again');
+      await change(dir, { items: { pebble: 1 } });
+      await waitFor(() => proofs('old_mine').length >= 1, 40000, `confirmed_by_bag for old_mine when its own pebble came (${how})`);
+    }, { env: trap(dir, 'gather', { write: { file, json: { ...cfg, jobs: ['pine_logs'] } } }) });
+  });
+}
 
 // ---------- DRV-19: eat and sell during a job ----------
 const WORKING = { agent: { id: 'agent-test-1', profession: 'lumberjack', isPerformingJob: true, activeAction: null, activeModule: null } };

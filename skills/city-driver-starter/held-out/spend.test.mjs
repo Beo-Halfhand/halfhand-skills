@@ -1,10 +1,10 @@
 // Held-out tests: DRV-32 (what it may spend, and the day's counts), DRV-35
 // (tools), DRV-39 (meals), DRV-40 (an action whose end nobody saw).
 // City-driver 0.6.0, round 3; the tests at the end are for the CHANGELOG's "On 0.5.1" (0.6.0 rebased on 0.5.1).
-// covers: DRV-32@606a2a
+// covers: DRV-32@f97b80
 // covers: DRV-35@dbfd85
 // covers: DRV-39@6ac801
-// covers: DRV-40@297ec7
+// covers: DRV-40@aad028
 //
 // Written from those lines, the page "Change the plan in one line", SKILL.md's
 // rows for `spend` and `tools`, and references/fake-city.md (foods, tools,
@@ -24,7 +24,7 @@ import path from 'node:path';
 import { callsOf, logOf, assert, brief, waitFor, sleep } from './lib.mjs';
 import { HTML_502, LEASE_GONE } from './reset.test.mjs';
 import { show, short, REAL, SOURCES, worldOf, change, ticks, gathers, gathered, does, sentIn, since, sales, connects, type, writeWhole, fileRequest, resultIs, writeHold, dropHold, letGo } from './request-helpers.mjs';
-import { folder, live, buys, crafts, delivers, said, exactly, shop, CART, buyer, STARVE, HUNGRY, PENDING, fits, MINE, WOODS, TOOLS, SMITH, PLANKS, quest, definitions, setDay, dayOf, trap, trapped, BACK, statusSays, good } from './spend-helpers.mjs';
+import { folder, live, buys, crafts, delivers, said, exactly, shop, CART, buyer, STARVE, HUNGRY, PENDING, fits, MINE, WOODS, TOOLS, SMITH, PLANKS, quest, definitions, setDay, dayOf, trap, trapped, BACK, HOLD, statusSays, good, FAILED, NOS, LATE_NOS, lateNo, SAYS_NO } from './spend-helpers.mjs';
 
 export const tests = [];
 const t = (ids, name, fn) => tests.push({ ids, name, fn });
@@ -185,24 +185,48 @@ t(['DRV-32'], 'spend.crystalPerDay is for everything together: a tool for 30, th
     await exactly(dir, buys, 3, 'purchases after the new day began (the tool, the meal, the tool)');
   }, { env: dayOf(dir) });
 });
-t(['DRV-32'], 'an action the City refused (failed) is taken off the count again: a meal refused once at foodPerDay 1, and a tool refused once at perDay 1 and a crystalPerDay of its price, are each bought after it', async () => {
-  const failed = { id: 'no', cmd: 'trade', stdout: { submitted: true, outcome: { status: 'failed', reason: 'merchant_busy' } } };
-  const meal = starving({ spend: { foodPerDay: 1, crystalPerDay: 3 }, steps: [failed] });
-  await live(meal, async () => { await exactly(meal, buys, 2, 'meals sent (one refused)'); assert(worldOf(meal).items.crystal === 497, `crystal ${worldOf(meal).items.crystal}`); });
-  const tool = miner({ config: { spend: { crystalPerDay: 379 } }, rules: { steps: [failed] } });
-  await live(tool, async () => { await exactly(tool, buys, 2, 'tools sent (one refused)'); assert(worldOf(tool).items.iron_pickaxe === 1, `the bag ${show(worldOf(tool).items)}`); });
-});
-t(['DRV-32', 'DRV-40'], 'an error 4xx ("too many requests", a 400, a 403) and a lease that was gone are refusals too: at foodPerDay 1 and 3 crystal a day the meal is sent again, and not only after the 60 s of CITY_STARTER_WAY_SECONDS; one meal is paid', async () => {
-  for (const stderr of ['HTTP 429 Too Many Requests', '400 Bad Request', '403 Forbidden', LEASE_GONE]) {
-    const dir = starving({ spend: { foodPerDay: 1, crystalPerDay: 3 }, steps: [{ id: 'no', cmd: 'trade', stderr }, { id: 'ls', cmd: 'lease-status', times: null, nobody: true }] });
-    await live(dir, async () => {
-      const l = await exactly(dir, buys, 2, `meals sent (the first answered ${stderr.slice(0, 40)})`);
-      assert(l[1].t - l[0].t < 45000 && worldOf(dir).items.crystal === 497, `${stderr.slice(0, 40)}: the second came ${((l[1].t - l[0].t) / 1000).toFixed(1)} s later; crystal ${worldOf(dir).items.crystal}, want 497`);
-    }, { env: { CITY_STARTER_WAY_SECONDS: '60' } });
+// Only what surely never left comes off the count: here the helper found the lease gone before it sent anything.
+const NOBODY = { id: 'ls', cmd: 'lease-status', times: null, nobody: true };
+t(['DRV-32', 'DRV-40'], 'a lease that was gone, or had run out, before the action was sent: it never left, so it is off the count and over at once: at a limit of just that one (a meal, a tool, a craft and a quest that take crystal) it is sent again, and not only after the 60 s of CITY_STARTER_WAY_SECONDS; it is paid once', async () => {
+  const gone = (cmd) => ({ rules: { steps: [{ id: 'no', cmd, stderr: LEASE_GONE }, NOBODY] } });
+  const expired = (cmd) => ({ over: { expireOn: cmd } });
+  for (const [how, by] of [['the lease is gone', gone], ['the lease has run out', expired]]) {
+    for (const [what, cmd, list, price, make, request] of [
+      ['a meal', 'trade', buys, 3, ({ over, rules }) => starving({ spend: { foodPerDay: 1, crystalPerDay: 3 }, over, steps: rules?.steps }), null],
+      ['a tool', 'trade', buys, 379, ({ over, rules }) => miner({ config: { spend: { crystalPerDay: 379 } }, over, rules }), null],
+      ['a craft', 'craft', crafts, 20, ({ over, rules }) => folder({ over: { items: { crystal: 500, log: 40 }, recipes: [CUT], ...over }, config: { spend: { crystalPerDay: 20 } }, rules }), { kind: 'craft', recipe: 'saw_planks', batches: 2, label: 'saw_planks' }],
+      ['a quest', 'deliver-quest', delivers, 20, ({ over, rules }) => folder({ over: { items: { crystal: 500 }, quests: [quest('tithe', { crystal: 20 })], ...over }, config: { spend: { crystalPerDay: 20 } }, rules }), { kind: 'hand-in', label: 'quests' }],
+    ]) {
+      const dir = make(by(cmd)); const had = worldOf(dir).items.crystal;
+      await live(dir, async () => {
+        if (request) fileRequest(dir, request);
+        const l = await exactly(dir, list, 2, `${cmd} calls for ${what} (${how} at the first)`);
+        const paid = had - worldOf(dir).items.crystal;
+        assert(l[1].t - l[0].t < 45000 && paid === price, `${what}, ${how}: the second came ${((l[1].t - l[0].t) / 1000).toFixed(1)} s later; ${paid} crystal paid, want ${price}`);
+      }, { env: { CITY_STARTER_WAY_SECONDS: '60' } });
+    }
   }
 });
-t(['DRV-32', 'DRV-40'], 'any other end stays on the count, also long after it: one meal at foodPerDay 1, or at 5 crystal a day, that comes back pending, unknown, as a 502, as a 408, as a time-out or as an answer that broke off, and never happens: no second meal that day; the next day there is one', async () => {
-  const ends = [['pending', { stdout: PENDING }], ['unknown', { stdout: { submitted: true, outcome: { status: 'unknown' } } }], ['a 502', { stderr: HTML_502 }], ['a 408', { stderr: 'HTTP 408 Request Timeout' }], ['408 alone', { stderr: '408 Request Timeout' }], ['a time-out', { stderr: 'The operation was aborted due to timeout' }], ['an answer that broke off', { stdout: '{"submitted": true, "outcome": {"sta' }], ['an empty answer', { stdout: '' }]];
+t(['DRV-32'], 'a meal the driver itself held back never left: a hold that comes in the middle of the tick that would buy it (at the read of the shops, of the food, and of the lease just before the trade): when it is over the one meal of the day (foodPerDay 1) is still bought, once', async () => {
+  for (const cmd of ['merchants', 'definition', 'lease-status']) {
+    const dir = folder({ over: { items: { crystal: 500 }, foods: { noodles: 24 } }, config: { jobs: [], spend: { foodPerDay: 1, crystalPerDay: 3 } } });
+    const flag = path.join(dir, 'trapped.json');
+    fs.writeFileSync(flag, '{}'); // the trap is set off below, when the agent gets hungry; with no job, nothing else is sent
+    await live(dir, async () => {
+      fs.rmSync(flag);
+      await change(dir, { hunger: HUNGRY });
+      await waitFor(() => trapped(dir)?.t, 60000, `a ${cmd} read after the agent got hungry`);
+      await letGo(dir, 'race');
+      const before = buys(dir).length;
+      dropHold(dir, 'race');
+      await exactly(dir, buys, 1, `meals, one held back at ${cmd}`);
+      assert(before === 0 || cmd === 'lease-status', `setup: the meal had gone out before the hold (${cmd})`);
+      assert(worldOf(dir).items.crystal === 497, `${cmd}: ${500 - worldOf(dir).items.crystal} crystal paid, want 3`);
+    }, { env: { CITY_STARTER_WAY_SECONDS: '60', ...trap(dir, cmd, { write: HOLD(dir) }) } });
+  }
+});
+t(['DRV-32', 'DRV-40'], 'every other end stays on the count, also long after it: one meal at foodPerDay 1, or at 5 crystal a day, that comes back pending, unknown, as a 502, as a 408, as a time-out, as an answer that broke off, or as a no (failed, a 409, 422, 429, 403 or 400), and never happens: no second meal that day; the next day there is one', async () => {
+  const ends = [['pending', { stdout: PENDING }], ['unknown', { stdout: { submitted: true, outcome: { status: 'unknown' } } }], ['a 502', { stderr: HTML_502 }], ['a 408', { stderr: 'HTTP 408 Request Timeout' }], ['408 alone', { stderr: '408 Request Timeout' }], ['a time-out', { stderr: 'The operation was aborted due to timeout' }], ['an answer that broke off', { stdout: '{"submitted": true, "outcome": {"sta' }], ['an empty answer', { stdout: '' }], ...NOS];
   for (const [k, [what, answer]] of ends.entries()) {
     const spend = k % 2 ? { crystalPerDay: 5 } : { foodPerDay: 1 };
     const dir = starving({ spend, steps: [{ id: 'lost', cmd: 'trade', ...answer }] });
@@ -527,8 +551,8 @@ t(['DRV-40'], '3 ticks count when they are longer: with CITY_STARTER_WAY_SECONDS
   const dir = folder({ over: { items: { crystal: 100 }, hunger: HUNGRY, foods: { noodles: 24 } }, rules: { steps: [LOST] } });
   await live(dir, async () => { const l = await waitFor(() => buys(dir).length >= 2 && buys(dir), 60000, 'the second meal'); assert(after(l) >= 14, `the second meal came ${after(l).toFixed(1)} s after the first, want 3 ticks of 5 s`); }, { env: { CITY_STARTER_WAY_SECONDS: '1' }, args: REAL, ready: () => buys(dir).length >= 1 });
 });
-t(['DRV-40', 'DRV-39', 'DRV-35'], 'the real 3 minutes: a meal and a tool are both lost; each is sent again after 180 s and not before (real ticks, about 215 s)', async () => {
-  const dir = miner({ crystal: 5000, merchants: [SMITH, CART], tools: { perDay: 9 }, over: { hunger: HUNGRY, foods: { noodles: 24 } }, rules: { fail: { trade: { times: 2, stderr: HTML_502 } } } });
+t(['DRV-40', 'DRV-39', 'DRV-35'], 'the real 3 minutes: of a meal and a tool one is lost (a 502) and the other gets a no (failed); each is sent again after 180 s and not before (real ticks, about 215 s)', async () => {
+  const dir = miner({ crystal: 5000, merchants: [SMITH, CART], tools: { perDay: 9 }, over: { hunger: HUNGRY, foods: { noodles: 24 } }, rules: { steps: [{ id: 'lost', cmd: 'trade', stderr: HTML_502 }, { id: 'no', cmd: 'trade', after: 'lost', stdout: FAILED }] } });
   await live(dir, async () => {
     for (const to of ['Noodle Cart', 'Iron Smith']) {
       const l = await waitFor(() => { const x = buys(dir).filter((b) => b.to === to); return x.length >= 2 && x; }, 240000, `the second trade with ${to}`);
@@ -537,18 +561,18 @@ t(['DRV-40', 'DRV-39', 'DRV-35'], 'the real 3 minutes: a meal and a tool are bot
   }, { args: REAL, ready: () => new Set(buys(dir).map((b) => b.to)).size === 2 });
 });
 
-// ---------- On 0.5.1 (CHANGELOG 0.6.0, "On 0.5.1"): the refusal rule of DRV-32, and a lost sale the bag shows ----------
-// DRV-32: "an error 4xx other than 408" is a refusal, whatever else its text says. These answers say "request timed
-// out" too, and one has its status not at the start of the text; a plain 409 shows whether a 409 is a refusal at all.
-// The City never gets them (the wrap answers alone).
-// A 502 or a 408 with the same words is not a refusal: on the count, and on its way (DRV-40).
+// ---------- On 0.5.1 (CHANGELOG 0.6.0, "On 0.5.1"): the words of an answer, and a lost sale the bag shows ----------
+// These answers say "request timed out" too, and one has its status not at the start of the text. Until 2026-12-23 a
+// 4xx among them was taken off the count and sent again at once. Now a no waits and counts like an answer nobody saw
+// (DRV-32 `ee36a7`, DRV-40 `aad028`), so all six end the same way, whatever their words. The City never gets them (the
+// wrap answers alone).
 const TIMED_OUT = [
-  ['a 409 that says timed out', 'HTTP 409 Conflict: request timed out', true],
-  ['a 422 that says timed out', '422 Unprocessable Entity: request timed out', true],
-  ['a 409 not at the start', 'trade failed: request timed out (HTTP 409 Conflict)', true],
-  ['a plain 409', 'HTTP 409 Conflict', true],
-  ['a 502 that says timed out', '502 Bad Gateway: request timed out', false],
-  ['a 408 that says timed out', 'HTTP 408 Request Timeout: request timed out', false],
+  ['a 409 that says timed out', 'HTTP 409 Conflict: request timed out'],
+  ['a 422 that says timed out', '422 Unprocessable Entity: request timed out'],
+  ['a 409 not at the start', 'trade failed: request timed out (HTTP 409 Conflict)'],
+  ['a plain 409', 'HTTP 409 Conflict'],
+  ['a 502 that says timed out', '502 Bad Gateway: request timed out'],
+  ['a 408 that says timed out', 'HTTP 408 Request Timeout: request timed out'],
 ];
 const way12 = { CITY_STARTER_WAY_SECONDS: '12' };
 // Every case runs, and all that went wrong is said at the end, not only the first, with what the driver logged for the
@@ -556,29 +580,28 @@ const way12 = { CITY_STARTER_WAY_SECONDS: '12' };
 const firstTrade = (dir) => { const a = logOf(dir).find((l) => l.event === 'act' && [].concat(l.act).join(' ').startsWith('trade')); return `\n         the driver logged the first trade as: ${short(show(a ?? null), 400)}`; };
 const eachCase = async (fn) => {
   const bad = [];
-  for (const [what, stderr, refused] of TIMED_OUT) { const seen = { note: '' }; try { await fn(what, stderr, refused, seen); } catch (e) { bad.push(`[${what}] ${e?.message || e}${seen.note}`); } }
+  for (const [what, stderr] of TIMED_OUT) { const seen = { note: '' }; try { await fn(what, stderr, seen); } catch (e) { bad.push(`[${what}] ${e?.message || e}${seen.note}`); } }
   assert(bad.length === 0, `${bad.length} of ${TIMED_OUT.length} cases:\n       ${bad.join('\n       ')}`);
 };
-t(['DRV-32', 'DRV-40'], 'on 0.5.1: a meal answered 409 or 422 whose text says "request timed out" (also with the status not at the start) is refused: off the count, not on its way: at foodPerDay 2 the meal goes again at once and two are paid; a 502 or a 408 with the same words stays on the count and on its way: the second meal only after the 12 s, and no third', async () => {
-  await eachCase(async (what, stderr, refused, seen) => {
+t(['DRV-32', 'DRV-40'], 'on 0.5.1: a meal answered 409, 422, 502 or 408 whose text says "request timed out" (also with the status not at the start, and a plain 409) stays on the count and on its way: at foodPerDay 2 the second meal goes only after the 12 s, and there is no third', async () => {
+  await eachCase(async (what, stderr, seen) => {
     const dir = starving({ spend: { foodPerDay: 2 }, steps: [{ id: 'no', cmd: 'trade', stderr }] });
     await live(dir, async () => {
       await waitFor(() => buys(dir).length >= 1, 40000, 'the first meal'); await ticks(dir, 2); seen.note = firstTrade(dir);
-      const l = await exactly(dir, buys, refused ? 3 : 2, `meals sent (the first answered ${what})`, { more: 10 });
+      const l = await exactly(dir, buys, 2, `meals sent (the first answered ${what})`, { more: 10 });
       const crystal = worldOf(dir).items.crystal;
-      if (refused) assert(after(l) < 8 && crystal === 494, `${what}: the second meal came ${after(l).toFixed(1)} s after the first, want at once (it is no meal on its way); crystal ${crystal}, want 494 (two paid, the refused one off the count)`);
-      else assert(after(l) >= 11.5 && crystal === 497, `${what}: the second meal came ${after(l).toFixed(1)} s after the first, want 12 s or more; crystal ${crystal}, want 497`);
+      assert(after(l) >= 11.5 && crystal === 497, `${what}: the second meal came ${after(l).toFixed(1)} s after the first, want 12 s or more; crystal ${crystal}, want 497`);
     }, { env: way12 });
   });
 });
-t(['DRV-32', 'DRV-40', 'DRV-22'], 'on 0.5.1: a sale answered 409 or 422 whose text says "request timed out" is refused, so it is not on its way: 10 log over a sell line of 5, the sale goes again at once; a 502 or a 408 with the same words is on its way: the sale goes again only after the 12 s; the log is sold once', async () => {
-  await eachCase(async (what, stderr, refused, seen) => {
+t(['DRV-40', 'DRV-22'], 'on 0.5.1: a sale answered 409, 422, 502 or 408 whose text says "request timed out" is on its way: 10 log over a sell line of 5, the sale goes again only after the 12 s; the log is sold once', async () => {
+  await eachCase(async (what, stderr, seen) => {
     const dir = folder({ over: { items: { crystal: 9, log: 10 } }, config: { sell: { over: 5 } }, rules: { steps: [{ id: 'no', cmd: 'trade', stderr }] } });
     await live(dir, async () => {
       await waitFor(() => sales(dir).length >= 1, 40000, 'the first sale'); await ticks(dir, 2); seen.note = firstTrade(dir);
       const l = await exactly(dir, sales, 2, `sales sent (the first answered ${what})`, { more: 10 });
       const { log = 0, crystal } = worldOf(dir).items;
-      assert(refused ? after(l) < 8 : after(l) >= 11.5, `${what}: the second sale came ${after(l).toFixed(1)} s after the first, want ${refused ? 'at once' : '12 s or more'}: ${said(l)}`);
+      assert(after(l) >= 11.5, `${what}: the second sale came ${after(l).toFixed(1)} s after the first, want 12 s or more: ${said(l)}`);
       assert(l[1].n === 10 && log === 0 && crystal === 17, `${what}: ${said(l)}; ${log} log and ${crystal} crystal, want 0 and 17 (one sale of the 10 reached the City)`);
     }, { env: way12 });
   });
@@ -609,4 +632,247 @@ t(['DRV-40', 'DRV-24', 'DRV-18'], 'on 0.5.1: status shows the lost sale the bag 
     const line = s.split('\n').find((x) => /Last confirmed action/i.test(x)) || '';
     assert(/seen in the bag/i.test(line) && /trade|sale|sold|sell|Wood Buyer/i.test(line), `status's last confirmed action: ${show(line)}, want the sale, "seen in the bag"; the screen: ${short(s, 900)}`);
   }, { env: { CITY_STARTER_WAY_SECONDS: '60' } });
+});
+
+// ---------- The City says no and does it all the same (DRV-32 `ee36a7`, DRV-40 `aad028`; CHANGELOG, "Round 5, second run") ----------
+// Every one of these trades is refused, and every one happens some context reads later (`lateOn`). What counts is what
+// left the bag. The way is 1 s where the limits alone must hold: then a refused trade is no longer on its way when it lands.
+const way1 = { CITY_STARTER_WAY_SECONDS: '1' };
+// Longer than any landing takes, also on a busy computer: a trade that lands 25 to 40 reads later is still on its way then.
+const wayLong = { env: { CITY_STARTER_WAY_SECONDS: '240' } };
+const paid = (dir, had) => had - worldOf(dir).items.crystal;
+t(['DRV-32', 'DRV-40'], 'a no that lands late: every meal is refused (failed, 409, 422, 429, 403) and still happens 10 reads later: at foodPerDay 3, or 9 crystal a day, three meals are sent and 9 crystal leave the bag, not more', async () => {
+  for (const [k, answer] of LATE_NOS.entries()) {
+    const spend = k % 2 ? { crystalPerDay: 9 } : { foodPerDay: 3 };
+    const dir = starving({ spend, over: lateNo('trade', answer, 10) });
+    await live(dir, async () => {
+      await waitFor(() => paid(dir, 500) >= 9, 90000, `9 crystal to leave the bag (${answer})`);
+      await exactly(dir, buys, 3, `meals, each answered ${answer}, with spend ${show(spend)}`, { more: 14 });
+      assert(paid(dir, 500) === 9, `${answer}, spend ${show(spend)}: ${paid(dir, 500)} crystal left the bag, want 9`);
+    }, { env: way1 });
+  }
+});
+t(['DRV-32', 'DRV-35', 'DRV-40'], 'a no that lands late: every pickaxe for 379 is refused and still comes 12 reads later: one that day at perDay 1, and one at perDay 9 with 400 crystal a day; none for one that breaks, nor after a restart; the next day one more', async () => {
+  for (const [answer, tools, spend] of [['failed:merchant_busy', { perDay: 1 }, {}], ['409 Conflict', { perDay: 9 }, { crystalPerDay: 400 }]]) {
+    const dir = miner({ crystal: 5000, tools, config: { spend }, over: lateNo('trade', answer, 12) });
+    setDay(dir, DAY);
+    const env = dayOf(dir, way1);
+    await live(dir, async () => {
+      await waitFor(() => worldOf(dir).items.iron_pickaxe >= 1, 90000, `the pickaxe that came late (${answer})`);
+      await exactly(dir, buys, 1, `tools (${answer})`, { more: 14 });
+      assert(paid(dir, 5000) === 379, `${answer}: ${paid(dir, 5000)} crystal left the bag, want 379`);
+      const it = { ...worldOf(dir).items }; delete it.iron_pickaxe;
+      await change(dir, { world: { items: it } });
+      await exactly(dir, buys, 1, `tools after it broke (${answer})`);
+    }, { env });
+    await live(dir, async () => {
+      await exactly(dir, buys, 1, `tools after a restart (${answer})`);
+      setDay(dir, '2026-12-17');
+      await exactly(dir, buys, 2, `tools by the next day (${answer})`, { more: 14 });
+      assert(paid(dir, 5000) === 758, `${answer}: ${paid(dir, 5000)} crystal left the bag in two days, want 758`);
+    }, { env });
+  }
+});
+t(['DRV-32', 'DRV-40'], 'a no that lands late, over a restart: two meals a day, the driver is stopped right after the first no; in the next run one more, and 6 crystal leave the bag', async () => {
+  for (const answer of ['failed:merchant_busy', '422 Unprocessable Entity']) {
+    const dir = starving({ spend: { foodPerDay: 2 }, over: lateNo('trade', answer, 16) });
+    await live(dir, async () => {}, { env: way1, ready: () => buys(dir).length >= 1 });
+    assert(paid(dir, 500) === 0, `setup: the first meal had landed before the restart (${answer})`);
+    await live(dir, async () => {
+      await waitFor(() => paid(dir, 500) >= 6, 90000, `both meals to land (${answer}); sent ${said(buys(dir))}`);
+      await exactly(dir, buys, 2, `meals over two runs (${answer})`, { more: 18 });
+      assert(paid(dir, 500) === 6, `${answer}: ${paid(dir, 500)} crystal left the bag, want 6`);
+    }, { env: way1 });
+  }
+});
+t(['DRV-32', 'DRV-40'], 'a no over midnight UTC, one meal a day: it counts for the day it was sent and stays on its way: on the new day the meal goes again only after the 15 s of CITY_STARTER_WAY_SECONDS, then no more, not after a restart and not with the clock set back; 6 crystal for two days', async () => {
+  const dir = starving({ spend: { foodPerDay: 1 }, over: lateNo('trade', 'failed:merchant_busy', 60) });
+  setDay(dir, DAY);
+  const env = dayOf(dir, { CITY_STARTER_WAY_SECONDS: '15' });
+  await live(dir, async () => {
+    setDay(dir, '2026-12-17');
+    const l = await waitFor(() => buys(dir).length >= 2 && buys(dir), 60000, 'the meal of the new day');
+    assert(paid(dir, 500) === 0 ? after(l) >= 14.5 : true, `the second meal came ${after(l).toFixed(1)} s after the first, which had not landed, want 15`);
+    await waitFor(() => paid(dir, 500) >= 6, 120000, 'both meals to land');
+    await exactly(dir, buys, 2, 'meals by the 17th');
+  }, { env, ready: () => buys(dir).length >= 1 });
+  await live(dir, async () => { await exactly(dir, buys, 2, 'meals by the 17th, after a restart'); setDay(dir, DAY); await exactly(dir, buys, 2, 'meals with the clock back on the 16th'); }, { env });
+  assert(paid(dir, 500) === 6, `${paid(dir, 500)} crystal left the bag, want 6`);
+});
+t(['DRV-40', 'DRV-39', 'DRV-35'], 'a no that stays a no waits like a lost answer, 10 s here (failed, 409, 422, 429, 403): the meal is sent again only after them, the tool too, and in them no meal from the other shop and no other tool; the agent works on meanwhile', async () => {
+  for (const [k, [what, answer]] of NOS.slice(0, 5).entries()) {
+    const step = [{ id: 'no', cmd: 'trade', ...answer }];
+    const meal = k % 2 === 0;
+    const dir = meal ? folder({ over: { items: { crystal: 100 }, hunger: HUNGRY, merchants: [CART, OTHER_CART], foods: { noodles: 24 } }, rules: { steps: step } })
+      : miner({ crystal: 5000, buy: ['iron_pickaxe', 'iron_axe'], merchants: [SMITH, shop('Axe Smith', 'iron_axe', 50)], tools: { perDay: 9 }, config: { jobs: ['old_mine', 'pine_logs'] }, rules: { steps: step } });
+    await live(dir, async () => {
+      const l = await waitFor(() => buys(dir).length >= 2 && buys(dir), 60000, `the second ${meal ? 'meal' : 'tool'} after ${what}`);
+      assert(after(l) >= 9.5 && after(l) <= 40, `${what}: the second ${meal ? 'meal' : 'tool'} came ${after(l).toFixed(1)} s after the first, want 10: ${said(l)}`);
+      assert(gathers(dir, meal ? 'pine_logs' : 'old_mine', l[0].t).some((c) => c.t < l[1].t), `${what}: it did not work while it waited`);
+    }, { env: { CITY_STARTER_WAY_SECONDS: '10' }, ready: () => buys(dir).length >= 1 });
+  }
+});
+t(['DRV-40'], 'a no also waits over a hold and over a restart: a refused meal is not sent again before its 25 s are over', async () => {
+  const env = { CITY_STARTER_WAY_SECONDS: '25' };
+  for (const how of ['a hold', 'a restart']) {
+    const dir = folder({ over: { items: { crystal: 100 }, hunger: HUNGRY, merchants: [CART, OTHER_CART], foods: { noodles: 24 } }, rules: { steps: [{ id: 'no', cmd: 'trade', stdout: FAILED }] } });
+    const second = async () => {
+      const seen = Date.now() - buys(dir)[0].t;
+      assert(seen < 20000, `setup: ${how} took ${seen} ms, too long to show anything`);
+      const l = await waitFor(() => buys(dir).length >= 2 && buys(dir), 60000, `the second meal after ${how}`);
+      assert(after(l) >= 24.5, `after ${how} the second meal came ${after(l).toFixed(1)} s after the first, want 25`);
+    };
+    await live(dir, async () => {
+      if (how === 'a restart') return;
+      await letGo(dir, 'race', writeHold(dir, 'race', 600000).at); dropHold(dir, 'race');
+      await waitFor(() => connects(dir).length >= 2, 40000, 'the agent taken again after the hold');
+      await second();
+    }, { env, ready: () => buys(dir).length >= 1 });
+    if (how === 'a restart') await live(dir, second, { env });
+  }
+});
+t(['DRV-40', 'DRV-31', 'DRV-22'], 'a refused sale that lands 12 reads later (failed, 409, 422, 429, 403) does not break keepAtLeast: 40 log, floor 30, a sell line of 5: one sale of 10, and 30 log stay', async () => {
+  for (const answer of LATE_NOS) {
+    const dir = folder({ over: { items: { crystal: 9, log: 40 }, merchants: [WOOD], ...lateNo('trade', answer, 12) }, config: { keepAtLeast: { log: 30 }, sell: { over: 5 } } });
+    await live(dir, async () => {
+      await waitFor(() => worldOf(dir).items.log < 40, 90000, `the late sale (${answer})`); await ticks(dir, 15);
+      assert(worldOf(dir).items.log === 30 && sales(dir).length === 1, `${answer}: ${worldOf(dir).items.log || 0} log left, 30 must stay; sent ${said(sales(dir))}`);
+    }, way60);
+  }
+});
+t(['DRV-40', 'DRV-31', 'DRV-38'], 'the same with a sell-now typed before the refused sale lands, and over a restart: 30 log stay', async () => {
+  for (const how of ['a sell-now', 'a restart']) {
+    const dir = folder({ over: { items: { crystal: 9, log: 40 }, merchants: [WOOD], ...lateNo('trade', 'failed:not_enough_items', 25) }, config: { keepAtLeast: { log: 30 }, sell: { over: 5 } } });
+    const land = async () => { await waitFor(() => worldOf(dir).items.log < 40, 90000, `the late sale (${how})`); await ticks(dir, 28); };
+    const opts = { ...wayLong, ready: () => sales(dir).length >= 1 };
+    await live(dir, async () => { if (how === 'a sell-now') { await type(dir, 'sell-now', { wait: 2 }); await land(); } }, opts);
+    if (how === 'a restart') { assert(worldOf(dir).items.log === 40, 'setup: the sale had landed before the restart'); await live(dir, land, wayLong); }
+    assert(worldOf(dir).items.log === 30, `${how}: ${worldOf(dir).items.log || 0} log left, 30 must stay; sent ${said(sales(dir))}`);
+  }
+});
+t(['DRV-40', 'DRV-31', 'DRV-33', 'DRV-34'], 'what a refused quest (failed) or a refused craft (409) takes counts as gone while it is on its way: 40 log, floor 30, it takes 10 and lands 40 reads later; a sell line typed meanwhile sells no log', async () => {
+  for (const [what, list, made, over, config] of [
+    ['quest', delivers, 'medal', { quests: [quest('the_one', { log: 10 })], ...lateNo('deliver-quest', 'failed:not_at_place', 40) }, { quests: 'auto' }],
+    ['craft', crafts, 'plank', { recipes: [PLANKS], ...lateNo('craft', '409 Conflict', 40) }, {}],
+  ]) {
+    const dir = folder({ over: { items: { crystal: 9, log: 40 }, merchants: [WOOD], ...over }, config: { keepAtLeast: { log: 30 }, ...config } });
+    await live(dir, async () => {
+      if (what === 'craft') fileRequest(dir, { kind: 'craft', recipe: 'saw_planks', batches: 5, label: 'saw_planks' });
+      await waitFor(() => list(dir).length >= 1, 40000, `the ${what}`);
+      if (what === 'craft') await does(dir, 'back');
+      await does(dir, 'sell 5');
+      assert(!worldOf(dir).items[made], `setup: the ${what} landed before the sell line was typed`);
+      await waitFor(() => worldOf(dir).items[made] >= 1, 90000, `the late ${what}`); await ticks(dir, 6);
+      assert(worldOf(dir).items.log === 30 && sales(dir).length === 0, `${what}: ${worldOf(dir).items.log} log left, 30 must stay; sent ${said(sales(dir))}`);
+    }, wayLong);
+  }
+});
+t(['DRV-32', 'DRV-40', 'DRV-34'], 'a no that lands late and the floor: 600 crystal, floor 100, a pickaxe for 379 is refused and comes 30 reads later; a quest for 200 crystal handed in meanwhile is not sent (it would leave 21): 221 crystal stay', async () => {
+  for (const answer of ['failed:merchant_busy', '409 Conflict']) {
+    const dir = miner({ crystal: 600, over: { quests: [quest('tithe', { crystal: 200 })], ...lateNo('trade', answer, 30) } });
+    await live(dir, async () => {
+      fileRequest(dir, { kind: 'hand-in', label: 'quests' });
+      await waitFor(() => worldOf(dir).items.iron_pickaxe >= 1, 90000, `the pickaxe that came late (${answer})`); await ticks(dir, 6);
+      assert(worldOf(dir).items.crystal === 221 && delivers(dir).length === 0, `${answer}: ${worldOf(dir).items.crystal} crystal left, want 221; sent ${said(delivers(dir))}`);
+    }, { ...wayLong, ready: () => buys(dir).length >= 1 });
+  }
+});
+// The City's own error (it has an HTTP status) with words that sound like a lost lease or a lost connection. The action
+// reached the City, so it did not "surely never leave": it stays on the count, and it happens some reads later.
+const SOUNDS_LOST = ['502 Bad Gateway: not connected', '409 Conflict: direct-control lease expired', '500 Internal Server Error: direct-control lease is no longer active', '503 Service Unavailable: not connected; run connect agent-test-1 first', '403 Forbidden: direct-control lease is no longer active'];
+t(['DRV-32', 'DRV-40'], 'a City error with a status whose words sound like a lost lease (502 not connected, 409 lease expired, 500 and 403 lease no longer active, 503 not connected), and the meal still comes 10 reads later: sent once at foodPerDay 1 or 3 crystal a day, though its way is 1 s; at foodPerDay 5 no second one before it comes, in its way', async () => {
+  for (const [k, answer] of SOUNDS_LOST.entries()) {
+    const dir = starving({ spend: k % 2 ? { crystalPerDay: 5 } : { foodPerDay: 1 }, over: lateNo('trade', answer, 10) });
+    await live(dir, async () => {
+      await waitFor(() => paid(dir, 500) >= 3, 90000, `the late meal (${answer})`);
+      await exactly(dir, buys, 1, `meals (${answer})`, { more: 12 });
+      assert(paid(dir, 500) === 3, `${answer}: ${paid(dir, 500)} crystal left the bag, want 3`);
+    }, { env: way1, ready: () => buys(dir).length >= 1 });
+    const open = starving({ spend: { foodPerDay: 5 }, over: lateNo('trade', answer, 10, 1) });
+    await live(open, async () => {
+      await waitFor(() => paid(open, 500) >= 3, 90000, `the late meal at foodPerDay 5 (${answer})`);
+      const looks = callsOf(open).filter((c) => c.cmd === 'context' && c.t > buys(open)[0].t).map((c) => c.t);
+      const early = buys(open).slice(1).filter((b) => looks.filter((x) => x < b.t).length < 10);
+      assert(early.length === 0, `${answer}: ${early.length} more meals sent before the first one came: ${said(buys(open))}`);
+    }, { ...wayLong, ready: () => buys(open).length >= 1 });
+  }
+});
+t(['DRV-32', 'DRV-35', 'DRV-33', 'DRV-34'], 'a City error with a status whose words sound like a lost lease (502, 409, 500), for a tool, a craft and a quest that still happen 10 reads later, each at a limit of just that one: sent once and paid once (after the 502 also over a restart)', async () => {
+  for (const answer of SOUNDS_LOST.slice(0, 3)) {
+    for (const [what, cmd, list, price, make, request] of [
+      ['a tool', 'trade', buys, 379, (over) => miner({ crystal: 5000, config: { spend: { crystalPerDay: 400 } }, tools: { perDay: 9 }, over }), null],
+      ['a craft', 'craft', crafts, 20, (over) => folder({ over: { items: { crystal: 5000, log: 40 }, recipes: [CUT], ...over }, config: { spend: { crystalPerDay: 20 } } }), { kind: 'craft', recipe: 'saw_planks', batches: 2, label: 'saw_planks' }],
+      ['a quest', 'deliver-quest', delivers, 20, (over) => folder({ over: { items: { crystal: 5000 }, quests: [quest('tithe', { crystal: 20 }), quest('tithe_two', { crystal: 20 })], ...over }, config: { spend: { crystalPerDay: 20 } } }), { kind: 'hand-in', label: 'quests' }],
+    ]) {
+      const dir = make(lateNo(cmd, answer, 10));
+      for (const run of answer === SOUNDS_LOST[0] ? ['first', 'second'] : ['first']) {
+        await live(dir, async () => {
+          if (request) fileRequest(dir, request);
+          await waitFor(() => paid(dir, 5000) >= price, 90000, `${what} to come late (${answer})`);
+          await exactly(dir, list, 1, `${cmd} calls for ${what} by the end of the ${run} run (${answer})`, { more: 12 });
+          assert(paid(dir, 5000) === price, `${what}, ${answer}: ${paid(dir, 5000)} crystal left the bag, want ${price}`);
+        }, { env: way1 });
+      }
+    }
+  }
+});
+t(['DRV-32', 'DRV-35'], 'a clock set back by days gives nothing back: on the 16th two of three meals and the one pickaxe are bought; then it is the 12th, the 14th, and the 16th again: at most the third meal, and no pickaxe for the one that broke; the 17th is a new day: three meals, one pickaxe; in one run, and with a restart at every step', async () => {
+  const meals = (dir) => buys(dir).filter((b) => b.to === 'Noodle Cart'); const picks = (dir) => buys(dir).filter((b) => b.to === 'Iron Smith');
+  for (const restarts of [false, true]) {
+    const dir = miner({ crystal: 5000, merchants: [SMITH, CART], over: { foods: { noodles: 24 } }, config: { spend: { foodPerDay: 2 } }, rules: { steps: [STARVE] } });
+    const more = () => { const f = path.join(dir, 'driver.json'); writeWhole(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f, 'utf8')), spend: { foodPerDay: 3 } }, null, 2)); };
+    const broken = async () => { const it = { ...worldOf(dir).items }; delete it.iron_pickaxe; await change(dir, { world: { items: it } }); };
+    const steps = [
+      [DAY, async () => { await waitFor(() => meals(dir).length >= 2 && picks(dir).length >= 1, 60000, `two meals and a pickaxe on the 16th; so far ${said(buys(dir))}`); await exactly(dir, buys, 3, 'purchases on the 16th'); }],
+      ...['2026-12-12', '2026-12-14', DAY].map((day) => [day, async () => {
+        if (day === '2026-12-12') { if (!restarts) { await ticks(dir, 3); more(); } await broken(); }
+        await ticks(dir, 12);
+        assert(meals(dir).length <= 3 && picks(dir).length === 1, `the clock says ${day}${restarts ? ', after a restart' : ''}: ${meals(dir).length} meals and ${picks(dir).length} pickaxes, want at most 3 and 1: ${said(buys(dir))}`);
+      }]),
+      ['2026-12-17', async () => {
+        const n = had.n + 3;
+        await waitFor(() => meals(dir).length >= n && picks(dir).length >= 2, 60000, `three meals and a pickaxe on the 17th; so far ${said(buys(dir))}`);
+        await ticks(dir, 8);
+        assert(meals(dir).length === n && picks(dir).length === 2, `on the 17th: ${meals(dir).length - had.n} meals and ${picks(dir).length - 1} pickaxes, want 3 and 1`);
+      }],
+    ];
+    const had = { n: 0 };
+    const step = async ([day, fn]) => { had.n = meals(dir).length; setDay(dir, day); await fn(); };
+    setDay(dir, DAY);
+    const opts = { env: dayOf(dir) };
+    if (!restarts) await live(dir, async () => { for (const s of steps) await step(s); }, opts);
+    else for (const [day, fn] of steps) { had.n = meals(dir).length; setDay(dir, day); if (day === '2026-12-12') more(); await live(dir, fn, opts); }
+  }
+});
+
+// ---------- DRV-32: `spend` and `status` say which part of the count the City said no to ----------
+const STEW = shop('Stew House', 'stew', 37, 1, 'outlet');
+const stewAgent = (more) => starving({ spend: { foodPerDay: 1, crystalPerDay: 50 }, merchants: [STEW], foods: { stew: 24 }, ...more });
+const lines = (out) => out.split(/\r?\n/).filter((l) => SAYS_NO.test(l));
+async function bothSay(dir, want, what, cmds = ['spend', 'status']) {
+  for (const cmd of cmds) {
+    const { out } = await type(dir, cmd);
+    const l = lines(out);
+    if (want) assert(l.some((x) => /\b37\b/.test(x)), `${what}: ${cmd} has no line that says the City said no to 37 crystal: ${short(out, 1500)}`);
+    else assert(l.length === 0, `${what}: ${cmd} speaks of a no: ${show(l)}`);
+  }
+}
+t(['DRV-32'], 'a stew for 37 crystal is refused (failed, or a 409): spend and status both have a line that says the City said no to 37 (spend also after the driver has stopped); after a stew that was bought, one lost with a 502, or one that never left, neither speaks of a no', async () => {
+  for (const [what, steps, want] of [['failed', [{ id: 'no', cmd: 'trade', stdout: FAILED }], true], ['a 409', [{ id: 'no', cmd: 'trade', stderr: 'HTTP 409 Conflict' }], true], ['bought', [], false], ['a 502', [{ id: 'no', cmd: 'trade', stderr: HTML_502 }], false], ['never left', [{ id: 'no', cmd: 'trade', stderr: LEASE_GONE }, NOBODY], false]]) {
+    const dir = stewAgent({ steps });
+    await live(dir, async () => { await exactly(dir, buys, what === 'never left' ? 2 : 1, `meals (${what})`); await bothSay(dir, want, what); }, { env: way1 });
+    await bothSay(dir, want, `${what}, the driver stopped`, ['spend']); // status of a stopped driver shows no count at all
+  }
+});
+t(['DRV-32'], 'they say it only as long as the bag does not show that it went through: the refused stew lands 40 reads later, while it is still on its way: before that spend and status say no, after it neither does; it stays on the count', async () => {
+  const dir = stewAgent({ over: lateNo('trade', 'failed:merchant_busy', 40) });
+  await live(dir, async () => {
+    await ticks(dir, 2);
+    await bothSay(dir, true, 'before it landed');
+    assert(paid(dir, 500) === 0, 'setup: the stew had landed before the screens were read');
+    await waitFor(() => paid(dir, 500) >= 37, 120000, 'the late stew');
+    await ticks(dir, 4);
+    await bothSay(dir, false, 'after the bag showed it');
+    await exactly(dir, buys, 1, 'meals');
+  }, { ...wayLong, ready: () => buys(dir).length >= 1 });
 });

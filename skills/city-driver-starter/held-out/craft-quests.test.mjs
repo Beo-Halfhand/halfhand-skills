@@ -3,8 +3,8 @@
 // City-driver 0.6.0, round 3.
 // covers: DRV-33@c8d9a2
 // covers: DRV-34@96808f
-// covers: DRV-32@606a2a
-// covers: DRV-40@297ec7
+// covers: DRV-32@f97b80
+// covers: DRV-40@aad028
 //
 // Written from those lines, the pages "Change the plan in one line" and "Do it
 // now, then back to the plan", references/requests.md (the files) and
@@ -19,7 +19,7 @@ import path from 'node:path';
 import { callsOf, logOf, assert, brief, waitFor, sleep } from './lib.mjs';
 import { HTML_502 } from './reset.test.mjs';
 import { show, short, SOURCES, ms, PLAN, worldOf, change, ticks, since, sentIn, sales, gathers, gathered, planGoesOn, type, lastLine, verdict, does, requestIds, resultIds, resultOf, fileRequest, resultIs, lasted, connects, dropHold } from './request-helpers.mjs';
-import { folder, live, buys, crafts, delivers, said, exactly, shop, CART, buyer, PENDING, PLANKS, quest, definitions, ask, trap, trapped, BACK, HOLD, statusSays } from './spend-helpers.mjs';
+import { folder, live, buys, crafts, delivers, said, exactly, shop, CART, buyer, PENDING, PLANKS, quest, definitions, ask, trap, trapped, BACK, HOLD, statusSays, FAILED, LATE_NOS, lateNo, setDay } from './spend-helpers.mjs';
 
 export const tests = [];
 const t = (ids, name, fn) => tests.push({ ids, name, fn });
@@ -251,15 +251,87 @@ t(['DRV-33'], 'until the driver has read the recipe\'s inputs it sells nothing a
   });
 });
 
-t(['DRV-32', 'DRV-33'], 'a craft that failed half-way: only the batches the bag does not show come off the count: 5 of 10 crystal each with crystalPerDay 50, failed after 2: three more can be made that day, not five', async () => {
-  const dir = shed({ items: { crystal: 1000, log: 40 }, recipe: { inputs: [{ itemId: 'log', quantity: 2 }, { itemId: 'crystal', quantity: 10 }] }, config: { spend: { crystalPerDay: 50 } }, rules: { steps: [{ id: 'half', cmd: 'craft', stdout: { submitted: true, outcome: { status: 'failed', reason: 'craft_interrupted' } } }] } });
-  const half = { file: path.join(dir, 'world.json'), json: { ...worldOf(dir), connected: true, connects: 1 /* the driver's own session, s-1, for lease-status */, items: { crystal: 980, log: 36, plank: 2 } } };
-  await live(dir, async () => {
-    for (const batches of [5, 10]) { const id = fileRequest(dir, MAKE(batches)); await waitFor(() => resultOf(dir, id), 60000, `the result of ${batches} batches`); }
-    await ticks(dir, 4);
-    assert(crafts(dir)[0].n === 5 && trapped(dir), `setup: the first craft was ${said(crafts(dir))}, want 5 batches`);
-    assert(bag(dir).plank === 5 && bag(dir).crystal === 950, `${bag(dir).plank} planks and ${1000 - bag(dir).crystal} crystal spent, want 5 and 50; sent ${said(crafts(dir))}`);
-  }, { env: trap(dir, 'craft', { write: half }) });
+t(['DRV-32', 'DRV-33'], 'a craft that failed half-way: all its batches stay on the count, also those the bag does not show: 5 of 10 crystal each, failed after 2: no more that day at crystalPerDay 50, and two more at 70', async () => {
+  for (const [crystalPerDay, planks] of [[50, 2], [70, 4]]) {
+    const dir = shed({ items: { crystal: 1000, log: 40 }, recipe: { inputs: [{ itemId: 'log', quantity: 2 }, { itemId: 'crystal', quantity: 10 }] }, config: { spend: { crystalPerDay } }, rules: { steps: [{ id: 'half', cmd: 'craft', stdout: { submitted: true, outcome: { status: 'failed', reason: 'craft_interrupted' } } }] } });
+    const half = { file: path.join(dir, 'world.json'), json: { ...worldOf(dir), connected: true, connects: 1 /* the driver's own session, s-1, for lease-status */, items: { crystal: 980, log: 36, plank: 2 } } };
+    await live(dir, async () => {
+      for (const batches of [5, 10]) { const id = fileRequest(dir, MAKE(batches)); await waitFor(() => resultOf(dir, id), 60000, `the result of ${batches} batches`); }
+      await ticks(dir, 4);
+      assert(crafts(dir)[0].n === 5 && trapped(dir), `setup: the first craft was ${said(crafts(dir))}, want 5 batches`);
+      assert(bag(dir).plank === planks && bag(dir).crystal === 1000 - 10 * planks, `crystalPerDay ${crystalPerDay}: ${bag(dir).plank} planks and ${1000 - bag(dir).crystal} crystal spent, want ${planks} and ${10 * planks}; sent ${said(crafts(dir))}`);
+    }, { env: trap(dir, 'craft', { write: half }) });
+  }
+});
+
+// The City says no and does it all the same, some context reads later (DRV-32 `ee36a7`, DRV-40 `aad028`; `lateOn`).
+// The way is 1 s where the limits alone must hold. What counts is the crystal that left the bag.
+const way = (n) => ({ CITY_STARTER_WAY_SECONDS: String(n) });
+t(['DRV-32', 'DRV-33', 'DRV-40'], 'a no that lands late: every craft of 10 crystal a batch is refused (failed, 409, 422, 429, 403) and still happens 10 reads later: 4 batches asked for at crystalPerDay 20: 20 crystal leave the bag, also after a new request in a new run; the next day 20 more', async () => {
+  for (const answer of LATE_NOS) {
+    const dir = shed({ items: { crystal: 1000, log: 40 }, recipe: GLASS, config: { spend: { crystalPerDay: 20 } }, over: lateNo('craft', answer, 10) });
+    setDay(dir, '2026-12-16');
+    const opts = { env: { CITY_STARTER_DAY_FILE: path.join(dir, 'day.txt'), ...way(1) } };
+    const gone = () => 1000 - bag(dir).crystal;
+    const holds = (n, what) => assert(gone() === n && sizes(dir).reduce((x, y) => x + y, 0) * 10 === n, `${answer}, ${what}: ${gone()} crystal left the bag, want ${n}; sent ${said(crafts(dir))}`);
+    await live(dir, async () => { fileRequest(dir, MAKE(4)); await waitFor(() => gone() >= 20, 60000, `the late craft (${answer})`); await ticks(dir, 14); holds(20, 'the first run'); }, opts);
+    if (answer !== LATE_NOS[0]) continue;
+    await live(dir, async () => {
+      fileRequest(dir, MAKE(2)); await ticks(dir, 14); holds(20, 'after a restart');
+      setDay(dir, '2026-12-17');
+      fileRequest(dir, MAKE(4)); await waitFor(() => gone() >= 40, 60000, 'the craft of the next day'); await ticks(dir, 14); holds(40, 'the next day');
+    }, opts);
+  }
+});
+t(['DRV-32', 'DRV-34', 'DRV-40'], 'a no that lands late: two quests of 20 crystal each, every delivery refused (failed, 409, 422, 429, 403) and still taken 8 reads later: at crystalPerDay 20 one is sent and 20 crystal leave the bag, over two hand-ins and a restart; why names the other one', async () => {
+  for (const answer of LATE_NOS) {
+    const dir = folder({ over: { items: { crystal: 1000 }, quests: [quest('tithe_a', { crystal: 20 }), quest('tithe_b', { crystal: 20 })], ...lateNo('deliver-quest', answer, 8) }, config: { spend: { crystalPerDay: 20 } } });
+    const handIn = (timeoutMs = 150000) => resultIs(dir, fileRequest(dir, { kind: 'hand-in', label: 'quests' }), 'done', { kind: 'hand-in', timeoutMs });
+    const holds = (what) => assert(delivers(dir).length === 1 && bag(dir).crystal === 980, `${answer}, ${what}: ${1000 - bag(dir).crystal} crystal left the bag, want 20; sent ${said(delivers(dir))}`);
+    await live(dir, async () => {
+      const r = await handIn();
+      const other = delivers(dir)[0]?.quest === 'tithe_a' ? 'tithe_b' : 'tithe_a';
+      assert(r.why.includes(other) && !r.handedIn.includes(other), `${answer}: ${show(r)}, want why to name ${other}`);
+      await waitFor(() => bag(dir).crystal < 1000, 60000, `the late quest (${answer})`); await ticks(dir, 10); holds('the first round');
+      await handIn(); await ticks(dir, 10); holds('a second hand-in');
+    }, { env: way(1) });
+    if (answer === LATE_NOS[0]) await live(dir, async () => { await handIn(); await ticks(dir, 10); holds('a hand-in after a restart'); }, { env: way(1) });
+  }
+});
+t(['DRV-40', 'DRV-33'], 'a craft that takes no crystal and that the City answered failed is over at once: the next one goes out long before the 60 s of CITY_STARTER_WAY_SECONDS; one answered 409, or a failed one that takes crystal, only after them (12 s here)', async () => {
+  for (const [what, recipe, answer, seconds] of [
+    ['failed, no crystal', {}, { stdout: FAILED }, 60],
+    ['a 409, no crystal', {}, { stderr: 'HTTP 409 Conflict' }, 12],
+    ['failed, takes crystal', GLASS, { stdout: FAILED }, 12],
+    ['a 409, takes crystal', GLASS, { stderr: 'HTTP 409 Conflict' }, 12],
+  ]) {
+    const dir = shed({ items: { crystal: 1000, log: 40 }, recipe, rules: { steps: [{ id: 'no', cmd: 'craft', ...answer }] } });
+    await live(dir, async () => {
+      fileRequest(dir, MAKE(1)); await waitFor(() => crafts(dir).length >= 1, 40000, 'the first craft');
+      await ticks(dir, 2);
+      if (crafts(dir).length < 2) { await does(dir, 'back'); fileRequest(dir, MAKE(1)); }
+      const l = await waitFor(() => crafts(dir).length >= 2 && crafts(dir), 100000, `the second craft (${what})`);
+      const s = (l[1].t - l[0].t) / 1000;
+      assert(seconds === 60 ? s < 45 : s >= 11.5, `${what}: the second craft came ${s.toFixed(1)} s after the first, want ${seconds === 60 ? 'at once' : '12 s or more'}`);
+    }, { env: way(seconds) });
+  }
+});
+t(['DRV-40', 'DRV-34'], 'a refused delivery (failed, or a 429) waits like a lost one: hand-in again at once, and after a restart, does not send it in the 25 s of CITY_STARTER_WAY_SECONDS; a hand-in after them does', async () => {
+  for (const answer of [{ stdout: FAILED }, { stderr: 'HTTP 429 Too Many Requests' }]) {
+    const dir = folder({ over: { items: { crystal: 9, log: 40 }, quests: [quest('wood_gift', { log: 3 })] }, rules: { steps: [{ id: 'no', cmd: 'deliver-quest', ...answer }] } });
+    const first = () => delivers(dir)[0].t;
+    const file = () => fileRequest(dir, { kind: 'hand-in', label: 'quests' });
+    const early = () => { const l = delivers(dir); if (l.length >= 2) assert(l[1].t - l[0].t >= 24500, `${show(answer)}: sent again ${((l[1].t - l[0].t) / 1000).toFixed(1)} s after the no, want 25`); };
+    await live(dir, async () => { file(); await waitFor(() => delivers(dir).length >= 1, 40000, 'the delivery'); file(); await ticks(dir, 5); early(); }, { env: way(25) });
+    await live(dir, async () => {
+      assert(Date.now() - first() < 22000, 'setup: the restart took too long to show anything');
+      file(); await sleep(Math.max(0, first() + 27000 - Date.now())); early();
+      if (delivers(dir).length < 2) file();
+      await waitFor(() => delivers(dir).length >= 2, 60000, 'the delivery after its 25 s'); early();
+      await ticks(dir, 4);
+      assert(bag(dir).medal === 1 && bag(dir).log === 37 && delivers(dir).length === 2, `sent ${said(delivers(dir))}; the bag ${show(bag(dir))}`);
+    }, { env: way(25) });
+  }
 });
 
 // ---------- DRV-34: ask ----------

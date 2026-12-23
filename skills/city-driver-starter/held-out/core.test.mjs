@@ -175,7 +175,7 @@ t(['DRV-06'], 'every inventory_changed delta equals the difference between two i
 });
 
 // ---------- DRV-08 ----------
-// covers: DRV-08@5407bf
+// covers: DRV-08@855c12
 t(['DRV-08'], `skill_version is logged exactly once over a 5-tick run, testedWith ${TESTED}`, async () => {
   const dir = setup();
   await run(dir, ['--config', 'driver.json', '--ticks', '5', '--fast']);
@@ -191,17 +191,17 @@ t(['DRV-08'], 'skill_version reports the installed version context gives (an old
   assert(sv[0].installed === '2026-11-20T10:00:00Z', `installed = ${sv[0].installed}`);
   assert(sv[0].testedWith === TESTED, `testedWith = ${sv[0].testedWith}`);
 });
-t(['DRV-08'], `installed ${TESTED} (the checked version): skill_version carries no note; installed one version older: it carries a note (log-format.md)`, async () => {
+t(['DRV-08'], `installed ${TESTED} (the checked version): skill_version carries no note; installed an older one (2026-12-04T15:18:53Z, the version checked before): it carries a note (log-format.md)`, async () => {
   const same = setup({ rules: { contextMerge: { latestSkillVersion: { version: TESTED, installedVersion: TESTED, updateAvailable: false } } } });
   await run(same, ['--config', 'driver.json', '--ticks', '3', '--fast']);
   const a = events(same, 'skill_version');
   assert(a.length === 1 && a[0].installed === TESTED && a[0].testedWith === TESTED, `same version: ${JSON.stringify(a)}`);
   assert(!a[0].note, `a note although installed = testedWith = ${TESTED}: ${JSON.stringify(a[0].note)}`);
-  const old = setup({ rules: { contextMerge: { latestSkillVersion: { version: TESTED, installedVersion: '2026-11-27T20:32:10Z', updateAvailable: true } } } });
+  const old = setup({ rules: { contextMerge: { latestSkillVersion: { version: TESTED, installedVersion: '2026-12-04T15:18:53Z', updateAvailable: true } } } });
   await run(old, ['--config', 'driver.json', '--ticks', '3', '--fast']);
   const b = events(old, 'skill_version');
   assert(b.length === 1 && b[0].testedWith === TESTED, `older installed: ${JSON.stringify(b)}`);
-  assert(b[0].note, `no note although installed 2026-11-27T20:32:10Z differs from testedWith ${TESTED}`);
+  assert(b[0].note, `no note although installed 2026-12-04T15:18:53Z differs from testedWith ${TESTED}`);
 });
 t(['DRV-08'], 'skill_version is logged once in a dry run too, and once across a pause and resume', async () => {
   const d1 = setup();

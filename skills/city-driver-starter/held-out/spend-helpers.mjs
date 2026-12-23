@@ -50,6 +50,14 @@ export { CART, buyer };
 export const STARVE = { id: 'starve', cmd: 'needs', times: null, patch: { hunger: { state: 'hungry', value: 70 } } };
 export const HUNGRY = { state: 'hungry', value: 70 };
 export const PENDING = { submitted: true, outcome: { status: 'pending', reason: 'no matching completion or action_failed event within 20000ms' } };
+// The City says no (DRV-32: `failed`, or an error 4xx), and never does it: what the wrap answers in place of the City.
+export const FAILED = { submitted: true, outcome: { status: 'failed', reason: 'merchant_busy' } };
+export const NOS = [['failed', { stdout: FAILED }], ['a 409', { stderr: 'HTTP 409 Conflict' }], ['a 422', { stderr: '422 Unprocessable Entity' }], ['a 429', { stderr: 'HTTP 429 Too Many Requests' }], ['a 403', { stderr: '403 Forbidden' }], ['a 400', { stderr: '400 Bad Request' }]];
+// The City says no and does it all the same, `reads` context reads later (fake-city.md, `lateOn`): every time, up to 99 times.
+export const LATE_NOS = ['failed:merchant_busy', '409 Conflict', '422 Unprocessable Entity', '429 Too Many Requests', '403 Forbidden'];
+export const lateNo = (cmd, answer, reads, times = 99) => ({ lateOn: { [cmd]: { times, reads, answer } } });
+// How a screen says that the City said no (DRV-32: "say which part of the count the City said no to"). Not "refused": `status` also says that of the last problem.
+export const SAYS_NO = /\b(said|says|answered|answers)\s+["'\u201c]?no\b/i;
 export const fits = (itemId, outputBonusBasisPoints) => ({ itemId, outputBonusBasisPoints });
 // The plan's mine: it takes three pickaxes; iron and steel give the same, stone less.
 export const MINE = { ...src('old_mine', 'mining', 1, 'pebble'), level: 5, usableTools: [fits('iron_pickaxe', 1667), fits('steel_pickaxe', 1667), fits('stone_pickaxe', 800)] };
