@@ -62,7 +62,7 @@ These need a running driver. Each one files a small request; the driver does it 
 | Command | What it does |
 |---|---|
 | `node driver.mjs focus hacking 30` | Hacks for 30 minutes now, then back to the plan. The plan's clock waits meanwhile. A skill or a source id, 1 to 120 minutes. It answers when the driver has started it |
-| `node driver.mjs go central 10` | Walks to the Central Plaza, stays there 10 minutes, then back to the plan. The seven places: `central` (the City's area `central-plaza`), `hacker-house` (`hacker-house-interior`), `cipher-hacker-house` (`cipher-hacker-house-interior`), `forest`, `miners-cave`, `bison-valley`, `portside` |
+| `node driver.mjs go central 10` | Walks to the Central Plaza, stays there 10 minutes, then back to the plan. While it stays there it only stands there: with `quests auto` the ready quests are handed in when the stay is over. The seven places: `central` (the City's area `central-plaza`), `hacker-house` (`hacker-house-interior`), `cipher-hacker-house` (`cipher-hacker-house-interior`), `forest`, `miners-cave`, `bison-valley`, `portside` |
 | `node driver.mjs back` | Ends the focus or the walk now, and every request that waits. With nothing to end it says so (`done:`) |
 | `node driver.mjs craft saw_planks 5` | Makes 5 batches of that recipe now (1 to 100), then back to the plan. It says first what it uses. A long craft goes on after the command has answered: `status` shows it |
 | `node driver.mjs quests hand-in` | Hands in every quest that is ready, once, also one that costs crystal (inside your limits). Type `quests` first: it shows what each one uses up |
@@ -230,7 +230,7 @@ No coding AI? You can do all of this by hand, in PowerShell, with Node installed
 3. **This skill, without git.** Download the newest release as a ZIP and check it on the fake City. The newest version is the top one on the [latest release page](https://github.com/Beo-Halfhand/halfhand-skills/releases/latest); put its number where the lines below say `0.16.0` (a number that isn't a release answers 404):
    ```powershell
    cd $HOME
-   Invoke-WebRequest https://github.com/Beo-Halfhand/halfhand-skills/archive/refs/tags/v0.16.0.zip -OutFile halfhand-skills.zip -UseBasicParsing
+   Invoke-WebRequest https://github.com/Beo-Halfhand/halfhand-skills/archive/refs/tags/v0.17.0.zip -OutFile halfhand-skills.zip -UseBasicParsing
    Expand-Archive halfhand-skills.zip -DestinationPath . -Force
    node halfhand-skills-0.16.0\skills\city-driver-starter\scripts\selftest.mjs
    ```

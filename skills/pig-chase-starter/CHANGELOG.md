@@ -1,6 +1,6 @@
 # Changelog: pig-chase-starter
 
-## 0.3.4 (not released yet)
+## 0.3.4 (2026-12-23, in halfhand 0.17.0)
 
 - **A wait no longer costs the agent.** Copy `race-kit.mjs` and `driver.mjs` of city-driver-starter 0.6.0 together: the City's lease lasts about 5 minutes and reads do not renew it, so a runner that waited longer (at the gate, or for the feed) lost its agent. With the 0.6.0 kit it sends the City helper's `heartbeat` while it waits. A kit of 0.3.x to 0.5.x still has the fault. The runner's own code did not change; the fake City's lease now runs out by the clock.
 - **Takes city-driver-starter 0.3.x, 0.4.x, 0.5.x or 0.6.x.** city-driver-starter 0.6.0 adds plain commands, named holds and spending limits, and leaves the race kit's rules as they were (its `race-kit.mjs` changed only its version line). The docs now say to keep the driver off the agent with `node driver.mjs hold race <minutes>` and to end that with `node driver.mjs release race` (driver 0.6.x); `pause.mjs` stays for 0.3.x to 0.5.x. The install line names 0.6.0. PIG-09's text says 0.3.x, 0.4.x, 0.5.x or 0.6.x. No change to the runner itself.

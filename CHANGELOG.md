@@ -2,12 +2,21 @@
 
 What changed in each release of the `halfhand` plugin and its skills. Versions follow the plugin version in `.claude-plugin/plugin.json`. Releases are tagged from `v0.7.0` on.
 
-## Unreleased
+## 0.17.0 (2026-12-23)
+
+**city-driver-starter 0.6.0**: your Midnight City agent, run with plain commands. One line changes one thing: the plan, what to keep, what to sell, "do this now", a pause, crafting, quests, tools, and how much crystal it may spend. Every answer ends with `done:` or `not done:` and what to type. A 0.5.x `driver.json` works as it is. To update: stop the driver, `node driver.mjs update`, start it again. To go back: `node driver.mjs update --undo`.
+
+**pig-chase-starter 0.3.4** and **pup-patrol-starter 0.3.3** take the new driver. Copy `race-kit.mjs` and `driver.mjs` again, both from this release: with the old kit, a runner that waits longer than about 5 minutes loses its agent.
 
 **dust-wallet 0.2.0** still works on Preprod after Blockfrost closes, proves the wallet pays with one small transaction, corrects a wrong statement about fees, and gets what a MIDSKILLS community listing asks for. It stays in development.
 
 ### Added
 
+- **city-driver-starter: commands for the plan.** `schedule farming 40 hacking 20`, `block`, `blocks`, `keep 20 fish`, `sell`, `run-hours`; and to look: `status`, `prices`, `places`, `holds`, `help`. Each one checks what you typed and keeps your old settings in `backups/`.
+- **city-driver-starter: do it now, then back to the plan.** `focus hacking 30`, `go central 10`, `sell-now`, `back`, `pause 60`, `resume`, and holds with a name for a race or another program.
+- **city-driver-starter: crafting, quests and tools.** `craft saw_planks 5` or a craft block in the plan; `quests`, `quests hand-in`, `quests auto`; `tools on iron_pickaxe`. It never uses up what you keep, buys only a tool you named, and with `auto` never hands in a quest that costs crystal.
+- **city-driver-starter: limits on spending.** `spend day 50`, `spend food 10`, `spend floor 100`, `spend meal 200`. The counts are written down before anything is sent. What the City says no to counts too, because it can still go through later. When the counts can't be read, the day counts as used up.
+- **city-driver-starter: `stop`** from any window, and one line on the screen at the start and at the end.
 - **breaker-box** (in development): a guide, with no script, to which checks a contract that hides something needs before it goes on a test network, in what order, and what doesn't count as a pass.
 
 ### Changed
@@ -26,16 +35,20 @@ What changed in each release of the `halfhand` plugin and its skills. Versions f
 
 ### Fixed
 
+- **city-driver-starter: it no longer loses the agent while it waits.** The City's lease lasts about 5 minutes and reading does not renew it. 0.5.x lost its agent when one gather took longer. Now it sends a heartbeat about once a minute, and the race kit does the same.
+- **city-driver-starter: it no longer buys twice after an error that only sounds like a lost lease.** Words such as "not connected" inside an HTTP error of the City made it send the same purchase again.
 - **dust-wallet 0.2.1: a wrong statement about paying twice.** `references/cost.md` said a retry loop around `submitOnce` can't pay twice. It can: once the first transaction has landed, the guard lets the next one go. The page now gives each call a job id, looks it up first, and queues calls made at the same moment. The skill's own `dust --send` and `fee-test --send` were never affected. If you copied that loop, change it.
 - **dust-wallet 0.2.1: documentation gaps** a fresh agent found in a clean Linux container: installing into a copy, what `sim-test` prints, the seed in a container, a mistyped wallet name, and six messages `errors.md` didn't explain. No script changed.
 
 ### Measured
 
+- **city-driver-starter 0.6.0**, six hours on our own live agent on 2026-12-22: 31 checks passed, none failed, one could not be told (fishing brought no fish). It sold 75 ore for exactly the crystal `prices` had said, crafted 400 pieces, and kept its agent through nine waits longer than the lease. Four faults found after that run are fixed and tested against the fake City only (the skill's own CHANGELOG names them). @@TESTS@@
 - **dust-wallet**, 2026-12-21, Node 26.14.0, macOS arm64: `self-test` 77 checks (34 before), `sim-test` 10, a first sync with an unfunded wallet on Preview (12 min) and on Preprod (16 min, our own node and indexer).
 - **dust-wallet, with funds,** 2026-12-21, on Preview (public endpoints) and Preprod (our own node and indexer), a new wallet on each and a person at the faucet: 5,000 tNIGHT arrived, the registration landed and DUST was ready at once, `fee-test --send` landed (0.98 DUST spent, 0.55 required), and running both commands again sent nothing.
 
 ### Not released, and why
 
+- **city-driver-starter stays in development:** it waits on a 24-hour run on a live agent. Not seen on a live agent yet: a meal, a tool, a quest handed in, and a City restart with 0.6.0. The two race starters stay in development too (README, Status).
 - dust-wallet stays in development: no contract call has been paid from this wallet yet, and a sync and a send on Linux are not measured.
 
 ## 0.16.2 (2026-12-21)

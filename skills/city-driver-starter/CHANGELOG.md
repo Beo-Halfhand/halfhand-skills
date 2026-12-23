@@ -1,6 +1,6 @@
 # Changelog: city-driver-starter
 
-## 0.6.0 (not released yet)
+## 0.6.0 (2026-12-23, in halfhand 0.17.0)
 
 One plain command for each change, so an owner never edits `driver.json` by hand: the plan, what to keep, selling, "do this now", pauses and holds, crafts, quests, tools and spending limits. A 0.5.x `driver.json` works as it is. Stop the driver with `Ctrl+C`, then `node driver.mjs update`; `node driver.mjs help` lists the new commands. It also has the fix of 0.5.1: a trade whose answer was lost is not sent twice (DRV-40), with the two fixes from 0.5.1's outside review: a meal counts as seen only when crystal goes down, and a refusal (an error 4xx other than 408) is never held as maybe sent, whatever its words.
 
