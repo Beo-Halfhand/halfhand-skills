@@ -1,0 +1,3 @@
+pragma language_version >= 0.28;
+import CompactStandardLibrary;
+export ledger m: Map<Uint<8>, Uint<64>>; witness amount(): Uint<64>; export circuit add(i: Uint<8>): [] { m.insert(disclose(i), disclose(amount())); }

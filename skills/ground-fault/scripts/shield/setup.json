@@ -1,0 +1,22 @@
+{
+  "tool": "midnight-shield",
+  "version": "0.6.1",
+  "disclosures": [
+    {
+      "circuit": "constructor",
+      "loc": {
+        "line": 4,
+        "col": 35
+      },
+      "via": "disclose",
+      "sources": [
+        "param:g"
+      ],
+      "protection": "raw",
+      "secretBits": 64,
+      "file": "shield/setup.compact",
+      "snippet": "constructor(g: Uint<64>) { goal = disclose(g); }",
+      "findings": []
+    }
+  ]
+}

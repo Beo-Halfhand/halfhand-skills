@@ -1,0 +1,24 @@
+{
+  "tool": "midnight-shield",
+  "version": "0.6.1",
+  "disclosures": [
+    {
+      "circuit": "add",
+      "loc": {
+        "line": 3,
+        "col": 88
+      },
+      "via": "disclose",
+      "sources": [
+        "witness:amount"
+      ],
+      "protection": "hash",
+      "secretBits": 64,
+      "file": "shield/hashed.compact",
+      "snippet": "export ledger h: Bytes<32>; witness amount(): Uint<64>; export circuit add(): [] { h = disclose(persistentHash<Uint<64>>(amount())); }",
+      "findings": [
+        "MS005"
+      ]
+    }
+  ]
+}

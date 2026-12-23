@@ -6,7 +6,7 @@
     "max": 12
   },
   "rounds": {
-    "min_per_round": 3
+    "min_per_round": 5
   },
   "operations": [
     "add"
@@ -22,7 +22,7 @@
       "when": "once",
       "goal_set": "before",
       "asks": 1,
-      "value": 100000
+      "value": 150000
     },
     {
       "fact": "everyone_paid",
@@ -31,5 +31,20 @@
     }
   ],
   "sees_amounts": "organiser",
-  "notes": "Each member puts in what they can each month. The group learns only whether the year's goal was met and whether everyone paid each month. The organiser sees each amount."
+  "accept": [
+    {
+      "rule": "GF-L09",
+      "variant": "floor",
+      "severity": "narrows",
+      "why": "A paid month means the member put in at least 1 shilling; the group is fine with that being known."
+    },
+    {
+      "rule": "GF-L13",
+      "variant": "member_ceiling",
+      "about": "at_least_goal",
+      "severity": "narrows",
+      "why": "A member whose own payments came to one shilling short of the year's goal, and who saw it missed, would know nobody else paid. With twelve members paying monthly that doesn't happen."
+    }
+  ],
+  "notes": "Each member puts in what they can each month. The group learns only whether the year's goal was met and whether everyone paid each month. The organiser sees each amount. A month needs at least 5 members and the goal is 3 times the largest amount, so within one month no member can turn the goal's answer into anyone else's amount. Over the year a member's own payments add up, which ground-fault reports and this design accepts."
 }

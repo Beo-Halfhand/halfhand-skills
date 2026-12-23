@@ -1,0 +1,42 @@
+{
+  "tool": "midnight-shield",
+  "version": "0.6.1",
+  "disclosures": [
+    {
+      "circuit": "add",
+      "loc": {
+        "line": 3,
+        "col": 116
+      },
+      "via": "disclose",
+      "sources": [
+        "param:i"
+      ],
+      "protection": "raw",
+      "secretBits": 8,
+      "file": "shield/mapin.compact",
+      "snippet": "export ledger m: Map<Uint<8>, Uint<64>>; witness amount(): Uint<64>; export circuit add(i: Uint<8>): [] { m.insert(disclose(i), disclose(amount())); }",
+      "findings": [
+        "MS002"
+      ]
+    },
+    {
+      "circuit": "add",
+      "loc": {
+        "line": 3,
+        "col": 129
+      },
+      "via": "disclose",
+      "sources": [
+        "witness:amount"
+      ],
+      "protection": "raw",
+      "secretBits": 64,
+      "file": "shield/mapin.compact",
+      "snippet": "export ledger m: Map<Uint<8>, Uint<64>>; witness amount(): Uint<64>; export circuit add(i: Uint<8>): [] { m.insert(disclose(i), disclose(amount())); }",
+      "findings": [
+        "MS002"
+      ]
+    }
+  ]
+}

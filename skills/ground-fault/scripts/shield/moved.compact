@@ -1,0 +1,5 @@
+pragma language_version >= 0.28;
+import CompactStandardLibrary;
+export ledger pending: Uint<64>;
+export ledger total: Uint<64>;
+export circuit close(): [] { total = pending; }

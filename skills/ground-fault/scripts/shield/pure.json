@@ -1,0 +1,22 @@
+{
+  "tool": "midnight-shield",
+  "version": "0.6.1",
+  "disclosures": [
+    {
+      "circuit": "double",
+      "loc": {
+        "line": 3,
+        "col": 53
+      },
+      "via": "return",
+      "sources": [
+        "param:x"
+      ],
+      "protection": "raw",
+      "secretBits": 64,
+      "file": "shield/pure.compact",
+      "snippet": "export pure circuit double(x: Uint<32>): Uint<64> { return (x + x) as Uint<64>; }",
+      "findings": []
+    }
+  ]
+}

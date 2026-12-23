@@ -1,0 +1,40 @@
+{
+  "tool": "midnight-shield",
+  "version": "0.6.1",
+  "disclosures": [
+    {
+      "circuit": "add",
+      "loc": {
+        "line": 7,
+        "col": 10
+      },
+      "via": "disclose",
+      "sources": [
+        "witness:amount"
+      ],
+      "protection": "raw",
+      "secretBits": 64,
+      "file": "shield/twice.compact",
+      "snippet": "  last = disclose(amount());",
+      "findings": [
+        "MS002"
+      ]
+    },
+    {
+      "circuit": "add",
+      "loc": {
+        "line": 8,
+        "col": 17
+      },
+      "via": "disclose",
+      "sources": [
+        "witness:amount"
+      ],
+      "protection": "raw",
+      "secretBits": 64,
+      "file": "shield/twice.compact",
+      "snippet": "  log.pushFront(disclose(amount()));",
+      "findings": []
+    }
+  ]
+}

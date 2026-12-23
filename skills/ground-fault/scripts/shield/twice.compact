@@ -1,0 +1,9 @@
+pragma language_version >= 0.28;
+import CompactStandardLibrary;
+export ledger last: Uint<64>;
+export ledger log: List<Uint<64>>;
+witness amount(): Uint<64>;
+export circuit add(): [] {
+  last = disclose(amount());
+  log.pushFront(disclose(amount()));
+}

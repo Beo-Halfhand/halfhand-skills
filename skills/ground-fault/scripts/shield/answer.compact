@@ -1,0 +1,6 @@
+pragma language_version >= 0.28;
+import CompactStandardLibrary;
+export ledger met: Boolean;
+export ledger goal: Uint<64>;
+witness amount(): Uint<64>;
+export circuit add(): [] { met = disclose(amount() >= goal); }

@@ -1,0 +1,7 @@
+pragma language_version >= 0.28;
+import CompactStandardLibrary;
+export ledger opened: Uint<64>;
+export ledger closed: Uint<64>;
+export circuit start(now: Uint<64>): [] { opened = disclose(now); }
+export circuit stop(now: Uint<64>): [] { closed = disclose(now); }
+export circuit tag(now: Uint<8>): [] { opened = disclose(now); }

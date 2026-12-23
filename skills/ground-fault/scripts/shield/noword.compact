@@ -1,0 +1,5 @@
+pragma language_version >= 0.28;
+import CompactStandardLibrary;
+export ledger c: Bytes<32>;
+witness amount(): Uint<64>;
+export circuit add(): [] { c = persistentCommit<Uint<64>>(amount(), pad(32, "x")); }

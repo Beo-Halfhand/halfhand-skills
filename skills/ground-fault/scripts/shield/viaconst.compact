@@ -1,0 +1,6 @@
+pragma language_version >= 0.28;
+import CompactStandardLibrary;
+export ledger total: Uint<64>;
+witness amount(): Uint<64>;
+export circuit add(): [] { const a = disclose(amount()); total = (total + a) as Uint<64>; }
+export circuit give(n: Uint<64>): [] { const a = disclose(n); total = a; }

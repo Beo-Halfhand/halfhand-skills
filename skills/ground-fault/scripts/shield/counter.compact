@@ -1,0 +1,3 @@
+pragma language_version >= 0.28;
+import CompactStandardLibrary;
+export ledger t: Counter; witness amount(): Uint<16>; export circuit add(): [] { t.increment(disclose(amount())); }

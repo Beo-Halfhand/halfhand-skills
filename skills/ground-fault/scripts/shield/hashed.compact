@@ -1,0 +1,3 @@
+pragma language_version >= 0.28;
+import CompactStandardLibrary;
+export ledger h: Bytes<32>; witness amount(): Uint<64>; export circuit add(): [] { h = disclose(persistentHash<Uint<64>>(amount())); }

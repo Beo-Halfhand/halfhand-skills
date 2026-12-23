@@ -1,0 +1,9 @@
+pragma language_version >= 0.28;
+import CompactStandardLibrary;
+export ledger seen: Set<Uint<64>>;
+export ledger big: Counter;
+witness amount(): Uint<64>;
+export circuit add(): [] {
+  if (disclose(amount() > 100)) { big.increment(1); }
+  assert(!seen.member(disclose(amount())), "seen before");
+}

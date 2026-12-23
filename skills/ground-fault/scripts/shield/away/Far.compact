@@ -1,0 +1,6 @@
+pragma language_version >= 0.28;
+module Far {
+  import CompactStandardLibrary;
+  witness amount(): Uint<64>;
+  export circuit mine(): Uint<64> { return amount(); }
+}

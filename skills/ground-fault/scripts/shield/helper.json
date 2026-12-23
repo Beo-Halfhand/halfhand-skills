@@ -1,0 +1,38 @@
+{
+  "tool": "midnight-shield",
+  "version": "0.6.1",
+  "disclosures": [
+    {
+      "circuit": "put",
+      "loc": {
+        "line": 6,
+        "col": 37
+      },
+      "via": "disclose",
+      "sources": [
+        "param:x"
+      ],
+      "protection": "raw",
+      "secretBits": 256,
+      "file": "shield/helper.compact",
+      "snippet": "circuit put(x: Bytes<32>): [] { c = disclose(x); }",
+      "findings": []
+    },
+    {
+      "circuit": "add",
+      "loc": {
+        "line": 6,
+        "col": 37
+      },
+      "via": "disclose",
+      "sources": [
+        "witness:amount",
+        "witness:opening"
+      ],
+      "protection": "commit",
+      "file": "shield/helper.compact",
+      "snippet": "circuit put(x: Bytes<32>): [] { c = disclose(x); }",
+      "findings": []
+    }
+  ]
+}

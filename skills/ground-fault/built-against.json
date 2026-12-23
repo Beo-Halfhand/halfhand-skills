@@ -1,11 +1,11 @@
 {
   "_what": "What this skill was last measured on. tools/freshness.mjs compares it with what is current; update it after every measured run.",
   "skill": "ground-fault",
-  "version": "0.1.1",
-  "measured": "2026-12-20",
+  "version": "0.2.0",
+  "measured": "2026-12-23",
   "platform": "macOS arm64 (Darwin 27.2)",
   "runtime": {
-    "node": "26.14.0"
+    "node": "26.15.1"
   },
   "npm": {},
   "mcp": {},
@@ -19,27 +19,26 @@
   "other": {
     "compact": "the rules cite Compact language 0.29 / compiler 0.37.0 docs: Counter increment and decrement take Uint<16> (compiled again on 0.37.0 on 2026-12-06: 65535 compiles, 65536 is refused); ledger operation arguments are public; circuit names are public through the indexer",
     "midnight-examples": "the SPEC card format and two real cards were read at the commit above on 2026-11-29; on 2026-12-20 (0.1.1) the three example cards and the card template at the same commit were run again, and the format's own lint (packages/mnkit/src/lib/spec-lint.mjs) was read for how it splits sections and skips HTML comments",
-    "midnight-shield": "the disclosure map's JSON shape was read from the source at v0.6.1 on 2026-11-29; the tool was not run"
+    "midnight-shield": "run at 0.6.1 from npm on 2026-12-23 on the 24 contracts in scripts/shield/, which compile with Compact 0.37.0 (--skip-zk); its analyzer's source was read for what it lists and what it leaves out"
   },
   "tests": [
     {
       "run": "node scripts/selftest.mjs",
-      "passed": 353,
-      "total": 353
+      "passed": 917,
+      "total": 917
     },
     {
-      "run": "node scripts/mutants.mjs",
-      "passed": 137,
-      "total": 137
+      "run": "node scripts/mutants.mjs (527 planted bugs; the other 7 are listed as changing nothing; 473 in one full sweep, then the 54 new ones and the older ones for the parts that changed)",
+      "passed": 520,
+      "total": 520
     },
     {
-      "run": "node held-out/*.test.mjs (10 files)",
-      "passed": 925,
-      "total": 925
+      "run": "node held-out/*.test.mjs (18 files)",
+      "passed": 2569,
+      "total": 2569
     }
   ],
   "notMeasured": [
-    "midnight-shield was not installed or run; --shield is tested with hand-made maps in its documented shape",
-    "no contract was compiled: the Counter and visibility rules come from the official docs, not from a run"
+    "the contracts in scripts/shield/ were compiled, not run: the Counter and visibility rules come from the official docs"
   ]
 }

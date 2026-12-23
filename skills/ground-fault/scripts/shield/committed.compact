@@ -1,0 +1,6 @@
+pragma language_version >= 0.28;
+import CompactStandardLibrary;
+export ledger c: Bytes<32>;
+witness amount(): Uint<64>;
+witness opening(): Bytes<32>;
+export circuit add(): [] { c = disclose(persistentCommit<Uint<64>>(amount(), opening())); }

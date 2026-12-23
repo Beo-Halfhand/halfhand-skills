@@ -1,0 +1,5 @@
+pragma language_version >= 0.28;
+import CompactStandardLibrary;
+export ledger seals: Map<Bytes<32>, Field>;
+witness opening(): Field;
+export circuit add(id: Bytes<32>, n: Uint<64>): [] { seals.insert(disclose(id), disclose(transientCommit<Uint<64>>(n, opening()))); }

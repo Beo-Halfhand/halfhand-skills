@@ -1,0 +1,42 @@
+{
+  "tool": "midnight-shield",
+  "version": "0.6.1",
+  "disclosures": [
+    {
+      "circuit": "add",
+      "loc": {
+        "line": 7,
+        "col": 46
+      },
+      "via": "disclose",
+      "sources": [
+        "param:s"
+      ],
+      "protection": "raw",
+      "secretBits": 16,
+      "file": "shield/joined.compact",
+      "snippet": "export circuit add(s: Uint<16>): [] { slot = disclose(s); L_both(amount(), opening()); }",
+      "findings": [
+        "MS002"
+      ]
+    },
+    {
+      "circuit": "add",
+      "loc": {
+        "line": 7,
+        "col": 59
+      },
+      "via": "disclose",
+      "sources": [
+        "witness:amount",
+        "witness:opening"
+      ],
+      "protection": "commit",
+      "file": "shield/joined.compact",
+      "snippet": "export circuit add(s: Uint<16>): [] { slot = disclose(s); L_both(amount(), opening()); }",
+      "findings": [
+        "MS002"
+      ]
+    }
+  ]
+}

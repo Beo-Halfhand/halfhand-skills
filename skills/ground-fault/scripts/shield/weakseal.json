@@ -1,0 +1,55 @@
+{
+  "tool": "midnight-shield",
+  "version": "0.6.1",
+  "disclosures": [
+    {
+      "circuit": "fixed",
+      "loc": {
+        "line": 6,
+        "col": 34
+      },
+      "via": "disclose",
+      "sources": [
+        "witness:amount"
+      ],
+      "protection": "commit",
+      "file": "shield/weakseal.compact",
+      "snippet": "export circuit fixed(): [] { c = disclose(persistentCommit<Uint<64>>(amount(), pad(32, \"x\"))); }",
+      "findings": [
+        "MS004"
+      ]
+    },
+    {
+      "circuit": "known",
+      "loc": {
+        "line": 7,
+        "col": 34
+      },
+      "via": "disclose",
+      "sources": [
+        "witness:amount"
+      ],
+      "protection": "commit",
+      "file": "shield/weakseal.compact",
+      "snippet": "export circuit known(): [] { c = disclose(persistentCommit<Uint<64>>(amount(), round)); }",
+      "findings": [
+        "MS004"
+      ]
+    },
+    {
+      "circuit": "apart",
+      "loc": {
+        "line": 10,
+        "col": 7
+      },
+      "via": "disclose",
+      "sources": [
+        "witness:amount"
+      ],
+      "protection": "commit",
+      "file": "shield/weakseal.compact",
+      "snippet": "  c = disclose(s);",
+      "findings": []
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+pragma language_version >= 0.28;
+import CompactStandardLibrary;
+import { put as store } from "away/Lib";
+export ledger n: Counter;
+witness amount(): Uint<64>;
+export circuit add(): [] { n.increment(1); store(amount()); }

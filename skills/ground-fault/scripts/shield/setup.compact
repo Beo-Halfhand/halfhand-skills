@@ -1,0 +1,4 @@
+pragma language_version >= 0.28;
+import CompactStandardLibrary;
+export ledger goal: Uint<64>;
+constructor(g: Uint<64>) { goal = disclose(g); }

@@ -1,0 +1,22 @@
+{
+  "tool": "midnight-shield",
+  "version": "0.6.1",
+  "disclosures": [
+    {
+      "circuit": "join",
+      "loc": {
+        "line": 5,
+        "col": 35
+      },
+      "via": "disclose",
+      "sources": [
+        "witness:sk"
+      ],
+      "protection": "hash",
+      "secretBits": 256,
+      "file": "shield/owner.compact",
+      "snippet": "export circuit join(): [] { who = disclose(persistentHash<Vector<2, Bytes<32>>>([pad(32, \"app:pk\"), sk()])); }",
+      "findings": []
+    }
+  ]
+}

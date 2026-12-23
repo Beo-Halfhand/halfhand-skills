@@ -1,0 +1,40 @@
+{
+  "tool": "midnight-shield",
+  "version": "0.6.1",
+  "disclosures": [
+    {
+      "circuit": "add",
+      "loc": {
+        "line": 5,
+        "col": 38
+      },
+      "via": "disclose",
+      "sources": [
+        "witness:amount"
+      ],
+      "protection": "raw",
+      "secretBits": 64,
+      "file": "shield/viaconst.compact",
+      "snippet": "export circuit add(): [] { const a = disclose(amount()); total = (total + a) as Uint<64>; }",
+      "findings": [
+        "MS002"
+      ]
+    },
+    {
+      "circuit": "give",
+      "loc": {
+        "line": 6,
+        "col": 50
+      },
+      "via": "disclose",
+      "sources": [
+        "param:n"
+      ],
+      "protection": "raw",
+      "secretBits": 64,
+      "file": "shield/viaconst.compact",
+      "snippet": "export circuit give(n: Uint<64>): [] { const a = disclose(n); total = a; }",
+      "findings": []
+    }
+  ]
+}

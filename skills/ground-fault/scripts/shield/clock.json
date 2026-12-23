@@ -1,0 +1,54 @@
+{
+  "tool": "midnight-shield",
+  "version": "0.6.1",
+  "disclosures": [
+    {
+      "circuit": "start",
+      "loc": {
+        "line": 5,
+        "col": 52
+      },
+      "via": "disclose",
+      "sources": [
+        "param:now"
+      ],
+      "protection": "raw",
+      "secretBits": 64,
+      "file": "shield/clock.compact",
+      "snippet": "export circuit start(now: Uint<64>): [] { opened = disclose(now); }",
+      "findings": []
+    },
+    {
+      "circuit": "stop",
+      "loc": {
+        "line": 6,
+        "col": 51
+      },
+      "via": "disclose",
+      "sources": [
+        "param:now"
+      ],
+      "protection": "raw",
+      "secretBits": 64,
+      "file": "shield/clock.compact",
+      "snippet": "export circuit stop(now: Uint<64>): [] { closed = disclose(now); }",
+      "findings": []
+    },
+    {
+      "circuit": "tag",
+      "loc": {
+        "line": 7,
+        "col": 49
+      },
+      "via": "disclose",
+      "sources": [
+        "param:now"
+      ],
+      "protection": "raw",
+      "secretBits": 8,
+      "file": "shield/clock.compact",
+      "snippet": "export circuit tag(now: Uint<8>): [] { opened = disclose(now); }",
+      "findings": []
+    }
+  ]
+}

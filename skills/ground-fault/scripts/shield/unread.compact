@@ -1,0 +1,5 @@
+pragma language_version >= 0.28;
+import CompactStandardLibrary;
+import Far prefix F_;
+export ledger t: Uint<64>;
+export circuit add(): [] { t = disclose(F_mine()); }

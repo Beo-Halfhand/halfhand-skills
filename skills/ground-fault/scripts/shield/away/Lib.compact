@@ -1,0 +1,15 @@
+pragma language_version >= 0.28;
+module Lib {
+  import CompactStandardLibrary;
+  export ledger c: Bytes<32>;
+  export ledger t: Uint<64>;
+  export circuit both(v: Uint<64>, r: Bytes<32>): [] {
+    c = disclose(persistentCommit<Uint<64>>(v, r));
+    t = disclose(v);
+  }
+  export circuit spend(sk: Bytes<32>, v: Uint<64>): [] {
+    c = disclose(persistentHash<Vector<2, Bytes<32>>>([pad(32, "nul"), sk]));
+    t = disclose(v);
+  }
+  export circuit put(v: Uint<64>): [] { t = disclose(v); }
+}

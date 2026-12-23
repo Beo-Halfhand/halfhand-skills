@@ -1,0 +1,100 @@
+{
+  "tool": "midnight-shield",
+  "version": "0.6.1",
+  "disclosures": [
+    {
+      "circuit": "add",
+      "loc": {
+        "line": 6,
+        "col": 28
+      },
+      "via": "ledger write",
+      "target": "n.increment()",
+      "sources": [],
+      "protection": "constant",
+      "file": "shield/renamed.compact",
+      "snippet": "export circuit add(): [] { n.increment(1); store(amount()); }",
+      "findings": []
+    },
+    {
+      "circuit": "both",
+      "loc": {
+        "line": 7,
+        "col": 9
+      },
+      "via": "disclose",
+      "sources": [
+        "param:v",
+        "param:r"
+      ],
+      "protection": "commit",
+      "file": "shield/away/Lib.compact",
+      "snippet": "    c = disclose(persistentCommit<Uint<64>>(v, r));",
+      "findings": []
+    },
+    {
+      "circuit": "both",
+      "loc": {
+        "line": 8,
+        "col": 9
+      },
+      "via": "disclose",
+      "sources": [
+        "param:v"
+      ],
+      "protection": "raw",
+      "secretBits": 64,
+      "file": "shield/away/Lib.compact",
+      "snippet": "    t = disclose(v);",
+      "findings": []
+    },
+    {
+      "circuit": "spend",
+      "loc": {
+        "line": 11,
+        "col": 9
+      },
+      "via": "disclose",
+      "sources": [
+        "param:sk"
+      ],
+      "protection": "hash",
+      "secretBits": 256,
+      "file": "shield/away/Lib.compact",
+      "snippet": "    c = disclose(persistentHash<Vector<2, Bytes<32>>>([pad(32, \"nul\"), sk]));",
+      "findings": []
+    },
+    {
+      "circuit": "spend",
+      "loc": {
+        "line": 12,
+        "col": 9
+      },
+      "via": "disclose",
+      "sources": [
+        "param:v"
+      ],
+      "protection": "raw",
+      "secretBits": 64,
+      "file": "shield/away/Lib.compact",
+      "snippet": "    t = disclose(v);",
+      "findings": []
+    },
+    {
+      "circuit": "put",
+      "loc": {
+        "line": 14,
+        "col": 45
+      },
+      "via": "disclose",
+      "sources": [
+        "param:v"
+      ],
+      "protection": "raw",
+      "secretBits": 64,
+      "file": "shield/away/Lib.compact",
+      "snippet": "  export circuit put(v: Uint<64>): [] { t = disclose(v); }",
+      "findings": []
+    }
+  ]
+}

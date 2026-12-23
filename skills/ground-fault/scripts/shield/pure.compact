@@ -1,0 +1,3 @@
+pragma language_version >= 0.28;
+import CompactStandardLibrary;
+export pure circuit double(x: Uint<32>): Uint<64> { return (x + x) as Uint<64>; }

@@ -1,0 +1,24 @@
+{
+  "tool": "midnight-shield",
+  "version": "0.6.1",
+  "disclosures": [
+    {
+      "circuit": "add",
+      "loc": {
+        "line": 3,
+        "col": 94
+      },
+      "via": "disclose",
+      "sources": [
+        "witness:amount"
+      ],
+      "protection": "raw",
+      "secretBits": 16,
+      "file": "shield/counter.compact",
+      "snippet": "export ledger t: Counter; witness amount(): Uint<16>; export circuit add(): [] { t.increment(disclose(amount())); }",
+      "findings": [
+        "MS002"
+      ]
+    }
+  ]
+}

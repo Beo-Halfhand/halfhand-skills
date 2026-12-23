@@ -1,0 +1,19 @@
+{
+  "tool": "midnight-shield",
+  "version": "0.6.1",
+  "disclosures": [
+    {
+      "circuit": "me",
+      "loc": {
+        "line": 4,
+        "col": 31
+      },
+      "via": "disclose",
+      "sources": [],
+      "protection": "public",
+      "file": "shield/ownkey.compact",
+      "snippet": "export circuit me(): [] { k = disclose(ownPublicKey()); }",
+      "findings": []
+    }
+  ]
+}

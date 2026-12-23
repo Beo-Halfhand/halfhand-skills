@@ -1,0 +1,25 @@
+{
+  "tool": "midnight-shield",
+  "version": "0.6.1",
+  "disclosures": [
+    {
+      "circuit": "add",
+      "loc": {
+        "line": 6,
+        "col": 28
+      },
+      "via": "disclose",
+      "sources": [
+        "witness:sk",
+        "witness:amount"
+      ],
+      "protection": "hash",
+      "secretBits": 256,
+      "file": "shield/hashfirst.compact",
+      "snippet": "export circuit add(): [] { L_spend(sk(), amount()); }",
+      "findings": [
+        "MS002"
+      ]
+    }
+  ]
+}

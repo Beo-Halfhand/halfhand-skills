@@ -1,0 +1,6 @@
+pragma language_version >= 0.28;
+import CompactStandardLibrary;
+import "away/Lib" prefix L_;
+witness sk(): Bytes<32>;
+witness amount(): Uint<64>;
+export circuit add(): [] { L_spend(sk(), amount()); }

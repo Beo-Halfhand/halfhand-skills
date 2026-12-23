@@ -1,0 +1,20 @@
+{
+  "tool": "midnight-shield",
+  "version": "0.6.1",
+  "disclosures": [
+    {
+      "circuit": "add",
+      "loc": {
+        "line": 6,
+        "col": 28
+      },
+      "via": "ledger write",
+      "target": "n.increment()",
+      "sources": [],
+      "protection": "constant",
+      "file": "shield/renamed.compact",
+      "snippet": "export circuit add(): [] { n.increment(1); store(amount()); }",
+      "findings": []
+    }
+  ]
+}

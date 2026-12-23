@@ -1,0 +1,7 @@
+pragma language_version >= 0.28;
+import CompactStandardLibrary;
+import "away/Lib" prefix L_;
+export ledger slot: Uint<16>;
+witness amount(): Uint<64>;
+witness opening(): Bytes<32>;
+export circuit add(s: Uint<16>): [] { slot = disclose(s); L_both(amount(), opening()); }

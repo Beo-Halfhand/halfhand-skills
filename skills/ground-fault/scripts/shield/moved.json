@@ -1,0 +1,20 @@
+{
+  "tool": "midnight-shield",
+  "version": "0.6.1",
+  "disclosures": [
+    {
+      "circuit": "close",
+      "loc": {
+        "line": 5,
+        "col": 30
+      },
+      "via": "ledger write",
+      "target": "total",
+      "sources": [],
+      "protection": "public",
+      "file": "shield/moved.compact",
+      "snippet": "export circuit close(): [] { total = pending; }",
+      "findings": []
+    }
+  ]
+}

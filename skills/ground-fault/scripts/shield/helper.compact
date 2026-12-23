@@ -1,0 +1,10 @@
+pragma language_version >= 0.28;
+import CompactStandardLibrary;
+export ledger c: Bytes<32>;
+witness amount(): Bytes<32>;
+witness opening(): Bytes<32>;
+circuit put(x: Bytes<32>): [] { c = disclose(x); }
+export circuit add(): [] {
+  put(persistentCommit<Bytes<32>>(amount(), opening()));
+  put(amount());
+}

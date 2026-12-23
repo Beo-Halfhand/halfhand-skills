@@ -1,0 +1,11 @@
+pragma language_version >= 0.28;
+import CompactStandardLibrary;
+export ledger c: Bytes<32>;
+export ledger round: Bytes<32>;
+witness amount(): Uint<64>;
+export circuit fixed(): [] { c = disclose(persistentCommit<Uint<64>>(amount(), pad(32, "x"))); }
+export circuit known(): [] { c = disclose(persistentCommit<Uint<64>>(amount(), round)); }
+export circuit apart(): [] {
+  const s = persistentCommit<Uint<64>>(amount(), pad(32, "x"));
+  c = disclose(s);
+}

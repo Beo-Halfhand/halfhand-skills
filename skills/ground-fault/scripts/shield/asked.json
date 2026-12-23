@@ -1,0 +1,52 @@
+{
+  "tool": "midnight-shield",
+  "version": "0.6.1",
+  "disclosures": [
+    {
+      "circuit": "add",
+      "loc": {
+        "line": 7,
+        "col": 7
+      },
+      "via": "disclose",
+      "sources": [
+        "witness:amount"
+      ],
+      "protection": "raw",
+      "secretBits": 1,
+      "file": "shield/asked.compact",
+      "snippet": "  if (disclose(amount() > 100)) { big.increment(1); }",
+      "findings": []
+    },
+    {
+      "circuit": "add",
+      "loc": {
+        "line": 7,
+        "col": 35
+      },
+      "via": "ledger write",
+      "target": "big.increment()",
+      "sources": [],
+      "protection": "constant",
+      "file": "shield/asked.compact",
+      "snippet": "  if (disclose(amount() > 100)) { big.increment(1); }",
+      "findings": []
+    },
+    {
+      "circuit": "add",
+      "loc": {
+        "line": 8,
+        "col": 23
+      },
+      "via": "disclose",
+      "sources": [
+        "witness:amount"
+      ],
+      "protection": "raw",
+      "secretBits": 64,
+      "file": "shield/asked.compact",
+      "snippet": "  assert(!seen.member(disclose(amount())), \"seen before\");",
+      "findings": []
+    }
+  ]
+}
