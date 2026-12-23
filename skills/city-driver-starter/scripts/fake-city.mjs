@@ -59,7 +59,7 @@ const late = () => {
   l.times--; (w.lateActions ||= []).push({ cmd, args, reads: l.reads ?? 1 });
   if (l.answer === 'pending') { out({ submitted: true, outcome: { status: 'pending', reason: 'no matching completion or action_failed event within 20000ms' } }); process.exit(0); }
   if (/^failed\b/.test(l.answer ?? '')) { out({ submitted: true, outcome: { status: 'failed', reason: l.answer.split(':')[1] ?? 'merchant_busy' } }); process.exit(0); }
-  fail(l.answer === 'timeout' ? 'fetch failed: ETIMEDOUT' : /^4\d\d /.test(l.answer ?? '') ? l.answer : PAGE_502);
+  fail(l.answer === 'timeout' ? 'fetch failed: ETIMEDOUT' : /^[45]\d\d /.test(l.answer ?? '') ? l.answer : PAGE_502);
 };
 const act = (fn) => {
   if (!w.connected) fail('not connected; run connect <agentId> first');

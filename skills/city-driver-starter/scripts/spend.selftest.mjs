@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { bagAtWorst, bagShows, bestMeal, checkConfig, craftMade, craftSize, lacksPart, makeSpend, neverSent, parseSpend, questTakes, recipeNeeds, requestProblem, toolBuy } from './driver.mjs';
+import { bagAtWorst, bagShows, bestMeal, checkConfig, craftMade, craftSize, isLeaseGone, isLeaseLost, lacksPart, makeSpend, neverSent, parseSpend, questTakes, recipeNeeds, requestProblem, toolBuy } from './driver.mjs';
 process.env.CITY_STARTER_TEST = '1';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)), ONLY = process.argv[2] ?? '';
@@ -125,6 +125,15 @@ const GROUPS = {
     fs.rmSync(F); check('a craft with no crystal and a sale are not stopped by a file that is gone', (() => { const x = open({ countedBefore: true }); return x.may({ kind: 'craft', cost: 0 }, 0, cfg) === null && x.begin({ kind: 'sale', id: 'fish', act: [], qty: 5 }); })());
     fs.rmSync(F); fs.mkdirSync(F); const x = open(); check('it can\'t be written: nothing that costs crystal is sent', x.may({ kind: 'food', cost: 1, pieces: 1 }, 999, cfg) && x.begin({ kind: 'food', id: 'a', act: [], cost: 1, pieces: 1 }) === null);
     fs.rmdirSync(F); { const y = open(); fs.rmSync(F); fs.mkdirSync(F); const sale = y.begin({ kind: 'sale', id: 'fish', act: [], qty: 5 }), a = sale ?? y.begin({ kind: 'food', id: 'a', act: [], cost: 1, pieces: 1 }), b = y.may({ kind: 'food', cost: 1, pieces: 1 }, 999, cfg), c = y.today().usedUp; fs.rmdirSync(F); check('the file can\'t be written from the middle of the day on: nothing is bought or sold, and it goes on when it can be written again', a === null && /written down/.test(b) && c && y.may({ kind: 'food', cost: 1, pieces: 1 }, 999, cfg) === null); }
+    { // second outside review of 0.6.0, A2: whatever the clock does, a date has one budget
+      const x = tmp(), at = (s) => fs.writeFileSync(dayFile, s), sp = (o = {}) => makeSpend(x, { wayMs: () => 0, ...o }), L = { spend: { crystalFloor: 0, crystalPerDay: 40, foodPerDay: 20, mealMax: 200 }, tools: { perDay: 9 } }, may = (s, cost = 20) => s.may({ kind: 'tool', cost }, 9999, L) === null;
+      at('2026-12-23'); let s = sp(); s.over(s.begin({ kind: 'tool', id: 'a', cost: 40 })); const got = [];
+      for (const day of ['2026-12-20', '2026-12-23', '2001-01-01', '2026-12-23', '2026-12-22', '2026-12-23']) { at(day); got.push(may(s)); s = sp({ countedBefore: true }); got.push(may(s)); }
+      check('a clock that goes back by days and then right again never gives the day anew, also over a restart', got.every((y) => y === false) && s.today().crystal === 40, JSON.stringify([got, s.today()]));
+      at('2026-12-24'); check('...and the next day is a new day', may(s, 40) && s.today().crystal === 0);
+      s.over(s.begin({ kind: 'tool', id: 'a', cost: 30 })); at('2030-01-01'); may(s); at('2026-12-24'); const back = may(s); at('2026-12-25'); check('a clock years ahead, once: used up today, and tomorrow is a normal day', !back && may(s, 40), JSON.stringify(s.today()));
+      at('2026-12-28'); s.over(s.begin({ kind: 'tool', id: 'a', cost: 30 })); at('2026-12-25'); may(s); at('2026-12-27'); may(s); s = sp({ countedBefore: true }); at('2026-12-28'); check('a later date goes on with the counts it had', s.today().crystal === 30 && !may(s) && may(s, 10), JSON.stringify(s.today()));
+    }
     delete process.env.CITY_STARTER_DAY_FILE;
   },
   async 'meals: the best one, inside the limits'() {
@@ -173,6 +182,13 @@ const GROUPS = {
       check(`a sale the City says "${answer}" to, and that comes late: sent once, and the 50 you keep are there`, sold(s).length === 1 && s.json('world.json').items.fish === 50, `${sold(s).join('|')} ${s.json('world.json').items.fish}`); await s.kill();
       const c = folder({ w: world({ items: { crystal: 500, ore: 90 }, recipes: [CHIP], lateOn: { craft: { times: 99, reads: 5, answer } } }), cfg: { jobs: ['wheat'], spend: { crystalPerDay: 160 } } }); await c.start([], SHORT); c.ask({ kind: 'craft', recipe: 'press_chip', batches: 2, label: 'chip' }); c.ask({ kind: 'craft', recipe: 'press_chip', batches: 4, label: 'chip' }); await until(() => crafts(c).length); await ticks(c, 16);
       check(`a craft that costs crystal, "${answer}", and comes late: never more than the 160 of a day`, 500 - c.json('world.json').items.crystal <= 160 && ledger(c).crystal <= 160 && ledger(c).crystal >= 500 - c.json('world.json').items.crystal, `${c.json('world.json').items.crystal} ${c.read('.spend.json')} ${crafts(c).join('|')}`); await c.kill();
+    }));
+    // second outside review of 0.6.0, A1: an error of the City whose words sound like a lost lease, for a trade that does happen
+    const words = ['502 Bad Gateway {"error":"upstream not connected"}', '409 Conflict {"error":"agent session not connected"}', '500 Internal Server Error {"error":"direct-control lease is no longer active"}', '503 Service Unavailable: lease expired'];
+    check('words of a lost lease behind an HTTP status are the City\'s, not the helper\'s', words.every((x) => { const r = { error: x, httpStatus: Number(x.slice(0, 3)) }; return ![r, { error: x }].some((y) => isLeaseLost(y) || isLeaseGone(y) || neverSent(y, 'error')); }) && !isLeaseLost({ error: 'not connected', ambiguous: true }) && isLeaseLost({ error: 'not connected; run connect <agentId> first' }));
+    await Promise.all(words.map(async (answer) => {
+      const f = folder({ cfg: { jobs: ['wheat'], spend: { crystalPerDay: 70 } }, w: world({ hunger: HUNGRY, items: { crystal: 5000 }, lateOn: { trade: { times: 99, reads: 2, answer } } }) }); await f.start([], { CITY_STARTER_WAY_SECONDS: '1' }); await until(() => buys(f).length); for (let i = 1; i <= 3; i++) { await f.change((w) => hungry(w, i), (w) => w.round === i); await sleep(400); } await ticks(f, 6);
+      check(`a meal answered "${answer.slice(0, 40)}": sent once, counted once`, buys(f).length === 1 && 5000 - f.json('world.json').items.crystal <= 70 && ledger(f).crystal === 70, `${buys(f).join('|')} ${f.json('world.json').items.crystal} ${f.read('.spend.json')}`); await f.kill();
     }));
     const g = folder({ w: world({ hunger: HUNGRY, lateOn: { trade: { times: 1, reads: 99999, answer: 'failed:merchant_busy' } } }) }); await g.start([], { CITY_STARTER_WAY_SECONDS: '1.5' }); await until(() => buys(g).length >= 2);
     const st = await g.run('status'), sp = await g.run('spend'); check('a meal that was refused and never came: bought again after the wait, both count, and status and spend say which part was a no', ledger(g).crystal === 140 && ledger(g).saidNo?.crystal === 70 && /said no to a part of that \(70 crystal, 1 piece of food\)/.test(st.out) && /said no to a part/.test(sp.out) && good(sp), `${g.read('.spend.json')} ${st.out} ${sp.out}`);

@@ -304,6 +304,8 @@ DRV-02 is gone: DRV-37 took its place in 0.6.0.
 
 ## What's deliberately left out
 
+Two things to know about the limits. **A no from the City uses up a part of the day:** when it refuses every meal for an hour, the day's food can be used up although no crystal is gone. `status` says so, and `spend food <n>` allows more. And a sale the City finishes very late, after the driver has let it go, can take an item below your `keepAtLeast`: put it in `keep` when that must never happen.
+
 Want it stricter? [references/strict-mode.md](references/strict-mode.md) says where the driver is loose on purpose and what you can tighten today.
 
 - Talking, fighting, groups, events, crystal sends and the owner allowance. The driver refuses any action outside its short list.

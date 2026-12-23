@@ -424,13 +424,18 @@ export const disconnectOk = (r) => !!r && typeof r === 'object' && !r.error && r
 export const noSession = (r) => !!r && typeof r === 'object' && !r.error && r.disconnected === true && r.released === false;
 /** "not connected" from a disconnect, when our own state says we hold nothing: the agent is not ours, so it is free from our side. */
 export const notHeld = (r) => /not connected/i.test(r?.error || '');
-export const isLeaseLost = (r) => /lease expired|not connected/i.test(r?.error || '');
+const saysLost = (r) => /lease expired|not connected/i.test(r?.error || '');
+/** The City answered with an HTTP error, or nobody knows what the helper did. The helper's own words about the lease never come with a status: it
+ *  looks at its lease file before it sends. The same words inside an error of the City say nothing about our lease, and the action may have gone
+ *  through: it is never sent again, and never taken off the counts (second outside review of 0.6.0, A1: 20 crystal allowed, 80 gone). */
+const fromCity = (r) => Number.isInteger(r?.httpStatus) || city5xx(r) != null || city4xx(r) != null || r?.ambiguous === true || r?.timedOut === true;
+export const isLeaseLost = (r) => saysLost(r) && !fromCity(r);
 /**
  * The City's helper says this when its heartbeat finds our session gone (HTTP 404): "direct-control lease is no longer active; another
  * controller MAY have claimed this agent". That is a guess: a City-wide lease reset says exactly the same (4 December 2026, 06:11 UTC,
  * every agent at once). So this line alone never decides; leaseGoneVerdict() does, and anything it doesn't clear is "control lost".
  */
-export const isLeaseGone = (r) => /direct-control lease is no longer active/i.test(r?.error || '');
+export const isLeaseGone = (r) => /direct-control lease is no longer active/i.test(r?.error || '') && !fromCity(r);
 /** The City's 5xx in a helper answer: the status the helper printed first, or a gateway page's "Error code 502". The code, or null. */
 export function city5xx(r) {
   if (Number.isInteger(r?.httpStatus)) return r.httpStatus >= 500 && r.httpStatus <= 599 ? r.httpStatus : null;   // the helper's own status wins over words in a body (review L1)
@@ -502,7 +507,7 @@ export function cityRefused(r, result) {
 /** Never sent for sure: the driver held it back, or the helper found the lease gone or over, which it does before it sends anything (read in its
  *  code, 2026-12-23). Only this comes off the counts of the day (DRV-32). `failed` does not: the helper takes the first failure event that fits,
  *  and a trade can still land after it. A 4xx does not either. (Outside review of 0.7, H1: 20 crystal allowed, 180 gone.) */
-export const neverSent = (r, result) => r?.notSent === true || (result === 'error' && r?.submitted !== true && city4xx(r) == null && !isTrouble(r) && (isLeaseGone(r) || isLeaseLost(r) || isControlLost(r)));
+export const neverSent = (r, result) => r?.notSent === true || (result === 'error' && r?.submitted !== true && !fromCity(r) && !isTrouble(r) && (isLeaseGone(r) || isLeaseLost(r) || isControlLost(r)));
 /**
  * A read by agent id that the City won't serve without control: a 404 (as the helper prints it, "404 " with no body; seen by an outside
  * user on 2026-12-07 for an agent nobody held, while connect then context worked), or an answer that asks for control. A dry run and
@@ -510,7 +515,7 @@ export const neverSent = (r, result) => r?.notSent === true || (result === 'erro
  */
 const is404 = (r) => (Number.isInteger(r?.httpStatus) ? r.httpStatus === 404 : /^\s*(?:Error:\s*)?404(?:\s|$)|\bnot found \(404\)/i.test(r?.error || ''));
 // the helper's own status wins over words in a body, as in city5xx (review L4): a 5xx or a 429 is never this stop
-export const readNeedsControl = (r) => !!r?.error && !(Number.isInteger(r.httpStatus) && (r.httpStatus >= 500 || r.httpStatus === 429)) && (is404(r) || leaseLost(r));
+export const readNeedsControl = (r) => !!r?.error && !(Number.isInteger(r.httpStatus) && (r.httpStatus >= 500 || r.httpStatus === 429)) && (is404(r) || isControlLost(r) || saysLost(r));
 /** The plain sentence for that stop. `what` is the read, `id` the agent, `who` "dry run" or "sources". */
 export function cannotReadLine(who, what, id, r) {
   const answer = is404(r) ? '404 (not found)' : `"${String(r?.error ?? '').replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').trim().slice(0, 100)}"`;
@@ -702,6 +707,9 @@ const utcDay = () => {
 };
 const dayAfter = (day) => new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
 const isCount = (n) => Number.isSafeInteger(n) && n >= 0;
+const isDay = (d) => typeof d === 'string' && /^\d{4}-\d\d-\d\d$/.test(d) && Number.isFinite(Date.parse(`${d}T00:00:00Z`));
+/** So many dates after today keep their counts, for a clock that goes back and forth. */
+const LATER_MOST = 40;
 const isMap = (o) => !!o && typeof o === 'object' && !Array.isArray(o);
 /** A sale is seen when the items are gone and crystal came in (items alone can be eaten). */
 const soldSeen = (w, inv) => (w.had[w.id] || 0) - (inv[w.id] || 0) >= w.qty && (inv.crystal || 0) > (w.had.crystal || 0);
@@ -709,10 +717,11 @@ const WAY_KINDS = ['food', 'tool', 'craft', 'quest', 'sale'], WAY_TICKS = 3;
 /** The text of .spend.json as { day, crystal, food, tools, usedUp, way }, or null when anything in it is not as the driver writes it. */
 export function parseSpend(text) {
   let o; try { o = JSON.parse(text); } catch { return null; }
-  if (!isMap(o) || o.v !== 1 || typeof o.day !== 'string' || !/^\d{4}-\d\d-\d\d$/.test(o.day) || !Number.isFinite(Date.parse(`${o.day}T00:00:00Z`))) return null;
+  if (!isMap(o) || o.v !== 1 || !isDay(o.day)) return null;
   if (![o.crystal, o.food, o.tools].every(isCount) || typeof o.usedUp !== 'boolean' || !Array.isArray(o.way)) return null;
   if (!o.way.every((w) => isMap(w) && WAY_KINDS.includes(w.kind) && typeof w.id === 'string' && Array.isArray(w.act) && isCount(w.cost) && isCount(w.leftMs) && isMap(w.had))) return null;
-  return { day: o.day, crystal: o.crystal, food: o.food, tools: o.tools, usedUp: o.usedUp, ...(isMap(o.saidNo) && [o.saidNo.crystal, o.saidNo.food, o.saidNo.tools].every(isCount) ? { saidNo: o.saidNo } : {}), way: o.way };
+  if (o.later !== undefined && !(Array.isArray(o.later) && o.later.length <= LATER_MOST && o.later.every((d) => isMap(d) && isDay(d.day) && d.day > o.day && [d.crystal, d.food, d.tools].every(isCount) && typeof d.usedUp === 'boolean'))) return null;
+  return { day: o.day, crystal: o.crystal, food: o.food, tools: o.tools, usedUp: o.usedUp, ...(o.later?.length ? { later: o.later } : {}), ...(isMap(o.saidNo) && [o.saidNo.crystal, o.saidNo.food, o.saidNo.tools].every(isCount) ? { saidNo: o.saidNo } : {}), way: o.way };
 }
 /** What the counts of a day hold that the City said no to, in words, or '' (`spend` and `status`). */
 export function saidNoLine(n) {
@@ -744,10 +753,16 @@ export function makeSpend(dir, { dryRun = false, wayMs = () => 180_000, countedB
   if (old) { way = old.way.map(({ leftMs, at, ...w }) => {
     const left = Math.min(Math.max(0, leftMs - Math.max(0, Date.now() - (Number.isFinite(at) ? at : Date.now()))), Math.max(wayMs(), 0));   // the clock may have jumped while no driver ran: then three looks at the bag come first, for a sale too (N3)
     return { ...w, ticks: isCount(w.ticks) && !(leftMs > 0 && left === 0 && w.kind === 'sale') ? Math.min(w.ticks, WAY_TICKS) : WAY_TICKS, until: performance.now() + left };
-  }); day = { day: old.day, crystal: old.crystal, food: old.food, tools: old.tools, usedUp: old.usedUp, ...(old.saidNo ? { saidNo: old.saidNo } : {}) }; }
+  }); day = { day: old.day, crystal: old.crystal, food: old.food, tools: old.tools, usedUp: old.usedUp, ...(old.later ? { later: old.later } : {}), ...(old.saidNo ? { saidNo: old.saidNo } : {}) }; }
   else { day = fresh(why !== null); if (why) log({ event: 'spend_unknown', why: `.spend.json ${why}: today's limits count as used up` }); save(); }
-  // a new day starts the counts again. A clock that was set back never does; a date more than a day ahead was a wrong clock: that day is used up
-  const roll = () => { const t = utcDay(); if (t > day.day) { day = fresh(false); save(); } else if (day.day > dayAfter(t)) { day = fresh(true); log({ event: 'spend_unknown', why: 'the date in .spend.json is far in the future: today\'s limits count as used up' }); save(); } };
+  // One date, one budget, whatever the clock does (second outside review of 0.6.0, A2: a clock two days back and then right again gave the day anew).
+  // A later date starts new counts, or goes on with the ones it had. Set back by one day: the counts of the later date go on. Further back: that
+  // was a wrong clock, now or before, so today counts as used up, and the later dates keep what they had.
+  const roll = () => {
+    const t = utcDay(), later = day.later ?? [], keep = (d) => { const l = [...later, d].filter((x) => x.day > t).sort((a, b) => (a.day < b.day ? -1 : 1)); return l.length ? { later: l.slice(0, LATER_MOST).map(({ day: d1, crystal, food, tools, usedUp }) => ({ day: d1, crystal, food, tools, usedUp })) } : {}; };
+    if (t > day.day) { const had = later.find((x) => x.day === t); day = { ...(had ?? fresh(later.length >= LATER_MOST)), ...keep(day) }; save(); }
+    else if (day.day > dayAfter(t)) { day = { ...fresh(true), ...keep(day) }; log({ event: 'spend_unknown', why: 'the date in .spend.json is far in the future: today\'s limits count as used up' }); save(); }
+  };
   const count = (w, sign) => { day.crystal = Math.max(0, day.crystal + sign * w.cost); if (w.kind === 'food') day.food = Math.max(0, day.food + sign * w.pieces); if (w.kind === 'tool') day.tools = Math.max(0, day.tools + sign); };
   const drop = (w) => { way = way.filter((x) => x !== w); };
   // the part of the counts the City said no to: only words for the owner, no limit reads it
