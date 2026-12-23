@@ -42,7 +42,7 @@ What changed in each release of the `halfhand` plugin and its skills. Versions f
 
 ### Measured
 
-- **city-driver-starter 0.6.0**, six hours on our own live agent on 2026-12-22: 31 checks passed, none failed, one could not be told (fishing brought no fish). It sold 75 ore for exactly the crystal `prices` had said, crafted 400 pieces, and kept its agent through nine waits longer than the lease. Five faults found after that run are fixed and tested against the fake City only (the skill's own CHANGELOG names them). @@TESTS@@
+- **city-driver-starter 0.6.0**, six hours on our own live agent on 2026-12-22: 31 checks passed, none failed, one could not be told (fishing brought no fish). It sold 75 ore for exactly the crystal `prices` had said, crafted 400 pieces, and kept its agent through nine waits longer than the lease. Five faults found after that run are fixed and tested against the fake City only (the skill's own CHANGELOG names them). Tests: 1170 self-test checks and 614 held-out tests, the long ones included; pig-chase-starter 216 and 57, pup-patrol-starter 251 and 31.
 - **dust-wallet**, 2026-12-21, Node 26.14.0, macOS arm64: `self-test` 77 checks (34 before), `sim-test` 10, a first sync with an unfunded wallet on Preview (12 min) and on Preprod (16 min, our own node and indexer).
 - **dust-wallet, with funds,** 2026-12-21, on Preview (public endpoints) and Preprod (our own node and indexer), a new wallet on each and a person at the faucet: 5,000 tNIGHT arrived, the registration landed and DUST was ready at once, `fee-test --send` landed (0.98 DUST spent, 0.55 required), and running both commands again sent nothing.
 
