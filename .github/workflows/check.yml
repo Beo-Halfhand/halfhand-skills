@@ -143,7 +143,9 @@ jobs:
           bash skills/mirrored-workspace/scripts/selftest.sh
       - name: agent-owner-controls self-test (temporary folders, no network)
         if: ${{ fromJSON(needs.plan.outputs.run)['agent-owner-controls'] }}
-        run: node skills/agent-owner-controls/scripts/selftest.mjs
+        run: |
+          node skills/agent-owner-controls/scripts/selftest.mjs
+          node skills/agent-owner-controls/scripts/limits.selftest.mjs
       - name: fleet-experiment-kit self-test and gates (invented crew, no network)
         if: ${{ fromJSON(needs.plan.outputs.run)['fleet-experiment-kit'] }}
         run: |
