@@ -52,7 +52,7 @@
     "result": "both got every case working. The first opened door/ for storage, the guard and the colors, and guessed how a page turns sending on again. After the guides were rewritten and example/sends.html was added, the second opened nothing in door/, and found that the example lost its own warning after a move, and gaps in the way that reloads. All fixed. Before that, one new agent took the 0.4.0 tour and got stuck in three places, also fixed. On 2026-12-23 a new agent with only the README and the three-step demo said right away what it is for, and found a dead end without a wallet and no word on where to get it. Both fixed; nobody new has read the last version"
   },
   "notMeasured": [
-    "the real Lace with any version, and a recorded run of 0.5.0 with the real 1AM: the demo, or references/wallet-checklist.md, by a person",
+    "anything with the real Lace beyond connecting, and any run of 0.5.0 with the real 1AM: references/wallet-checklist.md, by a person, with the wallets' version numbers",
     "a locked wallet with the real 1AM or the real Lace: read in their code, tested with pretend ones",
     "any wallet other than 1AM and Lace, read or run",
     "what 1AM or Lace read Preprod through after 30 December 2026",
@@ -66,5 +66,11 @@
     "where": "Chrome 159, the real 1AM (its version was not written down), Preview and Preprod",
     "result": "connect, switch there and back, Reject, and no wallet all worked. Found: the demo didn't say where to press Reject, named a network to start on, and showed nothing for a locked 1AM. 0.5.0 changes all three"
   },
-  "realWalletRunNotCounted": "0.5.0, 2026-12-23, by a person: connecting, seeing the network and switching. Which wallet it was isn't confirmed"
+  "realWalletRunLace": {
+    "date": "2026-12-23",
+    "by": "a person",
+    "version": "0.5.0",
+    "where": "the real Lace (its version was not written down)",
+    "result": "connecting worked. Nothing else is claimed for this run"
+  }
 }

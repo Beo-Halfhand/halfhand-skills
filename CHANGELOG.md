@@ -13,11 +13,11 @@ What changed in each release of the `halfhand` plugin and its skills. Versions f
 
 ### Measured
 
-- **midnight-wallet-door**, 2026-12-23, Node 26.15.1, macOS arm64: self-test 122, mutants 161 of 161, 107 checks and 30 whole tours in headless Chromium, all with pretend wallets. A person ran 0.4.0 with the real 1AM on 2026-12-22. 1AM 6.4.37 and Lace 2.5.3 were read, not run.
+- **midnight-wallet-door**, 2026-12-23, Node 26.15.1, macOS arm64: self-test 122, mutants 161 of 161, 107 checks and 30 whole tours in headless Chromium, all with pretend wallets. A person ran 0.4.0 with the real 1AM on 2026-12-22, and connected the real Lace on 0.5.0 on 2026-12-23; neither wallet's version was written down. The pretend ones are written from the code of 1AM 6.4.37 and Lace 2.5.3.
 
 ### Not released, and why
 
-- midnight-wallet-door stays in development: it waits on a recorded run of this version with the real 1AM, and on the real Lace. A locked wallet has not been recorded with a real one. Test networks only.
+- midnight-wallet-door stays in development: it waits on a recorded run of this version through the whole checklist with the real 1AM and the real Lace, with their version numbers. A locked wallet has not been recorded with a real one. Test networks only.
 
 ## 0.17.1 (2026-12-23)
 

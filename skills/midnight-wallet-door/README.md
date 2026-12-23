@@ -47,10 +47,10 @@ The demo sticks to the three things at the top. This list is tested with pretend
 | Wallet | Which version | What was tried |
 |---|---|---|
 | **1AM**, the real one | In Chrome 159, 22 December 2026; 1AM's own version wasn't written down. This was version 0.4.0 of the wallet door | By a person, on Preview and Preprod: connect, switch there and back, Reject, carry on without a wallet. All worked |
-| **Lace** | None yet | We don't claim it. Its code (2.5.3) was read, not run |
+| **Lace**, the real one | 23 December 2026; Lace's own version wasn't written down. This was version 0.5.0 of the wallet door | By a person: connecting, which worked. We claim nothing else for it |
 | **Pretend 1AM and Lace** | Written from the code of 1AM 6.4.37 and Lace 2.5.3 | What this README says the door does, in headless Chromium and WebKit |
 
-- **A person has also tried this version, 0.5.0, with a real wallet** (23 December 2026): connecting, seeing the network and switching. Which wallet it was isn't confirmed yet, so it isn't in the table.
+- **Since the run with Lace,** the demo got shorter, and the page that sends and the guides changed. The door itself, everything in `door/`, is the same.
 - **A locked wallet:** what the real wallets do was read in their code, then tested with the pretend ones. Nobody has recorded it with a real wallet. **A Reject** was read and tested the same way, and the real 1AM took one on 0.4.0.
 - **Not tried:** any other wallet, real phones, Firefox, screen readers.
 

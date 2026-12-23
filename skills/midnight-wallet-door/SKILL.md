@@ -147,12 +147,12 @@ Pretend wallets act the way the real ones' code reads. Only a real wallet proves
 
 ## Tested with
 
-**Status:** in development. It waits on a recorded run of this version with the real 1AM, and on the real Lace.
+**Status:** in development. It waits on a recorded run of this version through the whole checklist with the real 1AM and the real Lace, with their version numbers.
 
 **With a real wallet:**
 
 - Version 0.4.0, 22 December 2026, 1AM in Chrome 159 (1AM's own version was not written down), by a person, on Preview and Preprod: it connected in one press, read the right network and amounts, noticed the switch there and back, took no for an answer, and let them in without a wallet. That run also found what 0.5.0 changes: the demo told people to set a network first, didn't say where to press Reject, and showed nothing for a locked 1AM.
-- Version 0.5.0, 23 December 2026, by a person: connecting, seeing the network and switching. Which wallet it was isn't confirmed, so don't count it for either.
+- Version 0.5.0, 23 December 2026, Lace (its version was not written down), by a person: connecting, and it worked. Don't claim more than that for Lace. The demo got shorter after that run; `door/` is the same.
 - **A locked wallet has not been recorded with a real one.** What 1AM and Lace do then was read in their code and tested with pretend ones. A Reject was read and tested the same way, and seen with the real 1AM on 0.4.0.
 
 **With pretend wallets:** version 0.5.0, 23 December 2026, Node 26.15.1 on macOS:
@@ -164,7 +164,7 @@ Pretend wallets act the way the real ones' code reads. Only a real wallet proves
 - Two new agents put 0.5.0 on a small page that sends, one after the other, with only the guides. Both got every case working with the pretend wallets. The first guessed its way through sending and storage, and opened the code to do it. After those guides were rewritten the second opened none of it, and found a bug in the example page and gaps in the way that reloads. Those are fixed too.
 - Another new agent, with only this README and the demo, said right away what it is for, and hit a dead end on the demo without a wallet, and an end that didn't say where to get it. Both are fixed; nobody new has read the last version.
 
-The pretend wallets follow the code of 1AM 6.4.37 and Lace 2.5.3, which was read, not run.
+The pretend wallets follow the code of 1AM 6.4.37 and Lace 2.5.3, which was read. The real wallets above may have been other versions.
 
 **Not tested:** any other wallet, real phones, Firefox, assistive tools, the door inside an iframe, the router on a real Cloudflare Worker.
 
