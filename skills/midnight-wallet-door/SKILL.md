@@ -135,6 +135,8 @@ Pretend wallets act the way the real ones' code reads. Only a real wallet proves
 
 ## Tested with
 
+**Status:** in development. It waits on a run with the real 1AM and Lace, by a person.
+
 Version 0.4.0, 22 December 2026, Node 26.15.1 on macOS, **with pretend wallets only**:
 
 - `self-test.mjs`: 91 checks. `mutants.mjs`: 131 of 131 switched-off rules caught.
