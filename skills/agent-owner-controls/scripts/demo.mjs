@@ -43,7 +43,7 @@ const act = (action, ctx = {}) => {
   if (driver.paused) { say('driver', `${action}: not now, paused`); return false; }
   const c = limits.check(action, ctx);
   say('driver', c.ok ? `${action}${ctx.amount ? ` (${ctx.amount} coins)` : ''}: allowed` : `${action}${ctx.amount ? ` (${ctx.amount} coins)` : ''}: REFUSED [${c.rule}] ${c.reason}`);
-  if (c.ok && ctx.amount) limits.record(ctx.amount);
+  if (c.ok && ctx.amount) limits.record(ctx.amount, c.id);
   return c.ok;
 };
 
@@ -73,11 +73,11 @@ say('owner', 'answers #A1 with their own words (which happen to contain a key)')
 await sleep(4000);
 for (const ask of openAsks(asksDir, 'scout')) {
   const r = resolveAsk(asksDir, ask, { gate });
+  if (r.status !== 'waiting' && !closeAsk(asksDir, ask, outcomeLine(ask, r))) continue;   // closed first, so it is acted on once
   say('driver', outcomeLine(ask, r));
   if (r.say) say('agent', `says: "${r.say}"`);
   const approved = approvalFrom(ask, r);
   if (approved) act(approved.name, approved.ctx);
-  if (r.status !== 'waiting') closeAsk(asksDir, ask, outcomeLine(ask, r));
 }
 
 heading('3. pause-with-expiry + handback-memory: a script takes the agent, files a note, lets go');
@@ -108,7 +108,7 @@ say('owner', 'writes STOP');
 act('work');
 act('look');
 fs.rmSync(path.join(agentDir, 'STOP'));
-const rogue = limits.check('rogue_test', { amount: 1e12 });
+const rogue = limits.look('rogue_test', { amount: 1e12 });
 say('check', rogue.ok ? 'ALERT: the rogue test passed' : `rogue test refused (${rogue.rule}), as it must be`);
 
 driver.stop();

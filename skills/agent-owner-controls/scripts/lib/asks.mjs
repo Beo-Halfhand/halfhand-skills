@@ -11,6 +11,7 @@
 //   onTimeout "nothing"  do nothing and let it expire (anything with money, items or commitments)
 // A late answer (after the deadline) is logged, never acted on. Any text that would be said, the owner's included,
 // passes the gate first.
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ID_RE, TEXT_MAX, listAsks, answerAsk } from '../../../fleet-dashboard/scripts/lib/asks.mjs';
@@ -52,7 +53,9 @@ export function openAsk(asksDir, { id, agent, question, draft = null, kind = 'ot
   if (!(minutes > 0)) return { ok: false, reason: 'an ask needs a deadline (minutes > 0)' };
   if (action && !(typeof action.name === 'string' && action.name && (action.amount === undefined || Number.isFinite(action.amount)))) return { ok: false, reason: 'action is { name, amount?, to? }' };
   if (action && onTimeout === 'send') return { ok: false, reason: 'an ask for an action never acts on silence: use onTimeout "nothing"' };
-  if (fs.existsSync(askFile(asksDir, id)) || fs.existsSync(path.join(asksDir, 'done', `${id}.json`))) return { ok: false, reason: `ask id ${id} is already used` };
+  // An answer or a half closed ask (killed inside closeAsk) uses the id too: that old "ok" must not count for this ask.
+  const done = path.join(asksDir, 'done'), closing = () => { try { return fs.readdirSync(done).some((f) => f.startsWith(`.${id}.`)); } catch { return false; } };
+  if ([askFile(asksDir, id), answerFile(asksDir, id), path.join(done, `${id}.json`)].some((f) => fs.existsSync(f)) || closing()) return { ok: false, reason: `ask id ${id} is already used` };
   if (openAsks(asksDir, agent).length >= maxOpen) return { ok: false, reason: `queue full (${maxOpen} open asks)` };
   const ask = {
     id, agent: String(agent ?? ''), question: oneLine(question, 600), ...(draft ? { draft: oneLine(draft, TEXT_MAX) } : {}),
@@ -78,6 +81,7 @@ export function resolveAsk(asksDir, ask, { gate, now = Date.now() } = {}) {
   const check = (text) => { const g = gate(text); return g.ok ? { say: text } : { say: null, blocked: true, reason: g.reason }; };
   if (a && a.id === ask.id && ['ok', 'own', 'skip'].includes(a.verdict)) {
     const answeredAt = Date.parse(a.at);
+    if (answeredAt < Date.parse(ask.at) - 2000) return !Number.isFinite(deadline) || now <= deadline ? { status: 'waiting' } : { status: 'timeout', say: null };   // an answer to an older ask with this id
     if (Number.isFinite(deadline) && Number.isFinite(answeredAt) && answeredAt > deadline) return { status: 'late', verdict: a.verdict };
     if (a.verdict === 'skip') return { status: 'answered', verdict: 'skip', say: null };
     const text = a.verdict === 'ok' ? ask.draft : a.text;
@@ -101,12 +105,18 @@ export function approvalFrom(ask, r) {
   return { name, ctx: { ...(amount !== undefined ? { amount } : {}), ...(to ? { to } : {}), approved: ask.id } };
 }
 
-/** Close an ask: one record in done/, then the ask (and its answer, if any) are removed. Returns the record. */
+/**
+ * Close an ask: one record in done/, then the ask (and its answer, if any) are removed. Returns the record, or null when
+ * the ask was closed already. Only one program, and one turn of your loop, gets the record. So close first, then act, and
+ * act only on a record: an approval is then used once, also when paying takes longer than your loop or is killed halfway.
+ */
 export function closeAsk(asksDir, ask, outcome) {
-  const answer = readJson(answerFile(asksDir, ask.id));
+  const answer = readJson(answerFile(asksDir, ask.id)), mine = path.join(asksDir, 'done', `.${ask.id}.${randomUUID()}`);
+  fs.mkdirSync(path.dirname(mine), { recursive: true, mode: 0o700 });
+  try { fs.renameSync(askFile(asksDir, ask.id), mine); } catch (e) { if (e.code === 'ENOENT') return null; throw e; }
   const record = { ask, answer, outcome: oneLine(outcome, 200), closedAt: new Date().toISOString() };
   writeJson(path.join(asksDir, 'done', `${ask.id}.json`), record);
-  fs.rmSync(askFile(asksDir, ask.id), { force: true });
+  fs.rmSync(mine, { force: true });
   fs.rmSync(answerFile(asksDir, ask.id), { force: true });
   return record;
 }

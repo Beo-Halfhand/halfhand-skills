@@ -8,6 +8,7 @@ From this folder:
 
 ```sh
 node scripts/selftest.mjs     # selftest: 121 ok, 0 failed (needs ../fleet-dashboard and ../city-driver-starter next to this folder)
+node scripts/limits.selftest.mjs   # limits.selftest: 105 ok, 0 failed (about half a minute: tries to get past the spending limit)
 node scripts/demo.mjs         # one made-up agent and owner, all four controls, about 10 seconds
 mkdir -p ~/agents/scout && chmod 700 ~/agents/scout && cp scripts/policy.example.json ~/agents/scout/policy.json
 node scripts/controls.mjs doctor ~/agents/scout   # FAIL and exit 1 at first, on purpose: see below
@@ -15,7 +16,7 @@ node scripts/controls.mjs doctor ~/agents/scout   # FAIL and exit 1 at first, on
 
 The policy starts in shadow mode: it logs what it would refuse and refuses nothing, so `doctor`'s rogue test gets through and it says FAIL until you set `"mode": "on"`. Steps 3 and on in SKILL.md wire it into your agent. To clean up after trying it: `rm -r ~/agents/scout`.
 
-**Runs on:** Node 26.12.1, macOS arm64, measured 2026-11-29 (self-test 121/121). Also tested on Node 22, Debian 12 (fresh-agent test). Its record: [`built-against.json`](built-against.json).
+**Runs on:** Node 26.15.1, macOS arm64, measured 2026-12-23 (self-test 121/121, spending limit 105/105). Also tested on Node 22, Debian 12 (fresh-agent test). Its record: [`built-against.json`](built-against.json).
 
 | File | For |
 |---|---|
@@ -24,11 +25,13 @@ The policy starts in shadow mode: it logs what it would refuse and refuses nothi
 | `scripts/lib/asks.mjs` | The agent's side of fleet-dashboard's asks inbox: `openAsk`, `resolveAsk`, `approvalFrom`, `closeAsk` |
 | `scripts/lib/gate.mjs` | The check every outgoing line passes, the owner's words included |
 | `scripts/lib/handback.mjs` | `fileHandback`, `ingestHandbacks` (with the honest placeholder), `recentSelf`, `promptBlock` |
-| `scripts/lib/limits.mjs` | `createLimits(dir)`: `check`, `record`, `unfreeze`, `status` |
+| `scripts/lib/limits.mjs` | `createLimits(dir)`: `check` (counts the spend, then says yes), `record`, `giveBack`, `look`, `unfreeze`, `status` |
+| `scripts/lib/count.mjs` | The count itself: right with several programs at once, or one killed halfway |
 | `scripts/lib/files.mjs` | Atomic, owner-only file writes; JSON lines |
-| `scripts/controls.mjs` | The owner's command line: `pause`, `stop`, `start`, `unfreeze`, `status`, `asks`, `answer`, `handback`, `rogue`, `doctor` |
+| `scripts/controls.mjs` | The owner's command line: `pause`, `stop`, `start`, `unfreeze`, `status`, `asks`, `answer`, `handback`, `rogue`, `doctor`. For programs in another language: `spend`, `record`, `giveback` |
 | `scripts/demo.mjs` | One made-up agent and owner, all four controls, about 10 seconds |
 | `scripts/selftest.mjs` | 121 checks, including each forced refusal, log rolling and the shared formats against fleet-dashboard (asks, and its page ignoring an expired PAUSE) and city-driver-starter |
+| `scripts/limits.selftest.mjs` | 105 checks that try to get past the limit: programs at the same moment, killed or asleep at every step, a slow disk, a broken count, a wrong clock |
 | `scripts/policy.example.json` | A policy to copy (starts in shadow mode) |
 | `references/protocol.md` | Every file, its one writer, its format; the order of a takeover |
 | `references/pause.md` | Pause with expiry, both sides, and the lessons behind each rule |

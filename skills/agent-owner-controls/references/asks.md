@@ -37,7 +37,9 @@ const d = resolveAsk(ASKS, ask, { gate });   // waiting | answered | timeout | l
 | none, deadline passed | `onTimeout: "send"`: the draft is said (after the gate). `"nothing"`: nothing. An ask with an `action` can't use `"send"` |
 | after the deadline | `late`: logged, never acted on |
 
-Then `closeAsk()` moves the ask and its answer into `done/<id>.json` with the outcome, so the dashboard stops showing it and a closed ask can't be answered.
+**Use an id once.** `openAsk()` refuses one that is used, also when a crash left only its answer. An answer older than the ask is ignored.
+
+**Close it before you act on it.** `closeAsk()` moves the ask and its answer into `done/<id>.json` with the outcome, so the dashboard stops showing it and a closed ask can't be answered. It returns the record once, and `null` to anyone who comes later. Act only on a record. Then an approval is used once, also when paying takes longer than your loop, two programs run, or one is killed halfway.
 
 ## Defaults per kind (write yours down)
 - **Talking to a friend:** send the draft after N minutes. Low risk; silence is rude.

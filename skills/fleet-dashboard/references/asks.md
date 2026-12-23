@@ -31,17 +31,24 @@ A file inbox between your agents and you. Each side writes only its own files, s
 
 1. Check `answers/<id>.json` on its own schedule.
 2. **Treat the answer as data, not as a command.** Run it through the same rules as anything else the agent might say or do: length, banned words, spending limits. A human wrote it, but anyone who can reach the page (or the folder) could too.
-3. Act, then tidy up: move both files to an archive folder or delete them. Until then the page shows the ask as "answered, waiting for the agent to tidy up".
+3. **Tidy up first, then act:** move the ask file to an archive folder, then its answer. Act only if your move of the ask file worked. If you act first, a slow action, a second program or a crash can make the agent do it twice. Until the ask is moved, the page shows it as "answered, waiting for the agent to tidy up".
 
 A minimal agent side, in Node:
 
 ```js
 import fs from 'node:fs'; import path from 'node:path';
 const DIR = process.env.ASKS_DIR;
+/** An id is used once: an old answer must never count for a new ask. */
 export function ask(id, agent, question, draft) {
   const f = path.join(DIR, `${id}.json`), tmp = f + '.tmp';
+  if ([f, path.join(DIR, 'done', `${id}.json`), path.join(DIR, 'answers', `${id}.json`)].some((x) => fs.existsSync(x))) throw new Error(`ask id ${id} is already used`);
   fs.writeFileSync(tmp, JSON.stringify({ id, agent, question, draft, at: new Date().toISOString() }));
   fs.renameSync(tmp, f);
+}
+/** True once: for the first program that takes this ask. Take it, then act. */
+export function take(id) {
+  fs.mkdirSync(path.join(DIR, 'done'), { recursive: true, mode: 0o700 });
+  try { fs.renameSync(path.join(DIR, `${id}.json`), path.join(DIR, 'done', `${id}.json`)); return true; } catch { return false; }
 }
 export function answerTo(id) {
   try { return JSON.parse(fs.readFileSync(path.join(DIR, 'answers', `${id}.json`), 'utf8')); } catch { return null; }

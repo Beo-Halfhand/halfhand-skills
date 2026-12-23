@@ -33,7 +33,7 @@ The calls behind it: `createTxBuilder` → `prepareAttest` → `builder.buildSpo
 One sponsored deploy. [AGENT_MS](https://github.com/maxalexweber1/AGENT_MS), Max's own agent, has a deploy script (it asks for nightgate-tx `^0.28.0` on 2026-12-21; not run by us).
 
 - Add a dry run that builds and proves the deploy and stops before the sponsor call. The first run downloads proving files and takes minutes.
-- Guard against a second deploy: write the result to a file, and refuse if it says live.
+- Guard against a second deploy: before you send, create a file that must not exist yet (flag `wx`) and flush it. If it is there already, stop. After the deploy, write the address into it. No answer, or a crash? The file stays: look whether the deploy landed before you remove it.
 - Refuse to anchor when your vault address is unset, so nothing lands in the shared sandbox by accident.
 - Check the address before the first write. A verify against a made-up address also answers `verified: false`, so a clean "false" does not prove the address.
 

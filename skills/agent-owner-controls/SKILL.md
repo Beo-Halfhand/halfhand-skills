@@ -15,7 +15,7 @@ metadata:
 | **pause-with-expiry** | take the agent for N minutes; it hands off, confirms, and takes itself back when the time is up | `PAUSE` (owner or a script), `RELEASED` (the driver) |
 | **ask-the-owner** | be asked before a reply or an action; answer ok, own words or skip; silence has a default per kind of ask | `<asks>/<id>.json` (agent), `<asks>/answers/<id>.json` (owner side), `<asks>/done/` |
 | **handback-memory** | have whoever held the agent leave a one-line note, so the agent knows what it did while paused | `events.jsonl` (append-only) |
-| **owner-limits** | cap spend per action, day and week, block actions and counterparties, require the owner for some actions, stop everything | `policy.json`, `STOP` (owner), `spent.json`, `refusals.jsonl` (agent) |
+| **owner-limits** | cap spend per action, day and week, block actions and counterparties, require the owner for some actions, stop everything | `policy.json`, `STOP` (owner), `spent/`, `spent.json`, `refusals.jsonl` (agent) |
 
 The whole protocol, file by file: [references/protocol.md](references/protocol.md).
 
@@ -47,6 +47,7 @@ A made-up agent, `scout`, in a temporary folder: caps and a floor refuse, three 
 ```sh
 node --version                                   # 20 or newer
 node <this skill>/scripts/selftest.mjs           # expect: selftest: 121 ok, 0 failed
+node <this skill>/scripts/limits.selftest.mjs    # expect: limits.selftest: 105 ok, 0 failed (about half a minute: it tries to get past the spending limit)
 ```
 
 The library imports fleet-dashboard's `scripts/lib/asks.mjs` and `mask.mjs`, so keep this skill next to [fleet-dashboard](../fleet-dashboard/) (the plugin installs them together). The self-test also runs city-driver-starter's `pause.mjs`.
@@ -90,24 +91,30 @@ async function act(name, ctx) {                       // every action that chang
       question: `May I ${name}${ctx?.amount ? ` ${ctx.amount}` : ''}${ctx?.to ? ` to ${ctx.to}` : ''}?`, action: { name, ...ctx } });   // an "ok" in time approves exactly this
     return false;
   }
-  await doIt(name, ctx); if (ctx?.amount) limits.record(ctx.amount); return true;
+  try { await doIt(name, ctx); }                      // an error or no answer? The amount stays counted. Don't send it again
+  catch (e) { log(`NO ANSWER ${name} ${ctx?.amount ?? ''}: ${e.message}. Look whether it went out (${c.id ?? 'no id'})`); return false; }
+  if (c.id) limits.record(ctx.amount, c.id);          // the real price, if it was another one
+  return true;
 }
 setInterval(async () => {                            // your loop: resolve asks; say only what the gate passes; act only on an approval
   for (const ask of openAsks(ASKS, 'scout')) {
     const r = resolveAsk(ASKS, ask, { gate });
     if (r.status === 'waiting') continue;
+    if (!closeAsk(ASKS, ask, outcomeLine(ask, r))) continue;   // close first, then act: one answer is acted on once
+    log(outcomeLine(ask, r));
     if (r.say) await say(r.say);
     const ap = approvalFrom(ask, r); if (ap) await act(ap.name, ap.ctx);
-    log(outcomeLine(ask, r)); closeAsk(ASKS, ask, outcomeLine(ask, r));
   }
   // … then your agent's own work, every change through act()
 }, 5_000);
 // prompts: prompt += promptBlock(recentSelf(EVENTS));
 ```
 
+**Updating from 0.17.0 or older?** Follow "Updating" in [references/limits.md](references/limits.md): stop every program first, and keep `spent.json`.
+
 Each piece, with the reasons behind it: [references/pause.md](references/pause.md), [references/asks.md](references/asks.md), [references/handback.md](references/handback.md), [references/limits.md](references/limits.md).
 
-**Another language?** It's all files: write the same JSON from Python, Go or a shell script. The formats are in [references/protocol.md](references/protocol.md).
+**Another language?** It's all files: write the same JSON from Python, Go or a shell script. Only the count is not for writing by hand: call `controls.mjs spend`, `record` and `giveback`. The formats are in [references/protocol.md](references/protocol.md).
 
 ### 5. The owner's side
 
@@ -127,17 +134,18 @@ $C doctor ~/agents/scout
 With [fleet-dashboard](../fleet-dashboard/), point its `asksDir` at the same asks folder and its `pauseFile` at the agent's `PAUSE`: the owner answers from the page instead.
 
 ## The rules that make it hold
-1. **One writer per file.** The owner writes PAUSE, STOP and policy.json; the driver writes RELEASED, spent.json and refusals.jsonl (one exception: `controls.mjs unfreeze` clears the freeze latch in spent.json, so unfreeze while the agent is paused or idle); the agent writes asks, the owner's side writes answers. The only shared file, events.jsonl, is append-only. Nobody edits a file they don't own. The two logs (refusals.jsonl, events.jsonl) roll to `<name>.1.jsonl` past 1 MB (`CONTROLS_LOG_MAX_KB`), so they never grow without bound.
+1. **One writer per file.** The owner writes PAUSE, STOP and policy.json; the driver writes RELEASED, the count (`spent/` and its copy spent.json) and refusals.jsonl. The count is the one file several programs may change at once: two drivers, or `controls.mjs unfreeze`, take turns by themselves; the agent writes asks, the owner's side writes answers. The only shared file, events.jsonl, is append-only. Nobody edits a file they don't own. The two logs (refusals.jsonl, events.jsonl) roll to `<name>.1.jsonl` past 1 MB (`CONTROLS_LOG_MAX_KB`), so they never grow without bound.
 2. **Every pause ends.** Scripts always set `until`; a crashed script can't strand the agent. A PAUSE with no end time (a person's `touch PAUSE`) is honoured and flagged once it's an hour old.
 3. **Only a release for your own pause counts.** RELEASED.for equals the PAUSE's `at`; a caller never acts on an older release. A holder checks `stillMine()` before each action: at `until` the driver takes the agent back, even mid-task.
 4. **The owner's words are data, not commands.** An owner answer becomes speech only after the gate (length, banned words, nothing that looks like a command, a key or a home folder, plus your own checks). Only an in-time "ok" to an ask that named an action approves that exact action, and only when the policy has `"approvals": "asks"`. Every limit still applies.
 5. **Silence has a default per kind of ask.** Friendly replies may send their draft; anything with money, items or commitments does nothing. A late answer is logged, never acted on.
 6. **No hold leaves no trace.** If a takeover filed no note, the driver files "You were held by X from 21:00 to 21:12; details unknown." It never guesses.
 7. **Fail closed.** No valid policy.json refuses everything. An unknown field in it (a typo) refuses everything and says which.
-8. **Test the "no".** A guard you've never seen refuse is untested: run `controls.mjs rogue` on a schedule.
+8. **Count first, then spend.** `check()` with an amount writes the spend down before it says yes. No answer, a crash or a lost reply counts as spent. Give it back (`limits.giveBack(c.id)`) only when it surely never went out. To only ask, use `limits.look()`: never spend on its answer. The limit does not know what you pay for: to never pay one bill twice, keep your own list, and write a bill down there before you send.
+9. **Test the "no".** A guard you've never seen refuse is untested: run `controls.mjs rogue` on a schedule.
 
 ## Enforced outside the agent
-Files on the agent's own machine stop mistakes and runaway loops. They don't stop an agent that can edit its own files: it could rewrite `policy.json`, delete `STOP` or reset `spent.json`. For anything that spends real money, keep `policy.json` and `STOP` in a folder the agent's user can only read (owned by another user), and put the same rules where the agent can't reach them: a gateway in front of the payment system or a contract that holds the funds. `doctor` warns when the agent's user can write the policy. Details in [references/limits.md](references/limits.md).
+Files on the agent's own machine stop mistakes and runaway loops. They don't stop an agent that can edit its own files: it could rewrite `policy.json`, delete `STOP` or reset the count. For anything that spends real money, keep `policy.json` and `STOP` in a folder the agent's user can only read (owned by another user), and put the same rules where the agent can't reach them: a gateway in front of the payment system or a contract that holds the funds. `doctor` warns when the agent's user can write the policy. Details in [references/limits.md](references/limits.md).
 
 ## Report back
 Tell the owner: the agent folder and asks folder, the policy's mode and caps, the `doctor` result, how to pause (`controls.mjs pause <dir> 30`), how to answer asks (command or dashboard), and that `rogue` should be scheduled.
@@ -148,4 +156,4 @@ Tell the owner: the agent folder and asks folder, the policy's mode and caps, th
 - Never put a real key, wallet, account or person into an ask, a handback or a policy example.
 
 ## Status
-**Released.** A fresh agent did this skill's task from this folder alone on 30 November 2026 (Debian 12, Node 22, in a `node:22-slim` container) and found nothing wrong or missing in these steps; its record is in `built-against.json`. Before that: Merged from four drafts that were each tested by a fresh agent on a clean folder (2026-10-26, all pass with fixes, fixes done) and run live with a fleet of game agents; rewritten here as one library on shared files. Tested on Node 26, macOS arm64: `selftest.mjs` 121/121 (pause, asks, gate, handback, limits, log rolling with four writers at once, the command line, fleet-dashboard's asks code and city-driver-starter's driver and `pause.mjs`). Also run by a fresh agent following only this file on Node 22, Debian 12 (a container): demo, self-test, a small agent wired to all four controls, and every owner command.
+**Released.** A fresh agent did this skill's task from this folder alone on 30 November 2026 (Debian 12, Node 22, in a `node:22-slim` container) and found nothing wrong or missing in these steps; its record is in `built-against.json`. Before that: Merged from four drafts that were each tested by a fresh agent on a clean folder (2026-10-26, all pass with fixes, fixes done) and run live with a fleet of game agents; rewritten here as one library on shared files. Tested on Node 26, macOS arm64: `selftest.mjs` 121/121 (pause, asks, gate, handback, limits, log rolling with four writers at once, the command line, fleet-dashboard's asks code and city-driver-starter's driver and `pause.mjs`). Also run by a fresh agent following only this file on Node 22, Debian 12 (a container): demo, self-test, a small agent wired to all four controls, and every owner command. On 23 December 2026 the spending limit was rebuilt so that it holds when several programs spend at once: `limits.selftest.mjs` 105/105. The fresh-agent runs were before that change.
