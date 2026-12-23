@@ -2,7 +2,7 @@
   "_what": "What this skill was last measured on. tools/freshness.mjs compares it with what is current; update it after every measured run.",
   "skill": "breaker-box",
   "version": null,
-  "measured": "2026-12-22",
+  "measured": "2026-12-23",
   "platform": "macOS arm64 (Darwin 27.2)",
   "runtime": {
     "node": "26.15.1"
@@ -13,7 +13,8 @@
   "city": null,
   "other": {
     "the tools": "at the same commit: Ground Fault 0.1.1, Sealed Count 0.1.0, Capped Cage 0.1.0",
-    "not tried": "check D (tests and sweep) and check E: no run of this guide has used the Compact compiler yet"
+    "not tried": "check E on a real contract (the one in these runs holds no money), and a run that ends in Ready",
+    "the compiler": "Compact 0.37.0, compact-runtime 0.22.0, gitleaks 8.30.1 (the runs of 23 December)"
   },
   "tests": [
     {
@@ -40,6 +41,16 @@
       "run": "2026-12-22, Sonnet, just check it, on a SPEC card with no contract, with an earlier version of this guide: two checks run, the rest listed as not run, never said ready",
       "passed": 1,
       "total": 1
+    },
+    {
+      "run": "2026-12-23, Opus 5.6, the guide as it was on 22 December, on a real contract without money, with the compiler: every step that fits. Not ready, with three limits no test noticed; 19 points about the guide, most of them corrected after",
+      "passed": 1,
+      "total": 1
+    },
+    {
+      "run": "2026-12-23, Opus 5.6, the corrected guide, on a copy of that contract with five planted mistakes, one each for A, B, C, D and G: found. The last corrections (an entry that changes nothing, tests that fail by chance, the compiled build, time limits) came out of this run and out of a later reading by a fresh agent, and have not been run on a contract",
+      "passed": 5,
+      "total": 5
     }
   ]
 }

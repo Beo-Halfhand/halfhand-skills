@@ -18,17 +18,19 @@ Whatever the answers, three checks are always there: does the contract match its
 
 **Every tool works by itself.** If you want one check, use that one and skip this folder.
 
-## Try it (5 minutes, needs Node 20 or newer)
+## Try it (5 minutes, needs Node 20 or newer; your own contract needs Node 22 and the Compact compiler)
 
-Give your AI this folder with the four tools next to it, and say:
+Give your AI this folder with the four tools and [dust-wallet](../dust-wallet/) next to it, and say:
 
 > Use breaker-box on examples/pantry. Are we ready to deploy?
 
-The pantry has one mistake planted in it, and its tests haven't been run. The answer should be **Not ready**, with both.
+The pantry has one mistake planted in it, and its tests haven't been run. The answer should be **Not ready**, with both, plus the answers it needs you to confirm.
+
+**What it looks like on a real contract:** [two runs on one of ours](examples/real-run.md), the second with five mistakes planted in it. The guide led to all five.
 
 ## What "ready" means
 
-> No check this job needs is tripped, missing or out of date, for these files and this one test network.
+> No check this job needs is tripped, not run or out of date, for these files and this one test network. Anything skipped is listed with it.
 
 It does **not** mean:
 
@@ -52,7 +54,7 @@ It does **not** mean:
 ## If your AI works with it
 
 - **How it works:** `SKILL.md`, six steps. The one idea: a result belongs to the file it was made from, so the sheet keeps a fingerprint of that file.
-- **What your answers change:** each "yes" adds a check. When in doubt, answer yes.
+- **What your answers change:** each "yes" adds a check, except the second, which only picks the test kit. When in doubt, answer yes.
 - **Better from worse:** a good sheet has fewer rows that rest on somebody's word, not more green ones. An honest NOT RUN beats a PASS nobody can show.
 - **Never loosen these to get a pass:** a check that couldn't run is not a pass, an older result is not a pass, nobody accepts a finding for the owner, and mainnet is never "ready".
 - **Where to work next:** step B is done by reading. A tool that compares a contract with its design would take the most off somebody's word.
@@ -64,6 +66,7 @@ It does **not** mean:
 | `SKILL.md` | The agent: the questions, the checks, what counts as a pass, what to say |
 | `examples/PANEL.md` | The empty sheet to copy |
 | `examples/pantry/` | A can drive: four drop-offs, one goal, one mistake |
+| `examples/real-run.md` | Two runs on a real contract: what they found, and what that doesn't show |
 | `built-against.json` | What it was last tried on |
 
 **Status:** in development. See the table in the [halfhand-skills README](https://github.com/Beo-Halfhand/halfhand-skills#skills).

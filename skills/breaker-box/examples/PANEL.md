@@ -1,6 +1,6 @@
 # Panel: <name of the job>
 
-**Network:** <preview / preprod / local> · **Upgrade key held by:** <a name, or nobody> · **Answers from:** <who>
+**Network:** <preview / preprod / local> · **Upgrade key held by:** <a name, or nobody and how it will be given up> · **Answers from:** <who>
 
 | Question | Answer |
 |---|---|
@@ -14,7 +14,10 @@
 
 | Number | Value | Where it stands |
 |---|---|---|
-| | | |
+| Network and endpoints | | |
+| Each limit, wait and size in the contract | | |
+| Deploy settings | | |
+| Compiler, runtime, Node | | |
 
 ## Checks
 
@@ -28,6 +31,10 @@
 | E Money | NOT RUN | | | |
 | F Who decides | NOT RUN | | | |
 | G Files | NOT RUN | | | |
+
+## What the rows don't show
+
+<A doubt about a row that passed, a test that can pass without looking, anything you saw that no row asks about>
 
 States: PASS · ACCEPTED · ANSWERED · SKIPPED · DOESN'T FIT can stand, each only for the rows SKILL.md names. TRIPPED · NOT RUN · OUT OF DATE stop it. For DOESN'T FIT, write which answer says so. Keep this sheet out of the folder that goes public: it has names on it.
 
