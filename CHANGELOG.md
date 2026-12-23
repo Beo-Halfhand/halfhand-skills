@@ -2,6 +2,23 @@
 
 What changed in each release of the `halfhand` plugin and its skills. Versions follow the plugin version in `.claude-plugin/plugin.json`. Releases are tagged from `v0.7.0` on.
 
+## 0.18.0 (2026-12-23)
+
+**midnight-wallet-door 0.5.0** (in development) is new: a "Connect wallet" button for any page on Midnight. People connect, and the page tells them which network they're on. They switch in the wallet, and the page follows. Without a wallet they still get in.
+
+### Added
+
+- **midnight-wallet-door 0.5.0:** plain browser modules with no dependencies. Written for 1AM, Lace and other connector-4 wallets. One press connects one wherever it is, and the page asks "Your 1AM is on Preprod. Use Preprod?" when it was showing the other network. It notices a switched network or account within seconds and never opens a wallet window by itself. A demo shows it in three steps, with your own wallet or with pretend ones.
+- **What else it handles:** a locked wallet, a no, a wallet that never answers, a send that may or may not have gone out, and leaving with something unfinished. `references/wallet-checklist.md` walks a builder through all of it with real wallets.
+
+### Measured
+
+- **midnight-wallet-door**, 2026-12-23, Node 26.15.1, macOS arm64: self-test 122, mutants 161 of 161, 107 checks and 30 whole tours in headless Chromium, all with pretend wallets. A person ran 0.4.0 with the real 1AM on 2026-12-22. 1AM 6.4.37 and Lace 2.5.3 were read, not run.
+
+### Not released, and why
+
+- midnight-wallet-door stays in development: it waits on a recorded run of this version with the real 1AM, and on the real Lace. A locked wallet has not been recorded with a real one. Test networks only.
+
 ## 0.17.1 (2026-12-23)
 
 **agent-owner-controls: spending limits that hold when two spends happen at the same moment.** Until now, two programs that spent at the same moment could both pass your limit, and a payment right before a crash could be left out of the count. If your agent uses `createLimits`, stop every program that uses it, update this skill, start them again, and compare what your agent really spent with what you allowed.

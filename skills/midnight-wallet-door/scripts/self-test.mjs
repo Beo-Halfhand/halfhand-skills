@@ -336,9 +336,9 @@ const BANNED = /\b(chips?|dapps?|sessions?|states?|refus\w*|connectors?|midnight
 const sayAll = (o) => Object.entries(o).map(([k, v]) => [k, typeof v === 'function' ? v('Lace', 'Preprod') : v]);
 await t('words: no line says chip, dapp, session, state, refuse or connector, and "lace" is always Lace', async () => {
   const T = await import('../example/tour-words.js');
-  const c = (o) => ({ w: 'Lace', lace: true, pretend: false, on: 'Preview', to: 'Preprod', button: 'Connect Lace', back: false, said: 'no', ...T.BUTTONS.lace, ...o });
-  const facts = [c(), c({ w: '1AM', lace: false, ...T.BUTTONS['1am'] }), c({ pretend: true, back: true }), { ...c({ w: 'Other', lace: false }), yes: undefined, no: undefined, sign: undefined, dont: undefined }];
-  const flat = (o) => Object.entries(o).flatMap(([k, v]) => (['NOW', 'NOTES'].includes(k) ? Object.values(v).flatMap((f) => facts.map((x) => f(x))) : typeof v === 'object' ? flat(v) : typeof v !== 'function' ? [v] : /^\(?c\)? =>/.test(String(v)) ? facts.map((x) => v(x)) : [String(v('Lace', 'Preprod'))])).map((x) => String(x).replaceAll('“Authorized DApps”', '')); // what Lace’s own settings call it
+  const c = (o) => ({ w: 'Lace', lace: true, pretend: false, on: 'Preview', to: 'Preprod', button: 'Connect Lace', back: false, ...T.BUTTONS.lace, ...o });
+  const facts = [c(), c({ w: '1AM', lace: false, ...T.BUTTONS['1am'] }), c({ pretend: true, back: true }), { ...c({ w: 'Other', lace: false }), yes: undefined }];
+  const flat = (o) => Object.entries(o).flatMap(([k, v]) => (k === 'NOW' ? Object.values(v).flatMap((f) => facts.map((x) => f(x))) : typeof v === 'object' ? flat(v) : typeof v !== 'function' ? [v] : /^\(?c\)? =>/.test(String(v)) ? facts.map((x) => v(x)) : [String(v('Lace', 'Preprod'))])).map((x) => String(x).replaceAll('“Authorized DApps”', '')); // what Lace’s own settings call it
   for (const s of [...sayAll(WORDS).map((x) => x[1]), ...sayAll(SEND_WORDS).map((x) => x[1]), ...flat(T)]) { assert.doesNotMatch(s, BANNED, s); assert.doesNotMatch(s, /\blace\b/, s); assert.doesNotMatch(s, /undefined/, s); }
   const page = fs.readFileSync(path.join(ROOT, 'example/index.html'), 'utf8').replace(/<!--[\s\S]*?-->|<head>[\s\S]*?<\/head>|<[^>]+>/g, ' ');
   assert.doesNotMatch(page, BANNED);
@@ -847,11 +847,19 @@ await t('nobody is ever told which network to start on: not by the page, the tou
 });
 await t('the tour: every line that sends somebody to the wallet says so, with the names the wallets’ own windows use', async () => {
   const T = await import('../example/tour-words.js'); const at = (o) => ({ w: '1AM', lace: false, pretend: false, on: 'Preview', to: 'Preprod', ...T.BUTTONS['1am'], ...o }); const lace = at({ w: 'Lace', lace: true, ...T.BUTTONS.lace });
-  assert.deepEqual([T.BUTTONS['1am'].yes, T.BUTTONS['1am'].no, T.BUTTONS.lace.yes, T.BUTTONS.lace.no], ['Approve', 'Reject', 'Authorize', 'Cancel']);
-  assert.equal(T.NOW.sayNo(at({ button: 'Connect 1AM' })), 'On this page, press “Connect 1AM”. A 1AM window opens. In that window, not on this page, press “Reject”.');
-  assert.match(T.NOW.sayNo({ ...lace, button: 'Connect Lace' }), /A Lace window opens\. In that window, not on this page, press “Cancel”\.$/);
+  assert.deepEqual([T.BUTTONS['1am'].yes, T.BUTTONS.lace.yes], ['Approve', 'Authorize']);
+  assert.equal(T.NOW.connect(at({ button: 'Connect 1AM' })), 'On this page, press “Connect 1AM”. A 1AM window opens. In that window, not on this page, press “Approve”.');
+  assert.match(T.NOW.connect({ ...lace, button: 'Connect Lace' }), /A Lace window opens\. In that window, not on this page, press “Authorize”\.$/);
   for (const c of [at(), lace, at({ pretend: true })]) for (const [k, f] of Object.entries(T.NOW)) { const s = f({ ...c, button: 'Connect X' }); assert.match(s, /this page|box|below|window/i, `${k}: ${s}`); assert.doesNotMatch(s, /undefined|\bnull\b/, `${k}: ${s}`); if (c.pretend) assert.doesNotMatch(s, /not on this page/, `the pretend wallet IS on this page. ${k}: ${s}`); }
   assert.match(T.NOW.switch(at()), /^You’re on Preview\./); assert.match(T.NOW.switch(at({ on: 'Preprod', to: 'Preview' })), /^You’re on Preprod\..*Preview/);
+});
+
+await t('the page shows three things, and a lock and a no are on the checklist for builders instead', async () => {
+  const T = await import('../example/tour-words.js'); assert.deepEqual(Object.keys(T.STEPS), ['connect', 'switch', 'guest']);
+  const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
+  for (const f of ['example/tour.js', 'example/tour-words.js', 'example/app.js', 'example/index.html']) assert.doesNotMatch(read(f), /signData|Lock Wallet|“Reject”|“Cancel”/, f);
+  const line = (n) => read('references/wallet-checklist.md').split('\n').find((x) => x.startsWith(`| ${n} |`));
+  for (const [n, what] of [[2, /press "Reject".*didn’t get a yes/], [9, /press "Lock Wallet".*Leave a pebble.*No 1AM window.*is locked/], [13, /press "Cancel".*didn’t get a yes/], [18, /Lock Lace.*Leave a pebble.*Lace is locked/]]) assert.match(line(n), what, `line ${n}`);
 });
 
 // ================= what the second reader found missing =================
@@ -963,6 +971,20 @@ await t('router: a kept path keeps its own ?net=, so does a page’s own call; a
   const keep = R.perNetwork(new Response('x', { status: 201, headers: { 'cache-control': 'private, max-age=60', vary: 'cookie' } }));
   assert.equal(keep.status, 201); assert.equal(keep.headers.get('cache-control'), 'private, max-age=60'); assert.equal(keep.headers.get('vary'), 'cookie, x-mn-net');
   const sock = { status: 101 }; assert.equal(R.perNetwork(sock), sock);
+});
+await t('the guide’s own deposit(), run as it is written: one send at a time, and none while an earlier one may be out', async () => {
+  const guide = fs.readFileSync(path.join(ROOT, 'references/wire-it-in.md'), 'utf8'); const code = /```js\n(const notes = [\s\S]*?)```/.exec(guide)?.[1]; assert.ok(code, 'the guide has the code');
+  const disk = {}; const storage = () => ({ getItem: (k) => disk[k] ?? null, setItem: (k, v) => { disk[k] = String(v); }, removeItem: (k) => { delete disk[k]; } });
+  const page = () => { // one page, or one tab: its own code, the same storage
+    const l = { asked: 0, shown: [], look: 0, end: null }; const door = { here: 'preview', api: {}, guard: async () => ({ ok: true }), explain: (e) => ({ kind: e.message, text: e.message }) };
+    const reallyDeposit = () => { l.asked += 1; return new Promise((yes, no) => { l.end = (kind) => (kind ? no(new Error(kind)) : yes()); }); };
+    l.deposit = new Function('netStorage', 'door', 'sends', 'reallyDeposit', 'show', 'askThemToLook', `${code}; return deposit;`)((o) => M.netStorage({ ...o, storage }), door, M.inFlight(), reallyDeposit, (x) => l.shown.push(x), () => { l.look += 1; }); l.door = door; return l;
+  };
+  const a = page(); const first = a.deposit(); a.deposit(); await wait(); assert.equal(a.asked, 1, 'a second click asks nothing');
+  const b = page(); b.deposit(); await wait(); assert.deepEqual([b.asked, b.look], [0, 1], 'a second tab, or the page opened again halfway, asks nothing and says to look');
+  b.door.here = 'preprod'; const there = b.deposit(); await wait(); assert.equal(b.asked, 1, 'the other network is not held up'); b.end(); await there;
+  a.end(); await first; assert.deepEqual(disk, {}, 'it went through: no note'); const no = a.deposit(); await wait(); a.end('rejected'); await no; assert.deepEqual([a.look, Object.keys(disk).length], [0, 0], 'a clear no: no note');
+  const odd = a.deposit(); await wait(); a.end('unsure'); await odd; a.deposit(); await wait(); assert.deepEqual([a.asked, a.look], [3, 2], 'nobody knows how it ended: not again until they have looked');
 });
 
 console.log(failed.length ? failed.map((f) => `FAIL ${f}`).join('\n') : '');

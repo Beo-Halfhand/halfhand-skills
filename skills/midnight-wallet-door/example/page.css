@@ -23,27 +23,15 @@ button { font: inherit }
 .step .now { font-size: 1.18em; line-height: 1.45; font-weight: 600; color: #fff }
 .step .now { display: flex; gap: 14px; align-items: start; max-width: 54ch; margin: 18px 0 16px }
 .step .now img { flex: none; width: 34px; height: 34px; border-radius: 9px; margin-top: 1px }
-.step .where { padding-left: 12px; border-left: 3px solid #f3cf66 }
-button:disabled { cursor: default; opacity: .6 }
-.finding { padding: 14px 16px; border-radius: 14px; border: 2px solid #ff8d85; background: #ff8d8522; font-weight: 600 }
-.saw li.bad::before { content: "!"; background: #ff8d85; color: #2b0502 }
 #tour { scroll-margin-top: 16px }
 @media (prefers-reduced-motion: reduce) { #hand { scroll-behavior: auto } }
 .saw { list-style: none; margin: 18px 0 0; padding: 0 }
 .saw li { position: relative; padding: 4px 0 4px 32px }
 .saw li::before { content: "✓"; position: absolute; left: 0; top: 7px; width: 21px; height: 21px; border-radius: 50%; background: #58c98b; color: #04210f; font: 800 14px/21px system-ui; text-align: center }
-.watching { color: var(--soft) }
-.ask { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 16px 0 0; padding: 14px 16px; border-radius: 14px; background: #ffffff14 }
-.ask p { flex: 1 1 100%; margin: 0; font-weight: 600 }
 .go { display: flex; flex-wrap: wrap; gap: 12px; margin: 22px 0 0 }
 .results { margin: 0 0 20px; padding-left: 24px }
 .results li { margin-bottom: 10px }
 .results span { display: block; color: var(--soft) }
-.versions { margin: 0 0 18px }
-summary { cursor: pointer; padding: 8px 0 }
-label { display: block; margin: 0 0 12px }
-input, textarea { display: block; width: 100%; margin-top: 6px; padding: 10px 12px; font: inherit; color: inherit; background: #0006; border: 1px solid #ffffff59; border-radius: 10px }
-.out { font: 14px/1.45 ui-monospace, monospace }
 .lookswitch { display: flex; flex-wrap: wrap; gap: 8px }
 .lookswitch button { font-size: 15px; padding: 6px 14px }
 .lookswitch button[aria-pressed="true"], #hand button[aria-pressed="true"] { border-color: #fff; font-weight: 650 }
@@ -55,6 +43,7 @@ input, textarea { display: block; width: 100%; margin-top: 6px; padding: 10px 12
 .lookswitch span { color: var(--soft); font-size: 15px }
 .hand-tabs, .hand-row { display: flex; flex-wrap: wrap; gap: 8px }
 .hand-body { display: grid; gap: 10px; margin-top: 14px }
+.get a { white-space: nowrap }
 .offer { margin-top: 32px; color: var(--soft) }
 /* what a builder sets to make the bare look their own: these seven lines */
 #door-host { --mn-bg: #fffdf7; --mn-text: #1d2a24; --mn-soft: #46554d; --mn-line: #b9c4bc; --mn-accent: #0c6b4a; --mn-on-accent: #fff; --mn-radius: 6px }

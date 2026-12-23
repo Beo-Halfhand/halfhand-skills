@@ -34,7 +34,7 @@ const door = walletDoor(document.querySelector('#door'), {
   here: startNetwork({ list }),                 // ?net=preprod, then the saved choice, then list.default
   onGuest: () => start(),                       // they carry on without a wallet
   onConnected: ({ wallet, networkId }) => start(),
-  onUnlocked: () => {},                         // a 1AM that was locked is awake again: take down your line about it
+  onUnlocked: () => {},                         // a 1AM that was locked is awake again: take down your line about the lock, and only that one
   onDisconnected: ({ reason }) => pause(),      // the other half: switched, locked, quiet, ended or player
   onHoldings: ({ contents, text }) => {},       // now, and whenever it changes
   sends,                                        // it waits for running sends before the page changes network
@@ -71,18 +71,34 @@ const door = walletDoor(document.querySelector('#door'), {
 ## 3. Before every send
 
 ```js
+const notes = (net) => netStorage({ here: net });  // part 4: one set for each network
+let busy = false;
+
 async function deposit() {
-  const g = await door.guard();
-  if (!g.ok) return show(g.text);
-  try { await sends.run('deposit', () => reallyDeposit(door.api)); }
-  catch (e) {
-    if (e.leaving) return show(e.message);     // the page is changing network: nothing was started
+  if (busy) return;                              // a second click
+  busy = true;
+  let from, asked = false;
+  try {
+    const g = await door.guard();
+    if (!g.ok) return show(g.text);
+    from = door.here;
+    if (notes(from).getItem('open')) return askThemToLook();   // an earlier send, or another tab's, may still be out
+    await sends.run('deposit', async () => {
+      notes(from).setItem('open', '1'); asked = true;          // before the wallet is asked, not after
+      await reallyDeposit(door.api);
+      notes(from).removeItem('open');                          // it went through
+    });
+  } catch (e) {
+    if (e.leaving) return show(e.message);       // the page is changing network: nothing was started
     const said = door.explain(e);
-    show(said.text); if (said.kind === 'unsure') askThemToLook();
-  }
+    show(said.text);
+    if (said.kind === 'unsure') askThemToLook();               // the note stays until they have looked
+    else if (asked) notes(from).removeItem('open');            // a clear no: nothing is out
+  } finally { busy = false; }
 }
 ```
 
+- **Write the note before you ask the wallet,** and wipe it on a clear answer. If the tab closes while the wallet is asking, nothing can be written any more, and the next page would offer the same send again. A second tab reads the same note. `askThemToLook()` is yours: it shows what may be out, and its button wipes the note. Look for a note when the page loads, too. [`example/sends.js`](../example/sends.js) has all of it, and goes on when the browser blocks storage.
 - Guard before **each** call that builds or submits, not once at the start. Lace stays connected after a switch and answers for the new network.
 - **Hand every error from the wallet to `door.explain(e)`.** It gives you the words, and if the wallet said no because it is locked, the door shows that too, with what to do. For 1AM this is the only way anybody finds out: it never tells a page that it locked, and goes on answering for its amounts. Lace’s lock shows by itself within two seconds.
 - **Only errors that came from the wallet or the send.** The words of anything else would be shown as the wallet’s own. Check your own conditions before you call it.

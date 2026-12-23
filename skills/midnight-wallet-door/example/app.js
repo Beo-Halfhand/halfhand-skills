@@ -14,10 +14,10 @@ const door = walletDoor($('door-host'), {
   list: LIST,
   here: startNetwork({ list: LIST }),
   sends: false,                                              // this page only looks. A page that sends leaves this out
-  onConnected: ({ api }) => { tour.saw('ready', { api }); },   // your page starts here: door.api is ready to use now
-  onDisconnected: ({ reason }) => { tour.saw('gone', { reason }); },
-  onHoldings: ({ text }) => { tour.saw('holds', { text }); },
-  onGuest: () => { tour.saw('guest'); },                      // your page carries on without a wallet
+  onConnected: () => tour.look(),                            // your page starts here: door.api is ready to use now
+  onDisconnected: () => tour.look(),
+  onHoldings: () => tour.look(),
+  onGuest: () => tour.look(),                                // your page carries on without a wallet
   onNetwork: ({ to }) => { document.documentElement.dataset.network = to; }, // load that network's data here, no reload needed
   ...(pretend ? { midnight: () => pretend.midnight } : {}),
 });
@@ -30,5 +30,4 @@ if (pretend) {
   $('practice').hidden = false; $('offer').hidden = true;
   if (!query.has('auto')) (await import('./pretend-hand.js')).show($('hand'), pretend, () => door.state.wallet?.kind ?? tour.wallet()?.kind ?? null);
 }
-window.__tour = tour;
 window.__door = door; // so the page's own checks can ask it what it says

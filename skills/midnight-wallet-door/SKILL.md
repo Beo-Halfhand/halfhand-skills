@@ -1,11 +1,11 @@
 ---
 name: midnight-wallet-door
 license: Apache-2.0
-description: Add or fix "Connect wallet" on a Midnight page, as plain browser modules with no dependencies. One press connects 1AM, Lace or any connector-4 wallet, wherever it is. The page reads the wallet's network, says "Your 1AM is on Preprod. Use Preprod?", shows what it holds, and notices within seconds when the person switches network or account, or locks Lace. A connect always ends, a guard stops a send after a switch, and people can carry on without a wallet. Comes in a finished look and one that takes your site's colors. Use it when a page opens the wrong wallet or a blank window, when a button sticks on "Waiting for the wallet", when a page doesn't notice a network switch, when users ask "Preview or Preprod?", when connect fails with "Network ID mismatch", or when one page must serve two networks. Test networks only.
+description: Add or fix "Connect wallet" on a Midnight page, as plain browser modules with no dependencies. One press connects a connector-4 wallet, wherever it is; written for 1AM and Lace. The page reads the wallet's network, says "Your 1AM is on Preprod. Use Preprod?", shows what it holds, and notices within seconds when the person switches network or account, or locks Lace. A connect always ends, a guard stops a send after a switch, and people can carry on without a wallet. Comes in a finished look and one that takes your site's colors. Use it when a page opens the wrong wallet or a blank window, when a button sticks on "Waiting for the wallet", when a page doesn't notice a network switch, when users ask "Preview or Preprod?", when connect fails with "Network ID mismatch", or when one page must serve two networks. Test networks only.
 metadata:
   version: "0.5.0"
   status: in development
-  status-note: "a person ran 0.4.0 with the real 1AM; waits on this version with 1AM, and on the real Lace"
+  status-note: "a person ran 0.4.0 with the real 1AM; waits on a recorded run of this version with 1AM, and on the real Lace"
 ---
 
 # midnight-wallet-door
@@ -17,14 +17,14 @@ A page written from the connector's typings alone gets this wrong in five ways, 
 | Folder or file | For |
 |---|---|
 | [`door/`](door/) | **What you copy.** `wallet-door.js` (the door), `wallet-net.js` (networks, reading a wallet, the guard), `press-guard.js` (no window by accident), `door-words.js` (every line it says), `networks.js` (public values), `wallet-door.css` (both looks) |
-| [`example/`](example/) | `sends.html`: a whole page that sends, to copy from. `index.html`: a five-step tour with the door beside it; `?pretend` brings pretend wallets |
+| [`example/`](example/) | `sends.html`: a whole page that sends, to copy from. `index.html`: the demo, three steps with the door beside it; `?pretend` brings pretend wallets |
 | [`scripts/`](scripts/) | The tests, the example server, and `worker-router.js` for one address in front of a Cloudflare Worker per network |
 | [`references/wire-it-in.md`](references/wire-it-in.md) | Putting it on your page |
 | [`references/every-line.md`](references/every-line.md) | Every line the door can say, and when |
 | [`references/wallets.md`](references/wallets.md) | What 1AM and Lace do, and how each fact was checked |
 | [`references/mid-switch.md`](references/mid-switch.md) | A stake, a seat or a send under way when the wallet switches |
 | [`references/deploy-per-network.md`](references/deploy-per-network.md) | What each network needs of its own |
-| [`references/wallet-checklist.md`](references/wallet-checklist.md) | The long sheet for real wallets |
+| [`references/wallet-checklist.md`](references/wallet-checklist.md) | The checklist for real wallets: a lock, a no, and 23 more |
 
 **Not covered:** building, proving, signing or sending a transaction. A wallet for a server (see `dust-wallet`). Changing the wallet's network for the person (no wallet allows it). Mainnet: a wallet there gets a plain sentence, and nothing connects. (Lace doesn't say which network it is on when it turns a page down, so there the sentence is "Lace is on another network".)
 
@@ -34,7 +34,7 @@ A page written from the connector's typings alone gets this wrong in five ways, 
 
 ```sh
 node --version                                             # 20 or newer, for the tests and the example server
-node skills/midnight-wallet-door/scripts/self-test.mjs     # 15 seconds; expect: self-test: 120 ok, 0 failed
+node skills/midnight-wallet-door/scripts/self-test.mjs     # 15 seconds; expect: self-test: 122 ok, 0 failed
 ```
 
 **If you have only this skill's folder,** drop `skills/midnight-wallet-door/` from every command on this page.
@@ -111,7 +111,7 @@ To get past the long waits (90 seconds for a yes, your own five minutes), use Pl
 
 ### 8. The run with real wallets
 
-Pretend wallets act the way the real ones' code reads. Only a real wallet proves it, and an earlier version of this door passed 191 checks and then failed a person in minutes. Hand the person the tour (`/example/`, about five minutes a wallet, on whatever network it is on), and [the long sheet](references/wallet-checklist.md) if they want to go deep. Never do it for them, and never ask for a recovery phrase. Until they have done it, say "not yet run with real wallets".
+Pretend wallets act the way the real ones' code reads. Only a real wallet proves it, and an earlier version of this door passed 191 checks and then failed a person in minutes. Hand the person the demo (`/example/`, a few minutes a wallet, on whatever network it is on). It shows connecting, switching and going on without a wallet. A lock and a no are not on it: those are in [the checklist](references/wallet-checklist.md), with everything else. Never do it for them, and never ask for a recovery phrase. Until they have done it, say "not yet run with real wallets".
 
 ## Safety rules
 
@@ -147,29 +147,34 @@ Pretend wallets act the way the real ones' code reads. Only a real wallet proves
 
 ## Tested with
 
-**Status:** in development. A person has run version 0.4.0 with the real 1AM. This version waits for that run, and no version has met the real Lace.
+**Status:** in development. It waits on a recorded run of this version with the real 1AM, and on the real Lace.
 
-**With a real wallet:** version 0.4.0, 22 December 2026, 1AM in Chrome 159, by a person: all five steps of the tour, on Preview and Preprod. It connected in one press, read the right network and amounts, noticed the switch, and took no for an answer. That run also found what 0.5.0 changes: the tour didn't say where to say no, told people to set a network first, and showed nothing for a locked 1AM.
+**With a real wallet:**
 
-**With pretend wallets:** version 0.5.0, 22 December 2026, Node 26.15.1 on macOS:
+- Version 0.4.0, 22 December 2026, 1AM in Chrome 159 (1AM's own version was not written down), by a person, on Preview and Preprod: it connected in one press, read the right network and amounts, noticed the switch there and back, took no for an answer, and let them in without a wallet. That run also found what 0.5.0 changes: the demo told people to set a network first, didn't say where to press Reject, and showed nothing for a locked 1AM.
+- Version 0.5.0, 23 December 2026, by a person: connecting, seeing the network and switching. Which wallet it was isn't confirmed, so don't count it for either.
+- **A locked wallet has not been recorded with a real one.** What 1AM and Lace do then was read in their code and tested with pretend ones. A Reject was read and tested the same way, and seen with the real 1AM on 0.4.0.
 
-- `self-test.mjs`: 120 checks. `mutants.mjs`: 161 of 161 switched-off rules caught.
-- `page-check.mjs` in headless Chromium: 68 checks (three widths, contrast, keyboard, touch, a double click, less movement, no request to anywhere else, a wallet that signs while locked, the page that sends, both ways) and 30 whole tours, starting on Preview, Preprod, mainnet and a network the page doesn't know. In headless WebKit: the same checks and 2 tours.
+**With pretend wallets:** version 0.5.0, 23 December 2026, Node 26.15.1 on macOS:
+
+- `self-test.mjs`: 122 checks. `mutants.mjs`: 161 of 161 switched-off rules caught.
+- `page-check.mjs` in headless Chromium: 107 checks (three widths, contrast, keyboard, touch, a double click, less movement, no request to anywhere else, a lock and a no in both wallets, the page that sends, both ways) and 30 whole tours, starting on Preview, Preprod, mainnet and a network the page doesn't know. In headless WebKit: the same checks and 2 tours.
 - `first-look.mjs`, a replay of the day a real 1AM met version 0.3.0: 16 of 16. That version gets 2 of 16.
 - One new agent took the 0.4.0 tour as somebody who has never connected a wallet, and got stuck in three places, all fixed.
-- Two new agents put 0.5.0 on a small page that sends, one after the other, with only the guides. Both got every case working with the pretend wallets. The first guessed its way through sending and storage, and opened the code to do it. After those guides were rewritten the second opened none of it, and found a bug in the example page and gaps in the way that reloads. Those are fixed too; nobody new has read the last version.
+- Two new agents put 0.5.0 on a small page that sends, one after the other, with only the guides. Both got every case working with the pretend wallets. The first guessed its way through sending and storage, and opened the code to do it. After those guides were rewritten the second opened none of it, and found a bug in the example page and gaps in the way that reloads. Those are fixed too.
+- Another new agent, with only this README and the demo, said right away what it is for, and hit a dead end on the demo without a wallet, and an end that didn't say where to get it. Both are fixed; nobody new has read the last version.
 
 The pretend wallets follow the code of 1AM 6.4.37 and Lace 2.5.3, which was read, not run.
 
-**Not tested:** the real Lace, and the real 1AM with 0.5.0. Also not tested: any other wallet, real phones, Firefox, assistive tools, the door inside an iframe, the router on a real Cloudflare Worker.
+**Not tested:** any other wallet, real phones, Firefox, assistive tools, the door inside an iframe, the router on a real Cloudflare Worker.
 
 ## Network calls and what it runs
 
 - **The door makes no network request.** It talks to the wallet the person chose, and loads its one stylesheet. No telemetry, no package, no font.
 - **What it asks a wallet:** `connect()` after a press; then `getConnectionStatus()` or `getConfiguration()` every 2 seconds while the page is in view, the three balance reads after a connect (again every 15 seconds for Lace; for 1AM only when somebody presses "Check what it holds", or until it has caught up), and for 1AM `hintUsage([])` with each look: it asks for nothing, and it is how 1AM says why it hung up. The door never calls anything that signs, builds, proves or sends, and never asks for an address or a phrase.
-- **The tour asks for one signature,** in step 3, when somebody presses "Ask 1AM to sign a note": `signData()` on the words "Wallet door test. This is only a note. It moves nothing." The wallet is locked at that moment and should say no. The answer is thrown away. That code is in `example/`, not in `door/`.
+- **The demo asks a wallet for nothing** beyond what the door does. The other example, `sends.html`, uses pretend wallets; opened as `sends.html?real` it asks your own wallet to sign the words "One pebble" when you press "Leave a pebble". That is how the checklist tests a lock. The answer is thrown away, and that code is in `example/`, not in `door/`.
 - **What it keeps:** `localStorage` `mn_wallet` (the wallet's id, name and last network), a cookie `mn_net` (the page's network; it goes to your server with each request), and in `sessionStorage` one note and one 30-second "finish connecting" mark across a reload.
-- **`serve-example.mjs`** listens on 127.0.0.1 only. The tour's results stay in the browser until the person copies them.
+- **`serve-example.mjs`** listens on 127.0.0.1 only.
 - **`self-test.mjs` and `mutants.mjs`** use no network. **`page-check.mjs` and `first-look.mjs`** start a headless browser you already have, and skip if there is none.
 - **`worker-router.js`,** if you use it, passes requests to the Workers you bound and nowhere else.
 

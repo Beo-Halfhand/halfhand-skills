@@ -1,8 +1,10 @@
-# The long sheet, for deep testing
+# The checklist, for builders who want to check it all
 
-The short tour on the demo page is the everyday check. This is the thorough one: 25 lines, about 25 minutes, with the real 1AM and Lace. Do it before you tell people "tested with 1AM and Lace". Any line can be skipped.
+The demo page shows three things: connecting, switching, and carrying on without a wallet. The door handles more than that, and this is where you check the rest with the real 1AM and Lace: 25 lines, about 25 minutes. Do it before you tell people "tested with 1AM and Lace". Any line can be skipped.
 
-**Use test wallets only,** with practice money or none. Nothing here sends anything, and nothing here ever asks for your recovery phrase. If something does, stop: it isn’t this page.
+**Short on time?** The two that matter most and aren't on the demo page are a no (line 2 for 1AM, line 13 for Lace) and a locked wallet (line 9 for 1AM, lines 18 and 19 for Lace).
+
+**Use test wallets only,** with practice money or none. Nothing here sends anything: lines 9 and 18 ask a wallet to sign the words "One pebble", which costs nothing and goes nowhere. Nothing here ever asks for your recovery phrase. If something does, stop: it isn’t this page.
 
 **Start:** run `node scripts/serve-example.mjs`, then open `http://127.0.0.1:8080/example/` in the browser that has your wallets. Leave your wallets on whatever network they are on: the page tells you. Below, "the other network" means the one you’re not on.
 
@@ -22,9 +24,9 @@ For each line, write down only what was different from "You’ll see".
 | 6 | Press "Use …". In 1AM’s window, press "Approve" | "Connected to 1AM on …" and what it holds there | 1AM asks again after every switch. You should end up connected, not halfway |
 | 7 | In 1AM, switch back, then press "Stay on …" and wait a minute | It says you switched and that this page stays where it is, and doesn’t ask again | A page that keeps asking is worse than one that never does |
 | 8 | Press "Connect 1AM" | It finds out where 1AM is and asks "Use …?" Note whether 1AM’s window opened with nothing in it | The page remembers where 1AM was. This is the one case where it can guess wrong |
-| 9 | Press "Use …". Go to step 3 of the tour ("Skip this step" gets you there). In 1AM’s menu, press "Lock Wallet". Then press "Ask 1AM to sign a note" | No 1AM window. "1AM was locked, so it said no." If a locked 1AM ever signs, stop and tell us | 1AM doesn’t tell sites that it locked. What counts is that nothing gets through |
-| 10 | In 1AM, unlock it, then pick another account, if you have one | "You switched accounts in 1AM. Connect again to use this one." | The page must not go on showing the first account’s money |
-| 11 | Reload the page | "Not connected. You used 1AM here last time." and one button. No window | A reload shouldn’t open anything, or make you search for your wallet |
+| 9 | Open `/example/sends.html?real` and connect 1AM there. In 1AM’s menu, press "Lock Wallet". Then, on the page, press "Leave a pebble" | No 1AM window. "1AM was locked, so it said no.", and next to the button "1AM is locked. Nothing was sent." If it says your pebble is on the shore, a locked 1AM signed: stop and tell us | 1AM doesn’t tell sites that it locked. What counts is that nothing gets through |
+| 10 | Still on that page: in 1AM, unlock it, then pick another account, if you have one | "You switched accounts in 1AM. Connect again to use this one." | The page must not go on showing the first account’s money |
+| 11 | Go back to `/example/` and reload it | "Not connected. You used 1AM here last time." and one button. No window | A reload shouldn’t open anything, or make you search for your wallet |
 | 12 | Open 1AM in its side panel, leave it open, and press "Connect 1AM" | Connected, or a question in the panel. Note which | With the panel open, 1AM asks there and no new window appears |
 
 ## Lace
@@ -36,9 +38,9 @@ For each line, write down only what was different from "You’ll see".
 | 15 | In Lace, switch to the other network, and leave this page in view | "You switched Lace to …" with a question. No Lace window by itself | Lace stays connected and says nothing, so a page can go on showing old amounts |
 | 16 | Press "Use …" | Connected there. Note whether Lace opened a window | We expect none, because Lace remembers you said yes |
 | 17 | In Lace, switch back, press "Stay on …", then switch Lace to the page’s network again | It’s connected again by itself, with no question | You came back to where the page is, so there is nothing to ask |
-| 18 | Lock Lace and wait five seconds. Then, in step 3 of the tour, press "Ask Lace to sign a note" | "Lace is locked. Unlock it and we’ll pick up where you were.", and Lace says no without a window | Your wallet locks when you walk away. Most sites freeze |
-| 19 | Unlock Lace | Connected again, with what it holds | It should carry on without you pressing anything |
-| 20 | Press "Stop using Lace", lock Lace, then press "Connect Lace" and unlock it when it asks | "Asking Lace…", then connected | A locked wallet is the most common reason a connect seems dead |
+| 18 | Open `/example/sends.html?real` and connect Lace there. Lock Lace and wait five seconds. Then, on the page, press "Leave a pebble" | "Lace is locked. Unlock it and we’ll pick up where you were.", no Lace window, and "Nothing was sent" next to the button. If it says your pebble is on the shore, a locked Lace signed: stop and tell us | Your wallet locks when you walk away. Most sites freeze |
+| 19 | Still on that page: unlock Lace | Connected again, with what it holds | It should carry on without you pressing anything |
+| 20 | Back on `/example/`: press "Stop using Lace" if it’s there, lock Lace, then press "Connect Lace" and unlock it when it asks | "Asking Lace…", then connected | A locked wallet is the most common reason a connect seems dead |
 | 21 | In Lace, open Settings, then "Authorized DApps", and remove this page | "Lace took this page off its list." with a button to connect again | People tidy that list, and the page has to notice |
 
 ## Everything else
@@ -52,4 +54,4 @@ For each line, write down only what was different from "You’ll see".
 
 ## Afterwards
 
-Hand back what was different, with the wallet versions if you have them: in Chrome, the menu at the top right, Extensions, Manage Extensions, then Details on your wallet. Lines 8, 12, 16 and 18 settle things [wallets.md](wallets.md) still marks "unchecked".
+Hand back what was different, with the browser and the wallet versions. Without a version, "tested with" says little a month later: in Chrome, the menu at the top right, Extensions, Manage Extensions, then Details on your wallet. Lines 8, 12, 16 and 18 settle things [wallets.md](wallets.md) still marks "unchecked".
