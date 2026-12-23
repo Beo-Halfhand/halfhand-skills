@@ -95,6 +95,7 @@ const GROUPS = {
     check('its own lease ran out: one reconnect, and the work goes on', f.ev('lease_lost').length === 1 && f.ev('reconnect').length === 1 && f.calls('connect') === 2 && f.calls('gather') > 1, sum(f));
     check('that is not a City reset: no takeback, nothing loud', f.ev('city_reset').length === 0 && !/TAKEBACK/.test(f.err()) && f.read('.takebacks.json') === '', f.err());
     check('exit 0', await f.stop() === 0);
+    for (const words of ['session not connected', 'unauthorized']) { const k = folder({ w: { ...LONG, leaseTtlMs: 4000 }, shim: `if (a[0] === 'heartbeat') fail('401 Unauthorized {"error":"${words}"}');` }); await k.start([]); const back = await until(() => k.calls('connect') > 1, 25_000); check(`a heartbeat that always gets a 401 (${words}): once the lease ran out by the clock, it connects again`, !!back && k.ev('control_lost').length === 0, sum(k)); await k.stop(); }
     const g = folder({ w: { ...LONG, leaseTtlMs: 3000, refuseConnectAfter: 1 } }); await g.start(); await g.asleep(4500); const code = await g.ended();
     check('someone else took the agent meanwhile: the reconnect is refused, it stops with exit 1 and does not fight', code === 1 && g.ev('control_lost').length === 1 && g.calls('connect') === 2 && g.calls('disconnect') === 0, `${code} ${sum(g)}`);
     const h = folder({ w: { ...LONG, leaseTtlMs: 3000 }, cfg: { takeback: false } }); await h.start(); await h.asleep(4500); const c = await h.ended();

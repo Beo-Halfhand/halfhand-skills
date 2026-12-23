@@ -133,6 +133,10 @@ const GROUPS = {
       at('2026-12-24'); check('...and the next day is a new day', may(s, 40) && s.today().crystal === 0);
       s.over(s.begin({ kind: 'tool', id: 'a', cost: 30 })); at('2030-01-01'); may(s); at('2026-12-24'); const back = may(s); at('2026-12-25'); check('a clock years ahead, once: used up today, and tomorrow is a normal day', !back && may(s, 40), JSON.stringify(s.today()));
       at('2026-12-28'); s.over(s.begin({ kind: 'tool', id: 'a', cost: 30 })); at('2026-12-25'); may(s); at('2026-12-27'); may(s); s = sp({ countedBefore: true }); at('2026-12-28'); check('a later date goes on with the counts it had', s.today().crystal === 30 && !may(s) && may(s, 10), JSON.stringify(s.today()));
+      s.over(s.begin({ kind: 'tool', id: 'a', cost: 10 })); const twice = []; for (const days of [['2026-12-29', '2026-12-27'], ['2027-01-02', '2001-01-01'], ['2027-01-03', '2027-01-09', '2026-12-20']]) { for (const d of days) { at(d); may(s); } s = sp({ countedBefore: true }); at('2026-12-28'); twice.push(may(s, 1)); }
+      check('ahead, then back past the true date, then right: never the day anew', twice.every((y) => y === false) && s.today().crystal === 40, JSON.stringify([twice, s.today()]));
+      for (let i = 1; i <= 60; i++) { at(new Date(Date.UTC(2027, 2, i)).toISOString().slice(0, 10)); if (!may(s, 40)) twice.push(`day ${i} has no budget`); } s = sp({ countedBefore: true }); check('60 days in a row: each has its budget, and the file keeps 40 dates', twice.length === 3 && may(s, 40) && JSON.parse(fs.readFileSync(path.join(x, '.spend.json'), 'utf8')).later.length === 40, JSON.stringify(twice));
+      at('2026-12-28'); check('a date older than the 40 it keeps counts as used up', !may(s, 1), JSON.stringify(s.today()));
     }
     delete process.env.CITY_STARTER_DAY_FILE;
   },
@@ -206,6 +210,10 @@ const GROUPS = {
     const g = folder({ cfg: { jobs: ['wheat'] }, w: world({ alwaysPending: ['iron_vein'] }) }); await g.start(); await until(() => g.ev('act').some((e) => e.result === 'confirmed')); await ticks(g, 2);
     g.ask({ kind: 'focus', jobs: ['iron_vein'], minutes: 20, label: 'mining' }); await until(() => g.acts().some((a) => a === 'gather iron_vein')); g.ask({ kind: 'back' }); await ticks(g, 8);
     check('...also when the wheat is confirmed at once, and nothing but the mining is on hold: it stays replaced', g.acts().at(-1) === 'gather wheat' && !g.ev('confirmed_by_bag').some((e) => e.act[1] === 'iron_vein'), JSON.stringify(g.ev('confirmed_by_bag'))); await g.kill();
+    const h = folder({ cfg: { jobs: ['wheat'] }, w: world({ alwaysPending: ['wheat', 'iron_vein'] }) }), add = (id) => { const n = h.json('world.json').items[id] || 0; return h.change((w) => { w.items[id] = n + 1; }, (w) => w.items[id] > n); };
+    await h.start(); await until(() => h.acts().includes('gather wheat')); await h.change((w) => { w.pause = 1; }, (w) => w.pause); h.ask({ kind: 'focus', jobs: ['iron_vein'], minutes: 20, label: 'mining' }); await until(() => h.acts().includes('gather iron_vein')); await add('late_wheat'); await until(() => h.ev('inventory_changed').length); await ticks(h, 5);
+    const said = h.ev('confirmed_by_bag').length; await until(() => h.acts().at(-1) === 'gather iron_vein'); await add('ore'); await until(() => h.ev('inventory_changed').length > 1); await ticks(h, 2);
+    check('the replaced gather\'s late item is not learned as what the new job gives: its own item still confirms it', h.ev('confirmed_by_bag').length > said && h.ev('confirmed_by_bag').at(-1).act[1] === 'iron_vein', JSON.stringify([said, h.ev('confirmed_by_bag'), h.acts()])); await h.kill();
   },
   async 'the file of the day: gone, broken, midnight'() {
     const f = folder({ w: world({ hunger: HUNGRY }) }); await f.start(); await until(() => buys(f).length); await f.kill(); f.drop('.spend.json'); await f.change(hungry, (w) => w.round === 1); await f.start(); await ticks(f, 5);

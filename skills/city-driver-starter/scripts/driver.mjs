@@ -720,7 +720,7 @@ export function parseSpend(text) {
   if (!isMap(o) || o.v !== 1 || !isDay(o.day)) return null;
   if (![o.crystal, o.food, o.tools].every(isCount) || typeof o.usedUp !== 'boolean' || !Array.isArray(o.way)) return null;
   if (!o.way.every((w) => isMap(w) && WAY_KINDS.includes(w.kind) && typeof w.id === 'string' && Array.isArray(w.act) && isCount(w.cost) && isCount(w.leftMs) && isMap(w.had))) return null;
-  if (o.later !== undefined && !(Array.isArray(o.later) && o.later.length <= LATER_MOST && o.later.every((d) => isMap(d) && isDay(d.day) && d.day > o.day && [d.crystal, d.food, d.tools].every(isCount) && typeof d.usedUp === 'boolean'))) return null;
+  if (o.later !== undefined && !(Array.isArray(o.later) && o.later.length <= LATER_MOST && o.later.every((d) => isMap(d) && isDay(d.day) && d.day !== o.day && [d.crystal, d.food, d.tools].every(isCount) && typeof d.usedUp === 'boolean'))) return null;
   return { day: o.day, crystal: o.crystal, food: o.food, tools: o.tools, usedUp: o.usedUp, ...(o.later?.length ? { later: o.later } : {}), ...(isMap(o.saidNo) && [o.saidNo.crystal, o.saidNo.food, o.saidNo.tools].every(isCount) ? { saidNo: o.saidNo } : {}), way: o.way };
 }
 /** What the counts of a day hold that the City said no to, in words, or '' (`spend` and `status`). */
@@ -757,10 +757,13 @@ export function makeSpend(dir, { dryRun = false, wayMs = () => 180_000, countedB
   else { day = fresh(why !== null); if (why) log({ event: 'spend_unknown', why: `.spend.json ${why}: today's limits count as used up` }); save(); }
   // One date, one budget, whatever the clock does (second outside review of 0.6.0, A2: a clock two days back and then right again gave the day anew).
   // A later date starts new counts, or goes on with the ones it had. Set back by one day: the counts of the later date go on. Further back: that
-  // was a wrong clock, now or before, so today counts as used up, and the later dates keep what they had.
+  // was a wrong clock, now or before, so today counts as used up. Every date
+  // that was used keeps its counts, the earlier ones too (third look, N1: a clock ahead, then back past today, then right). The newest 40 are kept;
+  // a date before all of them may be one that was let go, so it counts as used up.
   const roll = () => {
-    const t = utcDay(), later = day.later ?? [], keep = (d) => { const l = [...later, d].filter((x) => x.day > t).sort((a, b) => (a.day < b.day ? -1 : 1)); return l.length ? { later: l.slice(0, LATER_MOST).map(({ day: d1, crystal, food, tools, usedUp }) => ({ day: d1, crystal, food, tools, usedUp })) } : {}; };
-    if (t > day.day) { const had = later.find((x) => x.day === t); day = { ...(had ?? fresh(later.length >= LATER_MOST)), ...keep(day) }; save(); }
+    const t = utcDay(), later = day.later ?? [], full = later.length >= LATER_MOST && later.every((x) => t < x.day);
+    const keep = (d) => ({ later: [...later.filter((x) => x.day !== t && x.day !== d.day), d].sort((a, b) => (a.day < b.day ? -1 : 1)).slice(-LATER_MOST).map(({ day: d1, crystal, food, tools, usedUp }) => ({ day: d1, crystal, food, tools, usedUp })) });
+    if (t > day.day) { day = { ...(later.find((x) => x.day === t) ?? fresh(full)), ...keep(day) }; save(); }
     else if (day.day > dayAfter(t)) { day = { ...fresh(true), ...keep(day) }; log({ event: 'spend_unknown', why: 'the date in .spend.json is far in the future: today\'s limits count as used up' }); save(); }
   };
   const count = (w, sign) => { day.crystal = Math.max(0, day.crystal + sign * w.cost); if (w.kind === 'food') day.food = Math.max(0, day.food + sign * w.pieces); if (w.kind === 'tool') day.tools = Math.max(0, day.tools + sign); };
@@ -3178,7 +3181,7 @@ export async function run(argv = process.argv.slice(2)) {
     if (sends && !r.error) leaseRenewed(wall, mono);
     if (sends && !(await learn(r, before))) return r;
     // a heartbeat to a lease that ran out by the clock (the computer slept) gets the same words as a City reset. The time says which one it is: our own lease expired
-    if (beat && leaseAge() >= leaseTtl && (isLeaseGone(r) || isNoCommand(r))) r = { error: `direct-control lease expired: not renewed for ${span(leaseAge())}` };
+    if (beat && leaseAge() >= leaseTtl && (isLeaseGone(r) || isNoCommand(r) || (!isControlLost(r) && [401, 403, 404].includes(city4xx(r))))) r = { error: `direct-control lease expired: not renewed for ${span(leaseAge())}` };
     if (cfg.takeback === false && (isLeaseGone(r) || leaseLost(r))) { if (isLeaseLost(r)) log({ event: 'lease_lost', error: r.error }); lose(r, !isControlLost(r)); return r; }   // DRV-36: any loss stops the driver
     if (isLeaseGone(r)) return cityReset(r, args);
     if (isControlLost(r)) { lose(r); return r; }
@@ -3675,7 +3678,8 @@ export async function run(argv = process.argv.slice(2)) {
     // progress for the stuck check: something new in the bag that the driver did not buy (its own eating and selling don't count: review 8)
     const gained = Object.entries(delta).filter(([id, n]) => n > 0 && id !== 'crystal' && id !== bought).map(([id]) => id);
     if (gained.length) lastProgressAt = Date.now();
-    if (learnYield && gained.length === 1 && !yieldOf.has(learnYield)) yieldOf.set(learnYield, gained[0]);
+    const late = [...holds.values()].some((h) => h.replaced);   // the item may still be the replaced gather's: nothing is learned from it
+    if (learnYield && gained.length === 1 && !late && !yieldOf.has(learnYield)) yieldOf.set(learnYield, gained[0]);
     learnYield = null;
     { const a = s.context.agent || {}; if (!a.isPerformingJob && !a.activeAction && ![...holds.values()].some((h) => h.kind === 'pending' && h.act[0] === 'gather')) ownJob = null; }   // no job runs: none is ours
     // a `pending` action whose effect the bag now shows is done: the City's event came late or not at all (0.5.0, an outside owner's
@@ -3690,7 +3694,7 @@ export async function run(argv = process.argv.slice(2)) {
         log({ event: 'confirmed_by_bag', act: h.act, note: 'the City sent no completion in time, but the bag shows it happened' });
         lastConfirmed = { act: h.key, at: new Date().toISOString(), how: 'seen in the bag' }; fails.delete(h.key); confirmedSinceReset = true;
         if (h.act[0] === 'trade' && h.act[2] !== 'crystal') { sellRoundTicks = SELL_ROUND_TICKS; for (const w of spend.all()) if (w.kind === 'sale' && w.act?.join(' ') === h.key) toldByBag.add(w); }
-        if (h.act[0] === 'gather' && !yieldOf.has(h.act[1]) && gained.length === 1) yieldOf.set(h.act[1], gained[0]);
+        if (h.act[0] === 'gather' && !yieldOf.has(h.act[1]) && gained.length === 1 && !late) yieldOf.set(h.act[1], gained[0]);
         holds.delete(h.key);
       } else if (h.kind === 'pending' && changed && !['gather', 'trade', 'eat'].includes(h.act[0]) || --h.ticks <= 0) holds.delete(h.key);
     }
