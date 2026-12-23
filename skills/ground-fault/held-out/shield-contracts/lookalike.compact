@@ -1,0 +1,7 @@
+pragma language_version >= 0.28;
+import CompactStandardLibrary;
+// the imported put() again, under a name that starts with the word disclose
+import "away/Book" prefix disclose_;
+witness amount(): Uint<64>;
+witness opening(): Bytes<32>;
+export circuit add(): [] { disclose_put(pad(32, "a"), amount(), opening()); }

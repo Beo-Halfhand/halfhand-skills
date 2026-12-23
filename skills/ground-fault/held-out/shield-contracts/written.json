@@ -1,0 +1,48 @@
+{
+  "tool": "midnight-shield",
+  "version": "0.6.1",
+  "disclosures": [
+    {
+      "circuit": "zero",
+      "loc": {
+        "line": 7,
+        "col": 29
+      },
+      "via": "ledger write",
+      "target": "riceTotal",
+      "sources": [],
+      "protection": "constant",
+      "file": "written.compact",
+      "snippet": "export circuit zero(): [] { riceTotal = 0; target = 100; }",
+      "findings": []
+    },
+    {
+      "circuit": "zero",
+      "loc": {
+        "line": 7,
+        "col": 44
+      },
+      "via": "ledger write",
+      "target": "target",
+      "sources": [],
+      "protection": "constant",
+      "file": "written.compact",
+      "snippet": "export circuit zero(): [] { riceTotal = 0; target = 100; }",
+      "findings": []
+    },
+    {
+      "circuit": "close",
+      "loc": {
+        "line": 8,
+        "col": 30
+      },
+      "via": "ledger write",
+      "target": "riceTotal",
+      "sources": [],
+      "protection": "public",
+      "file": "written.compact",
+      "snippet": "export circuit close(): [] { riceTotal = pending; }",
+      "findings": []
+    }
+  ]
+}

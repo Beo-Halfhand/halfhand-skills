@@ -1,0 +1,93 @@
+{
+  "tool": "midnight-shield",
+  "version": "0.6.1",
+  "disclosures": [
+    {
+      "circuit": "weak",
+      "loc": {
+        "line": 8,
+        "col": 33
+      },
+      "via": "disclose",
+      "sources": [
+        "witness:amount"
+      ],
+      "protection": "commit",
+      "file": "seals.compact",
+      "snippet": "export circuit weak(): [] { c = disclose(persistentCommit<Uint<64>>(amount(), pad(32, \"x\"))); }",
+      "findings": [
+        "MS004"
+      ]
+    },
+    {
+      "circuit": "strong",
+      "loc": {
+        "line": 9,
+        "col": 35
+      },
+      "via": "disclose",
+      "sources": [
+        "witness:price",
+        "witness:opening"
+      ],
+      "protection": "commit",
+      "file": "seals.compact",
+      "snippet": "export circuit strong(): [] { c = disclose(persistentCommit<Uint<64>>(price(), opening())); }",
+      "findings": []
+    },
+    {
+      "circuit": "salted",
+      "loc": {
+        "line": 10,
+        "col": 35
+      },
+      "via": "disclose",
+      "sources": [
+        "witness:amount",
+        "witness:opening"
+      ],
+      "protection": "hash",
+      "secretBits": 256,
+      "file": "seals.compact",
+      "snippet": "export circuit salted(): [] { c = disclose(persistentHash<Vector<2, Bytes<32>>>([amount() as Field as Bytes<32>, opening()])); }",
+      "findings": [
+        "MS005"
+      ]
+    },
+    {
+      "circuit": "again",
+      "loc": {
+        "line": 12,
+        "col": 7
+      },
+      "via": "disclose",
+      "sources": [
+        "witness:amount"
+      ],
+      "protection": "commit",
+      "file": "seals.compact",
+      "snippet": "  c = disclose(persistentCommit<Uint<64>>(amount(), pad(32, \"x\")));",
+      "findings": [
+        "MS004"
+      ]
+    },
+    {
+      "circuit": "again",
+      "loc": {
+        "line": 13,
+        "col": 7
+      },
+      "via": "disclose",
+      "sources": [
+        "witness:amount"
+      ],
+      "protection": "commit",
+      "file": "seals.compact",
+      "snippet": "  c = disclose(persistentCommit<Uint<64>>(amount(), pad(32, \"y\")));",
+      "findings": [
+        "MS004",
+        "MS025"
+      ]
+    }
+  ]
+}

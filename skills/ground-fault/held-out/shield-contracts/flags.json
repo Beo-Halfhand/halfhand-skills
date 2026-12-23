@@ -1,0 +1,153 @@
+{
+  "tool": "midnight-shield",
+  "version": "0.6.1",
+  "disclosures": [
+    {
+      "circuit": "flag",
+      "loc": {
+        "line": 11,
+        "col": 29
+      },
+      "via": "disclose",
+      "sources": [
+        "witness:amount"
+      ],
+      "protection": "raw",
+      "secretBits": 1,
+      "file": "flags.compact",
+      "snippet": "export circuit flag(): [] { F_flag(amount()); }",
+      "findings": [
+        "MS002"
+      ]
+    },
+    {
+      "circuit": "asked",
+      "loc": {
+        "line": 12,
+        "col": 36
+      },
+      "via": "disclose",
+      "sources": [
+        "witness:amount"
+      ],
+      "protection": "raw",
+      "secretBits": 1,
+      "file": "flags.compact",
+      "snippet": "export circuit asked(): [] { met = disclose(F_ask(amount())); }",
+      "findings": []
+    },
+    {
+      "circuit": "asked",
+      "loc": {
+        "line": 12,
+        "col": 45
+      },
+      "via": "disclose",
+      "sources": [
+        "witness:amount"
+      ],
+      "protection": "raw",
+      "secretBits": 64,
+      "file": "flags.compact",
+      "snippet": "export circuit asked(): [] { met = disclose(F_ask(amount())); }",
+      "findings": []
+    },
+    {
+      "circuit": "seal",
+      "loc": {
+        "line": 13,
+        "col": 29
+      },
+      "via": "disclose",
+      "sources": [
+        "witness:amount"
+      ],
+      "protection": "commit",
+      "file": "flags.compact",
+      "snippet": "export circuit seal(): [] { F_seal(amount()); }",
+      "findings": []
+    },
+    {
+      "circuit": "weak",
+      "loc": {
+        "line": 14,
+        "col": 33
+      },
+      "via": "disclose",
+      "sources": [
+        "witness:price"
+      ],
+      "protection": "commit",
+      "file": "flags.compact",
+      "snippet": "export circuit weak(): [] { c = disclose(persistentCommit<Uint<64>>(price(), pad(32, \"x\"))); B_put(pad(32, \"a\"), amount(), opening()); }",
+      "findings": [
+        "MS004"
+      ]
+    },
+    {
+      "circuit": "weak",
+      "loc": {
+        "line": 14,
+        "col": 94
+      },
+      "via": "disclose",
+      "sources": [
+        "witness:amount",
+        "witness:opening"
+      ],
+      "protection": "commit",
+      "file": "flags.compact",
+      "snippet": "export circuit weak(): [] { c = disclose(persistentCommit<Uint<64>>(price(), pad(32, \"x\"))); B_put(pad(32, \"a\"), amount(), opening()); }",
+      "findings": [
+        "MS004"
+      ]
+    },
+    {
+      "circuit": "weak",
+      "loc": {
+        "line": 14,
+        "col": 94
+      },
+      "via": "ledger write",
+      "target": "seals.insert()",
+      "sources": [],
+      "protection": "constant",
+      "file": "flags.compact",
+      "snippet": "export circuit weak(): [] { c = disclose(persistentCommit<Uint<64>>(price(), pad(32, \"x\"))); B_put(pad(32, \"a\"), amount(), opening()); }",
+      "findings": [
+        "MS004"
+      ]
+    },
+    {
+      "circuit": "weakin",
+      "loc": {
+        "line": 15,
+        "col": 35
+      },
+      "via": "disclose",
+      "sources": [
+        "witness:amount"
+      ],
+      "protection": "commit",
+      "file": "flags.compact",
+      "snippet": "export circuit weakin(): [] { c = disclose(B_seal(amount(), pad(32, \"x\"))); }",
+      "findings": []
+    },
+    {
+      "circuit": "weakin",
+      "loc": {
+        "line": 15,
+        "col": 44
+      },
+      "via": "disclose",
+      "sources": [
+        "witness:amount"
+      ],
+      "protection": "raw",
+      "secretBits": 64,
+      "file": "flags.compact",
+      "snippet": "export circuit weakin(): [] { c = disclose(B_seal(amount(), pad(32, \"x\"))); }",
+      "findings": []
+    }
+  ]
+}

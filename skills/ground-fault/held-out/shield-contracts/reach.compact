@@ -1,0 +1,9 @@
+pragma language_version >= 0.28;
+import CompactStandardLibrary;
+// a helper two circuits call, and a circuit that has nothing to do with it
+export ledger t: Uint<64>;
+witness amount(): Uint<64>;
+circuit put(x: Uint<64>): [] { t = disclose(x); }
+export circuit add(): [] { put(amount()); }
+export circuit sub(): [] { put(amount()); }
+export circuit wipe(): [] { t = 0; }

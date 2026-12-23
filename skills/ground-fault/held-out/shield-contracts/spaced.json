@@ -1,0 +1,40 @@
+{
+  "tool": "midnight-shield",
+  "version": "0.6.1",
+  "disclosures": [
+    {
+      "circuit": "gap",
+      "loc": {
+        "line": 6,
+        "col": 32
+      },
+      "via": "disclose",
+      "sources": [
+        "witness:amount"
+      ],
+      "protection": "raw",
+      "secretBits": 64,
+      "file": "spaced.compact",
+      "snippet": "export circuit gap(): [] { a = disclose (amount()); }",
+      "findings": [
+        "MS002"
+      ]
+    },
+    {
+      "circuit": "down",
+      "loc": {
+        "line": 8,
+        "col": 7
+      },
+      "via": "disclose",
+      "sources": [
+        "witness:amount"
+      ],
+      "protection": "raw",
+      "secretBits": 64,
+      "file": "spaced.compact",
+      "snippet": "  a = disclose(",
+      "findings": []
+    }
+  ]
+}

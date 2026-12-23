@@ -1,0 +1,4 @@
+pragma language_version >= 0.28;
+import CompactStandardLibrary;
+// a whole coin: midnight-shield gives it no width
+export circuit take(coin: ShieldedCoinInfo): [] { receiveShielded(disclose(coin)); }

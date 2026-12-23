@@ -1,0 +1,136 @@
+{
+  "tool": "midnight-shield",
+  "version": "0.6.1",
+  "disclosures": [
+    {
+      "circuit": "wrap",
+      "loc": {
+        "line": 8,
+        "col": 47
+      },
+      "via": "disclose",
+      "sources": [
+        "param:v",
+        "param:r"
+      ],
+      "protection": "commit",
+      "file": "calls.compact",
+      "snippet": "circuit wrap(v: Uint<64>, r: Bytes<32>): [] { B_put(pad(32, \"a\"), v, r); }",
+      "findings": [
+        "MS002"
+      ]
+    },
+    {
+      "circuit": "wrap",
+      "loc": {
+        "line": 8,
+        "col": 47
+      },
+      "via": "ledger write",
+      "target": "seals.insert()",
+      "sources": [],
+      "protection": "constant",
+      "file": "calls.compact",
+      "snippet": "circuit wrap(v: Uint<64>, r: Bytes<32>): [] { B_put(pad(32, \"a\"), v, r); }",
+      "findings": [
+        "MS002"
+      ]
+    },
+    {
+      "circuit": "through",
+      "loc": {
+        "line": 8,
+        "col": 47
+      },
+      "via": "disclose",
+      "sources": [
+        "witness:amount",
+        "witness:opening"
+      ],
+      "protection": "commit",
+      "file": "calls.compact",
+      "snippet": "circuit wrap(v: Uint<64>, r: Bytes<32>): [] { B_put(pad(32, \"a\"), v, r); }",
+      "findings": [
+        "MS002"
+      ]
+    },
+    {
+      "circuit": "through",
+      "loc": {
+        "line": 8,
+        "col": 47
+      },
+      "via": "ledger write",
+      "target": "seals.insert()",
+      "sources": [],
+      "protection": "constant",
+      "file": "calls.compact",
+      "snippet": "circuit wrap(v: Uint<64>, r: Bytes<32>): [] { B_put(pad(32, \"a\"), v, r); }",
+      "findings": [
+        "MS002"
+      ]
+    },
+    {
+      "circuit": "inside",
+      "loc": {
+        "line": 10,
+        "col": 35
+      },
+      "via": "disclose",
+      "sources": [
+        "witness:amount",
+        "witness:opening"
+      ],
+      "protection": "commit",
+      "file": "calls.compact",
+      "snippet": "export circuit inside(): [] { c = disclose(B_seal(amount(), opening())); }",
+      "findings": []
+    },
+    {
+      "circuit": "inside",
+      "loc": {
+        "line": 10,
+        "col": 44
+      },
+      "via": "disclose",
+      "sources": [
+        "witness:amount"
+      ],
+      "protection": "raw",
+      "secretBits": 64,
+      "file": "calls.compact",
+      "snippet": "export circuit inside(): [] { c = disclose(B_seal(amount(), opening())); }",
+      "findings": []
+    },
+    {
+      "circuit": "split",
+      "loc": {
+        "line": 12,
+        "col": 3
+      },
+      "via": "disclose",
+      "sources": [
+        "witness:amount",
+        "witness:opening"
+      ],
+      "protection": "commit",
+      "file": "calls.compact",
+      "snippet": "  B_put(",
+      "findings": []
+    },
+    {
+      "circuit": "split",
+      "loc": {
+        "line": 12,
+        "col": 3
+      },
+      "via": "ledger write",
+      "target": "seals.insert()",
+      "sources": [],
+      "protection": "constant",
+      "file": "calls.compact",
+      "snippet": "  B_put(",
+      "findings": []
+    }
+  ]
+}

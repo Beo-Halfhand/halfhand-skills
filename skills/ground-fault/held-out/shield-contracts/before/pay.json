@@ -1,0 +1,74 @@
+{
+  "tool": "midnight-shield",
+  "version": "0.6.1",
+  "disclosures": [
+    {
+      "circuit": "give",
+      "loc": {
+        "line": 6,
+        "col": 44
+      },
+      "via": "disclose",
+      "sources": [
+        "param:n"
+      ],
+      "protection": "raw",
+      "secretBits": 16,
+      "file": "before/pay.compact",
+      "snippet": "export circuit give(n: Uint<16>): [] { a = disclose(n); }",
+      "findings": []
+    },
+    {
+      "circuit": "add",
+      "loc": {
+        "line": 8,
+        "col": 7
+      },
+      "via": "disclose",
+      "sources": [
+        "witness:amount"
+      ],
+      "protection": "raw",
+      "secretBits": 64,
+      "file": "before/pay.compact",
+      "snippet": "  a = disclose(amount());",
+      "findings": [
+        "MS002"
+      ]
+    },
+    {
+      "circuit": "add",
+      "loc": {
+        "line": 9,
+        "col": 7
+      },
+      "via": "disclose",
+      "sources": [
+        "witness:amount"
+      ],
+      "protection": "raw",
+      "secretBits": 64,
+      "file": "before/pay.compact",
+      "snippet": "  a = disclose(amount() + 1) as Uint<64>;",
+      "findings": [
+        "MS025"
+      ]
+    },
+    {
+      "circuit": "sub",
+      "loc": {
+        "line": 12,
+        "col": 7
+      },
+      "via": "disclose",
+      "sources": [
+        "witness:amount"
+      ],
+      "protection": "raw",
+      "secretBits": 64,
+      "file": "before/pay.compact",
+      "snippet": "  a = disclose(amount());",
+      "findings": []
+    }
+  ]
+}

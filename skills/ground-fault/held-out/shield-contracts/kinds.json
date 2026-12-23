@@ -1,0 +1,111 @@
+{
+  "tool": "midnight-shield",
+  "version": "0.6.1",
+  "disclosures": [
+    {
+      "circuit": "add",
+      "loc": {
+        "line": 10,
+        "col": 7
+      },
+      "via": "disclose",
+      "sources": [
+        "witness:amount"
+      ],
+      "protection": "raw",
+      "secretBits": 64,
+      "file": "kinds.compact",
+      "snippet": "  a = disclose(amount());",
+      "findings": [
+        "MS002"
+      ]
+    },
+    {
+      "circuit": "add",
+      "loc": {
+        "line": 11,
+        "col": 7
+      },
+      "via": "disclose",
+      "sources": [
+        "witness:amount"
+      ],
+      "protection": "hash",
+      "secretBits": 64,
+      "file": "kinds.compact",
+      "snippet": "  h = disclose(persistentHash<Uint<64>>(amount()));",
+      "findings": [
+        "MS005"
+      ]
+    },
+    {
+      "circuit": "add",
+      "loc": {
+        "line": 12,
+        "col": 7
+      },
+      "via": "disclose",
+      "sources": [
+        "witness:amount"
+      ],
+      "protection": "raw",
+      "secretBits": 1,
+      "file": "kinds.compact",
+      "snippet": "  f = disclose(amount() > 5);",
+      "findings": []
+    },
+    {
+      "circuit": "add",
+      "loc": {
+        "line": 13,
+        "col": 7
+      },
+      "via": "disclose",
+      "sources": [
+        "witness:paid"
+      ],
+      "protection": "raw",
+      "secretBits": 1,
+      "file": "kinds.compact",
+      "snippet": "  f = disclose(paid());",
+      "findings": [
+        "MS002",
+        "MS025"
+      ]
+    },
+    {
+      "circuit": "add",
+      "loc": {
+        "line": 14,
+        "col": 7
+      },
+      "via": "disclose",
+      "sources": [
+        "param:yes"
+      ],
+      "protection": "raw",
+      "secretBits": 1,
+      "file": "kinds.compact",
+      "snippet": "  f = disclose(yes);",
+      "findings": [
+        "MS025"
+      ]
+    },
+    {
+      "circuit": "sub",
+      "loc": {
+        "line": 16,
+        "col": 32
+      },
+      "via": "disclose",
+      "sources": [
+        "witness:amount"
+      ],
+      "protection": "raw",
+      "secretBits": 64,
+      "file": "kinds.compact",
+      "snippet": "export circuit sub(): [] { a = disclose(amount()); }",
+      "findings": []
+    }
+  ]
+}

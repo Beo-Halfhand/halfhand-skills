@@ -1,0 +1,128 @@
+{
+  "tool": "midnight-shield",
+  "version": "0.6.1",
+  "disclosures": [
+    {
+      "circuit": "hashIt",
+      "loc": {
+        "line": 9,
+        "col": 39
+      },
+      "via": "disclose",
+      "sources": [
+        "param:x"
+      ],
+      "protection": "hash",
+      "secretBits": 64,
+      "file": "helpers.compact",
+      "snippet": "circuit hashIt(x: Uint<64>): [] { h = disclose(persistentHash<Uint<64>>(x)); }",
+      "findings": [
+        "MS005"
+      ]
+    },
+    {
+      "circuit": "add",
+      "loc": {
+        "line": 9,
+        "col": 39
+      },
+      "via": "disclose",
+      "sources": [
+        "witness:amount"
+      ],
+      "protection": "hash",
+      "secretBits": 64,
+      "file": "helpers.compact",
+      "snippet": "circuit hashIt(x: Uint<64>): [] { h = disclose(persistentHash<Uint<64>>(x)); }",
+      "findings": [
+        "MS005"
+      ]
+    },
+    {
+      "circuit": "askIt",
+      "loc": {
+        "line": 10,
+        "col": 38
+      },
+      "via": "disclose",
+      "sources": [
+        "param:x"
+      ],
+      "protection": "raw",
+      "secretBits": 1,
+      "file": "helpers.compact",
+      "snippet": "circuit askIt(x: Uint<64>): [] { f = disclose(x > 5); }",
+      "findings": [
+        "MS002"
+      ]
+    },
+    {
+      "circuit": "add",
+      "loc": {
+        "line": 10,
+        "col": 38
+      },
+      "via": "disclose",
+      "sources": [
+        "witness:amount"
+      ],
+      "protection": "raw",
+      "secretBits": 1,
+      "file": "helpers.compact",
+      "snippet": "circuit askIt(x: Uint<64>): [] { f = disclose(x > 5); }",
+      "findings": [
+        "MS002"
+      ]
+    },
+    {
+      "circuit": "sealIt",
+      "loc": {
+        "line": 11,
+        "col": 39
+      },
+      "via": "disclose",
+      "sources": [
+        "param:x"
+      ],
+      "protection": "commit",
+      "file": "helpers.compact",
+      "snippet": "circuit sealIt(x: Uint<64>): [] { h = disclose(persistentCommit<Uint<64>>(x, pad(32, \"x\"))); }",
+      "findings": [
+        "MS004"
+      ]
+    },
+    {
+      "circuit": "add",
+      "loc": {
+        "line": 11,
+        "col": 39
+      },
+      "via": "disclose",
+      "sources": [
+        "witness:amount"
+      ],
+      "protection": "commit",
+      "file": "helpers.compact",
+      "snippet": "circuit sealIt(x: Uint<64>): [] { h = disclose(persistentCommit<Uint<64>>(x, pad(32, \"x\"))); }",
+      "findings": [
+        "MS004"
+      ]
+    },
+    {
+      "circuit": "add",
+      "loc": {
+        "line": 16,
+        "col": 7
+      },
+      "via": "disclose",
+      "sources": [
+        "witness:amount"
+      ],
+      "protection": "raw",
+      "secretBits": 64,
+      "file": "helpers.compact",
+      "snippet": "  a = disclose(amount());",
+      "findings": []
+    }
+  ]
+}

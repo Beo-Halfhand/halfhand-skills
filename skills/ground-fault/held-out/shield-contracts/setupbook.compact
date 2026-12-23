@@ -1,0 +1,8 @@
+pragma language_version >= 0.28;
+import CompactStandardLibrary;
+// the constructor calls the imported put()
+import "away/Book" prefix B_;
+witness amount(): Uint<64>;
+witness opening(): Bytes<32>;
+constructor() { B_put(pad(32, "a"), amount(), opening()); }
+export circuit look(): [] { assert(true, "fine"); }

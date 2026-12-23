@@ -1,0 +1,10 @@
+pragma language_version >= 0.28;
+import CompactStandardLibrary;
+// disclose with a space after it, and with its value on the next line: still plain disclosures
+export ledger a: Uint<64>;
+witness amount(): Uint<64>;
+export circuit gap(): [] { a = disclose (amount()); }
+export circuit down(): [] {
+  a = disclose(
+    amount());
+}

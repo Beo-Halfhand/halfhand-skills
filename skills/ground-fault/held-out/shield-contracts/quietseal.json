@@ -1,0 +1,57 @@
+{
+  "tool": "midnight-shield",
+  "version": "0.6.1",
+  "disclosures": [
+    {
+      "circuit": "weak",
+      "loc": {
+        "line": 7,
+        "col": 29
+      },
+      "via": "ledger write",
+      "target": "c",
+      "sources": [
+        "witness:amount"
+      ],
+      "protection": "commit",
+      "file": "quietseal.compact",
+      "snippet": "export circuit weak(): [] { c = persistentCommit<Uint<64>>(amount(), pad(32, \"x\")); }",
+      "findings": [
+        "MS004"
+      ]
+    },
+    {
+      "circuit": "apart",
+      "loc": {
+        "line": 10,
+        "col": 3
+      },
+      "via": "ledger write",
+      "target": "c",
+      "sources": [
+        "witness:amount"
+      ],
+      "protection": "commit",
+      "file": "quietseal.compact",
+      "snippet": "  c = s;",
+      "findings": []
+    },
+    {
+      "circuit": "strong",
+      "loc": {
+        "line": 12,
+        "col": 31
+      },
+      "via": "ledger write",
+      "target": "c",
+      "sources": [
+        "witness:amount",
+        "witness:opening"
+      ],
+      "protection": "commit",
+      "file": "quietseal.compact",
+      "snippet": "export circuit strong(): [] { c = persistentCommit<Uint<64>>(amount(), opening()); }",
+      "findings": []
+    }
+  ]
+}

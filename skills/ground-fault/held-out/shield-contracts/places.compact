@@ -1,0 +1,11 @@
+pragma language_version >= 0.28;
+import CompactStandardLibrary;
+// the same input in three places, two of them on one line, and once together with an argument
+export ledger a: Uint<64>;
+export ledger b: Uint<64>;
+witness amount(): Uint<64>;
+export circuit add(n: Uint<64>): [] {
+  a = disclose(amount()); b = disclose(amount());
+  a = disclose(amount() + 1) as Uint<64>;
+  a = disclose(amount() + n) as Uint<64>;
+}

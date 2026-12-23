@@ -1,0 +1,7 @@
+pragma language_version >= 0.28;
+import CompactStandardLibrary;
+// does not compile (the compiler wants disclose() here); midnight-shield maps it all the same
+export ledger last: Uint<64>;
+export ledger riceTotal: Uint<64>;
+export ledger target: Uint<64>;
+export circuit add(n: Uint<64>): [] { last = n; riceTotal = n; target = n; }

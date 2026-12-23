@@ -1,0 +1,14 @@
+pragma language_version >= 0.28;
+import CompactStandardLibrary;
+// before/pay.compact with a wider argument in give, and one more disclosure of amount in sub
+export ledger a: Uint<64>;
+witness amount(): Uint<64>;
+export circuit give(n: Uint<64>): [] { a = disclose(n); }
+export circuit add(): [] {
+  a = disclose(amount());
+  a = disclose(amount() + 1) as Uint<64>;
+}
+export circuit sub(): [] {
+  a = disclose(amount());
+  a = disclose(amount() + 2) as Uint<64>;
+}

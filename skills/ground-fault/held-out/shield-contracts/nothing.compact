@@ -1,0 +1,5 @@
+pragma language_version >= 0.28;
+import CompactStandardLibrary;
+// writes nothing, so the map is empty
+export ledger t: Uint<64>;
+export circuit look(): [] { assert(t > 0, "no"); }

@@ -1,0 +1,38 @@
+{
+  "tool": "midnight-shield",
+  "version": "0.6.1",
+  "disclosures": [
+    {
+      "circuit": "peek",
+      "loc": {
+        "line": 4,
+        "col": 46
+      },
+      "via": "return",
+      "sources": [
+        "param:n"
+      ],
+      "protection": "raw",
+      "secretBits": 64,
+      "file": "returned.compact",
+      "snippet": "export circuit peek(n: Uint<32>): Uint<64> { return (n + n) as Uint<64>; }",
+      "findings": []
+    },
+    {
+      "circuit": "half",
+      "loc": {
+        "line": 5,
+        "col": 46
+      },
+      "via": "return",
+      "sources": [
+        "param:m"
+      ],
+      "protection": "raw",
+      "secretBits": 32,
+      "file": "returned.compact",
+      "snippet": "export circuit half(m: Uint<32>): Uint<32> { return m; }",
+      "findings": []
+    }
+  ]
+}

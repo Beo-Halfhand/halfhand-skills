@@ -1,0 +1,23 @@
+{
+  "tool": "midnight-shield",
+  "version": "0.6.1",
+  "disclosures": [
+    {
+      "circuit": "take",
+      "loc": {
+        "line": 4,
+        "col": 67
+      },
+      "via": "disclose",
+      "sources": [
+        "param:coin"
+      ],
+      "protection": "raw",
+      "file": "coin.compact",
+      "snippet": "export circuit take(coin: ShieldedCoinInfo): [] { receiveShielded(disclose(coin)); }",
+      "findings": [
+        "MS028"
+      ]
+    }
+  ]
+}

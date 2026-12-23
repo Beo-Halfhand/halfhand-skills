@@ -1,0 +1,121 @@
+{
+  "tool": "midnight-shield",
+  "version": "0.6.1",
+  "disclosures": [
+    {
+      "circuit": "add",
+      "loc": {
+        "line": 8,
+        "col": 15
+      },
+      "via": "disclose",
+      "sources": [
+        "param:id"
+      ],
+      "protection": "raw",
+      "secretBits": 256,
+      "file": "book.compact",
+      "snippet": "  const who = disclose(id);",
+      "findings": []
+    },
+    {
+      "circuit": "add",
+      "loc": {
+        "line": 9,
+        "col": 3
+      },
+      "via": "disclose",
+      "sources": [
+        "witness:amount",
+        "witness:opening"
+      ],
+      "protection": "commit",
+      "file": "book.compact",
+      "snippet": "  B_put(who, amount(), opening());",
+      "findings": [
+        "MS002"
+      ]
+    },
+    {
+      "circuit": "put",
+      "loc": {
+        "line": 7,
+        "col": 5
+      },
+      "via": "ledger write",
+      "target": "seals.insert()",
+      "sources": [
+        "param:id"
+      ],
+      "protection": "raw",
+      "secretBits": 256,
+      "file": "away/Book.compact",
+      "snippet": "    seals.insert(id, disclose(persistentCommit<Uint<64>>(v, r)));",
+      "findings": []
+    },
+    {
+      "circuit": "put",
+      "loc": {
+        "line": 7,
+        "col": 22
+      },
+      "via": "disclose",
+      "sources": [
+        "param:v",
+        "param:r"
+      ],
+      "protection": "commit",
+      "file": "away/Book.compact",
+      "snippet": "    seals.insert(id, disclose(persistentCommit<Uint<64>>(v, r)));",
+      "findings": []
+    },
+    {
+      "circuit": "put",
+      "loc": {
+        "line": 8,
+        "col": 12
+      },
+      "via": "disclose",
+      "sources": [
+        "param:v"
+      ],
+      "protection": "raw",
+      "secretBits": 64,
+      "file": "away/Book.compact",
+      "snippet": "    last = disclose(v);",
+      "findings": []
+    },
+    {
+      "circuit": "seal",
+      "loc": {
+        "line": 11,
+        "col": 12
+      },
+      "via": "disclose",
+      "sources": [
+        "param:v"
+      ],
+      "protection": "raw",
+      "secretBits": 64,
+      "file": "away/Book.compact",
+      "snippet": "    last = disclose(v);",
+      "findings": []
+    },
+    {
+      "circuit": "seal",
+      "loc": {
+        "line": 12,
+        "col": 5
+      },
+      "via": "return",
+      "sources": [
+        "param:v",
+        "param:r"
+      ],
+      "protection": "commit",
+      "file": "away/Book.compact",
+      "snippet": "    return persistentCommit<Uint<64>>(v, r);",
+      "findings": []
+    }
+  ]
+}

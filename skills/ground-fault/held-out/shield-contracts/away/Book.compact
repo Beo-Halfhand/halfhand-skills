@@ -1,0 +1,14 @@
+pragma language_version >= 0.28;
+module Book {
+  import CompactStandardLibrary;
+  export ledger seals: Map<Bytes<32>, Bytes<32>>;
+  export ledger last: Uint<64>;
+  export circuit put(id: Bytes<32>, v: Uint<64>, r: Bytes<32>): [] {
+    seals.insert(id, disclose(persistentCommit<Uint<64>>(v, r)));
+    last = disclose(v);
+  }
+  export circuit seal(v: Uint<64>, r: Bytes<32>): Bytes<32> {
+    last = disclose(v);
+    return persistentCommit<Uint<64>>(v, r);
+  }
+}

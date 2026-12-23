@@ -1,0 +1,5 @@
+pragma language_version >= 0.28;
+import CompactStandardLibrary;
+// a disclosed value that is public already
+export ledger t: Uint<64>;
+export circuit show(): Uint<64> { return disclose(t); }

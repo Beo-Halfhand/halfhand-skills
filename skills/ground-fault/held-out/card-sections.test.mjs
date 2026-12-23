@@ -179,8 +179,10 @@ refused('Public ledger fields with no table and no "None."',
 // (fifth pass: the checks below that used a differing `| deposit |` header expected "not a row"
 // under 632ca6/285de2; now each is checked both ways: differing words -> a row, GF-L06;
 // the first table's header repeated in other case -> not a row, no GF-L06.)
-const DEP_HEAD = '| deposit | Caller | Args | Effect | Asserts |';
-const DEP_REPEAT = '| DEPOSIT | caller | ARGS | effect | asserts |';
+// (GF-67, 17237f: a header's first cell must say circuit, so it says so in a note in brackets, which is dropped when the
+// cell is read as a row's: the name is still `deposit`.)
+const DEP_HEAD = '| deposit (circuit) | Caller | Args | Effect | Asserts |';
+const DEP_REPEAT = '| DEPOSIT (Circuit) | caller | ARGS | effect | asserts |';
 const WITHDRAW = cRow('withdraw', '`k: Bytes<32>`', 'pays out');
 function laterHeader(label, sep, rule) {
   const differ = runCard(card({ fields: flatFields([OWNER]), circuits: [...flatCircuits([WITHDRAW]), ...sep, DEP_HEAD, rule, LABEL] }));
@@ -526,10 +528,11 @@ refused('"### Circuits" under "## Test-only contracts"',
 // ---- 22. a later first row is a header only with a rule row under it AND (it repeats the
 // first table's header, case aside, OR names nothing in backticks)
 {
-  // the first table's header names `tally` (a header by position); a later table repeats it
-  const H = '| `tally` | `Counter` | `store` | Why public |';
+  // the first table's header names `tally` (a header by position); a later table repeats it. GF-67 (17237f) refuses a
+  // header whose first three columns don't say field, type and written by, so those words stand beside the names here
+  const H = '| Field `tally` | Type `Counter` | Written by `store` | Why public |';
   const lab = fRow('label', 'Bytes<32>', '`setLabel`');
-  for (const [label, rep] of [['exactly', H], ['in other case', '| `TALLY` | `counter` | `STORE` | WHY PUBLIC |']]) {
+  for (const [label, rep] of [['exactly', H], ['in other case', '| FIELD `TALLY` | TYPE `counter` | written BY `STORE` | WHY PUBLIC |']]) {
     const c = card({ fields: [H, '|---|---|---|---|', OWNER, '', '### More', '', rep, '|---|---|---|---|', lab], circuits: flatCircuits([STORE]) });
     const r = runCard(c);
     ok(r.code === 0 && !mentionsTally(r), `GF-39 a later header that repeats the first table's header ${label} is not a row`, brief(r));

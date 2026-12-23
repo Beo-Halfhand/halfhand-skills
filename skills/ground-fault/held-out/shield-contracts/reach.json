@@ -1,0 +1,74 @@
+{
+  "tool": "midnight-shield",
+  "version": "0.6.1",
+  "disclosures": [
+    {
+      "circuit": "put",
+      "loc": {
+        "line": 6,
+        "col": 36
+      },
+      "via": "disclose",
+      "sources": [
+        "param:x"
+      ],
+      "protection": "raw",
+      "secretBits": 64,
+      "file": "reach.compact",
+      "snippet": "circuit put(x: Uint<64>): [] { t = disclose(x); }",
+      "findings": [
+        "MS002"
+      ]
+    },
+    {
+      "circuit": "add",
+      "loc": {
+        "line": 6,
+        "col": 36
+      },
+      "via": "disclose",
+      "sources": [
+        "witness:amount"
+      ],
+      "protection": "raw",
+      "secretBits": 64,
+      "file": "reach.compact",
+      "snippet": "circuit put(x: Uint<64>): [] { t = disclose(x); }",
+      "findings": [
+        "MS002"
+      ]
+    },
+    {
+      "circuit": "sub",
+      "loc": {
+        "line": 6,
+        "col": 36
+      },
+      "via": "disclose",
+      "sources": [
+        "witness:amount"
+      ],
+      "protection": "raw",
+      "secretBits": 64,
+      "file": "reach.compact",
+      "snippet": "circuit put(x: Uint<64>): [] { t = disclose(x); }",
+      "findings": [
+        "MS002"
+      ]
+    },
+    {
+      "circuit": "wipe",
+      "loc": {
+        "line": 9,
+        "col": 29
+      },
+      "via": "ledger write",
+      "target": "t",
+      "sources": [],
+      "protection": "constant",
+      "file": "reach.compact",
+      "snippet": "export circuit wipe(): [] { t = 0; }",
+      "findings": []
+    }
+  ]
+}

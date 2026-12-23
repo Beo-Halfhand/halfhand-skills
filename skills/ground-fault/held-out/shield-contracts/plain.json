@@ -1,0 +1,141 @@
+{
+  "tool": "midnight-shield",
+  "version": "0.6.1",
+  "disclosures": [
+    {
+      "circuit": "choose",
+      "loc": {
+        "line": 7,
+        "col": 45
+      },
+      "via": "disclose",
+      "sources": [
+        "param:x"
+      ],
+      "protection": "raw",
+      "secretBits": 1,
+      "file": "plain.compact",
+      "snippet": "export circuit choose(x: Boolean): [] { t = disclose(x) ? 1 : 0; }",
+      "findings": []
+    },
+    {
+      "circuit": "zero",
+      "loc": {
+        "line": 8,
+        "col": 39
+      },
+      "via": "ledger write",
+      "target": "m.insert()",
+      "sources": [],
+      "protection": "constant",
+      "file": "plain.compact",
+      "snippet": "export circuit zero(x: Uint<8>): [] { m.insert(disclose(x), 0); }",
+      "findings": []
+    },
+    {
+      "circuit": "zero",
+      "loc": {
+        "line": 8,
+        "col": 48
+      },
+      "via": "disclose",
+      "sources": [
+        "param:x"
+      ],
+      "protection": "raw",
+      "secretBits": 8,
+      "file": "plain.compact",
+      "snippet": "export circuit zero(x: Uint<8>): [] { m.insert(disclose(x), 0); }",
+      "findings": []
+    },
+    {
+      "circuit": "drop",
+      "loc": {
+        "line": 9,
+        "col": 48
+      },
+      "via": "disclose",
+      "sources": [
+        "param:x"
+      ],
+      "protection": "raw",
+      "secretBits": 8,
+      "file": "plain.compact",
+      "snippet": "export circuit drop(x: Uint<8>): [] { m.remove(disclose(x)); }",
+      "findings": []
+    },
+    {
+      "circuit": "wipe",
+      "loc": {
+        "line": 10,
+        "col": 43
+      },
+      "via": "disclose",
+      "sources": [
+        "param:x"
+      ],
+      "protection": "raw",
+      "secretBits": 8,
+      "file": "plain.compact",
+      "snippet": "export circuit wipe(x: Uint<8>): [] { if (disclose(x) > 3) { t = 0; n.increment(1); } }",
+      "findings": []
+    },
+    {
+      "circuit": "wipe",
+      "loc": {
+        "line": 10,
+        "col": 62
+      },
+      "via": "ledger write",
+      "target": "t",
+      "sources": [],
+      "protection": "constant",
+      "file": "plain.compact",
+      "snippet": "export circuit wipe(x: Uint<8>): [] { if (disclose(x) > 3) { t = 0; n.increment(1); } }",
+      "findings": []
+    },
+    {
+      "circuit": "wipe",
+      "loc": {
+        "line": 10,
+        "col": 69
+      },
+      "via": "ledger write",
+      "target": "n.increment()",
+      "sources": [],
+      "protection": "constant",
+      "file": "plain.compact",
+      "snippet": "export circuit wipe(x: Uint<8>): [] { if (disclose(x) > 3) { t = 0; n.increment(1); } }",
+      "findings": []
+    },
+    {
+      "circuit": "copy",
+      "loc": {
+        "line": 11,
+        "col": 52
+      },
+      "via": "disclose",
+      "sources": [
+        "param:x"
+      ],
+      "protection": "raw",
+      "secretBits": 8,
+      "file": "plain.compact",
+      "snippet": "export circuit copy(x: Uint<8>): [] { t = m.lookup(disclose(x)); }",
+      "findings": []
+    },
+    {
+      "circuit": "show",
+      "loc": {
+        "line": 12,
+        "col": 35
+      },
+      "via": "return",
+      "sources": [],
+      "protection": "public",
+      "file": "plain.compact",
+      "snippet": "export circuit show(): Uint<64> { return t; }",
+      "findings": []
+    }
+  ]
+}

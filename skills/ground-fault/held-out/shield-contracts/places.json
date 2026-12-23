@@ -1,0 +1,79 @@
+{
+  "tool": "midnight-shield",
+  "version": "0.6.1",
+  "disclosures": [
+    {
+      "circuit": "add",
+      "loc": {
+        "line": 8,
+        "col": 7
+      },
+      "via": "disclose",
+      "sources": [
+        "witness:amount"
+      ],
+      "protection": "raw",
+      "secretBits": 64,
+      "file": "places.compact",
+      "snippet": "  a = disclose(amount()); b = disclose(amount());",
+      "findings": [
+        "MS002"
+      ]
+    },
+    {
+      "circuit": "add",
+      "loc": {
+        "line": 8,
+        "col": 31
+      },
+      "via": "disclose",
+      "sources": [
+        "witness:amount"
+      ],
+      "protection": "raw",
+      "secretBits": 64,
+      "file": "places.compact",
+      "snippet": "  a = disclose(amount()); b = disclose(amount());",
+      "findings": [
+        "MS002"
+      ]
+    },
+    {
+      "circuit": "add",
+      "loc": {
+        "line": 9,
+        "col": 7
+      },
+      "via": "disclose",
+      "sources": [
+        "witness:amount"
+      ],
+      "protection": "raw",
+      "secretBits": 64,
+      "file": "places.compact",
+      "snippet": "  a = disclose(amount() + 1) as Uint<64>;",
+      "findings": [
+        "MS025"
+      ]
+    },
+    {
+      "circuit": "add",
+      "loc": {
+        "line": 10,
+        "col": 7
+      },
+      "via": "disclose",
+      "sources": [
+        "witness:amount",
+        "param:n"
+      ],
+      "protection": "raw",
+      "secretBits": 128,
+      "file": "places.compact",
+      "snippet": "  a = disclose(amount() + n) as Uint<64>;",
+      "findings": [
+        "MS025"
+      ]
+    }
+  ]
+}

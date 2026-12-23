@@ -1,0 +1,40 @@
+{
+  "tool": "midnight-shield",
+  "version": "0.6.1",
+  "disclosures": [
+    {
+      "circuit": "constructor",
+      "loc": {
+        "line": 7,
+        "col": 17
+      },
+      "via": "disclose",
+      "sources": [
+        "witness:amount",
+        "witness:opening"
+      ],
+      "protection": "commit",
+      "file": "setupbook.compact",
+      "snippet": "constructor() { B_put(pad(32, \"a\"), amount(), opening()); }",
+      "findings": [
+        "MS002"
+      ]
+    },
+    {
+      "circuit": "constructor",
+      "loc": {
+        "line": 7,
+        "col": 17
+      },
+      "via": "ledger write",
+      "target": "seals.insert()",
+      "sources": [],
+      "protection": "constant",
+      "file": "setupbook.compact",
+      "snippet": "constructor() { B_put(pad(32, \"a\"), amount(), opening()); }",
+      "findings": [
+        "MS002"
+      ]
+    }
+  ]
+}

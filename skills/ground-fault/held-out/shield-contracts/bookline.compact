@@ -1,0 +1,7 @@
+pragma language_version >= 0.28;
+import CompactStandardLibrary;
+// the same as book.compact, with disclose(id) written inside the call
+import "away/Book" prefix B_;
+witness amount(): Uint<64>;
+witness opening(): Bytes<32>;
+export circuit add(id: Bytes<32>): [] { B_put(disclose(id), amount(), opening()); }

@@ -58,7 +58,8 @@ export function check(design, extra = []) {
 
 /** A clean baseline design: 6 holders, rounds of at least 3, adds only, commitments,
  *  fresh pseudonym per round, total public at round end, organiser sees amounts. */
-// GF-30 (906642): a total at round end or once over 2+ hidden actors gives GF-L17 (kinds all, member).
+// GF-30 (aa09b5): a total at round end or once over 2+ hidden actors gives GF-L17 (kinds all, member),
+// NARROWS or LEAK by how likely an extreme is; an acceptance at leak covers both.
 // The baseline accepts both with a reason so it stays clean; an entry that finds nothing is only a
 // note (GF-N04). Tests about GF-L17 itself build designs without these.
 export const L17 = [

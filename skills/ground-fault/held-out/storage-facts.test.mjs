@@ -3,6 +3,9 @@
 // covers: GF-05@a03d56
 // covers: GF-06@8f86e7
 // covers: GF-07@e520be
+// covers: GF-42@d38170
+// (ninth review, re-read against the round-9 text: GF-42 now names the turn of a goal or cap and per_slot; the designs here are a group yes/no with no goal or cap: unchanged.)
+// (GF-42: every "everyone paid" now also gets GF-L09 kind floor, so the GF-07 checks name kind "who")
 import { check, base, ok, finish, brief } from './_lib.mjs';
 
 // ---- GF-04: amounts that reach the ledger in the clear -> GF-L07; Counter step limit -> GF-L08
@@ -53,7 +56,7 @@ for (const fact of ['at_least_goal', 'at_most_cap']) {
 const range = o => ({ fact: 'in_range', when: 'once', bounds_set: 'before', asks: 1, ...o });
 {
   const r = check(base({ public: [range()] }));
-  // GF-38 (a745e9) now reports every in-range answer as GF-L05 kind bound; only that kind may appear here
+  // GF-38 (31d9c1) reports every in-range answer as GF-L05 kind bound; only that kind may appear here
   ok(r.find('GF-L05').every(f => f.variant === 'bound'), 'GF-05 in_range bounds before, asked once, once -> no GF-L05 beyond kind bound', r.find('GF-L05'));
 }
 {
@@ -89,15 +92,20 @@ const addRemove = circuits => base({ holders: { max: 8 }, operations: ['add', 'r
 const paid = per_slot => ({ fact: 'everyone_paid', when: 'round_end', per_slot });
 {
   const r = check(base({ public: [paid(true)] }));
-  ok(r.has('GF-L09'), 'GF-07 everyone_paid per slot -> GF-L09', brief(r));
+  ok(r.find('GF-L09').some(f => f.variant === 'who' && f.severity === 'leak'), 'GF-07 everyone_paid per slot -> GF-L09 kind who (LEAK)', r.find('GF-L09'));
 }
 {
   const r = check(base({ ids: 'named', public: [paid(false)] }));
-  ok(r.has('GF-L09'), 'GF-07 everyone_paid with named holders -> GF-L09', brief(r));
+  ok(r.find('GF-L09').some(f => f.variant === 'who' && f.severity === 'leak'), 'GF-07 everyone_paid with named holders -> GF-L09 kind who (LEAK)', r.find('GF-L09'));
 }
 {
   const r = check(base({ public: [paid(false)] }));
-  ok(!r.has('GF-L09'), 'GF-07 group everyone_paid, per-round pseudonyms -> no GF-L09', brief(r));
+  // 0.1.0 expected no GF-L09 at all. GF-42 (0c4a79): "Everyone paid" is reported as a floor under every
+  // amount behind a yes (GF-L09, kind floor): NARROWS here (1..500 is left, not one value; with 3 hidden
+  // actors a "no" is nobody's 0). GF-07 still holds: nothing shows who paid.
+  const l09 = r.find('GF-L09');
+  ok(!l09.some(f => f.variant === 'who' || f.variant === 'last'), 'GF-07 group everyone_paid at round end, per-round pseudonyms -> no GF-L09 kind who (or last)', l09);
+  ok(l09.length === 1 && l09[0].variant === 'floor' && l09[0].severity === 'narrows', 'GF-42 the same design -> exactly one GF-L09: kind floor, NARROWS (max 500, rounds of 3)', l09);
 }
 {
   const r = check(base({ ids: 'named' }));

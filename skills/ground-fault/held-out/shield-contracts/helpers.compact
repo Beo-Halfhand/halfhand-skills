@@ -1,0 +1,17 @@
+pragma language_version >= 0.28;
+import CompactStandardLibrary;
+// helpers of the contract's own: a hash, a yes/no and a weak commitment on lines that two circuits run each,
+// and the same amount once more on a line of add's own
+export ledger h: Bytes<32>;
+export ledger f: Boolean;
+export ledger a: Uint<64>;
+witness amount(): Uint<64>;
+circuit hashIt(x: Uint<64>): [] { h = disclose(persistentHash<Uint<64>>(x)); }
+circuit askIt(x: Uint<64>): [] { f = disclose(x > 5); }
+circuit sealIt(x: Uint<64>): [] { h = disclose(persistentCommit<Uint<64>>(x, pad(32, "x"))); }
+export circuit add(): [] {
+  hashIt(amount());
+  askIt(amount());
+  sealIt(amount());
+  a = disclose(amount());
+}

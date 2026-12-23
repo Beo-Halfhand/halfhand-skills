@@ -1,0 +1,15 @@
+pragma language_version >= 0.28;
+import CompactStandardLibrary;
+// three ways to call imported helpers that publish v in the clear next to a commitment
+import "away/Book" prefix B_;
+export ledger c: Bytes<32>;
+witness amount(): Uint<64>;
+witness opening(): Bytes<32>;
+circuit wrap(v: Uint<64>, r: Bytes<32>): [] { B_put(pad(32, "a"), v, r); }
+export circuit through(): [] { wrap(amount(), opening()); }
+export circuit inside(): [] { c = disclose(B_seal(amount(), opening())); }
+export circuit split(): [] {
+  B_put(
+    pad(32, "a"),
+    amount(), opening());
+}

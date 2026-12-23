@@ -1,0 +1,13 @@
+pragma language_version >= 0.28;
+import CompactStandardLibrary;
+// see after/pay.compact: the same contract, later
+export ledger a: Uint<64>;
+witness amount(): Uint<64>;
+export circuit give(n: Uint<16>): [] { a = disclose(n); }
+export circuit add(): [] {
+  a = disclose(amount());
+  a = disclose(amount() + 1) as Uint<64>;
+}
+export circuit sub(): [] {
+  a = disclose(amount());
+}

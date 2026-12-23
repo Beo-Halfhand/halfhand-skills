@@ -1,0 +1,15 @@
+pragma language_version >= 0.28;
+module Flags {
+  import CompactStandardLibrary;
+  export ledger big: Boolean;
+  export ledger last: Uint<64>;
+  export ledger c: Bytes<32>;
+  export circuit ask(v: Uint<64>): Boolean {
+    last = disclose(v);
+    return v > 5;
+  }
+  export circuit seal(v: Uint<64>): [] {
+    c = disclose(persistentCommit<Uint<64>>(v, pad(32, "x")));
+  }
+  export circuit flag(v: Uint<64>): [] { big = disclose(v > 5); }
+}

@@ -1,0 +1,15 @@
+pragma language_version >= 0.28;
+import CompactStandardLibrary;
+// imported helpers under other labels: a yes/no, and a commitment on a line midnight-shield marks as weak
+import "away/Flags" prefix F_;
+import "away/Book" prefix B_;
+export ledger met: Boolean;
+export ledger c: Bytes<32>;
+witness amount(): Uint<64>;
+witness price(): Uint<64>;
+witness opening(): Bytes<32>;
+export circuit flag(): [] { F_flag(amount()); }
+export circuit asked(): [] { met = disclose(F_ask(amount())); }
+export circuit seal(): [] { F_seal(amount()); }
+export circuit weak(): [] { c = disclose(persistentCommit<Uint<64>>(price(), pad(32, "x"))); B_put(pad(32, "a"), amount(), opening()); }
+export circuit weakin(): [] { c = disclose(B_seal(amount(), pad(32, "x"))); }

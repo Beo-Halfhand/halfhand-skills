@@ -1,0 +1,13 @@
+pragma language_version >= 0.28;
+import CompactStandardLibrary;
+// everything here is published by the constructor
+export ledger goal: Uint<64>;
+export ledger h: Bytes<32>;
+witness first(): Uint<64>;
+witness key(): Bytes<32>;
+constructor(g: Uint<64>) {
+  goal = disclose(g);
+  goal = disclose(first());
+  h = disclose(persistentHash<Bytes<32>>(key()));
+}
+export circuit look(): [] { assert(goal > 0, "no goal"); }

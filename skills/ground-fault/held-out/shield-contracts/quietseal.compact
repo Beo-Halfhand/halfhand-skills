@@ -1,0 +1,12 @@
+pragma language_version >= 0.28;
+import CompactStandardLibrary;
+// commitments written without disclose(): a weak one, a single input with its opening made elsewhere, a strong one
+export ledger c: Bytes<32>;
+witness amount(): Uint<64>;
+witness opening(): Bytes<32>;
+export circuit weak(): [] { c = persistentCommit<Uint<64>>(amount(), pad(32, "x")); }
+export circuit apart(): [] {
+  const s = persistentCommit<Uint<64>>(amount(), pad(32, "x"));
+  c = s;
+}
+export circuit strong(): [] { c = persistentCommit<Uint<64>>(amount(), opening()); }

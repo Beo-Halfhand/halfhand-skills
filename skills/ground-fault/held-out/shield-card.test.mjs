@@ -1,5 +1,5 @@
 // Held-out tests: --shield comparison and SPEC card reading.
-// covers: GF-12@2f3265
+// covers: GF-12@8ae732
 // covers: GF-13@823a7d
 // covers: GF-24@6dbe32
 // covers: GF-29@ef68c6
@@ -9,6 +9,10 @@
 // { "tool": "midnight-shield", "disclosures": [ { file, circuit, loc, via, target, sources, protection, snippet, findings } ] }
 // where sources are "param:<name>" (a circuit argument) or "witness:<name>", protection is
 // raw | hash | commit | public | constant, and a ledger method call has target "<field>.<method>()".
+//
+// Fourteenth review: GF-12 (8ae732) now adds that midnight-shield names a field only for a value that didn't pass through
+// disclose(). Read again: every entry here names its field and has via "ledger write", so each one is that case and the
+// checks stand. Values that did go through disclose() (GF-65) are in fourteenth-review.test.mjs.
 import { check, base, run, file, ok, finish, brief, L17 } from './_lib.mjs';
 
 const entry = (circuit, target, sources, protection = 'raw', line = 7) => ({

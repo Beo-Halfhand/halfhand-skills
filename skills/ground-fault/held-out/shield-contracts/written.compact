@@ -1,0 +1,8 @@
+pragma language_version >= 0.28;
+import CompactStandardLibrary;
+// fixed and public values only; nothing goes through disclose()
+export ledger riceTotal: Uint<64>;
+export ledger pending: Uint<64>;
+export ledger target: Uint<64>;
+export circuit zero(): [] { riceTotal = 0; target = 100; }
+export circuit close(): [] { riceTotal = pending; }

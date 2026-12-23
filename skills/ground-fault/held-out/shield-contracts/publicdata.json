@@ -1,0 +1,32 @@
+{
+  "tool": "midnight-shield",
+  "version": "0.6.1",
+  "disclosures": [
+    {
+      "circuit": "show",
+      "loc": {
+        "line": 5,
+        "col": 35
+      },
+      "via": "return",
+      "sources": [],
+      "protection": "public",
+      "file": "publicdata.compact",
+      "snippet": "export circuit show(): Uint<64> { return disclose(t); }",
+      "findings": []
+    },
+    {
+      "circuit": "show",
+      "loc": {
+        "line": 5,
+        "col": 42
+      },
+      "via": "disclose",
+      "sources": [],
+      "protection": "public",
+      "file": "publicdata.compact",
+      "snippet": "export circuit show(): Uint<64> { return disclose(t); }",
+      "findings": []
+    }
+  ]
+}

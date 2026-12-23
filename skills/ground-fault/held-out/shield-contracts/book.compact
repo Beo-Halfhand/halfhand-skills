@@ -1,0 +1,10 @@
+pragma language_version >= 0.28;
+import CompactStandardLibrary;
+// the imported put() publishes v in the clear next to a commitment; here the call is on a line of its own
+import "away/Book" prefix B_;
+witness amount(): Uint<64>;
+witness opening(): Bytes<32>;
+export circuit add(id: Bytes<32>): [] {
+  const who = disclose(id);
+  B_put(who, amount(), opening());
+}

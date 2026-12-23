@@ -1,0 +1,14 @@
+pragma language_version >= 0.28;
+import CompactStandardLibrary;
+// a weak opening, a strong one, a salted hash, and the weak one twice more
+export ledger c: Bytes<32>;
+witness amount(): Uint<64>;
+witness price(): Uint<64>;
+witness opening(): Bytes<32>;
+export circuit weak(): [] { c = disclose(persistentCommit<Uint<64>>(amount(), pad(32, "x"))); }
+export circuit strong(): [] { c = disclose(persistentCommit<Uint<64>>(price(), opening())); }
+export circuit salted(): [] { c = disclose(persistentHash<Vector<2, Bytes<32>>>([amount() as Field as Bytes<32>, opening()])); }
+export circuit again(): [] {
+  c = disclose(persistentCommit<Uint<64>>(amount(), pad(32, "x")));
+  c = disclose(persistentCommit<Uint<64>>(amount(), pad(32, "y")));
+}

@@ -1,0 +1,59 @@
+{
+  "tool": "midnight-shield",
+  "version": "0.6.1",
+  "disclosures": [
+    {
+      "circuit": "constructor",
+      "loc": {
+        "line": 9,
+        "col": 10
+      },
+      "via": "disclose",
+      "sources": [
+        "param:g"
+      ],
+      "protection": "raw",
+      "secretBits": 64,
+      "file": "setup.compact",
+      "snippet": "  goal = disclose(g);",
+      "findings": []
+    },
+    {
+      "circuit": "constructor",
+      "loc": {
+        "line": 10,
+        "col": 10
+      },
+      "via": "disclose",
+      "sources": [
+        "witness:first"
+      ],
+      "protection": "raw",
+      "secretBits": 64,
+      "file": "setup.compact",
+      "snippet": "  goal = disclose(first());",
+      "findings": [
+        "MS002",
+        "MS025"
+      ]
+    },
+    {
+      "circuit": "constructor",
+      "loc": {
+        "line": 11,
+        "col": 7
+      },
+      "via": "disclose",
+      "sources": [
+        "witness:key"
+      ],
+      "protection": "hash",
+      "secretBits": 256,
+      "file": "setup.compact",
+      "snippet": "  h = disclose(persistentHash<Bytes<32>>(key()));",
+      "findings": [
+        "MS005"
+      ]
+    }
+  ]
+}

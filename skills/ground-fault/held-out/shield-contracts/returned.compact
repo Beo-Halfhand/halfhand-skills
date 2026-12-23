@@ -1,0 +1,5 @@
+pragma language_version >= 0.28;
+import CompactStandardLibrary;
+// n and m only come back to the caller
+export circuit peek(n: Uint<32>): Uint<64> { return (n + n) as Uint<64>; }
+export circuit half(m: Uint<32>): Uint<32> { return m; }

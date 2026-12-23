@@ -1,0 +1,16 @@
+pragma language_version >= 0.28;
+import CompactStandardLibrary;
+// one input in three forms, two more yes/no inputs, and a second circuit with the same witness
+export ledger a: Uint<64>;
+export ledger h: Bytes<32>;
+export ledger f: Boolean;
+witness amount(): Uint<64>;
+witness paid(): Boolean;
+export circuit add(yes: Boolean): [] {
+  a = disclose(amount());
+  h = disclose(persistentHash<Uint<64>>(amount()));
+  f = disclose(amount() > 5);
+  f = disclose(paid());
+  f = disclose(yes);
+}
+export circuit sub(): [] { a = disclose(amount()); }

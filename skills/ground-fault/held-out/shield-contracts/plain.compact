@@ -1,0 +1,12 @@
+pragma language_version >= 0.28;
+import CompactStandardLibrary;
+// fields written with fixed or public data next to a private input, and a public value returned without disclose()
+export ledger t: Uint<64>;
+export ledger m: Map<Uint<8>, Uint<64>>;
+export ledger n: Counter;
+export circuit choose(x: Boolean): [] { t = disclose(x) ? 1 : 0; }
+export circuit zero(x: Uint<8>): [] { m.insert(disclose(x), 0); }
+export circuit drop(x: Uint<8>): [] { m.remove(disclose(x)); }
+export circuit wipe(x: Uint<8>): [] { if (disclose(x) > 3) { t = 0; n.increment(1); } }
+export circuit copy(x: Uint<8>): [] { t = m.lookup(disclose(x)); }
+export circuit show(): Uint<64> { return t; }
