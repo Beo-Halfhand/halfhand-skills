@@ -401,6 +401,7 @@ export function walletDoor(host, opts = {}) {
     // `net` is there only when it is true: a wallet is connected on it, or is asking about it. Nothing lights up before that.
     const net = face === 'connected' ? here : face === 'question' ? st.to : null;
     if (net) el.dataset.net = net; else delete el.dataset.net;
+    if (face === 'question' && here !== net) el.dataset.from = here; else delete el.dataset.from; // so a look can show the change
     if (st.w) el.dataset.wallet = st.w.kind; else delete el.dataset.wallet;
     el.setAttribute('aria-busy', String(face === 'asking' || face === 'moving'));
     const turn = `${face}|${net}|${v.wallet?.id ?? ''}`;

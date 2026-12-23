@@ -22,7 +22,7 @@ export const STEPS = {
   no: {
     title: 'Say no once',
     life: 'Sometimes you change your mind when the wallet asks. A good site shrugs and carries on.',
-    now: (w, other, lace) => (lace
+    now: (w, other, lace, on) => (!on && !lace ? `Press “Connect ${w}”, and this time say no in its window.` : lace
       ? `${w} remembers sites you said yes to. In ${w}’s settings, find the list of sites you’ve allowed and remove this one. Then press “Connect ${w}” here, and say no.`
       : `Switch ${w} to ${other}, press “Use ${other}” here, and this time say no in ${w}’s window.`),
     see: 'The page says that’s fine, and lets you try again or carry on without a wallet.',
@@ -34,6 +34,9 @@ export const STEPS = {
     see: 'You’re in, and the page doesn’t bring up wallets again.',
   },
 };
+
+/** When a step needs a connection and there isn't one: which button on the page gets it back. */
+export const FIRST = (label) => `You’re not connected right now. Press “${label}” first.`;
 
 export const SAW = {
   yes: (w) => `${w} said yes.`,
@@ -59,14 +62,13 @@ export const ASK = {
 
 export const UI = {
   of: (n, all) => `Step ${n} of ${all}`,
-  life: 'In real life', now: 'Do this now', see: 'What you’ll see',
   waiting: 'Watching the page for you…',
   next: 'Next step', finish: 'See your results', skip: 'Skip this step', yes: 'Yes', no: 'No', notYet: 'Not yet',
   done: 'That’s the tour',
   doneSub: 'Here’s what this page saw. If something felt off, write it at the end before you copy.',
   skipped: 'Skipped.',
   again: (w) => `Take the tour again with ${w}`,
-  stop: 'You can also stop here.',
+  stop: (w) => `You can take it again with ${w}, or stop here.`,
   versions: 'Version numbers (skip this if you like)',
   versionsWhy: 'Wallets change often. If something looked wrong, the version tells us which one to look at.',
   versionsHow: 'In Chrome, open the menu at the top right, then Extensions, then Manage Extensions. Press Details on your wallet: the version is on that page.',

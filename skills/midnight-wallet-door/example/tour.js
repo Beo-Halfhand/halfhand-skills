@@ -1,7 +1,7 @@
 // The tour: five steps, one on screen at a time. It watches the door and ticks off what it can see for itself. It asks the person
 // only about what a page can't see (whether a wallet's window opened).
 import { labelOf } from '../door/wallet-net.js';
-import { ASK, SAW, STEPS, UI } from './tour-words.js';
+import { ASK, FIRST, SAW, STEPS, UI } from './tour-words.js';
 
 const ORDER = ['connect', 'switch', 'lock', 'no', 'guest'];
 const KEY = 'wallet-door-tour';
@@ -36,14 +36,15 @@ export function startTour(host, { door, pretend = null }) {
         if (holds) { tick(SAW.holds(holds)); finish(); }
       } else if (s.face === 'away' && mem.asked) { tick(SAW.stayed); finish(); }
     } else if (id === 'switch') {
-      mem.from ??= rec().from ??= s.here;
-      if (s.face === 'question') { tick(SAW.noticed); mem.noticed = true; }
-      if (mem.noticed && s.connected && s.here !== mem.from) { tick(SAW.moved(labelOf(s.here))); finish(); }
+      if (s.connected || s.face === 'away') mem.ready = true; // a question straight after connecting is not a switch
+      if (s.face === 'question' && mem.ready) { tick(SAW.noticed); mem.noticed = true; }
+      if (mem.noticed && s.connected) { tick(SAW.moved(labelOf(s.here))); finish(); }
       if (mem.noticed && (s.face === 'away' || s.face === 'idle')) { tick(SAW.stayed); finish(); }
     } else if (id === 'lock') {
       mem.since ??= Date.now();
       if (s.face === 'locked') { mem.locked = true; tick(SAW.locked(w)); }
       if (mem.locked && s.connected) { tick(SAW.unlocked); finish(); }
+      if (!mem.locked && !s.connected) { mem.since = Date.now(); if (mem.ask) { mem.ask = false; draw(); } }
       if (!mem.locked && !isLace() && !mem.ask && !rec().done && Date.now() - mem.since > 7000) { mem.ask = true; draw(); }
     } else if (id === 'no') {
       if (s.failKind === 'rejected' && s.face === 'failed') { tick(SAW.no); finish(); }
@@ -54,12 +55,23 @@ export function startTour(host, { door, pretend = null }) {
   }
 
   // ---- the words for this step ----
-  function nowText() {
-    const s = STEPS[step()]; const here = door.state.walletNet ?? door.here;
-    if (!s) return '';
-    return typeof s.now === 'function' ? s.now(name(), rec().done ? '' : other(mem.goal ??= here), isLace()) : s.now;
+  /** The network to switch to: the one the wallet is not on, settled once it is connected. */
+  function goal() {
+    const s = door.state; const to = mem.goal ?? other(s.walletNet ?? s.here);
+    if (s.connected || s.face === 'away') mem.goal = to;
+    return to;
   }
-  const seeText = () => { const s = STEPS[step()]; return typeof s.see !== 'function' ? s.see : step() === 'switch' ? s.see(other(mem.goal ??= door.state.walletNet ?? door.here)) : s.see(name()); };
+  function nowText() {
+    const s = STEPS[step()];
+    if (!s) return '';
+    const ready = door.state.connected || (step() === 'switch' && ['away', 'question'].includes(door.state.face));
+    if (['switch', 'lock'].includes(step()) && !ready && !rec().saw.length && door.state.face !== 'locked') {
+      const b = door.el.querySelector('.mn-door-acts .mn-door-btn:enabled .mn-door-label')?.textContent;
+      if (b) return FIRST(b);
+    }
+    return typeof s.now === 'function' ? s.now(name(), goal(), isLace(), mem.on ??= ['connected', 'away', 'question'].includes(door.state.face)) : s.now;
+  }
+  const seeText = () => { const s = STEPS[step()]; return typeof s.see !== 'function' ? s.see : step() === 'switch' ? s.see(goal()) : s.see(name()); };
   function question() {
     const id = step(); const r = rec(); const w = name();
     if (id === 'connect' && r.done && r.answers.opened === undefined) return { key: 'opened', text: ASK.opened(w) };
@@ -142,6 +154,7 @@ export function startTour(host, { door, pretend = null }) {
       try { await navigator.clipboard.writeText(t); said.textContent = UI.copied; } catch { out.hidden = false; out.select(); said.textContent = UI.byHand; }
     }, 'primary')]);
     const left = all.find((n) => !names.includes(n));
+    if (left && names.length) box.append(mk('p', 'life', UI.stop(left)));
     if (left && names.length) go.append(btn(UI.again(left), () => { run = fresh(null, [...run.before, { wallet: run.wallet, steps: run.steps }]); mem = {}; save(); door.forget(); draw(); }));
     go.append(btn(UI.over, () => { run = fresh(); mem = {}; save(); door.forget(); draw(); }, 'plain'));
     box.append(go, said, out);

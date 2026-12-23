@@ -24,7 +24,8 @@ const door = walletDoor($('door-host'), {
 // ---- end of the wiring ----
 
 const tour = startTour($('tour'), { door, pretend });
-for (const b of $('look').children) b.onclick = () => { door.look = b.dataset.look; for (const x of $('look').children) x.setAttribute('aria-pressed', String(x === b)); };
+const looks = $('look').querySelectorAll('button');
+for (const b of looks) b.onclick = () => { door.look = b.dataset.look; for (const x of looks) x.setAttribute('aria-pressed', String(x === b)); };
 if (pretend) {
   $('practice').hidden = false; $('offer').hidden = true;
   if (!query.has('auto')) (await import('./pretend-hand.js')).show($('hand'), pretend, () => tour.wallet());

@@ -30,7 +30,8 @@ const FACE = {
 };
 
 const g = globalThis;
-const KEY = 'pretend-wallets'; // a real wallet outlives a page reload, so these do too
+const COPY = new URL(import.meta.url).search; // looks.html loads this file several times (?1, ?2 …): one pair of wallets for each door
+const KEY = `pretend-wallets${COPY}`; // a real wallet outlives a page reload, so these do too
 const fresh = (net) => ({ net, locked: false, mode: 'ok', synced: true, account: 1, session: null, reason: null, allowed: false, bound: null, accounts: 1, blockedUntil: 0, connects: 0, asks: 0, windows: 0, empty: 0, strays: 0 });
 const kept = (() => { try { return JSON.parse(g.sessionStorage.getItem(KEY)); } catch { return null; } })();
 const state = { '1am': { ...fresh('preview'), ...kept?.['1am'] }, lace: { ...fresh('preprod'), ...kept?.lace } };
@@ -174,6 +175,9 @@ const pretend = {
   account(kind) { state[kind].account += 1; changed(); },
   reset() { Object.assign(one, fresh('preview')); Object.assign(lace, fresh('preprod')); open['1am'] = null; open.lace = null; changed(); },
 };
-g.window ??= g;
-g.window.__pretend = pretend;
-g.window.midnight ??= midnight; // a page with a real wallet keeps it: the demo hands the door the pretend ones itself
+export { pretend };
+if (!COPY) {
+  g.window ??= g;
+  g.window.__pretend = pretend;
+  g.window.midnight ??= midnight; // a page with a real wallet keeps it: the demo hands the door the pretend ones itself
+}

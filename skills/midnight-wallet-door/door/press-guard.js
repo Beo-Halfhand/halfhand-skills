@@ -2,7 +2,8 @@
 // press counts only when the person can have meant that button:
 //   time    after a redraw, no press counts until the new buttons have been drawn and `armMs` (half a second) has passed. They are
 //           dimmed meanwhile. A press is judged by when it went down, not by when the page got round to it.
-//   place   a mouse or finger press counts only if the point pressed has been inside that same visible button for the last armMs.
+//   place   a mouse or finger press counts only if the point pressed has been inside that same visible button for the last 0.3
+//           seconds: longer than it takes to see it move and hold back, short enough not to cost somebody a tap after scrolling.
 //           A button that slid, scrolled or was uncovered under a still pointer is not pressed.
 //   once    a held key is one press, and quick presses in a row start the wait again, so neither a double click nor a burst can
 //           walk through one screen into the next.
@@ -16,6 +17,7 @@ const KEEP_MS = 2000; // looks kept beyond the window, for a press the page hand
 /** `el` is the door, `buttons()` the buttons drawn in it now. armMs 0 turns every rule off: for tests only. */
 export function pressGuard(el, buttons, { armMs = 500 } = {}) {
   const d = doc();
+  const placeMs = armMs * 0.6;
   const seen = new WeakMap(); // button → where it has been: [{ at, l, t, r, b, vis }], newest last
   let armedAt = 0; let holdNo = 0; let holdTimer = null; let gone = false;
   let dimUntil = 0; let lastIgnoredAt = -Infinity;
@@ -69,21 +71,21 @@ export function pressGuard(el, buttons, { armMs = 500 } = {}) {
       const h = seen.get(b) ?? [];
       const last = h.at(-1);
       // a button that jumped is dimmed for the wait it now needs, so a press that does nothing has a reason a person can see
-      if (last && (Math.abs((s.l + s.r) - (last.l + last.r)) > 12 || Math.abs((s.t + s.b) - (last.t + last.b)) > 12)) { dimUntil = now + armMs; showHeld(); }
+      if (last && (Math.abs((s.l + s.r) - (last.l + last.r)) > 12 || Math.abs((s.t + s.b) - (last.t + last.b)) > 12)) { dimUntil = now + placeMs; showHeld(); }
       h.push(s);
-      const from = Math.max(Math.min(now, downSince.get(b) ?? Infinity) - KEEP_MS, now - 30_000) - armMs;
+      const from = Math.max(Math.min(now, downSince.get(b) ?? Infinity) - KEEP_MS, now - 30_000) - placeMs;
       while (h.length > 2 && h[1].at <= from) h.shift(); // one look from before the window stays: where the button was when it opened
       seen.set(b, h);
     }
   }
-  /** Was (x, y) inside this visible button for the armMs before `when`, and since? null: no place to judge. */
+  /** Was (x, y) inside this visible button for the placeMs before `when`, and since? null: no place to judge. */
   function stoodStill(b, x, y, when) {
     const s0 = look(b);
     if (!s0) return null;
     const h = [...(seen.get(b) ?? []), s0];
     // From the newest look at or before the start of the window. If the page stalled, that look stands for the whole gap.
     let from = -1;
-    for (let i = 0; i < h.length; i += 1) if (h[i].at <= when - armMs) from = i;
+    for (let i = 0; i < h.length; i += 1) if (h[i].at <= when - placeMs) from = i;
     if (from < 0) return false;
     return h.slice(from).every((s) => s.vis && x >= s.l && x <= s.r && y >= s.t && y <= s.b);
   }

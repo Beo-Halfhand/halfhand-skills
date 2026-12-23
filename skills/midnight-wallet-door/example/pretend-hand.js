@@ -1,5 +1,6 @@
 // The pretend wallets' own windows, drawn on the page so somebody with no wallet can take the tour. Not part of the door.
 const NAMES = { '1am': '1AM', lace: 'Lace' };
+const WHAT = 'This box is your pretend wallet. A real one lives in the corner of your browser.';
 const NETS = ['preview', 'preprod'];
 const label = (n) => n[0].toUpperCase() + n.slice(1);
 
@@ -23,7 +24,7 @@ export function show(host, pretend, touring) {
       if (kind === 'lace' && s.allowed) body.append(btn('Take this page off its list', () => pretend.drop(kind)));
     }
     host.dataset.asking = String(!!asking);
-    host.replaceChildren(top, body);
+    host.replaceChildren(mk('p', 'hand-what', WHAT), top, body);
   }
   pretend.onChange(draw); setInterval(draw, 400); draw();
 }
