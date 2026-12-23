@@ -6,7 +6,7 @@
 // a wrong network means a window with nothing to approve. This version counts windows, and says which of them were empty.
 //
 // Drive them from the demo page's own buttons, or from the console:
-//   __pretend.flip('1am', 'preprod')   the person switches that wallet's network
+//   __pretend.flip('1am', 'preprod')   the person switches that wallet's network; any other name is one the page doesn't know
 //   __pretend.lock('lace')             it locks; __pretend.unlock('lace')
 //   __pretend.drop('lace')             the person takes this site off the wallet's list
 //   __pretend.expire('1am')            the connection is a day old;  __pretend.account('1am')  another account was picked
@@ -30,8 +30,7 @@ const FACE = {
 };
 
 const g = globalThis;
-const COPY = new URL(import.meta.url).search; // looks.html loads this file several times (?1, ?2 …): one pair of wallets for each door
-const KEY = `pretend-wallets${COPY}`; // a real wallet outlives a page reload, so these do too
+const KEY = 'pretend-wallets'; // a real wallet outlives a page reload, so these do too
 const fresh = (net) => ({ net, locked: false, mode: 'ok', synced: true, account: 1, session: null, reason: null, allowed: false, bound: null, accounts: 1, blockedUntil: 0, connects: 0, asks: 0, windows: 0, empty: 0, strays: 0 });
 const kept = (() => { try { return JSON.parse(g.sessionStorage.getItem(KEY)); } catch { return null; } })();
 const state = { '1am': { ...fresh('preview'), ...kept?.['1am'] }, lace: { ...fresh('preprod'), ...kept?.lace } };
@@ -41,6 +40,7 @@ const unlocks = { '1am': [], lace: [] };
 const listeners = new Set();
 const changed = () => { save(); for (const f of listeners) f(); };
 
+const ASKS = ['approve', 'sign']; // the person has to answer these
 /** Something shows in the wallet's own window. Resolves 'yes' | 'no' | 'close'. */
 function show(kind, what) {
   const s = state[kind];
@@ -56,7 +56,7 @@ function show(kind, what) {
 const closing = {};
 function closeSoon(kind) { // left open after an answer, as the real one is; a person closes it a moment later
   clearTimeout(closing[kind]);
-  closing[kind] = setTimeout(() => { if (open[kind] && open[kind].what !== 'approve') { open[kind] = null; changed(); } }, 1200);
+  closing[kind] = setTimeout(() => { if (open[kind] && !ASKS.includes(open[kind].what)) { open[kind] = null; changed(); } }, 1200);
   closing[kind].unref?.();
 }
 const whenUnlocked = (kind) => (state[kind].locked ? new Promise((ok) => { unlocks[kind].push(ok); }) : Promise.resolve());
@@ -69,12 +69,20 @@ async function trouble(kind) { // what can go wrong before a wallet gets as far 
   if (m === 'hang') { show(kind, 'approve'); await new Promise(() => {}); }
   if (m === 'slow') await new Promise((r) => { setTimeout(r, pretend.slowMs); });
 }
-async function approval(kind) {
+async function approval(kind, what = 'approve') {
   const m = state[kind].mode;
-  const a = m === 'reject' ? (await show(kind, 'home'), 'no') : m === 'closed' ? (await show(kind, 'home'), 'close') : await show(kind, 'approve');
+  const a = m === 'reject' ? (await show(kind, 'home'), 'no') : m === 'closed' ? (await show(kind, 'home'), 'close') : await show(kind, what);
   if (open[kind]) { open[kind] = a === 'close' ? null : { what: 'home', resolve: () => {} }; if (a !== 'close') closeSoon(kind); }
   changed();
   return a;
+}
+
+/** signData, once the wallet is unlocked: it shows the words and asks. Nothing is really signed here. */
+async function sign(kind, data) {
+  const a = await approval(kind, 'sign');
+  if (a === 'close') throw err(kind === 'lace' ? 'Rejected' : 'InternalError', kind === 'lace' ? 'User denied the request' : 'Wallet UI disconnected');
+  if (a !== 'yes') throw err('Rejected', kind === 'lace' ? 'User denied the request' : 'User rejected the request');
+  return { data, signature: 'pretend', verifyingKey: 'pretend' };
 }
 
 // ---------- 1AM ----------
@@ -105,6 +113,7 @@ const api1am = () => {
     getUnshieldedBalances: () => balances((h) => (h.night ? { [NIGHT]: h.night } : {})),
     getShieldedBalances: () => balances(() => ({})),
     getDustBalance: () => balances((h) => ({ balance: h.dust, cap: h.cap })),
+    async signData(data) { check1am(); if (one.locked) throw err('InternalError', 'Wallet is locked — open 1AM to unlock it'); return sign('1am', data); }, // locked: no at once, no window
     async hintUsage() { check1am(); },
   };
 };
@@ -155,6 +164,7 @@ async function connectLace(networkId) {
     getUnshieldedBalances: () => laceBalances((h) => (h.night ? { [NIGHT]: h.night } : {})),
     getShieldedBalances: () => laceBalances(() => ({})),
     getDustBalance: () => laceBalances((h) => ({ balance: h.dust, cap: h.cap })),
+    async signData(data) { checkLace(); return sign('lace', data); },
     async hintUsage() { throw new Error('Method not implemented.'); },
   };
 }
@@ -176,8 +186,6 @@ const pretend = {
   reset() { Object.assign(one, fresh('preview')); Object.assign(lace, fresh('preprod')); open['1am'] = null; open.lace = null; changed(); },
 };
 export { pretend };
-if (!COPY) {
-  g.window ??= g;
-  g.window.__pretend = pretend;
-  g.window.midnight ??= midnight; // a page with a real wallet keeps it: the demo hands the door the pretend ones itself
-}
+g.window ??= g;
+g.window.__pretend = pretend;
+g.window.midnight ??= midnight; // a page with a real wallet keeps it: the demo hands the door the pretend ones itself

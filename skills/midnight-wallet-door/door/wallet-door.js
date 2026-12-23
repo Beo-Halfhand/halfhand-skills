@@ -22,7 +22,7 @@ import { SEND_WORDS, WORDS } from './door-words.js';
 import { pressGuard } from './press-guard.js';
 
 export { NETWORKS, WORDS, SEND_WORDS };
-export const VERSION = '0.4.0';
+export const VERSION = '0.5.0';
 export const CHOICE_KEY = 'mn_wallet';
 const RESUME_KEY = 'mn_wallet.resume'; // this tab only: "finish connecting after the reload I asked for"
 const RESUME_MS = 30_000;
@@ -252,7 +252,8 @@ function style() {
  *   storage, midnight, reload, armMs, timeoutMs, hintMs, askMs, lookMs, holdsMs, leaveMs, watchMs   for tests and unusual pages.
  *                   armMs 0 turns the press guard off: never ship that
  * Returns { el, state, api, wallet, here, connect(id), cancel(), use(), stay(), useGuest(), disconnect(), forget(), guard(),
- * check(), refresh(), destroy() }. After your page has sent something, refresh() reads what the wallet holds again.
+ * explain(e), check(), refresh(), destroy() }. After your page has sent something, refresh() reads what the wallet holds again.
+ *   explain(e)   a failed send in plain words, for your page. If the wallet said no because it is locked, the door shows it too
  *   api     the connected wallet, or null whenever it isn't ready on the page's network. Read it at the moment of each call
  */
 export function walletDoor(host, opts = {}) {
@@ -276,7 +277,7 @@ export function walletDoor(host, opts = {}) {
   const wallets = () => { try { return listWallets(midnight()); } catch { return []; } };
   const find = (id) => wallets().find((w) => w.id === id) ?? null;
   const nets = () => listed(list);
-  const N = (id) => (NETWORKS[id] ? labelOf(id) : T.localNet);
+  const N = (id) => (NETWORKS[id] ? labelOf(id) : `“${clip(id, 30)}”`); // a name this page doesn't know is the wallet's word: quoted and short
   const tell = (fn, arg) => { try { const r = fn(arg); if (r && typeof r.catch === 'function') r.catch(trouble); } catch (e) { trouble(e); } };
   style();
 
@@ -286,7 +287,7 @@ export function walletDoor(host, opts = {}) {
   const st = {
     face: 'idle', sub: '', guest: false, all: false, looked: false, notes: [],
     w: null, api: null, net: null, bound: null, run: 0, attempt: null, late: null, hint: false, hintTimer: null, finishing: null,
-    to: null, switched: false, stay: null, tip: null, fail: null, misses: 0, missedAt: 0, dropped: false, holds: null, config: null, warnings: [], readAt: 0, reading: null, blind: false, byHoldings: false,
+    to: null, switched: false, stay: null, tip: null, fail: null, misses: 0, missedAt: 0, dropped: false, holds: null, config: null, warnings: [], readAt: 0, reading: null, blind: false, byHoldings: false, refused: null,
     told: false, move: null, trouble: '',
   };
 
@@ -341,8 +342,7 @@ export function walletDoor(host, opts = {}) {
         guest();
         break;
       case 'connected':
-        v.now = T.connected(name, N(here));
-        v.sub = holdsLine();
+        if (st.refused) { v.now = T.wasLocked(name); v.sub = T.wasLockedSub(name); act(T.btnUnlocked, () => { st.refused = null; render(); }, 'main'); } else { v.now = T.connected(name, N(here)); v.sub = holdsLine(); }
         v.notes.push(...st.warnings);
         if (st.tip) v.ask = T.switchTip(name, N(st.tip));
         if (nets().length > 1) { v.foot.push({ text: T.netLabel, cls: 'mn-door-netlabel' }); for (const id of nets()) v.foot.push({ label: N(id), kind: 'net', net: id, on: id === here, go: () => { st.tip = id === here ? null : id; render(); } }); }
@@ -352,7 +352,7 @@ export function walletDoor(host, opts = {}) {
       case 'question': {
         const known = alive();
         v.now = !st.switched ? T.first(name, N(st.to)) : known ? T.switched(name, N(st.to)) : T.switchedUnnamed(name);
-        v.sub = known && st.bound === st.net ? holdsLine() : '';
+        v.sub = !known && w.kind === '1am' ? T.askedAgain(name) : known && st.bound === st.net ? holdsLine() : '';
         v.ask = st.switched ? T.switchedAsk(N(st.to)) : T.firstAsk(N(st.to));
         act(T.btnUse(N(st.to)), use, 'main', { net: st.to });
         act(st.to === here ? T.btnNotNow : T.btnStay(N(here)), stay);
@@ -366,7 +366,7 @@ export function walletDoor(host, opts = {}) {
       case 'elsewhere': {
         const where = andList(nets().map(N));
         v.now = !st.net ? T.somewhere(name) : alive() ? T.notHere(name, N(st.net)) : T.wasThere(name, N(st.net));
-        v.sub = st.net === 'mainnet' ? T.mainnetSub(name, where) : T.notHereSub(name, where);
+        v.sub = st.net === 'mainnet' ? T.mainnetSub(name, where) : (!st.net || NETWORKS[st.net] ? T.notHereSub : T.unknownSub)(name, where);
         if (alive()) stop(); else { v.sub += ` ${T.thenAgain}`; act(T.btnAgain, () => connect(w.id), 'main'); other(); guest(); }
         break;
       }
@@ -407,6 +407,7 @@ export function walletDoor(host, opts = {}) {
     const net = face === 'connected' ? here : face === 'question' ? st.to : null;
     if (net) el.dataset.net = net; else delete el.dataset.net;
     if (face === 'question' && here !== net) el.dataset.from = here; else delete el.dataset.from; // so a look can show the change
+    if (st.refused) el.dataset.refused = st.refused; else delete el.dataset.refused;
     if (st.w) el.dataset.wallet = st.w.kind; else delete el.dataset.wallet;
     el.setAttribute('aria-busy', String(face === 'asking' || face === 'moving'));
     const turn = `${face}|${net}|${v.wallet?.id ?? ''}`;
@@ -448,7 +449,7 @@ export function walletDoor(host, opts = {}) {
   function set(face, more = {}, reason = 'ended') {
     if (st.face === 'gone') return;
     clearTimeout(st.hintTimer);
-    if (st.face !== face) { st.hint = false; st.tip = null; st.sub = ''; }
+    if (st.face !== face) { st.hint = false; st.tip = null; st.sub = ''; st.refused = null; }
     Object.assign(st, { face }, more);
     if (st.told && !usable()) { st.told = false; render(); tell(onDisconnected, { reason }); return; }
     render();
@@ -561,7 +562,7 @@ export function walletDoor(host, opts = {}) {
   }
 
   /** Read what it holds again: from a press, or after your page sent something. */
-  function refresh() { return usable() ? readHoldings(st.run) : Promise.resolve(); }
+  function refresh() { if (st.refused) { st.refused = null; render(); } return usable() ? readHoldings(st.run) : Promise.resolve(); }
 
   // ---- looking at the wallet ----
 
@@ -728,6 +729,18 @@ export function walletDoor(host, opts = {}) {
     return g.ok && !usable() ? { ok: false, code: 'NetworkMoved', text: SEND_WORDS.notReady(w, N(here)) } : g;
   }
 
+  /**
+   * A call your page made to the wallet failed: the same words as explain(e, { doing: 'send' }), with this wallet and network filled in.
+   * A page can't see a 1AM lock or unlock, so the door says what happened ("was locked, so it said no") until the person says it is
+   * unlocked or the wallet answers something else. Lace does say, so there the door shows "locked" and picks up again by itself.
+   */
+  function explainSend(e) {
+    const out = explain(e, { wallet: st.w?.name, walletKind: st.w?.kind, here, doing: 'send', words: opts.words });
+    if (!usable()) return out;
+    if (out.kind === 'locked' && st.w.kind === 'lace') { st.byHoldings = false; set('locked', {}, 'locked'); } else if (out.kind === 'locked' || (st.refused && out.kind !== 'unsure')) { st.refused = out.kind === 'locked' ? 'locked' : null; render(); }
+    return out;
+  }
+
   const back = () => { if (doc()?.visibilityState !== 'hidden') check(); };
   // Said no in the wallet, then clicked the page to come back to it: that click must not land on "Try again".
   const focused = () => { if (st.face === 'failed') guard.hold(); back(); };
@@ -761,10 +774,10 @@ export function walletDoor(host, opts = {}) {
   return {
     el,
     get here() { return here; },
-    get state() { const v = st.face === 'gone' ? { now: '', sub: '', ask: '', notes: [], acts: [] } : view(); return { face: st.face, guest: st.guest, connected: !!usable(), here, walletNet: alive() ? st.net : null, wallet: st.w ? { id: st.w.id, name: st.w.name, kind: st.w.kind } : null, now: v.now, sub: v.sub, ask: v.ask, notes: v.notes, buttons: [...v.acts, ...v.foot].filter((a) => a.label).map((a) => a.label), failKind: st.fail?.kind ?? null }; },
+    get state() { const v = st.face === 'gone' ? { now: '', sub: '', ask: '', notes: [], acts: [] } : view(); return { face: st.face, guest: st.guest, connected: !!usable(), here, walletNet: alive() ? st.net : null, wasOn: alive() ? null : st.net, to: st.face === 'question' ? st.to : null, switched: st.face === 'question' && st.switched, refused: st.refused, wallet: st.w ? { id: st.w.id, name: st.w.name, kind: st.w.kind } : null, now: v.now, sub: v.sub, ask: v.ask, notes: v.notes, buttons: [...v.acts, ...v.foot].filter((a) => a.label).map((a) => a.label), failKind: st.fail?.kind ?? null }; },
     get api() { return usable(); },
     get wallet() { return usable() ? { id: st.w.id, name: st.w.name, kind: st.w.kind } : null; },
-    connect: (id) => connect(id), cancel, use, stay, useGuest, disconnect, forget, guard: guardNow, check, refresh, destroy,
+    connect: (id) => connect(id), cancel, use, stay, useGuest, disconnect, forget, guard: guardNow, explain: explainSend, check, refresh, destroy,
     set look(v) { el.dataset.look = v === 'bare' ? 'bare' : 'glass'; },
   };
 }

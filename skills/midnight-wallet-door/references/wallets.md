@@ -9,7 +9,7 @@ Read this before you trust a line in it. Each fact carries a tag that says how i
 - **[seen]**: seen with the real extension on a page of ours.
 - **[unchecked]**: inferred, or reported once. Needs a real-wallet run before you tell a player.
 
-**Status.** The pretend wallets in this skill's demo and self-test act as these rows read. They are not a recording of either wallet. The first version of them got one row wrong (they never opened a window), and 191 checks passed on a door that failed a person with a real 1AM within minutes, on 22 December 2026. Rows marked **[seen 12-22]** are what that person saw; the rows around them were read again that day. Wallets update often: re-check a row before you rely on it, and run [wallet-checklist.md](wallet-checklist.md) with the real extensions before you write "tested with 1AM and Lace" anywhere.
+**Status.** The pretend wallets in this skill's demo and self-test act as these rows read. They are not a recording of either wallet. The first version of them got one row wrong (they never opened a window), and 191 checks passed on a door that failed a person with a real 1AM within minutes, on 22 December 2026. Rows marked **[seen 12-22]** are what that person saw; the rows around them were read again that day. The same evening the real 1AM took the whole tour with version 0.4.0 and all five steps worked. Lace hasn't met this skill yet. Wallets update often: re-check a row before you rely on it, and run [wallet-checklist.md](wallet-checklist.md) with the real extensions before you write "tested with 1AM and Lace" anywhere.
 
 ## The connector (4.1.0, the newest release)
 
@@ -73,12 +73,27 @@ What follows for a page:
 | The session | **Stays.** Lace never throws `Disconnected` in its Midnight connector [Lace source 12-21] | **Ends** [1AM package 12-21]. [seen] on a staging page on 20 November 2026: a real 1AM flipped Preview, Preprod, Preview and the page followed each time |
 | `getConnectionStatus()` | `connected` with the **new** `networkId` [Lace source 12-21] | `{ status: 'disconnected' }` [1AM package 12-21] |
 | Any other call | Answers for the network Lace is on now. Nothing throws for the change itself | `Disconnected` "Network changed - please reconnect" (1AM writes some of these with a long dash) [1AM package 12-21] |
-| A call on a locked wallet | `Rejected` "Wallet is locked. Please unlock the wallet first." [Lace source 12-21] | Balances are answered from memory, as if nothing happened, so **a page can't know that 1AM is locked**. Only a wallet that hasn't caught up says `InternalError` "Wallet is locked — open 1AM to unlock it" [1AM package 12-21] |
+| A call on a locked wallet | `Rejected` "Wallet is locked. Please unlock the wallet first." [Lace source 12-21] | Balances are answered from memory, as if nothing happened, so **a page can't see that 1AM is locked**, only find out: anything that needs a key (`signData()`, a transfer, balancing, submitting) is refused at once, with no window: `InternalError` "Wallet is locked — open 1AM to unlock it". So is a balance read while it hasn't caught up [1AM package 12-22] |
+| `signData()` while unlocked | opens its "Sign data" window; after "Sign" it may ask for the password [Lace source 12-22] | opens its window, or uses the one that is open: "Sign Data" [1AM package 12-22] |
+| Connecting again after a switch | no window, if the site is on its list and there is one account [Lace source 12-21] | **always opens its window and asks again**: the yes was for the old network. This is right, and it is what somebody means by "it opened by itself" [1AM package 12-22] [seen 12-22] |
 | A balance read after a switch | **Can open Lace's unlock window**, unasked: the account it lent the site belongs to the other network [Lace source 12-21]. Connect again first | fails with `Disconnected` [1AM package 12-21] |
 | Why it ended | says nothing | The first call after the change hears the reason ("Network changed", "Wallet account changed", "Connection expired"); later ones hear "Not connected". `getConnectionStatus()` swallows it. `hintUsage([])` passes it on and opens nothing [1AM package 12-21] |
 | Other ways a session ends | A lost binding is `InternalError` "No account is connected for this dApp. Please reconnect." [Lace source 12-21] | After 24 hours, or when the wallet or account changes [1AM package 12-21] |
 | Page-side limits | none found | 200 requests per 10 s, 100 pending, 5 minutes per request, each failing `InternalError` [1AM package 12-21] |
 | Methods that throw | `getTxHistory()` and `hintUsage()` throw a plain "Method not implemented." [Lace source 12-21] | none of the connector's own: both are there [1AM package 12-21] |
+
+## What their windows and menus are called
+
+Tell a person which button, by its name, and where it is: "in 1AM's window, not on this page". On 22 December 2026 somebody looked for the wallet's no on our page. These are the English texts; 1AM also comes in Spanish, Japanese and Korean.
+
+| | Lace 2.5.3 | 1AM 6.4.37 |
+|---|---|---|
+| The window that asks to connect | "Authorize DApp": **Authorize**, **Cancel** | "Connection Request": **Approve**, **Reject** |
+| The window that asks to sign words | "Sign data": **Sign**, **Deny** | "Sign Data": **Approve**, **Reject** |
+| Locking it | Settings has "Modify App Lock Timeout". Its texts name no lock button; whether there is one is [unchecked] | "Lock Wallet" in its menu |
+| The list of sites | Settings, "Authorized DApps", **Remove** | Settings lists connected sites, with **Disconnect** |
+
+Lace's texts are from its published English file, 1AM's from its package, both read on 22 December 2026.
 
 **Why the guard exists.** On Lace nothing fails when the network changes. A page that doesn't compare the network before it builds a transaction will build it with the new network's balances for the old network's contract.
 

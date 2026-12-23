@@ -3,9 +3,9 @@ name: midnight-wallet-door
 license: Apache-2.0
 description: Add or fix "Connect wallet" on a Midnight page, as plain browser modules with no dependencies. One press connects 1AM, Lace or any connector-4 wallet, wherever it is. The page reads the wallet's network, says "Your 1AM is on Preprod. Use Preprod?", shows what it holds, and notices within seconds when the person switches network or account, or locks Lace. A connect always ends, a guard stops a send after a switch, and people can carry on without a wallet. Comes in a finished look and one that takes your site's colors. Use it when a page opens the wrong wallet or a blank window, when a button sticks on "Waiting for the wallet", when a page doesn't notice a network switch, when users ask "Preview or Preprod?", when connect fails with "Network ID mismatch", or when one page must serve two networks. Test networks only.
 metadata:
-  version: "0.4.0"
+  version: "0.5.0"
   status: in development
-  status-note: "waits on a run with the real 1AM and Lace extensions, by a person"
+  status-note: "a person ran 0.4.0 with the real 1AM; waits on this version with 1AM, and on the real Lace"
 ---
 
 # midnight-wallet-door
@@ -34,7 +34,7 @@ A page written from the connector's typings alone gets this wrong in five ways, 
 
 ```sh
 node --version                                             # 20 or newer, for the tests and the example server
-node skills/midnight-wallet-door/scripts/self-test.mjs     # 15 seconds; expect: self-test: 91 ok, 0 failed
+node skills/midnight-wallet-door/scripts/self-test.mjs     # 15 seconds; expect: self-test: 102 ok, 0 failed
 ```
 
 (If you have only this skill's folder, drop `skills/midnight-wallet-door/` from the commands.)
@@ -71,7 +71,11 @@ const door = walletDoor(document.querySelector('#door'), {
 });
 // before every send:
 const g = await door.guard();  if (!g.ok) return show(g.text);
+// when a send fails:
+show(door.explain(error).text);            // a wallet that said no because it is locked shows on the door too
 ```
+
+**Never tell people which network to be on first,** in the page or in anything you write about it. The door finds out where they are and says so. If the page has text like "make sure your wallet is on Preview", take it out.
 
 Then take out the old connect code and any "was connected" flag it kept. Two ways to connect on one page is how somebody signs with one wallet while the page shows another. If the page had its own "pick a network" step before connecting, take that out too.
 
@@ -86,21 +90,21 @@ Whatever can be read, browsed or played without a wallet should be. If the page 
 ```sh
 node skills/midnight-wallet-door/scripts/self-test.mjs
 node skills/midnight-wallet-door/scripts/mutants.mjs --check   # a second: does every switched-off rule still match the code
-node skills/midnight-wallet-door/scripts/mutants.mjs           # only if you changed door/: about 3 minutes; expect: mutants: 131 of 131 caught
+node skills/midnight-wallet-door/scripts/mutants.mjs           # only if you changed door/: about 3 minutes; expect: mutants: 144 of 144 caught
 ```
 
-Then test the person's own page headless, with no wallet and with the pretend ones. Add `example/pretend-wallet.js` from the test, never from the page (Playwright: `page.addInitScript({ path })` after removing its `export` line, or import it as a module). Its controls are listed at its top: `__pretend.flip('1am', 'preprod')`, `lock`, `unlock`, `drop`, `expire`, `account`, `mode`. In a test, scroll a button into view and wait until the door has no `data-held` before you press. Check:
+Then test the person's own page headless, with no wallet and with the pretend ones. Add `example/pretend-wallet.js` from the test, never from the page (Playwright: `page.addInitScript({ path })` after removing its `export` line, or import it as a module). Its controls are listed at its top: `__pretend.flip('1am', 'preprod')`, `lock`, `unlock`, `drop`, `expire`, `account`, `mode`; `flip('1am', 'undeployed')` is a network the page doesn't know. In a test, scroll a button into view and wait until the door has no `data-held` before you press. Check:
 
 1. No wallet: the page loads and the guest way in works.
 2. One press connects. A wallet on the other network is named, and one more press uses it.
 3. Switch while connected: the page asks within a few seconds, and `__pretend.state` counts no new `windows` until something is pressed.
 4. "Stay" is not asked again. A guest is never asked anything.
-5. Lock, unlock: it says so, then carries on.
+5. Lock Lace, unlock it: the door says so, then carries on. Lock 1AM and let the page ask it for something: it is refused, and the door says why.
 6. A send right after a switch: "Nothing was sent."
 
 ### 8. The run with real wallets
 
-Pretend wallets act the way the real ones' code reads. Only a real wallet proves it, and an earlier version of this door passed 191 checks and then failed a person in minutes. Hand the person the tour (`/example/`, about ten minutes for both wallets), and [the long sheet](references/wallet-checklist.md) if they want to go deep. Never do it for them, and never ask for a recovery phrase. Until they have done it, say "not yet run with real wallets".
+Pretend wallets act the way the real ones' code reads. Only a real wallet proves it, and an earlier version of this door passed 191 checks and then failed a person in minutes. Hand the person the tour (`/example/`, about five minutes a wallet, on whatever network it is on), and [the long sheet](references/wallet-checklist.md) if they want to go deep. Never do it for them, and never ask for a recovery phrase. Until they have done it, say "not yet run with real wallets".
 
 ## Safety rules
 
@@ -125,7 +129,8 @@ Pretend wallets act the way the real ones' code reads. Only a real wallet proves
 | "didn't answer" every time | The wallet's window opens off the screen, or blank. Open the wallet from the toolbar first |
 | 1AM's window opens with nothing in it | The page asked for the network 1AM wasn't on. It happens at most once, when the door had to guess, and the next question shows in the same window |
 | "You switched networks in 1AM" but it doesn't say where to | 1AM hangs up and doesn't say. The door offers the other network, and pressing finds out |
-| It stays "connected" though 1AM is locked | 1AM answers sites from memory while locked. No page can tell |
+| It stays "connected" though 1AM is locked | 1AM never says that it locked, and answers for its amounts from memory. The page finds out when it asks for something. Give that error to `door.explain(e)` and the door shows it |
+| 1AM's window opens again after a switch | It should: its yes was for the other network. The door says so first |
 | A press does nothing | The door had just changed or moved: its buttons are dimmed for that moment. If it happens a lot, something on the page keeps moving the door |
 | Sends say "The page is switching networks" after the page has settled | Give the door your tracker: `sends: inFlight()`. If you call `settled()` yourself, you also have to call `resume()` after a move and in `onStayed` |
 | 1AM's amounts look old | "Check what it holds" reads them again. After your own send, call `door.refresh()` |
@@ -135,23 +140,26 @@ Pretend wallets act the way the real ones' code reads. Only a real wallet proves
 
 ## Tested with
 
-**Status:** in development. It waits on a run with the real 1AM and Lace, by a person.
+**Status:** in development. A person has run version 0.4.0 with the real 1AM. This version waits for that run, and no version has met the real Lace.
 
-Version 0.4.0, 22 December 2026, Node 26.15.1 on macOS, **with pretend wallets only**:
+**With a real wallet:** version 0.4.0, 22 December 2026, 1AM in Chrome 159, by a person: all five steps of the tour, on Preview and Preprod. It connected in one press, read the right network and amounts, noticed the switch, and took no for an answer. That run also found what 0.5.0 changes: the tour didn't say where to say no, told people to set a network first, and showed nothing for a locked 1AM.
 
-- `self-test.mjs`: 91 checks. `mutants.mjs`: 131 of 131 switched-off rules caught.
-- `page-check.mjs` in headless Chromium: 30 checks (three widths, contrast, keyboard, touch, less movement, no request to anywhere else) and 30 whole tours, mixing 1AM and Lace, slow answers, locks and closed windows. In headless WebKit: the same checks and 2 tours.
+**With pretend wallets:** version 0.5.0, 22 December 2026, Node 26.15.1 on macOS:
+
+- `self-test.mjs`: 102 checks. `mutants.mjs`: 144 of 144 switched-off rules caught.
+- `page-check.mjs` in headless Chromium: 22 checks (three widths, contrast, keyboard, touch, less movement, no request to anywhere else, a wallet that signs while locked) and 30 whole tours, starting on Preview, Preprod, mainnet and a network the page doesn't know. In headless WebKit: the same checks and 2 tours.
 - `first-look.mjs`, a replay of the day a real 1AM met version 0.3.0: 16 of 16. That version gets 2 of 16.
-- One new agent took the tour as somebody who has never connected a wallet, and got stuck in three places. All three are fixed; nobody new has tried the fixed text.
+- One new agent took the 0.4.0 tour as somebody who has never connected a wallet, and got stuck in three places, all fixed.
 
 The pretend wallets follow the code of 1AM 6.4.37 and Lace 2.5.3, which was read, not run.
 
-**Not tested:** the real 1AM and Lace with this version. Version 0.3.0 met a real 1AM on 22 December 2026 and failed (cases.md, number 5), and this version is the answer to that. Also not tested: any other wallet, real phones, Firefox, assistive tools, the door inside an iframe, the router on a real Cloudflare Worker.
+**Not tested:** the real Lace, and the real 1AM with 0.5.0. Also not tested: any other wallet, real phones, Firefox, assistive tools, the door inside an iframe, the router on a real Cloudflare Worker.
 
 ## Network calls and what it runs
 
 - **The door makes no network request.** It talks to the wallet the person chose, and loads its one stylesheet. No telemetry, no package, no font.
-- **What it asks a wallet:** `connect()` after a press; then `getConnectionStatus()` or `getConfiguration()` every 2 seconds while the page is in view, the three balance reads after a connect (again every 15 seconds for Lace; for 1AM only when somebody presses "Check what it holds", or until it has caught up), and for 1AM `hintUsage([])` with each look: it asks for nothing, and it is how 1AM says why it hung up. It never calls anything that signs, builds, proves or sends, and never asks for an address or a phrase.
+- **What it asks a wallet:** `connect()` after a press; then `getConnectionStatus()` or `getConfiguration()` every 2 seconds while the page is in view, the three balance reads after a connect (again every 15 seconds for Lace; for 1AM only when somebody presses "Check what it holds", or until it has caught up), and for 1AM `hintUsage([])` with each look: it asks for nothing, and it is how 1AM says why it hung up. The door never calls anything that signs, builds, proves or sends, and never asks for an address or a phrase.
+- **The tour asks for one signature,** in step 3, when somebody presses "Ask 1AM to sign a note": `signData()` on the words "Wallet door test. This is only a note. It moves nothing." The wallet is locked at that moment and should say no. The answer is thrown away. That code is in `example/`, not in `door/`.
 - **What it keeps:** `localStorage` `mn_wallet` (the wallet's id, name and last network), a cookie `mn_net` (the page's network; it goes to your server with each request), and in `sessionStorage` one note and one 30-second "finish connecting" mark across a reload.
 - **`serve-example.mjs`** listens on 127.0.0.1 only. The tour's results stay in the browser until the person copies them.
 - **`self-test.mjs` and `mutants.mjs`** use no network. **`page-check.mjs` and `first-look.mjs`** start a headless browser you already have, and skip if there is none.

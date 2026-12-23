@@ -1,7 +1,7 @@
 {
   "_what": "What this skill was last measured on. tools/freshness.mjs compares it with what is current; update it after every measured run.",
   "skill": "midnight-wallet-door",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "measured": "2026-12-22",
   "platform": "macOS arm64 (Darwin 27.2)",
   "runtime": {
@@ -21,23 +21,23 @@
   "tests": [
     {
       "run": "node scripts/self-test.mjs (pretend wallets, no network)",
-      "passed": 91,
-      "total": 91
+      "passed": 102,
+      "total": 102
     },
     {
       "run": "node scripts/mutants.mjs (each safety rule switched off in a copy; the self-test must fail)",
-      "passed": 131,
-      "total": 131
+      "passed": 144,
+      "total": 144
     },
     {
-      "run": "node scripts/page-check.mjs --tours 30 in headless Chromium (30 checks and 30 whole tours, pretend wallets)",
-      "passed": 60,
-      "total": 60
+      "run": "node scripts/page-check.mjs --tours 30 in headless Chromium (22 checks and 30 whole tours, pretend wallets)",
+      "passed": 52,
+      "total": 52
     },
     {
       "run": "BROWSER=webkit node scripts/page-check.mjs --tours 2 (pretend wallets)",
-      "passed": 32,
-      "total": 32
+      "passed": 24,
+      "total": 24
     },
     {
       "run": "node scripts/first-look.mjs (a replay of the real 1AM that 0.3.0 failed, with a pretend one)",
@@ -52,10 +52,17 @@
     "result": "finished, but stuck in three places: Try again looked dead right after a no, the lock step promised something 1AM can't do, and a hint named the wrong button. All fixed, with a dozen lines reworded. Nobody new has tried the fixed text, and no new agent has wired 0.4.0 into a page"
   },
   "notMeasured": [
-    "the real 1AM and Lace extensions with 0.4.0: references/wallet-checklist.md, by a person. 0.3.0 met a real 1AM on 2026-12-22 and failed",
+    "the real Lace with any version, and the real 1AM with 0.5.0: the tour, or references/wallet-checklist.md, by a person",
     "any wallet other than 1AM and Lace, read or run",
     "what 1AM or Lace read Preprod through after 30 December 2026",
     "worker-router.js on a real Cloudflare Worker (offline tests with made-up bindings only)",
     "Firefox, real phones and pens, assistive tools, the door inside an iframe"
-  ]
+  ],
+  "realWalletRun": {
+    "date": "2026-12-22",
+    "by": "a person",
+    "version": "0.4.0",
+    "where": "Chrome 159, the real 1AM (its version was not written down), Preview and Preprod",
+    "result": "all five steps of the tour done. Found: the tour didn't say where to say no, named a network to start on, and showed nothing for a locked 1AM. 0.5.0 changes all three"
+  }
 }

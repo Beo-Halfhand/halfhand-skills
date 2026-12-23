@@ -336,7 +336,9 @@ const BANNED = /\b(chips?|dapps?|sessions?|states?|refus\w*|connectors?|midnight
 const sayAll = (o) => Object.entries(o).map(([k, v]) => [k, typeof v === 'function' ? v('Lace', 'Preprod') : v]);
 await t('words: no line says chip, dapp, session, state, refuse or connector, and "lace" is always Lace', async () => {
   const T = await import('../example/tour-words.js');
-  const flat = (o) => Object.values(o).flatMap((v) => (typeof v === 'object' ? flat(v) : [typeof v === 'function' ? String(v('Lace', 'Preprod', true)) + String(v('Lace', 'Preprod', false)) : v]));
+  const c = (o) => ({ w: 'Lace', lace: true, pretend: false, on: 'Preview', to: 'Preprod', button: 'Connect Lace', back: false, said: 'no', ...T.BUTTONS.lace, ...o });
+  const facts = [c(), c({ w: '1AM', lace: false, ...T.BUTTONS['1am'] }), c({ pretend: true, back: true }), { ...c({ w: 'Other', lace: false }), yes: undefined, no: undefined, sign: undefined, dont: undefined }];
+  const flat = (o) => Object.entries(o).flatMap(([k, v]) => (['NOW', 'NOTES'].includes(k) ? Object.values(v).flatMap((f) => facts.map((x) => f(x))) : typeof v === 'object' ? flat(v) : typeof v !== 'function' ? [v] : /^\(?c\)? =>/.test(String(v)) ? facts.map((x) => v(x)) : [String(v('Lace', 'Preprod'))])).map((x) => String(x).replaceAll('“Authorized DApps”', '')); // what Lace’s own settings call it
   for (const s of [...sayAll(WORDS).map((x) => x[1]), ...sayAll(SEND_WORDS).map((x) => x[1]), ...flat(T)]) { assert.doesNotMatch(s, BANNED, s); assert.doesNotMatch(s, /\blace\b/, s); assert.doesNotMatch(s, /undefined/, s); }
   const page = fs.readFileSync(path.join(ROOT, 'example/index.html'), 'utf8').replace(/<!--[\s\S]*?-->|<head>[\s\S]*?<\/head>|<[^>]+>/g, ' ');
   assert.doesNotMatch(page, BANNED);
@@ -355,7 +357,7 @@ await t('references/every-line.md names every line, with the words the code has 
 });
 await t('the long sheet: 25 lines, each says why it is there, none asks for a phrase or real money', () => {
   const rows = fs.readFileSync(path.join(ROOT, 'references/wallet-checklist.md'), 'utf8').split('\n').filter((l) => /^\| \d+ \|/.test(l)).map((l) => l.split(' | '));
-  assert.equal(rows.length, 25); rows.forEach((r, i) => { assert.equal(r.length, 4, r[0]); assert.equal(r[0], `| ${i + 1}`); assert.ok(r[3].length > 20); assert.doesNotMatch(r.join(' '), /phrase|seed|mainnet/i); assert.doesNotMatch(r.join(' '), BANNED); });
+  assert.equal(rows.length, 25); rows.forEach((r, i) => { assert.equal(r.length, 4, r[0]); assert.equal(r[0], `| ${i + 1}`); assert.ok(r[3].length > 20); assert.doesNotMatch(r.join(' '), /phrase|seed|mainnet/i); assert.doesNotMatch(r.join(' ').replaceAll('"Authorized DApps"', ''), BANNED); }); // that one is what Lace’s own settings call it
 });
 await t('holdsText: what a wallet holds, in a few words; nothing told is null', () => {
   const c = (o) => ({ network: 'preview', night: 5_000_000n, dust: { balance: 4n * 10n ** 14n, cap: 0n }, shielded: 0, failed: [], ...o });
@@ -503,7 +505,7 @@ await t('"Stay": it says where the wallet is and where the page is, hands out no
 await t('1AM switched while connected (it hangs up and won’t say where it went): noticed at the next look, asked in plain words, and no window opens', async () => {
   const r = await on('1am', 'preprod'); await r.press('Use Preprod'); const asks = P['1am'].asks;
   pretend.flip('1am', 'preview'); await r.look();
-  assert.equal(r.said(), 'You switched networks in 1AM. Use Preview now?'); assert.deepEqual(r.labels(), ['Use Preview', 'Stay on Preprod']); assert.equal(r.door.api, null); assert.equal(r.heard.at(-1), '-switched');
+  assert.equal(r.said(), 'You switched networks in 1AM. 1AM will ask you again in its own window. It does that after every switch. Use Preview now?'); assert.deepEqual(r.labels(), ['Use Preview', 'Stay on Preprod']); assert.equal(r.door.api, null); assert.equal(r.heard.at(-1), '-switched');
   for (let i = 0; i < 4; i += 1) await r.look();
   assert.equal(P['1am'].asks, asks, 'nothing opened a window');
   await r.press('Use Preview'); assert.match(r.said(), /^Connected to 1AM on Preview\. It holds 20 tNIGHT/); assert.equal(P['1am'].asks, asks + 1, 'one yes, because they pressed'); assert.deepEqual(r.moves, ['preview>preprod', 'preprod>preview']);
@@ -575,7 +577,7 @@ await t('no, a closed window, no answer, a hint, stop, a late yes: each says wha
   for (const [m, text] of [['reject', '1AM didn’t get a yes. You said no, or its window was closed. That’s fine: nothing was connected.'], ['closed', '1AM didn’t get a yes. You said no, or its window was closed. That’s fine: nothing was connected.'], ['dead', '1AM restarted and lost touch with this page. Reload the page, then connect again.']]) {
     const r = rig(); pretend.mode('1am', m); await r.press('Connect 1AM'); assert.equal(r.said(), text); assert.equal(r.door.state.face, 'failed'); if (m !== 'dead') { pretend.mode('1am', 'ok'); await r.press('Try again'); assert.equal(r.door.state.connected, true); } r.door.destroy();
   }
-  const r = rig({ opts: { hintMs: 30 } }); pretend.mode('1am', 'hang'); await r.press('Connect 1AM'); assert.equal(r.said(), 'Asking 1AM… Say yes in 1AM’s window.'); assert.deepEqual(r.labels(), ['Stop asking', 'Continue without a wallet']);
+  const r = rig({ opts: { hintMs: 30 } }); pretend.mode('1am', 'hang'); await r.press('Connect 1AM'); assert.equal(r.said(), 'Asking 1AM… Answer in 1AM’s own window, not on this page.'); assert.deepEqual(r.labels(), ['Stop asking', 'Continue without a wallet']);
   await wait(40); assert.match(r.said(), /Don’t see a window\? Click 1AM’s icon/); await r.press('Stop asking'); assert.equal(r.said(), 'Not connected. You stopped asking. Nothing was connected.'); r.door.destroy();
   const s = rig({ opts: { timeoutMs: 30 } }); pretend.auto = false; await s.press('Connect 1AM', 50); assert.match(s.said(), /^1AM didn’t answer\. Click 1AM’s icon/); pretend.answer('1am', 'yes'); await wait(15); assert.equal(s.door.state.connected, true, 'they found the window after all'); s.door.destroy();
   const u = rig({ opts: { timeoutMs: 30 } }); pretend.auto = false; await u.press('Connect 1AM', 50); await u.press('Continue without a wallet'); pretend.answer('1am', 'yes'); await wait(15); assert.equal(u.door.state.guest, true, 'they pressed something else since'); assert.equal(u.door.api, null); u.door.destroy(); pretend.auto = true;
@@ -780,6 +782,73 @@ await t('press: the wait starts when the buttons are painted, and starts again w
 });
 await t('keyboard: after a change the focus goes to the words, never to a button nobody has read', async () => {
   const r = rig(); pretend.flip('1am', 'preprod'); r.find('Connect 1AM').focus(); await r.press('Connect 1AM'); assert.equal(r.d.activeElement.className, 'mn-door-now'); r.door.destroy();
+});
+
+// ================= asking a locked wallet, and starting on any network =================
+const NOTE = ['Only a note.', { encoding: 'text', keyType: 'unshielded' }];
+const failing = async (p) => { try { await p; } catch (e) { return e; } throw new Error('it did not fail'); };
+await t('the pretend wallets sign the way the real ones read: locked, both say no at once and open nothing; unlocked, each asks in its own window', async () => {
+  for (const [kind, code] of [['1am', 'InternalError'], ['lace', 'Rejected']]) {
+    const r = await on(kind, 'preview'); const asks = P[kind].asks; pretend.lock(kind);
+    const e = await failing(r.api.signData(...NOTE)); assert.equal(e.code, code); assert.match(e.message, /^Wallet is locked/); assert.equal(P[kind].asks, asks, 'no window');
+    pretend.unlock(kind); const s = await r.api.signData(...NOTE); assert.equal(s.data, NOTE[0]); assert.equal(P[kind].asks, asks + 1);
+    pretend.mode(kind, 'reject'); assert.equal((await failing(r.api.signData(...NOTE))).code, 'Rejected'); r.door.destroy();
+  }
+});
+await t('a locked 1AM says no to the page: the door says so and what to do, keeps the connection, and one press puts it back', async () => {
+  const r = await on('1am', 'preview'); const told = r.heard.length; pretend.lock('1am'); const e = await failing(r.api.signData(...NOTE)); const x = r.door.explain(e);
+  assert.equal(x.kind, 'locked'); assert.equal(x.retry, true); assert.equal(x.text, '1AM is locked. Nothing was sent. Unlock it, then try again.');
+  assert.equal(r.said(), '1AM was locked, so it said no. Nothing was sent or signed. Unlock 1AM, then try again.'); assert.equal(r.door.state.refused, 'locked'); assert.equal(r.door.el.dataset.refused, 'locked');
+  assert.ok(r.door.api, '1AM is still connected'); assert.equal(r.heard.length, told, 'the page is not told it is gone'); await r.look(); assert.match(r.now(), /^1AM was locked/, 'a look doesn’t wipe it: 1AM never says it was unlocked');
+  const asks = P['1am'].asks; pretend.unlock('1am'); await r.press('I’ve unlocked it'); assert.match(r.said(), /^Connected to 1AM on Preview\. It holds 20/); assert.equal(r.door.state.refused, null); assert.equal(r.door.el.dataset.refused, undefined); assert.equal(P['1am'].asks, asks, 'and opens nothing');
+  r.door.destroy();
+});
+await t('“was locked” goes away by itself when the wallet answers anything else, when the page reads it again, and when it switches', async () => {
+  const again = async () => { const r = await on('1am', 'preview'); pretend.lock('1am'); r.door.explain(await failing(r.api.signData(...NOTE))); assert.equal(r.door.state.refused, 'locked'); pretend.unlock('1am'); return r; };
+  let r = await again(); assert.equal(r.door.explain(new Error('x')).kind, 'unsure'); assert.equal(r.door.state.refused, 'locked', 'an unclear answer proves nothing'); await r.door.refresh(); assert.match(r.now(), /^Connected/); assert.equal(r.door.state.refused, null); r.door.destroy();
+  r = await again(); assert.equal(r.door.explain(apiErr('Rejected', 'User rejected the request')).kind, 'rejected'); assert.match(r.now(), /^Connected/); r.door.destroy();
+  r = await again(); pretend.flip('1am', 'preprod'); await r.look(); assert.match(r.now(), /^You switched networks/); assert.equal(r.door.state.refused, null); await r.press('Use Preprod'); assert.match(r.now(), /^Connected to 1AM on Preprod/); r.door.destroy();
+});
+await t('a locked Lace says no to the page: the door shows it at once, without waiting for its next look, and picks up by itself', async () => {
+  const r = await on('lace', 'preview'); pretend.lock('lace'); const e = await failing(r.api.signData(...NOTE)); assert.equal(r.door.state.face, 'connected');
+  assert.equal(r.door.explain(e).kind, 'locked'); assert.match(r.now(), /^Lace is locked\.$/); assert.equal(r.door.api, null); assert.equal(r.heard.at(-1), '-locked');
+  pretend.unlock('lace'); await r.look(); assert.match(r.now(), /^Connected to Lace/); r.door.destroy();
+});
+await t('door.explain changes nothing on the door for any other trouble, and works with no wallet at all', async () => {
+  const r = await on('1am', 'preview'); const was = r.said();
+  for (const [e, kind] of [[new Error('something nobody has seen'), 'unsure'], [apiErr('InsufficientFunds', 'no'), 'funds'], [undefined, 'unsure'], [new Error('the vault is locked until block 9'), 'unsure']]) { const x = r.door.explain(e); assert.equal(x.kind, kind); assert.equal(r.said(), was); }
+  assert.match(r.door.explain(new Error('x')).text, /^1AM didn’t say how this ended/); r.door.disconnect(); assert.equal(r.door.explain(apiErr('InternalError', 'Wallet is locked')).kind, 'locked'); assert.equal(r.door.state.face, 'idle'); r.door.destroy(); assert.equal(r.door.explain(new Error('x')).kind, 'unsure');
+});
+await t('after a switch 1AM always asks again, so the door says so before the press; Lace doesn’t, so nothing is promised', async () => {
+  const r = await on('1am', 'preview'); pretend.flip('1am', 'preprod'); await r.look();
+  assert.equal(r.said(), 'You switched networks in 1AM. 1AM will ask you again in its own window. It does that after every switch. Use Preprod now?'); const asks = P['1am'].asks; await r.press('Use Preprod'); assert.equal(P['1am'].asks, asks + 1); r.door.destroy();
+  const q = await on('1am', 'preprod'); assert.doesNotMatch(q.said(), /ask you again/, 'the first question is not a switch'); q.door.destroy();
+  const l = await on('lace', 'preview'); pretend.flip('lace', 'preprod'); await l.look(); assert.doesNotMatch(l.said(), /ask you again/); l.door.destroy();
+});
+await t('while it asks, the door says where the answer goes: in the wallet’s window, not on the page', async () => {
+  const r = rig(); pretend.auto = false; await r.press('Connect 1AM'); assert.equal(r.said(), 'Asking 1AM… Answer in 1AM’s own window, not on this page.'); pretend.answer('1am', 'yes'); await wait(20); r.door.destroy(); pretend.auto = true;
+});
+await t('a network the page doesn’t know is called by its name, with what to do; the name is plain text, clipped', async () => {
+  const r = await on('1am', 'undeployed'); assert.equal(r.said(), '1AM was on another network: “undeployed”. This page doesn’t know that network. It works on Preview and Preprod. Switch 1AM to one of them. Then press “Try again”.'); assert.equal(r.door.api, null);
+  pretend.flip('1am', 'preprod'); await r.press('Try again'); assert.match(r.now(), /^Your 1AM is on Preprod/); r.door.destroy();
+  const l = await on('lace', 'preview'); pretend.flip('lace', 'devnet-7'); await l.look(); assert.match(l.said(), /^Lace is on another network: “devnet-7”\. This page doesn’t know that network/); assert.equal(l.heard.at(-1), '-switched');
+  pretend.flip('lace', `${'x'.repeat(200)}\u202e<b>`); await l.look(); assert.doesNotMatch(l.shown(), /\u202e|x{40}/); pretend.flip('lace', 'mainnet'); await l.look(); assert.match(l.said(), /real money/); l.door.destroy();
+});
+await t('the page can see what the door sees: whether this is a switch, and where to', async () => {
+  const r = await on('1am', 'preprod'); assert.deepEqual([r.door.state.switched, r.door.state.to], [false, 'preprod']); await r.press('Use Preprod'); assert.deepEqual([r.door.state.switched, r.door.state.to], [false, null]);
+  pretend.flip('1am', 'preview'); await r.look(); assert.deepEqual([r.door.state.switched, r.door.state.to], [true, 'preview']); r.door.destroy();
+});
+await t('nobody is ever told which network to start on: not by the page, the tour, the README or a guide', () => {
+  const files = ['SKILL.md', 'README.md', 'example/index.html', 'example/tour-words.js', ...fs.readdirSync(path.join(ROOT, 'references')).map((f) => `references/${f}`)];
+  for (const f of files) for (const line of fs.readFileSync(path.join(ROOT, f), 'utf8').split('\n')) assert.doesNotMatch(line, /\b(set|put|have|start)\b[^.|]{0,40}\bwallets?\b[^.|]{0,20}\b(to|on)\b (preview|preprod)/i, `${f}: ${line.slice(0, 90)}`);
+});
+await t('the tour: every line that sends somebody to the wallet says so, with the names the wallets’ own windows use', async () => {
+  const T = await import('../example/tour-words.js'); const at = (o) => ({ w: '1AM', lace: false, pretend: false, on: 'Preview', to: 'Preprod', ...T.BUTTONS['1am'], ...o }); const lace = at({ w: 'Lace', lace: true, ...T.BUTTONS.lace });
+  assert.deepEqual([T.BUTTONS['1am'].yes, T.BUTTONS['1am'].no, T.BUTTONS.lace.yes, T.BUTTONS.lace.no], ['Approve', 'Reject', 'Authorize', 'Cancel']);
+  assert.equal(T.NOW.sayNo(at({ button: 'Connect 1AM' })), 'On this page, press “Connect 1AM”. A 1AM window opens. In that window, not on this page, press “Reject”.');
+  assert.match(T.NOW.sayNo({ ...lace, button: 'Connect Lace' }), /A Lace window opens\. In that window, not on this page, press “Cancel”\.$/);
+  for (const c of [at(), lace, at({ pretend: true })]) for (const [k, f] of Object.entries(T.NOW)) { const s = f({ ...c, button: 'Connect X' }); assert.match(s, /this page|box|below|window/i, `${k}: ${s}`); assert.doesNotMatch(s, /undefined|\bnull\b/, `${k}: ${s}`); if (c.pretend) assert.doesNotMatch(s, /not on this page/, `the pretend wallet IS on this page. ${k}: ${s}`); }
+  assert.match(T.NOW.switch(at()), /^You’re on Preview\./); assert.match(T.NOW.switch(at({ on: 'Preprod', to: 'Preview' })), /^You’re on Preprod\..*Preview/);
 });
 await t('router: a kept path keeps its own ?net=, so does a page’s own call; a forwarded request for another network is refused; answers are marked per network', async () => {
   const env = { NET_PREVIEW: { fetch: async () => new Response('from preview', { headers: { vary: 'Accept', 'cache-control': 'public, max-age=600' } }) } };

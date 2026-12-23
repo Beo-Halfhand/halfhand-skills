@@ -114,7 +114,7 @@ const MUTANTS = [
   ["a wallet with an unknown id hides it", "door/wallet-door.js", "x.kind === 'other' || all.some", "all.some"],
   ["an old wallet can be pressed", "door/wallet-door.js", "if (a.off) b.disabled = true;", ""],
   ["no wallet is announced before one had time to turn up", "door/wallet-door.js", "if (!all.length && st.looked) {", "if (!all.length) {"],
-  ["mainnet is not called real money", "door/wallet-door.js", "st.net === 'mainnet' ? T.mainnetSub(name, where) : T.notHereSub(name, where)", "T.notHereSub(name, where)"],
+  ["mainnet is not called real money", "door/wallet-door.js", "st.net === 'mainnet' ? T.mainnetSub(name, where) : (!st.net", "(!st.net"],
   ["the remembered network is not used, so 1AM opens an empty window", "door/wallet-door.js", "last?.id === w.id ? last.net : null, here].find", "here].find"],
   ["Lace stays \"lace\"", "door/wallet-net.js", "n[0].toUpperCase() + n.slice(1) : n);", "n : n);"],
   ["a wallet catching up shows no reason", "door/wallet-door.js", "if (st.blind) return T.syncing(st.w.name);", ""],
@@ -147,6 +147,19 @@ const MUTANTS = [
   ["the few seconds after a no look like a dead button", "door/wallet-door.js", "  if (/requests from this origin are blocked/.test(w)) return", "  if (false) return"],
   ["Look again says nothing", "door/wallet-door.js", "st.sub = wallets().length ? '' : T.stillNone;", "st.sub = '';"],
   ["press: Connect counts at once where Stop asking was", "door/wallet-door.js", "st.sub === T.stopped ? 2 : 1", "st.sub === T.stopped ? 1 : 1"],
+  ["a locked 1AM that said no looks like nothing happened", "door/wallet-door.js", "st.refused = out.kind === 'locked' ? 'locked' : null; render(); }", "render(); }"],
+  ["a locked Lace that said no waits for the next look", "door/wallet-door.js", "{ st.byHoldings = false; set('locked', {}, 'locked'); } else if (out.kind === 'locked' ||", "{} else if (out.kind === 'locked' ||"],
+  ["a locked 1AM is called disconnected", "door/wallet-door.js", "if (out.kind === 'locked' && st.w.kind === 'lace') {", "if (out.kind === 'locked') {"],
+  ["“was locked” stays after the page reads the wallet again", "door/wallet-door.js", "function refresh() { if (st.refused) { st.refused = null; render(); } return", "function refresh() { return"],
+  ["“was locked” is still there after a switch and back", "door/wallet-door.js", "st.sub = ''; st.refused = null; }", "st.sub = ''; }"],
+  ["an unclear error is taken for “unlocked”", "door/wallet-door.js", "(st.refused && out.kind !== 'unsure')", "st.refused"],
+  ["“I’ve unlocked it” does nothing", "door/wallet-door.js", "act(T.btnUnlocked, () => { st.refused = null; render(); }, 'main');", "act(T.btnUnlocked, () => { render(); }, 'main');"],
+  ["nobody is told that 1AM asks again after a switch", "door/wallet-door.js", "v.sub = !known && w.kind === '1am' ? T.askedAgain(name) :", "v.sub ="],
+  ["asking again is promised when it won’t happen", "door/wallet-door.js", "v.sub = !known && w.kind === '1am' ? T.askedAgain(name)", "v.sub = w.kind === '1am' ? T.askedAgain(name)"],
+  ["an unknown network’s name goes on the page uncut", "door/wallet-door.js", "`“${clip(id, 30)}”`", "`“${id}”`"],
+  ["a network the page doesn’t know gets no explanation", "door/wallet-door.js", "(!st.net || NETWORKS[st.net] ? T.notHereSub : T.unknownSub)(name, where)", "T.notHereSub(name, where)"],
+  ["the page can’t tell a switch from a first question", "door/wallet-door.js", "switched: st.face === 'question' && st.switched,", "switched: st.face === 'question',"],
+  ["door.explain guesses the wallet", "door/wallet-door.js", "explain(e, { wallet: st.w?.name, walletKind: st.w?.kind, here, doing: 'send'", "explain(e, { here, doing: 'send'"],
 ];
 if (process.argv[2] === '--check') { // are any entries out of date? Reads only: no test is run
   const names = new Set(); const bad = [];

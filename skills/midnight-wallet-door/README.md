@@ -1,14 +1,14 @@
 # midnight-wallet-door skill
 
-Version 0.4.0. Teaches an AI agent to give a Midnight page a "Connect wallet" that pays attention. Plain browser modules, no dependencies, test networks only.
+Version 0.5.0. Teaches an AI agent to give a Midnight page a "Connect wallet" that pays attention. Plain browser modules, no dependencies, test networks only.
 
-One press connects 1AM, Lace or another connector-4 wallet, wherever it is. The page reads the wallet and says "Your 1AM is on Preprod. Use Preprod?". Then it keeps looking: when the person switches network or account, or locks Lace, the page says so in plain words and offers the next step. (1AM doesn't tell sites when it locks.) Nobody picks a network first, nothing looks connected unless it is, and no wallet window opens by itself. People without a wallet get in too.
+One press connects 1AM, Lace or another connector-4 wallet, wherever it is. The page reads the wallet and says "Your 1AM is on Preprod. Use Preprod?". Then it keeps looking: when the person switches network or account, or locks Lace, the page says so in plain words and offers the next step. 1AM doesn't tell sites when it locks, so there the page says it the moment 1AM turns a request down. Nobody is told which network to start on, nothing looks connected unless it is, and no wallet window opens by itself. People without a wallet get in too.
 
 ```sh
 node scripts/serve-example.mjs        # then http://127.0.0.1:8080/example/?pretend  a five-step tour with pretend wallets
-node scripts/self-test.mjs            # self-test: 91 ok, 0 failed (15 seconds)
-node scripts/mutants.mjs --check      # mutants: all 131 match the code (a second)
-node scripts/mutants.mjs              # mutants: 131 of 131 caught (about 3 minutes)
+node scripts/self-test.mjs            # self-test: 102 ok, 0 failed (15 seconds)
+node scripts/mutants.mjs --check      # mutants: all 144 match the code (a second)
+node scripts/mutants.mjs              # mutants: 144 of 144 caught (about 3 minutes)
 ```
 
 | Folder or file | For |
@@ -24,6 +24,6 @@ node scripts/mutants.mjs              # mutants: 131 of 131 caught (about 3 minu
 
 **Needs:** Node 20 or newer for the tests and the example server. The door itself imports nothing.
 
-**Status:** in development. Checked offline and in headless browsers with pretend wallets. The real 1AM and Lace have not been run against this version yet. See the table in the [halfhand-skills README](https://github.com/Beo-Halfhand/halfhand-skills#skills).
+**Status:** in development. A person ran version 0.4.0 with the real 1AM on 22 December 2026, all five steps of the tour. This version is checked offline and in headless browsers with pretend wallets; the real Lace has not been run against any version yet. See the table in the [halfhand-skills README](https://github.com/Beo-Halfhand/halfhand-skills#skills).
 
 1AM and Lace are their makers' products. This skill is not connected to either.

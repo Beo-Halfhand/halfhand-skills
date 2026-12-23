@@ -5,22 +5,23 @@
 
 /* ---- shape, shared by every look ---- */
 .mn-door {
-  --net: transparent; --net-text: currentColor; --was: var(--net);
+  --net: transparent; --was: var(--net);
   container-type: inline-size; position: relative; isolation: isolate; box-sizing: border-box; text-align: start;
-  &[data-net="preview"] { --net: #5b8def; --net-text: #a3c1ff; --on-net: #06122e }
-  &[data-net="preprod"] { --net: #d9ae2b; --net-text: #f3cf66; --on-net: #241a00 }
+  &[data-net="preview"] { --net: #5b8def; --on-net: #06122e }
+  &[data-net="preprod"] { --net: #d9ae2b; --on-net: #241a00 }
   &[data-from="preview"] { --was: #5b8def }
   &[data-from="preprod"] { --was: #d9ae2b }
   & *, & *::before, & *::after { box-sizing: border-box }
   & [hidden], & div:empty { display: none !important }
   & p { margin: 0; overflow-wrap: anywhere }
-  & .mn-door-now { display: flex; gap: 16px; align-items: center; outline: 0 }
+  & .mn-door-now { display: flex; gap: 16px; align-items: start; outline: 0 }
   & .mn-door-mark, & .mn-door-face { display: block; flex: none }
   & .mn-door-face { width: 52px; height: 52px; border-radius: 14px }
   & .mn-door-face img { display: block; width: 100%; height: 100%; border-radius: inherit; object-fit: cover }
   & .mn-door-talk { min-width: 0; flex: 1 }
-  & .mn-door-head { font-weight: 650; font-size: 1.2em; line-height: 1.25; text-wrap: balance }
-  & .mn-door-ask { font-weight: 650; margin-top: .35em }
+  & .mn-door-head { font-weight: 650; font-size: 1.25em; line-height: 1.25; letter-spacing: -.01em; text-wrap: balance }
+  & .mn-door-sub { font-variant-numeric: tabular-nums; margin-top: .2em; text-wrap: pretty }
+  & .mn-door-ask { font-weight: 650; margin-top: .5em }
   & .mn-door-notes { display: grid; gap: 6px; margin-top: 14px; font-size: .9em }
   & .mn-door-acts { display: grid; gap: 10px; margin-top: 20px }
   & .mn-door-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 16px; font-size: .9em }
@@ -29,12 +30,14 @@
   & .mn-door-btn:disabled { cursor: not-allowed; opacity: .6 }
   & .mn-door-btn:focus-visible, & .mn-door-now:focus-visible { outline: 3px solid currentColor; outline-offset: 3px }
   & .mn-door-main { font-weight: 650 }
-  & .mn-door-icon { width: 26px; height: 26px; border-radius: 7px }
+  & .mn-door-btn:has(.mn-door-icon) { justify-content: start; padding-left: 14px } /* the wallets read as a list */
+  & .mn-door-icon { width: 30px; height: 30px; border-radius: 8px; margin-inline-end: 4px }
   & .mn-door-small { flex-basis: 100%; font-size: .8em; font-weight: 400 }
   & .mn-door-foot .mn-door-btn { min-height: 40px; padding: 6px 12px }
-  & .mn-door-link { text-decoration: underline; text-underline-offset: 3px; padding-inline: 2px !important }
+  & .mn-door-foot .mn-door-link { text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); text-underline-offset: 4px; padding-inline: 0; margin-inline-end: 12px }
+  & .mn-door-link:hover { text-decoration-color: currentColor }
   &[data-held="1"] .mn-door-acts { opacity: .75 }
-  &:is([data-face="locked"], [data-face="quiet"]) .mn-door-face img { filter: grayscale(1) brightness(.75) }
+  &:is([data-face="locked"], [data-face="quiet"], [data-refused]) .mn-door-face img { filter: grayscale(1) brightness(.75) }
 }
 
 /* ---- bare: your site's own colors ---- */
@@ -50,29 +53,32 @@
   & .mn-door-acts .mn-door-btn:hover:enabled { filter: brightness(1.12) }
 }
 
-/* ---- glass: a pane that stays dark until a wallet is connected, then is lit from behind in that network's color ---- */
+/* ---- glass: a dark pane. The wallet's icon is the lamp: connected, it lights the pane in that network's color. Locked, it goes out.
+   Asked to move, the old color stays at the icon and the new one waits behind the button that goes there. ---- */
 .mn-door[data-look="glass"] {
   color: #f2f4f9; font: 400 16px/1.5 system-ui, sans-serif; padding: 24px; border-radius: 26px; overflow: hidden;
   background: #11151e; /* the solid version, for browsers without glass */
   box-shadow: inset 0 1px 0 #ffffff2e, inset 0 0 0 1px #ffffff14, 0 24px 48px -20px #000c;
   &::before, &::after { content: ""; position: absolute; inset: 0; z-index: -1; opacity: 0; transition: opacity .7s; pointer-events: none }
-  &::before { background: radial-gradient(90% 75% at 12% 0%, color-mix(in srgb, var(--net) 52%, transparent), transparent 72%), linear-gradient(transparent 60%, color-mix(in srgb, var(--net) 20%, transparent)) }
-  &::after { background: radial-gradient(80% 80% at 0% 0%, color-mix(in srgb, var(--was) 46%, transparent), transparent 70%), radial-gradient(80% 90% at 100% 100%, color-mix(in srgb, var(--net) 50%, transparent), transparent 70%) }
-  &[data-face="connected"]::before, &[data-face="question"]::after { opacity: 1 }
+  &::before { background: radial-gradient(circle at 50px 50px, color-mix(in srgb, var(--net) 62%, transparent), color-mix(in srgb, var(--net) 30%, transparent) 110px, color-mix(in srgb, var(--net) 14%, transparent) 230px, color-mix(in srgb, var(--net) 7%, transparent) 420px) }
+  &::after { background: radial-gradient(circle at 50px 50px, color-mix(in srgb, var(--was) 46%, transparent), color-mix(in srgb, var(--was) 16%, transparent) 130px, transparent 300px), radial-gradient(120% 70% at 60% 78%, color-mix(in srgb, var(--net) 40%, transparent), color-mix(in srgb, var(--net) 14%, transparent) 50%, transparent 80%) }
+  &[data-face="connected"]:not([data-refused])::before, &[data-face="question"]::after { opacity: 1 }
   & .mn-door-sub, & .mn-door-note { color: #cfd5e3 }
   & .mn-door-foot { color: #c3cadb }
   & .mn-door-ask { color: #fff }
   & .mn-door-face { box-shadow: 0 0 0 1px #ffffff26, 0 8px 18px -6px #000a }
   &:not([data-wallet]) .mn-door-mark, &[data-face="idle"] .mn-door-mark { display: none }
-  &[data-face="connected"] .mn-door-face { box-shadow: 0 0 0 2px var(--net), 0 0 34px 6px color-mix(in srgb, var(--net) 65%, transparent) }
+  &[data-face="connected"]:not([data-refused]) .mn-door-face { box-shadow: 0 0 0 2px var(--net), 0 0 34px 6px color-mix(in srgb, var(--net) 65%, transparent) }
   & .mn-door-btn { border-radius: 15px }
   & .mn-door-acts .mn-door-btn { background: linear-gradient(#ffffff24, #ffffff0d); box-shadow: inset 0 1px 0 #ffffff40, inset 0 0 0 1px #ffffff1a, 0 6px 14px -8px #000; transition: translate .12s, filter .2s }
   & .mn-door-acts .mn-door-main { color: #10141d; background: linear-gradient(#fff, #dfe5f1 48%, #c6cfe0); box-shadow: inset 0 1px 0 #fff, inset 0 -1px 0 #7d89a0, 0 10px 22px -10px #000 }
   &[data-face="question"] .mn-door-main { color: var(--on-net); background: linear-gradient(color-mix(in srgb, var(--net) 62%, #fff), var(--net)); box-shadow: inset 0 1px 0 #ffffffa6, 0 8px 26px -8px var(--net) }
   & .mn-door-acts .mn-door-btn:hover:enabled { filter: brightness(1.1) }
   & .mn-door-acts .mn-door-btn:active:enabled { translate: 0 1px }
+  & .mn-door-acts .mn-door-quiet { background: none; box-shadow: inset 0 0 0 1px #ffffff2e }
   & .mn-door-net { background: #0004; box-shadow: inset 0 0 0 1px #ffffff30; border-radius: 99px }
-  & .mn-door-net[aria-pressed="true"] { color: var(--net-text); font-weight: 650; box-shadow: inset 0 0 0 2px var(--net) }
+  & .mn-door-net[aria-pressed="true"] { color: #fff; font-weight: 650; background: color-mix(in srgb, var(--net) 26%, #0008); box-shadow: inset 0 0 0 1.5px var(--net) }
+  &[data-refused] .mn-door-net[aria-pressed="true"] { background: #0004; box-shadow: inset 0 0 0 1px #ffffff59 }
 }
 @supports (backdrop-filter: blur(1px)) {
   .mn-door[data-look="glass"] { background: #11151ed9; backdrop-filter: blur(18px) saturate(1.4) }

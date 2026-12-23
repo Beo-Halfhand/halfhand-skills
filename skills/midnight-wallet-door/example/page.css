@@ -21,7 +21,12 @@ button { font: inherit }
 .step p { margin: 0 0 12px; max-width: 56ch }
 .step .count, .step .life, .step .see { color: var(--soft) }
 .step .now { font-size: 1.18em; line-height: 1.45; font-weight: 600; color: #fff }
+.step .now { display: flex; gap: 14px; align-items: start; max-width: 54ch; margin: 18px 0 16px }
+.step .now img { flex: none; width: 34px; height: 34px; border-radius: 9px; margin-top: 1px }
 .step .where { padding-left: 12px; border-left: 3px solid #f3cf66 }
+button:disabled { cursor: default; opacity: .6 }
+.finding { padding: 14px 16px; border-radius: 14px; border: 2px solid #ff8d85; background: #ff8d8522; font-weight: 600 }
+.saw li.bad::before { content: "!"; background: #ff8d85; color: #2b0502 }
 #tour { scroll-margin-top: 16px }
 @media (prefers-reduced-motion: reduce) { #hand { scroll-behavior: auto } }
 .saw { list-style: none; margin: 18px 0 0; padding: 0 }

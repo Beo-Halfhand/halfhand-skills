@@ -14,7 +14,7 @@ const door = walletDoor($('door-host'), {
   list: LIST,
   here: startNetwork({ list: LIST }),
   sends: false,                                              // this page only looks. A page that sends leaves this out
-  onConnected: ({ wallet, networkId }) => { tour.saw('ready', { wallet, networkId }); },   // door.api is ready to use now
+  onConnected: ({ api }) => { tour.saw('ready', { api }); },   // your page starts here: door.api is ready to use now
   onDisconnected: ({ reason }) => { tour.saw('gone', { reason }); },
   onHoldings: ({ text }) => { tour.saw('holds', { text }); },
   onGuest: () => { tour.saw('guest'); },                      // your page carries on without a wallet
@@ -28,6 +28,7 @@ const looks = $('look').querySelectorAll('button');
 for (const b of looks) b.onclick = () => { door.look = b.dataset.look; for (const x of looks) x.setAttribute('aria-pressed', String(x === b)); };
 if (pretend) {
   $('practice').hidden = false; $('offer').hidden = true;
-  if (!query.has('auto')) (await import('./pretend-hand.js')).show($('hand'), pretend, () => tour.wallet());
+  if (!query.has('auto')) (await import('./pretend-hand.js')).show($('hand'), pretend, () => door.state.wallet?.kind ?? tour.wallet()?.kind ?? null);
 }
+window.__tour = tour;
 window.__door = door; // so the page's own checks can ask it what it says

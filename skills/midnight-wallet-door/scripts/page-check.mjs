@@ -40,59 +40,86 @@ async function open(query, o = {}) {
 }
 
 // ---- one whole tour ----
-const NAME = { '1am': '1AM', lace: 'Lace' }; const L = (n) => n[0].toUpperCase() + n.slice(1); const flipOf = (n) => (n === 'preview' ? 'preprod' : 'preview');
+const NAME = { '1am': '1AM', lace: 'Lace' }; const L = (n) => n[0].toUpperCase() + n.slice(1); const flipOf = (n) => (n === 'preview' ? 'preprod' : 'preview'); const NETWORK = { preview: 1, preprod: 1 };
 async function tourOnce(n) {
   let seed = n * 7919; const rnd = (k) => { seed = (seed * 1103515245 + 12345) % 2147483648; return (seed >>> 9) % k; };
   const did = []; const h = await open('?pretend', { width: [390, 1200, 320][n % 3] }); const { p } = h; const wait = (ms) => p.waitForTimeout(ms);
   const picture = () => p.evaluate(() => ({ windows: window.__pretend.state['1am'].asks + window.__pretend.state.lace.asks, strays: window.__pretend.state['1am'].strays + window.__pretend.state.lace.strays }));
+  const YES = { '1am': 'Approve', lace: 'Authorize' }; const NO = { '1am': 'Reject', lace: 'Cancel' };
+  const now = () => p.locator('#tour .now').textContent(); const saw = () => p.locator('#tour .saw').innerText();
+  const says = async (re, what) => { await h.until(`the tour to say ${re} (${what})`, ([r, f]) => new RegExp(r, f).test(document.querySelector('#tour .now')?.textContent ?? ''), [re.source, re.flags]).catch(async (e) => { throw new Error(`${e.message}; the tour says “${await now().catch(() => '')}”`); }); };
+  const nextStep = async (i) => { await h.until(`step ${i} to finish`, () => [...document.querySelectorAll('#tour button')].some((b) => /^(Next step|See your results)$/.test(b.textContent))); await p.locator('#tour .go .primary').click(); };
   const say = async (kind, a) => { // the wallet asks; answer it, sometimes slowly, sometimes after unlocking it
-    await h.until(`${kind} to ask`, (k) => window.__pretend.open[k]?.what === 'approve' || window.__pretend.open[k]?.what === 'unlock' || window.__door.state.face !== 'asking', kind);
+    await h.until(`${kind} to ask`, (k) => ['approve', 'unlock'].includes(window.__pretend.open[k]?.what) || window.__door.state.face !== 'asking', kind);
     if (await p.locator('#hand').getByText(/is locked\./).count()) { did.push('unlock first'); await h.hand('Unlock it'); await h.until(`${kind} to ask after unlocking`, (k) => window.__pretend.open[k]?.what === 'approve' || window.__door.state.face !== 'asking', kind); }
     if ((await p.evaluate((k) => window.__pretend.open[k]?.what, kind)) !== 'approve') return;
+    await says(new RegExp(`dashed box is asking you\\. Press “${step === 4 ? NO[kind] : YES[kind]}”`), 'while the wallet asks');
     if (rnd(3) === 0) { did.push('slow answer'); await wait(1500); }
-    if (a === 'close') await h.wallet('answer', kind, 'close'); else await h.hand(a === 'yes' ? 'Yes' : 'No');
+    if (a === 'close') await h.wallet('answer', kind, 'close'); else await h.hand(a === 'yes' ? YES[kind] : NO[kind]);
   };
-  const settle = async (kind) => { // get back to a connection by pressing what the page offers
-    for (let i = 0; i < 4 && !(await h.st()).connected; i += 1) { const label = await p.locator('.mn-door-acts .mn-door-label').first().textContent(); await h.door(label); await say(kind, 'yes'); await h.face('connected', 'question', 'away', 'elsewhere', 'failed', 'idle'); }
+  const settle = async (kind) => { // get back to a connection by pressing what the tour names
+    for (let i = 0; i < 4 && !(await h.st()).connected; i += 1) { const label = await p.locator('.mn-door-acts .mn-door-label').first().textContent(); await says(new RegExp(`press “${label}”`), 'to get back'); await h.door(label); await say(kind, 'yes'); await h.face('connected', 'question', 'away', 'elsewhere', 'failed', 'idle'); }
     await h.face('connected');
   };
+  const netOf = (kind) => p.evaluate((k) => window.__pretend.state[k].net, kind); let step = 1;
   try {
     await p.evaluate(() => { window.__pretend.slowMs = 900; window.__pretend.blockMs = 400; });
     const kinds = rnd(2) ? ['1am', 'lace'] : ['lace', '1am']; const rounds = rnd(2) ? 2 : 1;
     for (const kind of kinds.slice(0, rounds)) {
-      const W = NAME[kind]; did.push(W); let r;
-      await h.wallet('flip', kind, ['preview', 'preprod'][rnd(2)]);
-      // 1 connect, maybe after a no, a closed window, a locked wallet or a slow one
-      const trouble = rnd(5);
-      if (trouble === 1) { did.push('closed its window'); await h.door(`Connect ${W}`); await say(kind, 'close'); await h.face('failed'); await wait(450); await h.door('Try again'); }
+      const W = NAME[kind]; did.push(W); step = 1;
+      const start = ['preview', 'preprod', 'preview', 'preprod', 'undeployed', 'mainnet'][rnd(6)]; await h.wallet('flip', kind, start); did.push(`on ${start}`);
+      // 1 connect, wherever the wallet is, maybe after a closed window, a locked wallet or a slow one
+      await says(/^On this page, press (the button with your wallet’s name|“Connect)/, 'at the start');
+      const trouble = NETWORK[start] ? rnd(5) : 0;
+      if (trouble === 1) { did.push('closed its window'); await h.door(`Connect ${W}`); await say(kind, 'close'); await h.face('failed'); await wait(450); await says(/press “Try again”/, 'after a closed window'); await h.door('Try again'); }
       else { if (trouble === 2) { did.push('locked at the start'); await h.wallet('lock', kind); } if (trouble === 3) { did.push('slow wallet'); await h.wallet('mode', kind, 'slow'); } await h.door(`Connect ${W}`); }
-      await say(kind, 'yes'); await h.face('connected', 'question'); await h.wallet('mode', kind, 'ok');
+      await say(kind, 'yes');
+      if (!NETWORK[start]) { // named, with what to do; then any network it knows will do
+        await h.face('elsewhere'); await says(/This tour works on Preview and Preprod\. In the dashed box, switch to either one\./, 'on a network it doesn’t run on'); if (kind === '1am') await says(start === 'mainnet' ? /^You’re on Mainnet\./ : /^You’re on “undeployed”, a network this page doesn’t know\./, 'its name');
+        await h.hand(['Preview', 'Preprod'][rnd(2)]); const lost = await p.locator('.mn-door-acts .mn-door-label', { hasText: 'Try again' }).count(); if (lost) { await h.door('Try again'); await say(kind, 'yes'); }
+      }
+      await h.face('connected', 'question'); await h.wallet('mode', kind, 'ok');
       let s = await h.st();
-      if (s.face === 'question') { if (s.ask !== `Use ${L(flipOf(s.here))}?`) throw new Error(`asked “${s.ask}”`); const stay = rnd(3) === 0; did.push(stay ? 'stay' : 'use'); await h.door(stay ? `Stay on ${L(s.here)}` : `Use ${L(flipOf(s.here))}`); if (!stay) await h.face('connected'); }
+      if (s.face === 'question') { const other = L(flipOf(s.here)); if (!new RegExp(`Use ${other}( now)?\\?$`).test(s.ask)) throw new Error(`asked “${s.ask}”`); const stay = rnd(3) === 0; did.push(stay ? 'stay' : 'use'); await h.door(stay ? `Stay on ${L(s.here)}` : `Use ${other}`); if (!stay) { await say(kind, 'yes'); await h.face('connected'); } }
       await h.until('step 1 to finish', () => [...document.querySelectorAll('#tour button')].some((b) => b.textContent === 'Next step'));
-      if (await p.locator('#tour .ask').count()) await h.tour(rnd(2) ? 'Yes' : 'No');
-      if (rnd(3) === 0) { did.push('reload'); await p.reload(); await p.waitForSelector('.mn-door-btn'); r = await h.st(); if (r.face !== 'idle') throw new Error(`after a reload: ${r.now}`); }
-      await h.tour('Next step');
-      // 2 switch
-      if (!['connected', 'away'].includes((await h.st()).face)) { if (!/^You’re not connected right now\. Press “Connect/.test(await p.locator('#tour .now').textContent())) throw new Error('the tour doesn’t say to connect first'); await settle(kind); }
-      const at = await p.evaluate((k) => window.__pretend.state[k].net, kind); const before = await picture();
-      if (!(await p.locator('#tour .now').textContent()).includes(L(flipOf(at)))) throw new Error(`the tour says “${await p.locator('#tour .now').textContent()}” with ${W} on ${at}`);
-      await h.wallet('flip', kind, flipOf(at)); await h.face('question'); s = await h.st();
-      if (!/^You switched/.test(s.now) || !/now\?$/.test(s.ask)) throw new Error(`after a switch: ${s.now} ${s.ask}`);
-      if ((await picture()).windows !== before.windows) throw new Error('a window opened by itself');
-      const to = /^Use (\w+) now/.exec(s.ask)[1]; const stay = rnd(3) === 0 && to !== L(s.here); did.push(stay ? 'stay' : 'use');
-      await h.door(stay ? `Stay on ${L(s.here)}` : `Use ${to}`); if (!stay) { await say(kind, 'yes'); await h.face('connected'); if ((await h.st()).here !== to.toLowerCase()) throw new Error('went to the wrong network'); }
-      await h.until('step 2 to finish', () => [...document.querySelectorAll('#tour button')].some((b) => b.textContent === 'Next step')); await h.tour('Next step');
-      // 3 lock
-      if (!(await h.st()).connected) { await wait(400); if (!/^You’re not connected/.test(await p.locator('#tour .now').textContent())) throw new Error('step 3 doesn’t say to connect first'); await settle(kind); }
-      await h.hand(`Lock ${W}`);
-      if (kind !== 'lace' && rnd(2)) { did.push('unlocked before answering'); await h.hand('Unlock it'); await h.tour('Yes'); } else if (kind === 'lace') { await h.face('locked'); if (rnd(2)) await wait(700); await h.hand('Unlock it'); await h.face('connected'); } else { await p.locator('#tour .ask').waitFor({ timeout: 12_000 }); await h.tour('Yes'); await h.hand('Unlock it'); }
-      await h.until('step 3 to finish', () => [...document.querySelectorAll('#tour button')].some((b) => b.textContent === 'Next step')); await h.tour('Next step');
+      if (!(await saw()).includes(`You’re on ${L(await netOf(kind))}.`)) throw new Error(`the tour doesn’t say where the wallet is: ${await saw()}`);
+      if (rnd(3) === 0) { did.push('reload'); await p.reload(); await p.waitForSelector('.mn-door-btn'); s = await h.st(); if (s.face !== 'idle') throw new Error(`after a reload: ${s.now}`); }
+      await nextStep(1); step = 2;
+      // 2 switch, there and back
+      for (const leg of [1, 2]) {
+        if (!['connected', 'away'].includes((await h.st()).face)) { await says(/^You’re not connected right now\. On this page, press “/, 'to connect first'); await settle(kind); }
+        const at = await netOf(kind); const to = flipOf(at); await says(new RegExp(`^You’re on ${L(at)}${leg === 2 ? ' now\\. Go back the same way' : ''}\\. In the dashed box, switch to ${L(to)}\\.$`), `with ${W} on ${at}`);
+        const before = await picture(); await h.hand(L(to)); await h.until('the door to notice', (n) => { const x = window.__door.state; return x.face === 'question' || (x.connected && x.here === n); }, to); s = await h.st();
+        if (s.face === 'question') {
+          if (!/^You switched/.test(s.now) || !/now\?$/.test(s.ask)) throw new Error(`after a switch: ${s.now} ${s.ask}`);
+          if ((await picture()).windows !== before.windows) throw new Error('a window opened by itself');
+          if (/ask you again/.test(s.sub) !== (kind === '1am')) throw new Error(`about asking again: ${s.sub}`);
+          const goes = /^Use (\w+) now/.exec(s.ask)[1]; await says(new RegExp(`^On this page, press “Use ${goes}”\\.${kind === '1am' ? ' The dashed box asks you: press “Approve” there\\. 1AM always asks again after a switch' : '$'}`), 'after a switch');
+          const stay = rnd(3) === 0 && goes !== L(s.here); did.push(stay ? 'stay' : 'use');
+          await h.door(stay ? `Stay on ${L(s.here)}` : `Use ${goes}`); if (!stay) { await say(kind, 'yes'); await h.face('connected'); if ((await h.st()).here !== goes.toLowerCase()) throw new Error('went to the wrong network'); }
+        } else did.push('back by itself');
+        await h.until(`leg ${leg} to count`, (l) => (JSON.parse(sessionStorage.getItem('wallet-door-tour-2')).steps.switch?.legs ?? 0) >= l, leg);
+        if (leg === 1 && rnd(4) === 0) { did.push('reload between'); await p.reload(); await p.waitForSelector('.mn-door-btn'); }
+      }
+      await nextStep(2); step = 3;
+      // 3 lock, and ask
+      if (!(await h.st()).connected) { await wait(400); await says(/^You’re not connected|^On this page, press “Use/, 'step 3, not connected'); await settle(kind); }
+      const ask = `Ask ${W} to sign a note`; const no2 = kind === 'lace' ? 'Deny' : 'Reject';
+      if (rnd(3) === 0) { did.push('asked while unlocked'); await h.tour(ask); await h.hand(no2); await p.getByText('so it wasn’t locked').waitFor(); }
+      else if (rnd(3) === 0) { did.push('signed while unlocked'); await h.tour(ask); await h.hand(kind === 'lace' ? 'Sign' : 'Approve'); await p.getByText('Was it locked when you pressed the button?').waitFor(); await h.tour('No'); await p.getByText('so it wasn’t locked').waitFor(); }
+      await says(/^In the dashed box, .*lock/i, 'to lock it'); const open0 = (await picture()).windows; await h.hand('Lock Wallet'); if (kind === 'lace') { if (rnd(2)) await h.face('locked'); } else await wait(60);
+      await h.tour(ask); await p.getByText(`${W} was locked and said no to this page. Nothing was signed.`).waitFor(); if ((await picture()).windows !== open0) throw new Error('a locked wallet opened a window');
+      s = await h.st(); if (kind === 'lace' ? s.face !== 'locked' : !/^1AM was locked, so it said no/.test(s.now)) throw new Error(`the door, after a locked wallet said no: ${s.now}`);
+      await says(/unlock it/, 'to unlock it');
+      if (kind === '1am') { if (rnd(3) === 0) { did.push('asked again too soon'); await h.tour(ask); await p.getByText('is still locked').waitFor(); } await h.hand('Unlock it'); if (rnd(3) === 0) { did.push('said it’s unlocked'); await h.door('I’ve unlocked it'); } await h.tour(ask); await h.hand(rnd(3) ? 'Reject' : 'Approve'); } else { await h.hand('Unlock it'); await h.face('connected'); }
+      await nextStep(3); step = 4;
       // 4 say no
-      if (kind === 'lace') { await h.hand('Take this page off its list'); await h.face('ended'); await h.door('Connect Lace'); } else { const now = await p.evaluate(() => window.__pretend.state['1am'].net); await h.hand(L(flipOf(now))); await h.face('question'); await h.door(`Use ${L(flipOf(now))}`); }
-      await say(kind, 'no'); await h.face('failed'); await h.until('step 4 to finish', () => [...document.querySelectorAll('#tour button')].some((b) => b.textContent === 'Next step')); await h.tour('Next step');
+      if (kind === 'lace') { await says(/press “Take this page off its list”/, 'to take the page off'); await h.hand('Take this page off its list'); await h.face('ended'); } else { const to = L(flipOf(await netOf(kind))); await says(new RegExp(`in the dashed box, switch to ${to}`), 'to give it a reason'); await h.hand(to); await h.face('question'); }
+      const label = await p.locator('.mn-door-acts .mn-door-label').first().textContent(); await says(new RegExp(`^On this page, press “${label}”\\. The dashed box asks you: press “${NO[kind]}” there\\.$`), 'where to say no'); await h.door(label);
+      if (rnd(3) === 0) { did.push('said yes instead'); await h.until('it to ask', (k) => window.__pretend.open[k]?.what === 'approve', kind); await h.hand(YES[kind]); await h.face('connected'); await p.locator('#tour .where').waitFor(); if (kind === 'lace') { await h.hand('Take this page off its list'); await h.face('ended'); } else { await h.hand(L(flipOf(await netOf(kind)))); await h.face('question'); } await h.door(await p.locator('.mn-door-acts .mn-door-label').first().textContent()); }
+      await say(kind, 'no'); await h.face('failed'); await nextStep(4); step = 5;
       // 5 as a guest
-      await h.door('Continue without a wallet'); await h.until('the results', () => [...document.querySelectorAll('#tour button')].some((b) => b.textContent === 'See your results')); await h.tour('See your results');
+      await h.door('Continue without a wallet'); await nextStep(5);
       const done = await p.locator('.results li.ok').count(); if (done !== 5) throw new Error(`${done} of 5 steps done: ${await p.locator('.results').innerText()}`);
       const over = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth); if (over > 0) throw new Error(`${over}px too wide`);
       if (kind === kinds[0] && rounds === 2) await h.tour(`Take the tour again with ${NAME[kinds[1]]}`);
@@ -118,8 +145,8 @@ const contrast = (p) => p.evaluate(() => {
     if (!el.textContent || !el.checkVisibility()) continue;
     let worst = 99;
     for (const under of [[0, 0, 0], [255, 255, 255]]) for (const pick of [0, -1]) {
-      let bg = under; const chain = []; const bare = el.closest('[data-look="words"], [data-look="card"]'); // no box around everything: read on whatever page it is on
-      for (let e = el; e; e = !bare && e.matches('.mn-door') ? null : e.parentElement) chain.unshift(e);
+      let bg = under; const chain = [];
+      for (let e = el; e; e = e.matches('.mn-door') ? null : e.parentElement) chain.unshift(e);
       for (const e of chain) { const c = getComputedStyle(e); bg = mix(rgba(c.backgroundColor), bg); const g = colorsIn(c.backgroundImage); if (g.length) bg = mix(rgba(g.at(pick)), bg); }
       const fg = mix(rgba(getComputedStyle(el).color), bg); const [a, b] = [lum(fg), lum(bg)].sort((x, y) => y - x); worst = Math.min(worst, (a + 0.05) / (b + 0.05));
     }
@@ -127,7 +154,6 @@ const contrast = (p) => p.evaluate(() => {
   }
   return out.sort((a, b) => a[0] - b[0])[0];
 });
-const looksPage = async (p) => { await p.waitForSelector('html[data-ready]', { timeout: 20_000 }); await p.waitForTimeout(900); };
 const jobs = [
   () => one('real page, no wallet', '', { width: 320 }, async (h) => {
     await h.p.getByText('There’s no Midnight wallet in this browser.').waitFor(); await h.door('Continue without a wallet'); check('a guest gets in', (await h.st()).guest);
@@ -136,18 +162,21 @@ const jobs = [
     const b = h.p.locator('.mn-door-btn').first(); await b.scrollIntoViewIfNeeded(); await h.p.waitForTimeout(900); await b.tap(); await h.face('connected'); check('one tap connects', true);
   }),
   () => one('keyboard only', '?pretend&auto', { width: 1200 }, async (h) => {
-    await h.p.waitForTimeout(700); await h.p.locator('.mn-door-btn').first().focus(); await h.p.keyboard.press('Enter'); await h.face('connected'); check('focus is on the words after a change', await h.p.evaluate(() => document.activeElement.className === 'mn-door-now'));
+    await h.p.waitForTimeout(100); await h.p.waitForSelector('.mn-door:not([data-held])'); await h.p.locator('.mn-door-btn').first().focus(); await h.p.keyboard.press('Enter'); await h.face('connected'); check('focus is on the words after a change', await h.p.evaluate(() => document.activeElement.className === 'mn-door-now'));
   }),
-  () => one('less movement', 'looks.html', { width: 1200, ctx: { reducedMotion: 'reduce' } }, async (h) => { await looksPage(h.p); check('nothing moves', await h.p.evaluate(() => document.getAnimations().length === 0)); }),
-  ...[320, 390, 1240].map((width) => () => one(`three looks at ${width}`, 'looks.html', { width }, async (h) => {
-    await looksPage(h.p); check(`looks fit ${width}`, await h.p.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); const [w, what] = await contrast(h.p); check(`looks are readable at ${width}`, w >= 4.5, `${w.toFixed(2)} ${what}`);
-    for (const look of ['glass', 'card', 'words']) check(`${look}: nothing lit before a wallet is connected`, await h.p.evaluate((x) => !document.querySelector(`.mn-door[data-look="${x}"][data-face="idle"]`).dataset.net, look));
-  })),
+  () => one('less movement', '?pretend&auto', { width: 1200, ctx: { reducedMotion: 'reduce' } }, async (h) => { await h.wallet('mode', '1am', 'slow'); await h.door('Connect 1AM'); check('nothing moves while it asks', await h.p.evaluate(() => document.getAnimations().length === 0)); await h.face('connected'); check('nothing moves', await h.p.evaluate(() => document.getAnimations().length === 0)); }),
+  () => one('a wallet that signs while it is locked', '?pretend', { width: 390 }, async (h) => { // it should never happen, so the tour has to stop and say it
+    await h.door('Connect 1AM'); await h.hand('Approve'); await h.face('connected'); await h.p.getByText('It can see what you hold').waitFor(); for (const b of ['Next step', 'Skip this step']) await h.tour(b);
+    await h.tour('Ask 1AM to sign a note'); await h.hand('Approve'); await h.p.getByText('Was it locked when you pressed the button?').waitFor(); await h.p.locator('#tour .ask').getByRole('button', { name: 'Yes', exact: true }).click();
+    const t = await h.p.locator('#tour').innerText(); check('the tour stops, says so, and offers the results', /Stop here, please, and tell us/.test(t) && /STOP AND TELL US: 1AM signed the note while it was locked/.test(t) && /Copy my results/.test(t) && !/Next step/.test(t), t.slice(0, 200)); check('and the results say it', await h.p.evaluate(() => /STOPPED/.test(JSON.stringify(window.__tour.text())) && /STOP AND TELL US/.test(window.__tour.text())));
+  }),
+  ...[320, 1240].map((width) => () => one(`the door at ${width}`, '?pretend&auto', { width }, async (h) => { check(`nothing lit before a wallet is connected, ${width}`, await h.p.evaluate(() => !document.querySelector('.mn-door').dataset.net)); await h.door('Connect 1AM'); await h.face('connected'); check(`fits ${width}`, await h.p.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); })),
   ...['glass', 'bare'].map((look) => () => one(`${look}: every face is readable`, '?pretend&auto', { width: 390 }, async (h) => {
     await h.p.evaluate((x) => { window.__door.look = x; }, look); let low = [99, ''];
     const see = async () => { await h.p.waitForTimeout(60); const c = await contrast(h.p); if (c[0] < low[0]) low = c; };
     await see(); await h.door('Connect 1AM'); await h.face('connected'); await h.until('holdings', () => /holds/.test(window.__door.state.sub)); await see(); await h.wallet('flip', '1am', 'preprod'); await h.face('question'); await see(); await h.wallet('mode', '1am', 'reject'); await h.door('Use Preprod'); await h.face('failed'); await see();
     await h.door('Use another wallet'); await h.wallet('flip', 'lace', 'preview'); await h.door('Connect Lace'); await h.face('connected'); await h.wallet('flip', 'lace', 'mainnet'); await h.face('elsewhere'); await see(); await h.wallet('lock', 'lace'); await h.face('locked'); await see();
+    await h.door('Stop using Lace'); await h.wallet('mode', '1am', 'ok'); await h.wallet('flip', '1am', 'preview'); await h.door('Use another wallet'); await h.door('Connect 1AM'); await h.face('connected', 'question'); if ((await h.st()).face === 'question') await h.door('Use Preview'); await h.face('connected'); await h.wallet('lock', '1am'); await h.p.evaluate(() => window.__door.api.signData('x', { encoding: 'text', keyType: 'unshielded' }).catch((e) => window.__door.explain(e))); await h.p.getByText('1AM was locked').waitFor(); await see();
     check(`${look} is readable`, low[0] >= 4.5, `${low[0].toFixed(2)} ${low[1]}`);
   })),
 ];

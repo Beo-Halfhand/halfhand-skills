@@ -22,7 +22,7 @@ All of them live in [`door/door-words.js`](../door/door-words.js). Change one th
 | It says | When | Name |
 |---|---|---|
 | Asking 1AM… | They pressed Connect | `asking` |
-| Say yes in 1AM’s window. | Under it | `askingSub` |
+| Answer in 1AM’s own window, not on this page. | Under it | `askingSub` |
 | Don’t see a window? Click 1AM’s icon at the top of your browser. It may want you to unlock it first. | Nothing happened for 8 seconds | `hint` |
 | Finishing with 1AM on Preprod… | The page reloaded because they pressed “Use Preprod” | `finishing` |
 | If 1AM opens, it wants one more yes. | Under it | `finishingSub` |
@@ -50,6 +50,7 @@ All of them live in [`door/door-words.js`](../door/door-words.js). Change one th
 | You switched Lace to Preprod. | Lace was switched while connected | `switched` |
 | You switched networks in 1AM. | 1AM was switched while connected (it doesn’t say where it went) | `switchedUnnamed` |
 | Use Preprod now? | The question | `switchedAsk` |
+| 1AM will ask you again in its own window. It does that after every switch. | Above the question, for 1AM once it hung up | `askedAgain` |
 | Lace is on another network: Preprod. | They pressed “Stay”, and the wallet is still elsewhere | `away` |
 | This page stays on Preview. | Under it | `awaySub` |
 
@@ -59,11 +60,11 @@ All of them live in [`door/door-words.js`](../door/door-words.js). Change one th
 |---|---|---|
 | 1AM is on another network: Mainnet. | The wallet is on a network the page doesn’t use | `notHere` |
 | That’s real money. This page is for practice tokens, on Preview and Preprod. Switch 1AM to one of them. | Under it, for mainnet | `mainnetSub` |
-| This page works on Preview and Preprod. Switch 1AM to one of them. | Under it, for anything else | `notHereSub` |
+| This page works on Preview and Preprod. Switch 1AM to one of them. | Under it, for one it knows | `notHereSub` |
+| This page doesn’t know that network. It works on Preview and Preprod. Switch 1AM to one of them. | Under it, for one it doesn’t know (its name is in quotes above) | `unknownSub` |
 | 1AM was on another network: Mainnet. | The same, when the wallet isn’t connected, so it may have moved since | `wasThere` |
 | Then press “Try again”. | After that | `thenAgain` |
 | Lace is on another network. | The wallet won’t say which network, and it isn’t one of ours | `somewhere` |
-| a network this page doesn’t know | The name used for a network we don’t know | `localNet` |
 
 ### Locked, or silent
 
@@ -71,6 +72,8 @@ All of them live in [`door/door-words.js`](../door/door-words.js). Change one th
 |---|---|---|
 | Lace is locked. | The wallet locked while connected | `locked` |
 | Unlock it and we’ll pick up where you were. | Under it | `lockedSub` |
+| 1AM was locked, so it said no. | 1AM said no to your page because it was locked (your page told the door: `door.explain(e)`) | `wasLocked` |
+| Nothing was sent or signed. Unlock 1AM, then try again. | Under it | `wasLockedSub` |
 | Lace isn’t answering. | The wallet stopped answering | `quiet` |
 | We’ll keep trying. If this stays, reload the page. | Under it | `quietSub` |
 
@@ -141,6 +144,7 @@ All of them live in [`door/door-words.js`](../door/door-words.js). Change one th
 | Stay on Preview | The question’s other answer | `btnStay` |
 | Not now | Its other answer when the wallet came back to the page’s own network | `btnNotNow` |
 | Check what it holds | While 1AM is connected: read the amounts again | `btnRefresh` |
+| I’ve unlocked it | Under “1AM was locked, so it said no.” | `btnUnlocked` |
 | Stop using 1AM | While connected | `btnStopUsing` |
 
 ### Network buttons
@@ -153,7 +157,7 @@ All of them live in [`door/door-words.js`](../door/door-words.js). Change one th
 
 ## What your page shows when a send stops
 
-The door doesn’t show these. `door.guard()` and `explain()` hand them to your page.
+The door doesn’t show these. `door.guard()` and `door.explain(e)` hand them to your page.
 
 | It says | When | Name |
 |---|---|---|

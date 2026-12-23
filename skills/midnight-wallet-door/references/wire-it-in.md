@@ -26,7 +26,7 @@ const list = {
 
 ```js
 import { startNetwork, inFlight } from './door/wallet-net.js';
-import { walletDoor, explain } from './door/wallet-door.js';
+import { walletDoor } from './door/wallet-door.js';
 
 const sends = inFlight();
 const door = walletDoor(document.querySelector('#door'), {
@@ -40,7 +40,7 @@ const door = walletDoor(document.querySelector('#door'), {
 });
 ```
 
-The person presses "Connect 1AM" once. The door connects wherever the wallet is, reads its network, and either is ready or asks "Your 1AM is on Preprod. Use Preprod?" There is no network to pick first.
+**Nobody is told which network to start on.** The person presses "Connect 1AM" once. The door connects wherever the wallet is, reads its network, and either is ready or asks "Your 1AM is on Preprod. Use Preprod?" A network that isn’t on your list is called by its name, with what to do. After a switch, 1AM always opens its window to ask again; the door says so before the press.
 
 **Changing network, two ways.** Without `onNetwork` the door saves the choice, reloads the page, and finishes connecting there by itself (only for the person who just pressed "Use Preprod", in that tab, within 30 seconds). With `onNetwork: ({ from, to }) => load(to)` your page changes without a reload. It may be async, and the door waits for it, so make sure it ends. From that moment there is no Stay button. Then read `door.here`, which changes; the network you started with doesn’t.
 
@@ -55,7 +55,7 @@ The person presses "Connect 1AM" once. The door connects wherever the wallet is,
 | Ours | nothing to do |
 | Yours | `look: 'bare'`, then any of `--mn-text --mn-soft --mn-bg --mn-line --mn-accent --mn-on-accent --mn-radius --mn-font` in your own CSS |
 
-**The controller:** `door.state` (`face`, `connected`, `here`, `walletNet`, `wallet`, `now`, `sub`, `ask`, `guest`), `door.connect(id)`, `door.cancel()`, `door.use()`, `door.stay()`, `door.useGuest()`, `door.disconnect()`, `door.forget()`, `door.guard()`, `door.check()`, `door.refresh()`, `door.destroy()`. The options are listed above `walletDoor()` in the code.
+**The controller:** `door.state` (`face`, `connected`, `here`, `walletNet`, `wallet`, `now`, `sub`, `ask`, `guest`, `refused`), `door.connect(id)`, `door.cancel()`, `door.use()`, `door.stay()`, `door.useGuest()`, `door.disconnect()`, `door.forget()`, `door.guard()`, `door.explain(e)`, `door.check()`, `door.refresh()`, `door.destroy()`. The options are listed above `walletDoor()` in the code.
 
 ## 3. Before every send
 
@@ -66,14 +66,14 @@ async function deposit() {
   try { await sends.run('deposit', () => reallyDeposit(door.api)); }
   catch (e) {
     if (e.leaving) return show(e.message);
-    const w = door.state.wallet;
-    const said = explain(e, { wallet: w?.name, walletKind: w?.kind, here: door.here, doing: 'send' });
+    const said = door.explain(e);
     show(said.text); if (!said.retry) lockTheSendButton();
   }
 }
 ```
 
 - Guard before **each** call that builds or submits, not once at the start. Lace stays connected after a switch and answers for the new network.
+- **Hand every error from the wallet to `door.explain(e)`.** It gives you the words, and if the wallet said no because it is locked, the door shows that too, with what to do. For 1AM this is the only way anybody finds out: it never tells a page that it locked, and goes on answering for its amounts. Lace’s lock shows by itself within two seconds.
 - `said.kind === 'unsure'` means it may have gone out. Keep the button off until they have looked in their wallet.
 - Record a send’s result inside the function you give `run()`, so the door waits for that too.
 - Call `door.refresh()` when it has landed, to show the new amounts. 1AM isn’t asked again on a timer: it can open its window when it is asked while it is catching up.

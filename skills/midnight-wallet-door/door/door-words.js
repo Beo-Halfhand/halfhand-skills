@@ -16,7 +16,7 @@ export const WORDS = {
   needsUpdate: 'needs an update',
   // asking
   asking: (w) => `Asking ${w}…`,
-  askingSub: (w) => `Say yes in ${w}’s window.`,
+  askingSub: (w) => `Answer in ${w}’s own window, not on this page.`,
   finishing: (w, net) => `Finishing with ${w} on ${net}…`,
   finishingSub: (w) => `If ${w} opens, it wants one more yes.`,
   hint: (w) => `Don’t see a window? Click ${w}’s icon at the top of your browser. It may want you to unlock it first.`,
@@ -36,18 +36,21 @@ export const WORDS = {
   switched: (w, net) => `You switched ${w} to ${net}.`,
   switchedUnnamed: (w) => `You switched networks in ${w}.`, // 1AM hangs up when you switch, and doesn't say where it went
   switchedAsk: (net) => `Use ${net} now?`,
+  askedAgain: (w) => `${w} will ask you again in its own window. It does that after every switch.`,
   away: (w, net) => `${w} is on another network: ${net}.`,
   awaySub: (net) => `This page stays on ${net}.`,
   notHere: (w, net) => `${w} is on another network: ${net}.`,
   notHereSub: (w, nets) => `This page works on ${nets}. Switch ${w} to one of them.`,
+  unknownSub: (w, nets) => `This page doesn’t know that network. It works on ${nets}. Switch ${w} to one of them.`,
   mainnetSub: (w, nets) => `That’s real money. This page is for practice tokens, on ${nets}. Switch ${w} to one of them.`,
   somewhere: (w) => `${w} is on another network.`,
   wasThere: (w, net) => `${w} was on another network: ${net}.`, // it isn't connected, so this is only what it said last
   thenAgain: 'Then press “Try again”.',
-  localNet: 'a network this page doesn’t know',
   // locked, or silent
   locked: (w) => `${w} is locked.`,
   lockedSub: 'Unlock it and we’ll pick up where you were.',
+  wasLocked: (w) => `${w} was locked, so it said no.`, // 1AM never says that it locked or unlocked: only what it did when it was asked
+  wasLockedSub: (w) => `Nothing was sent or signed. Unlock ${w}, then try again.`,
   quiet: (w) => `${w} isn’t answering.`,
   quietSub: 'We’ll keep trying. If this stays, reload the page.',
   // it ended the connection
@@ -102,6 +105,7 @@ export const WORDS = {
   btnStay: (net) => `Stay on ${net}`,
   btnNotNow: 'Not now',
   btnRefresh: 'Check what it holds',
+  btnUnlocked: 'I’ve unlocked it',
   btnStopUsing: (w) => `Stop using ${w}`,
   // the network buttons
   netLabel: 'Network',
@@ -109,7 +113,7 @@ export const WORDS = {
   btnGuestNet: (net) => `Look at ${net} instead`,
 };
 
-/** What a send's guard and a send's failure say (guard(), explain(e, { doing: 'send' })). Your page shows these, not the door. */
+/** What a send's guard and a send's failure say (door.guard(), door.explain(e)). Your page shows these, not the door. */
 export const SEND_WORDS = {
   noWallet: 'Connect a wallet to do this. Nothing was sent.',
   ended: (w) => `${w} is no longer connected. Nothing was sent.`,
