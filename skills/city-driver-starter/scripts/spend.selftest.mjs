@@ -201,7 +201,11 @@ const GROUPS = {
     const f = folder({ cfg: { jobs: ['wheat'] }, w: world({ alwaysPending: ['iron_vein'], pendingDoes: true }) }); await f.start(); await until(() => f.ev('act').some((e) => e.result === 'confirmed')); await ticks(f, 3);
     f.ask({ kind: 'focus', jobs: ['iron_vein'], minutes: 20, label: 'mining' }); await until(() => f.acts().some((a) => a === 'gather iron_vein')); const at = f.log().length;
     await f.change((w) => { w.next = { gather: 'pending' }; }, (w) => w.next); f.ask({ kind: 'back' }); await until(() => f.log().slice(at).some((e) => e.event === 'inventory_changed')); await ticks(f, 4);
-    check('round 5: a mining trip that gave nothing, then back to the plan: the wheat never confirms the mining', !f.ev('confirmed_by_bag').some((e) => e.act[1] === 'iron_vein'), JSON.stringify(f.ev('confirmed_by_bag'))); await f.kill();
+    check('round 5: a mining trip that gave nothing, then back to the plan: the wheat never confirms the mining', !f.ev('confirmed_by_bag').some((e) => e.act[1] === 'iron_vein'), JSON.stringify(f.ev('confirmed_by_bag')));
+    await f.kill();
+    const g = folder({ cfg: { jobs: ['wheat'] }, w: world({ alwaysPending: ['iron_vein'] }) }); await g.start(); await until(() => g.ev('act').some((e) => e.result === 'confirmed')); await ticks(g, 2);
+    g.ask({ kind: 'focus', jobs: ['iron_vein'], minutes: 20, label: 'mining' }); await until(() => g.acts().some((a) => a === 'gather iron_vein')); g.ask({ kind: 'back' }); await ticks(g, 8);
+    check('...also when the wheat is confirmed at once, and nothing but the mining is on hold: it stays replaced', g.acts().at(-1) === 'gather wheat' && !g.ev('confirmed_by_bag').some((e) => e.act[1] === 'iron_vein'), JSON.stringify(g.ev('confirmed_by_bag'))); await g.kill();
   },
   async 'the file of the day: gone, broken, midnight'() {
     const f = folder({ w: world({ hunger: HUNGRY }) }); await f.start(); await until(() => buys(f).length); await f.kill(); f.drop('.spend.json'); await f.change(hungry, (w) => w.round === 1); await f.start(); await ticks(f, 5);

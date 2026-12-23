@@ -3684,7 +3684,7 @@ export async function run(argv = process.argv.slice(2)) {
     // two gathers on hold: the last one sent took the place of the other. One new item is never the proof of both (round 5: one cloud rice
     // "confirmed" a fishing trip that had caught nothing, and would have been taken for its catch from then on)
     const gathers = [...holds.values()].filter((h) => h.kind === 'pending' && h.act[0] === 'gather');
-    const notOf = (h) => (gathers.length < 2 ? null : h === gathers.at(-1) ? new Set(gathers.filter((x) => x !== h).map((x) => yieldOf.get(x.act[1])).filter(Boolean)) : true);
+    const notOf = (h) => (h.replaced ? true : gathers.length < 2 ? null : h === gathers.at(-1) ? new Set(gathers.filter((x) => x !== h).map((x) => yieldOf.get(x.act[1])).filter(Boolean)) : true);
     for (const h of [...holds.values()]) {
       if (h.kind === 'pending' && changed && bagShows(h.act, delta, { yieldOf: h.act[0] === 'gather' ? yieldOf.get(h.act[1]) : null, bought, not: h.act[0] === 'gather' ? notOf(h) : null })) {
         log({ event: 'confirmed_by_bag', act: h.act, note: 'the City sent no completion in time, but the bag shows it happened' });
@@ -3836,6 +3836,8 @@ export async function run(argv = process.argv.slice(2)) {
         status({ doing: d.why }); if (!last) await nap(cfg.tickSeconds * 1000); continue;
       }
       if (d.buys && result !== 'failed' && result !== 'error') bought = d.buys;
+      // it took the place of every gather still on hold, and that stays so when this one is over first (third look at round 5's finding)
+      if (d.act[0] === 'gather' && result !== 'failed' && !neverSent(r, result)) for (const h of holds.values()) if (h.act[0] === 'gather' && h.key !== key) h.replaced = true;
       if ((result === 'pending' || result === 'unknown') && d.act[0] !== 'craft') holds.delete(key), holds.set(key, { key, act: d.act, kind: 'pending', ticks: HOLD_PENDING_TICKS, why: `last "${key}" is still ${result}; not sending it again until the bag shows it or ${HOLD_PENDING_TICKS} ticks pass` });
       if (result === 'confirmed') { fails.delete(key); lastConfirmed = { act: key, at: new Date().toISOString() }; confirmedSinceReset = true; if (['gather', 'work', 'craft'].includes(d.act[0])) lastProgressAt = Date.now(); if (d.act[0] === 'gather') learnYield = d.act[1]; if (d.act[0] === 'trade' && d.act[2] !== 'crystal') sellRoundTicks = SELL_ROUND_TICKS; }
       lastTry = { act: key, result, ...(o.reason || r.error ? { reason: String(o.reason || r.error).slice(0, 120) } : {}), at: new Date().toISOString() };
