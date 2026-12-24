@@ -95,7 +95,7 @@ What a contract that pays on it must still check, because no circuit can: that t
 
 ## One live round, on Preview
 
-On 28 November 2026 one round was run on Midnight Preview, from this file compiled with proving keys (Compact 0.36.1, Midnight.js 5.0.1, a local proof server 9.0.2): goal 1500, cap 1000, four members sealing 700, 500, 400 and 300, and the auditor proving `met` from the first three openings only.
+On 28 November 2026 one round was run on Midnight Preview, from an earlier version of this file, compiled with proving keys (Compact 0.36.1, Midnight.js 5.0.1, a local proof server 9.0.2): goal 1500, cap 1000, four members sealing 700, 500, 400 and 300, and the auditor proving `met` from the first three openings only.
 
 | Step | Transaction (first 16 hex digits) | Block |
 |---|---|---|
@@ -109,7 +109,7 @@ On 28 November 2026 one round was run on Midnight Preview, from this file compil
 
 Contract `d762269d6663fd3f…`. The ids are cut short here because this repo's leak check treats any 64-digit hex value as a possible key; the block numbers find them. All seven were applied (`SUCCESS`), and the ledger then read `phase done`, `result met`, four seals, and no amount anywhere.
 
-What that shows: each circuit's proof is made and accepted on a live network, the contract's own address is what `kernel.self()` gives a seal, and the declared-time rule works against real block time. What it doesn't show: any refusal (nothing was tried that should fail), `notMet`, `unproven`, or any of the planted-state cases; those rest on the simulator and the circuit checker. The run's deployment kept the deploy tooling's default maintenance key, the limit described above. It predates `outcome` and the fourth review's two checks, so that deployment has neither; the round has not been repeated with this file.
+What that shows: each circuit's proof is made and accepted on a live network, the contract's own address is what `kernel.self()` gives a seal, and the declared-time rule works against real block time. What it doesn't show: any refusal (nothing was tried that should fail), `notMet`, `unproven`, or any of the planted-state cases; those rest on the simulator and the circuit checker. The run's deployment kept the deploy tooling's default maintenance key, the limit described above. It predates `outcome` and the fourth review's two checks, so that deployment has neither. The file as it is now, `outcome` included, has not been run on a live network.
 
 ## Tests
 

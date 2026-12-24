@@ -2,7 +2,7 @@
 
 ## GitHub Actions
 
-Put `leak-check.mjs`, `redact.mjs` (its rule list, shared with safe-logs) and `bip39-english.mjs` (strict mode's word list) side by side in your repo, for example in `tools/`. None of them matches its own rules. Then:
+Put `leak-check.mjs`, `redact.mjs` (its rule list, shared with safe-logs) and `bip39-english.mjs` (strict mode's word list) side by side in your repo, for example in `tools/`. The copy that runs doesn't check itself or its word list. Keep one copy in the repo: a second one is checked like any other file, and its own rules match in it. Then:
 
 ```yaml
 name: leak-check

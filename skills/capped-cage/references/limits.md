@@ -27,5 +27,5 @@ hall-cage at `e5ce2d1`. A review that lists the invariants without these oversta
 [allowance.md](allowance.md) and [match.md](match.md) each have their own limits. In short:
 
 - **allowance**: the operator chooses where the money goes, up to the cap; a per-day cap lets two caps go within moments either side of a window's end; a spend landed first makes a withdraw stale (bounded by the cap, ended by a revoke).
-- **match**: it can't check that the goal deployment it calls holds the real code, or that its round was real; funders must read the goal deployment's first state, verifier keys and maintenance authority. If nobody releases a `met` before `backstopAt`, the sponsor can take the money back.
+- **match**: it can't check that the goal deployment it calls holds the real code, or that its round was real; funders must read the goal deployment's first state, verifier keys and maintenance authority. If nobody releases a `met` before `backstopAt`, the sponsor can take the money back. And anybody can hold up a payout by adding one unit to the pot just before it: don't use it for real money as it is ([match.md](match.md#races)).
 - **Both**: simulator only, never deployed, not audited. Balances, permits and payments are public.

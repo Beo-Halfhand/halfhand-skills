@@ -34,7 +34,7 @@ Anyone can call every circuit, so a watcher can settle the match as soon as the 
 | The same refund, failing | neither contract changes, money included: a transaction with a cross-contract call lands whole or not at all | `a refund that fails in the goal deployment's part changes nothing…` |
 | **Open:** a `release`, `refund` or `backstop` built before somebody's `fund(1)`, which lands first | the payout doesn't land: it read the pot, and the pot has changed. Build it again. Anybody can do this, again and again, for one unit each time. The sponsor has a reason to: a `release` held off until `backstopAt` leaves the pot to them. So this example breaks this skill's own rule I5 | shown in the simulator on 24 December 2026 by a fresh agent; not in this test file, and how long somebody could keep it up on a live chain hasn't been tried |
 
-**Don't use this contract for real money as it is.** One way out to try, not built or tested here: stop `fund` once the goal's round has started, so nothing can change the pot after that.
+**Don't use this contract for real money as it is.** One way out to try, not built here: stop `fund` once the goal's round has started. In a copy, that protected a `release`, but a `refund` or `backstop` on a round that never started could still be held up (a fresh agent tried it on 24 December 2026). Refusing `fund` from `lapseAt` on as well should close those two; nobody has built that yet.
 
 ## What it cannot check
 

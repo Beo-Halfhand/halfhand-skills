@@ -37,7 +37,7 @@ One JSON object (a `.json` file that holds anything else, a string or a list, is
 
 | Value | Meaning |
 |---|---|
-| `named` | Each holder has a public name or slot (a published roster, a member address) |
+| `named` | Each holder has a public name or slot (a published roster, a member address). A numbered slot counts as a name only when it's public whose it is; if nobody can tell, it's `per_contract` |
 | `per_contract` | One pseudonym per holder for the life of the contract |
 | `per_round` | A fresh pseudonym each round (for example a hash bound to the round and the contract address) |
 | `per_action` | Nothing links two actions (for example note and nullifier) |

@@ -130,7 +130,7 @@ Each line is `where: rule`. Open the line and decide. A count tells you nothing:
 
 ### 7. Make it automatic
 
-Add the same checks to CI so a push can't skip them: [references/ci.md](references/ci.md). The [halfhand-skills](https://github.com/Beo-Halfhand/halfhand-skills) repo this skill comes from runs exactly these rules on every push.
+Add the same checks to CI so a push can't skip them: [references/ci.md](references/ci.md). The [halfhand-skills](https://github.com/Beo-Halfhand/halfhand-skills) repo this skill comes from runs these rules on every branch it pushes and on pull requests; it leaves out the scanner's own file, the licence and its own check script, and allows a few placeholders its owner approved by hand.
 
 ## Safety rules
 

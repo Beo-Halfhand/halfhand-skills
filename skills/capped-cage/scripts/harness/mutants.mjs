@@ -24,7 +24,7 @@
 // "Broken" is kept for a mutation list that is wrong: a "from" that isn't in the contract exactly once, or a change that
 // doesn't compile and isn't marked "compileError".
 // The test file must read its build from process.env.BUILD (a folder `compact compile` wrote), and should skip anything that compiles
-// on its own when process.env.SWEEP === '1'. The example tests next to this file do both.
+// on its own when process.env.SWEEP === '1'. All the example tests read BUILD; sealed-count-proof's skip most of their compiling, capped-cage's don't.
 //
 // First runs the tests against the unchanged contract: if that fails, nothing else means anything. Exit 0 = every mutant
 // caught (or equivalent and explained); 1 = a verdict failed the sweep (alive, broken, marked wrongly, a red baseline);

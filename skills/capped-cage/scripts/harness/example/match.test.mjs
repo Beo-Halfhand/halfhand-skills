@@ -33,7 +33,7 @@ const gw = {
 const NOBODY = {};
 const addr = () => ({ bytes: bytes32() });
 
-/** A goal deployment (from `build`, default the real one with keys) and a match over it. lapseAt is 3 days out, backstopAt a week after. */
+/** A goal deployment (from `build`, default the real one with keys) and a match over it. lapseAt is 3 days out, backstopAt 21 days and 5 minutes after that (MIN_BACK). */
 async function setup({ amounts = [700, 500, 400, 300], goal = GOAL, target = GOAL, goalBuild = GOAL_KEYS, lapseIn = 3n * DAY, backstopAfter = MIN_BACK, sealing = SEALING, proving = PROVING } = {}) {
   const org = { sk: bytes32() }, aud = { sk: bytes32() };
   const ms = amounts.map((a, i) => ({ sk: bytes32(), slot: BigInt(i), opening: { nonce: bytes32(), amount: BigInt(a) } }));
