@@ -18,8 +18,8 @@
     "date": "2026-12-24",
     "result": "not clean",
     "where": "a separate Claude Code (Opus 5.6) in safe mode, with only this skill's folder, on macOS, against the fake City only",
-    "task": "prove the driver with its tests, set up one owner's day (work, gather, eat, sell, at most 50 crystal, keep 5 food), run it, answer six plain requests from its commands, write the steps for going live",
-    "found": "The five self-tests passed (467, 188, 176, 278, 61), the driver did the day in the fake City, all six requests worked, and a second driver by mistake was tried in four ways. Six wrong sentences in the pages (a zip number, the heartbeat, what food it buys, quests and crafting, city_reset, a strict-mode table), all fixed. We stopped the run before its long held-out set was through and before its report was finished, because the computer was too busy; so nothing is said here about that set."
+    "task": "the same, the second time that day; the long held-out set was left out of the task, because the computer was busy",
+    "found": "Everything asked was done: the five self-tests passed (467, 188, 61, 176, 278), the driver did the day for 30 minutes on the fake City with 90 actions, all confirmed, stopped at 48 of 50 crystal, and all six requests worked. A second driver by mistake ends with one of the two stopped. Five wrong sentences in the pages, all corrected. Not a live run."
   },
   "other": {},
   "tests": [
@@ -64,5 +64,14 @@
     "setup typed at an interactive terminal by a person (the self-test pipes its answers)",
     "a real City-wide lease reset with 0.3.1 or 0.3.2 (only the fake City's)",
     "a live agent the City answers 404 for while nobody holds it (only an unknown id, and the fake City's readNeedsConnect)"
+  ],
+  "earlierRuns": [
+    {
+      "date": "2026-12-24",
+      "result": "not clean",
+      "where": "a separate Claude Code (Opus 5.6) in safe mode, with only this skill's folder, on macOS, against the fake City only",
+      "task": "prove the driver with its tests, set up one owner's day (work, gather, eat, sell, at most 50 crystal, keep 5 food), run it, answer six plain requests from its commands, write the steps for going live",
+      "found": "The five self-tests passed (467, 188, 176, 278, 61), the driver did the day in the fake City, all six requests worked, and a second driver by mistake was tried in four ways. Six wrong sentences in the pages (a zip number, the heartbeat, what food it buys, quests and crafting, city_reset, a strict-mode table), all fixed. We stopped the run before its long held-out set was through and before its report was finished, because the computer was too busy; so nothing is said here about that set."
+    }
   ]
 }

@@ -45,7 +45,7 @@ Give both paths in full (`$PWD/…`): the driver runs the helper from another fo
 
 These item and merchant names are made up. Use ids from your own agent's `merchants` and `progression` reads to make the fake world look like yours.
 
-`--fast` (0.05 s between ticks) is for tests only, and is refused unless `CITY_STARTER_TEST=1` is set. It also makes the quiet minute after "too many requests" and the 3 minutes of a sale on its way 0. It does not shorten the City-reset windows (5 minutes for the 5xx, 10 between reset reconnects, 10 of retries); with `CITY_STARTER_TEST=1`, `CITY_STARTER_RESET_RETRY_MS` shortens only the 10 minutes of retries.
+`--fast` (0.05 s between ticks) is for tests only, and is refused unless `CITY_STARTER_TEST=1` is set. It also makes the quiet minute after "too many requests" and the 3 minutes of a sale on its way 0. It does not shorten the City-reset windows (5 minutes for the 5xx, 2 between reset reconnects, or 30 while nothing of its own was confirmed, 10 of retries); with `CITY_STARTER_TEST=1`, `CITY_STARTER_RESET_RETRY_MS` shortens only the 10 minutes of retries.
 
 For `focus`, `go`, `sell-now` and holds (0.6.0), all only with `CITY_STARTER_TEST=1`, for the driver and for the command that files the request alike: `minutes` may be a part of a minute (`focus hacking 0.05` is 3 seconds; also `pause` and `hold`); `CITY_STARTER_REQUEST_SECONDS` takes the place of the 10 minutes a request may wait, and `CITY_STARTER_WALK_SECONDS` of the 10 minutes a walk may take. `CITY_STARTER_WAY_SECONDS` takes the place of the 3 minutes an action may be on its way (DRV-40), also with `--fast`; `CITY_STARTER_CRAFT_SECONDS` of the 120 minutes of a `craft`, and `CITY_STARTER_DAY_FILE` (the path of a text file with a date like `2026-12-16`, read at every look) of today's UTC date. `PAUSE_WAIT_SECONDS` (always allowed) is how long `pause`, `hold`, `focus`, `go` and `sell-now` wait for the driver before they answer.
 
@@ -101,4 +101,6 @@ For `focus`, `go`, `sell-now` and holds (0.6.0), all only with `CITY_STARTER_TES
 
 `FAKE_CITY_CALLS=calls.log` writes every command the driver sent, one per line.
 
-**Three things it does more simply than the City.** `work` puts nothing in the bag. Hunger doesn't come back by itself: edit `hunger` in `world.json` while the driver runs. And a `gather` doesn't end a `work` job, so after a work block the agent gathers once and then waits: set `agent.isPerformingJob` to `false` yourself, or test the two blocks apart.
+**Four things it does more simply than the City.** It takes no 3 % fee on a sale, so a bit more crystal comes in than the driver says to expect. `work` puts nothing in the bag. Hunger doesn't come back by itself: edit `hunger` in `world.json` while the driver runs (the fake City writes that file too, so read it, change that one value and write it back at once, just after a tick). And a `gather` doesn't end a `work` job, so after a work block the agent gathers once and then waits: set `agent.isPerformingJob` to `false` yourself, or test the two blocks apart.
+
+**For your real agent, start in a new folder.** The folder you tried this in remembers what was spent today (`.spend.json`), and that would count against your real agent's daily limit.

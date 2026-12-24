@@ -43,7 +43,7 @@ One JSON object per line, in the driver's folder. Every line has `t` (ISO time) 
 | `config_changed` | `fields`, `needsRestart` | a good edit of `driver.json` was read at this tick; the names of the fields that changed (never their values). `needsRestart`: changed fields read at start only (`skillDir`, `agentId`, `maxRunHours`, `logMaxMB`, `takebackLog`), which take effect when the driver starts again |
 | `config_error` / `config_ok` | `error`, `kept` | a bad edit of `driver.json` (the last good config is still in use) / the file is good again |
 | `journal` / `journal_rejected` / `journal_failed` | `why` or `error` | the optional model line landed / was refused by the check / the model didn't answer |
-| `stop` | `why` (`signal`, `skill`, `control`, `time`, `unclear`, `city_down`) | the driver exited |
+| `stop` | `why` (`signal` for Ctrl+C, `stop` for the `stop` command, `skill`, `control`, `time`, `unclear`, `city_down`) | the driver exited |
 | `block_start` | `block`, `index`, `of`, `mode`, `jobs`, `minutes`, `until`, sometimes `passed` | `block` is a label: the block's name in quotes, then what it does in brackets. A schedule block began (at the start, when the last one's minutes ran out, or after an edit moved it on). `passed`: blocks that went by while the driver was paused |
 | `schedule_edit` | `block`, `minutes` | you edited the block it is in; it keeps its start time, so new minutes count from when the block began |
 | `schedule_changed` | `note` | the block it was in is no longer in the schedule; it starts again from the first block |
