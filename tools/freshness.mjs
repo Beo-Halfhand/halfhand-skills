@@ -110,13 +110,19 @@ export function textPins(dir) {
   walk(dir);
   return out;
 }
-/** Every skill's record, read from disk: [{ name, rec, problems, missing }] */
+/** Is this SKILL.md's own status, in the frontmatter's metadata block, "retired"? (tools/check.mjs holds that block to one shape.) */
+export function isRetired(text) {
+  const block = /^---\n([\s\S]*?)\n---\n/.exec(text)?.[1].match(/(?:^|\n)metadata:\n((?: {2}.*(?:\n|$))*)/)?.[1] ?? '';
+  return /^ {2}status: "?retired"?$/m.test(block);
+}
+/** Every skill's record, read from disk: [{ name, rec, problems, missing, retired }] */
 export function readRecords(root, only = null) {
   return skillsIn(root).filter((n) => !only || only.includes(n)).map((name) => {
     const dir = path.join(root, 'skills', name), f = path.join(dir, RECORD);
-    if (!fs.existsSync(f)) return { name, rec: null, missing: true, problems: [] };
-    let rec; try { rec = readJSON(f); } catch (e) { return { name, rec: null, missing: false, problems: [`${RECORD} is not valid JSON`] }; }
-    return { name, rec, missing: false, problems: recordProblems(rec, { name, dir }) };
+    let retired = false; try { retired = isRetired(fs.readFileSync(path.join(dir, 'SKILL.md'), 'utf8')); } catch { /* no SKILL.md: the repo check says so */ }
+    if (!fs.existsSync(f)) return { name, rec: null, missing: true, problems: [], retired };
+    let rec; try { rec = readJSON(f); } catch (e) { return { name, rec: null, missing: false, problems: [`${RECORD} is not valid JSON`], retired }; }
+    return { name, rec, missing: false, problems: recordProblems(rec, { name, dir }), retired };
   });
 }
 
@@ -187,23 +193,24 @@ export async function nodeLines() {   // { latest: x.y.z, latestOf: { major: x.y
 // ── the comparison ──────────────────────────────────────────────────────────
 /**
  * records: from readRecords(). sources: { npm(name), tags(repo), city(), node() } (async, may throw), so a test or a
- * scheduled job can bring its own. Returns { today, skills: [{ name, state: fresh|stale|unknown|none, why: [...], info: [...] }], unread: [...] }.
+ * scheduled job can bring its own. Returns { today, skills: [{ name, state: fresh|stale|unknown|none|retired, why: [...], info: [...] }], unread: [...] }.
  */
 export async function compare(records, sources, { today = new Date(), maxAge = 30 } = {}) {
   const memo = new Map(), unread = new Set();
   const ask = (key, fn) => { if (!memo.has(key)) memo.set(key, Promise.resolve().then(fn).then((v) => ({ v }), (e) => ({ e: e.message }))); return memo.get(key); };
   // ask every source at once, before the per-skill loop: a slow network costs one timeout, not one per source
-  for (const { rec } of records) if (rec) {
+  for (const { rec, retired } of records) if (rec && !retired) {
     for (const k of ['npm', 'mcp']) for (const n of Object.keys(rec[k] ?? {})) ask(`npm:${n}`, () => sources.npm(n));
     for (const r of Object.keys(rec.github ?? {})) ask(`gh:${r}`, () => sources.tags(r));
     if (rec.city?.skill) ask('city', () => sources.city());
     if (rec.runtime?.node) ask('node', () => sources.node());
   }
   const out = [];
-  for (const { name, rec, missing, problems } of records) {
+  for (const { name, rec, missing, problems, retired } of records) {
     const why = [], info = [], unk = [];
     if (missing) { out.push({ name, state: 'none', why: [`no ${RECORD}: what it runs on was never written down`], info }); continue; }
     if (!rec) { out.push({ name, state: 'stale', why: problems, info }); continue; }
+    if (retired && !problems.length) { out.push({ name, state: 'retired', why, info: ['retired: not kept up to date, so not compared'], measured: rec.measured, tests: rec.tests }); continue; }
     for (const p of problems) why.push(`record: ${p}`);
     const age = Math.floor((today.getTime() - Date.parse(rec.measured)) / DAY);
     if (age > maxAge) why.push(`last measured ${rec.measured}, ${age} days ago (more than ${maxAge})`);
@@ -251,8 +258,8 @@ export async function compare(records, sources, { today = new Date(), maxAge = 3
 export function render(res) {
   const n = (s) => res.skills.filter((x) => x.state === s || (s === 'fresh' && x.state === 'ok')).length;
   const ok = res.offline ? 'ok' : 'fresh';   // offline, nothing was compared, so nothing is called fresh
-  const L = [`freshness ${res.today}${res.offline ? ' (offline)' : ''} · ${res.skills.length} skill(s) · ${n('stale')} stale · ${n('none')} with no record · ${n('unknown')} unknown · ${n('fresh')} ${ok}`];
-  const order = { stale: 0, none: 1, unknown: 2, fresh: 3, ok: 3 }, label = { stale: 'STALE', none: 'NO RECORD', unknown: 'UNKNOWN', fresh: ok, ok: 'ok' };
+  const L = [`freshness ${res.today}${res.offline ? ' (offline)' : ''} · ${res.skills.length} skill(s) · ${n('stale')} stale · ${n('none')} with no record · ${n('unknown')} unknown · ${n('fresh')} ${ok}${n('retired') ? ` · ${n('retired')} retired` : ''}`];
+  const order = { stale: 0, none: 1, unknown: 2, fresh: 3, ok: 3, retired: 4 }, label = { retired: 'RETIRED', stale: 'STALE', none: 'NO RECORD', unknown: 'UNKNOWN', fresh: ok, ok: 'ok' };
   for (const s of [...res.skills].sort((a, b) => order[a.state] - order[b.state] || a.name.localeCompare(b.name))) {
     const pass = (s.tests ?? []).map((t) => `${t.passed}/${t.total}`).join(', ');
     L.push(`${label[s.state].padEnd(9)} ${s.name}${s.measured ? ` (measured ${s.measured}${pass ? `, ${pass}` : ''})` : ''}`);

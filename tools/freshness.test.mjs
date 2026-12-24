@@ -103,6 +103,14 @@ try {
   t('a skill with no record is "missing"; broken JSON is a problem', by.none.missing === true && by.broken.problems[0] === `${RECORD} is not valid JSON`);
 
   // the comparison
+  {   // a retired skill isn't kept up to date, so it is never called stale; one that is only talked about as retired still is
+    const root = fs.mkdtempSync(path.join(tmp, 'retired-')), put = (n, status) => { const d = path.join(root, 'skills', n); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'SKILL.md'), `---\nname: ${n}\ndescription: x\nmetadata:\n  status: ${status}\n  status-note: "retired"\n---\n\nmetadata:\n  status: retired\n`); fs.writeFileSync(path.join(d, RECORD), JSON.stringify(good(n, { measured: '2026-01-01', npm: { 'pkg-a': '1.1.0' } }))); };
+    put('old', 'retired'); put('quoted', '"retired"'); put('live', 'in development');
+    const res = await compare(readRecords(root), sources(), { today: TODAY }), st = Object.fromEntries(res.skills.map((s) => [s.name, s.state]));
+    t('a retired skill is not compared, one in development still is', st.old === 'retired' && st.quoted === 'retired' && st.live === 'stale', JSON.stringify(st));
+    t('retired skills alone exit 0, and the report counts them by that name', exitCode({ ...res, skills: res.skills.filter((s) => s.name !== 'live') }) === 0 && /2 retired/.test(render(res)) && /^RETIRED +old/m.test(render(res)), render(res));
+    fs.writeFileSync(path.join(root, 'skills', 'old', RECORD), '{'); t('a retired skill with a broken record is still reported', (await compare(readRecords(root), sources(), { today: TODAY })).skills.find((s) => s.name === 'old').state === 'stale');
+  }
   t('npm newer → stale, named in plain words', (await one(good('a', { npm: { 'pkg-a': '1.1.0' } }))).why.join() === 'pkg-a 1.1.0 → 1.2.0 on npm');
   t('npm the same → fresh', (await one(good('a', { npm: { 'pkg-same': '2.0.0' } }))).state === 'fresh');
   t('an MCP server is named as one', /^MCP server mcp-x 0\.24\.1 → 0\.24\.2 on npm$/.test((await one(good('a', { mcp: { 'mcp-x': '0.24.1' } }))).why[0]));

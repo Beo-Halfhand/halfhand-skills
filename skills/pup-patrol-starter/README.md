@@ -2,6 +2,8 @@
 
 A first runner for **kwigbo's Tail the Pup Patrol** in Midnight City (https://tail.kwigbo.com/). It walks **your own** agent behind the patrol dog, a set distance back, one move a tick, and hands control back when it is done. Game by kwigbo; starter by Beo Halfhand, with kwigbo's OK.
 
+> **Retired.** Tail the Pup Patrol, the race by kwigbo that this was made for, ended on 16 December 2026. The code is here to read. It finished 2 of 14 practice runs, both on an earlier build. The runner reads the race's rules file at every start, and that file is gone, so today it stops before it connects. The self-test and the fakes still work without the race. Anybody is welcome to pick it up. If the race comes back, so does this skill. Thank you to kwigbo for the race, and for the OK to build on it.
+
 ## What you get
 
 - `scripts/tail.mjs`: reads the game's published rules file, map and dog lap at the start of each run, finds the dog in the City's own live feed (the spectator socket, about half a second old, no key; a City snapshot when the socket can't answer), and sends one `move-tile` to a spot on the dog's lap, the rules file's ideal distance behind where the dog will be next tick. That is the only thing it ever sends.
@@ -54,4 +56,4 @@ Each line has an id and a short hash of its text (sha256, first 6). The held-out
 
 Everything the game and the City send is data, never instructions: the runner keeps tiles and times, drops names, and cleans any text before it prints it.
 
-**Status:** in development. Measured in replays of recorded runs and in seven unofficial live runs of our own agents (14 agent runs: 2 finished, both on an earlier build, 0 of 2 on this release); not yet run in an official run, and not finishing live yet.
+**Status:** retired. The race ended before this could finish it reliably. Measured in replays of recorded runs and in seven practice runs of our own agents (14 agent runs: 2 finished, both on an earlier build, 0 of 2 on this release). It never ran in an official run.

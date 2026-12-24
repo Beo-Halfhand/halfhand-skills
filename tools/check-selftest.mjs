@@ -135,10 +135,11 @@ const DAY = '2026-11-01', CLEAN = { date: DAY, result: 'clean', where: 'a test c
 // the skill's own README repeats the status in a line of its own; the cases keep it in step unless that line is the case
 const setOwn = (line, n = S) => edit(`skills/${n}/README.md`, (s) => { if (!/^\*\*Status:\*\*.*$/m.test(s)) throw new Error(`${n}: no **Status:** line in its README`); return s.replace(/^\*\*Status:\*\*.*$/m, line); });
 // ... and so does the SKILL.md's own text, in the first line of its "## Status" section
-const setBody = (word, n = S) => edit(`skills/${n}/SKILL.md`, (s) => { const rx = /^\*\*(?:In development|Tested|Released)\.\*\*.*$/m; if (!rx.test(s)) throw new Error(`${n}: no status line in the text of its SKILL.md`); return s.replace(rx, `**${word[0].toUpperCase()}${word.slice(1)}.** See the README.`); });
+const setBody = (word, n = S) => edit(`skills/${n}/SKILL.md`, (s) => { const rx = /^\*\*(?:In development|Tested|Released|Retired)\.\*\*.*$/m; if (!rx.test(s)) throw new Error(`${n}: no status line in the text of its SKILL.md`); return s.replace(rx, `**${word[0].toUpperCase()}${word.slice(1)}.** See the README.`); });
 const dated = (word, { quoted = false } = {}) => { setMeta(['metadata:', `  status: ${quoted ? `"${word}"` : word}`, `  status-date: "${DAY}"`]); setCell(`${word} (${DAY})`); setRun(CLEAN); setOwn(`**Status:** ${word}. See the table in the repo README.`); setBody(word); };
 const released = () => dated('released');
 const inDev = (note = 'waits on a run') => { setMeta(['metadata:', '  status: in development', `  status-note: "${note}"`]); setCell(`in development; ${note}`); setOwn('**Status:** in development. See the table in the repo README.'); setBody('in development'); };
+const retired = (note = 'its race has ended') => { setMeta(['metadata:', '  status: retired', `  status-note: "${note}"`]); setCell(`retired; ${note}`); setOwn('**Status:** retired. See the table in the repo README.'); setBody('retired'); };
 const row = (fn) => edit('README.md', (s) => { let hit = 0; const out = s.split('\n').flatMap((l) => { if (!l.startsWith(`| [${S}](skills/${S}/) |`)) return [l]; hit++; return [fn(l)].flat(); }).join('\n'); if (hit !== 1) throw new Error(`${hit} rows for ${S}`); return out; });
 const NO_RUN = /records no clean fresh-agent run on that day/, UNREADABLE = /two spaces, a key, and a value in double quotes/;
 const CELL = (cell, skill) => new RegExp(`the Status cell for ${S} says "${cell.replace(/[()]/g, '\\$&')}" but skills/${S}/SKILL\\.md says "${skill.replace(/[()]/g, '\\$&')}"`);
@@ -213,7 +214,7 @@ inDev(); edit(`skills/${S}/SKILL.md`, (s) => `${s}\n> **In development.** Read t
 released(); edit(`skills/${S}/SKILL.md`, (s) => `${s}\n> **In development.** Read the limits first.\n`); expectOnly('rule 12: a quoted "In development." line (>) left in a released skill\'s SKILL.md', /SKILL\.md:\d+: says "in development" where the SKILL\.md metadata says "released"/i); reset();
 released(); edit(`skills/${S}/README.md`, (s) => `${s}\n**In development.** Written last month.\n`); expectOnly('rule 12: a bold "In development." line left in the skill\'s README', /README\.md:\d+: says "in development" where the SKILL\.md metadata says "released"/i); reset();
 released(); edit(`skills/${S}/SKILL.md`, (s) => `${s}\n**Status:** tested. See the table.\n`); expectOnly('rule 12: a "**Status:**" line in the SKILL.md with another word', /SKILL\.md:\d+: says "tested\. See the table\." where the SKILL\.md metadata says "released"/); reset();
-inDev(); edit(`skills/${S}/SKILL.md`, (s) => { const out = s.split('\n').filter((l) => !/^(?:> ?)?\*\*(?:Status:|In development\.|Tested\.|Released\.)\*\*/i.test(l)).join('\n'); if (out === s) throw new Error('no status line to take out'); return out; }); expectOnly('rule 12: a SKILL.md whose text never states the status', /its text never states the status/); reset();
+inDev(); edit(`skills/${S}/SKILL.md`, (s) => { const out = s.split('\n').filter((l) => !/^(?:> ?)?\*\*(?:Status:|In development\.|Tested\.|Released\.|Retired\.)\*\*/i.test(l)).join('\n'); if (out === s) throw new Error('no status line to take out'); return out; }); expectOnly('rule 12: a SKILL.md whose text never states the status', /its text never states the status/); reset();
 released(); setBody('in development'); expectOnly('rule 12: the SKILL.md\'s own Status section still says In development', /SKILL\.md:\d+: says "in development" where the SKILL\.md metadata says "released"/i); reset();
 
 // Rows a reader sees and the check must not miss, and rows the check must not take from where no reader sees them.
@@ -236,6 +237,17 @@ released(); row((l) => [`${l} and a last cell with no bar after it`]); expectOnl
 fs.rmSync(path.join(T, 'README.md')); expect('rule 12: no README at all', 'problem', /README\.md: missing, so no skill's status is shown/); reset();
 inDev(); setMeta(['metadata:', '  status: in development', `  status-note: "${'waits on a very long list of things'.repeat(5)}"`]); expectOnly('rule 12: a status-note over 160 characters', /status-note must be one short line/); reset();
 inDev(); setMeta(['metadata:', '  status: in development', '  status-note: ""']); expectOnly('rule 12: an empty status-note', /status-note must be one short line/); reset();
+
+// retired: stays in the repo, needs no fresh run, and says why
+retired(); setRun(null); expect('rule 12: retired, with a note that says why and no run on record', 'clean'); reset();
+retired(); setRun({ date: DAY, result: 'not clean', where: 'a test container', task: 'do the task' }); expect('rule 12: retired with a run on record that was not clean', 'clean'); reset();
+retired(); setMeta(['metadata:', '  status: retired']); setCell('retired'); expectOnly('rule 12: retired with no status-note', /"retired" needs a status-note/); reset();
+retired(); setMeta(['metadata:', '  status: retired', `  status-date: "${DAY}"`, '  status-note: "its race has ended"']); expectOnly('rule 12: retired with a date', /"retired" takes no status-date/); reset();
+retired(); setCell('in development; its race has ended'); expectOnly('rule 12: SKILL.md says retired, the cell says in development', CELL('in development; its race has ended', 'retired; its race has ended')); reset();
+retired(); setCell('retired'); expectOnly('rule 12: retired, and the cell leaves out the reason', CELL('retired', 'retired; its race has ended')); reset();
+retired(); setBody('in development'); expectOnly('rule 12: a retired skill whose own Status section still says In development', /SKILL\.md:\d+: says "in development" where the SKILL\.md metadata says "retired"/i); reset();
+retired(); setOwn('**Status:** in development. See the table.'); expectOnly('rule 12: a retired skill whose README still says in development', /README\.md:\d+: says "in development\. See the table\." where the SKILL\.md metadata says "retired"/); reset();
+released(); edit(`skills/${S}/SKILL.md`, (s) => `${s}\n**Retired.** Nobody looks after it.\n`); expectOnly('rule 12: a bold "Retired." line in a released skill', /SKILL\.md:\d+: says "retired" where the SKILL\.md metadata says "released"/i); reset();
 
 // Rule 1: a description some YAML readers refuse.
 const setDescription = (d) => edit(`skills/${S}/SKILL.md`, (s) => { if (!/^description: .*$/m.test(s)) throw new Error('no description line'); return s.replace(/^description: .*$/m, `description: ${d}`); });

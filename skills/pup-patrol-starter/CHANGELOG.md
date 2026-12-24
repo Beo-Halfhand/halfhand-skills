@@ -1,5 +1,9 @@
 # Changelog: pup-patrol-starter
 
+## 2026-12-24: retired
+
+The race, Tail the Pup Patrol by kwigbo, ended on 16 December 2026. The label is now "retired": the code stays here to read, and nobody keeps it up to date. No code changed and the version stays 0.3.3. The race's site no longer serves the rules file the runner needs, so a real start stops before it connects. If the race comes back, the label goes back to in development.
+
 ## 0.3.3 (2026-12-23, in halfhand 0.17.0)
 
 - **A wait no longer costs the agent.** Copy `race-kit.mjs` and `driver.mjs` of city-driver-starter 0.6.0 together: the City's lease lasts about 5 minutes and reads do not renew it, so a runner that waited longer (at the gate, or for the feed) lost its agent. With the 0.6.0 kit it sends the City helper's `heartbeat` while it waits. A kit of 0.3.x to 0.5.x still has the fault. The runner's own code did not change; the fake City's lease now runs out by the clock.

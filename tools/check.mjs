@@ -18,7 +18,8 @@
 //      (tools/requirements.mjs). Commits that weaken tests are checked by tools/commit-guard.mjs, in CI.
 //   12. status: every SKILL.md says its own status under `metadata:` (status, status-date, status-note), the README's
 //      Status column says the same for every skill, and "tested" or "released" needs a clean fresh-agent run on that
-//      day in the skill's built-against.json. The README column is never the source: change the SKILL.md.
+//      day in the skill's built-against.json. "retired" needs no run, only a note that says why. The README column is
+//      never the source: change the SKILL.md.
 // Optional: LEAK_TERMS=<file outside the repo>, one case-insensitive regex per line, for your own
 // names, hosts and ids. Exit 0 clean, 1 findings.
 import { execFileSync } from 'node:child_process';
@@ -58,7 +59,7 @@ files = files.filter((f) => fs.existsSync(path.join(ROOT, f)));
 // 12 (first half). A skill's status lives in its SKILL.md, under `metadata:` (the one frontmatter key the Agent Skills
 // format leaves free). Each line there is two spaces, a key, and a value in double quotes; `status` alone may be plain
 // words. Anything else is reported, never guessed at: a status this check can't read is not a status.
-const STATUS_WORDS = ['in development', 'tested', 'released'];
+const STATUS_WORDS = ['in development', 'tested', 'released', 'retired'];
 // A frontmatter value YAML readers take as the same plain string: no colon or # where YAML gives them meaning, no quote
 // or indicator at the start, and not a word, number, date or sign YAML types as something else. (Tabs and control
 // characters are refused for the whole line, below: PyYAML stops on them.) Checked against PyYAML and Ruby's Psych.
@@ -89,6 +90,11 @@ function statusProblems(v, record, now = Date.now()) {
   if (status === 'in development') {
     if (date !== undefined) p.push('"in development" takes no status-date (a date says when a fresh agent last did the task)');
     if (note === undefined) p.push('"in development" needs a status-note: one line a visitor can read, saying what it waits on');
+    return p;
+  }
+  if (status === 'retired') {   // it stays in the repo to read: no fresh run to rest on, so no date, but a reader is told why
+    if (date !== undefined) p.push('"retired" takes no status-date (a date says when a fresh agent last did the task); the note can name the day it was retired');
+    if (note === undefined) p.push('"retired" needs a status-note: one line a visitor can read, saying why nobody keeps it up to date');
     return p;
   }
   if (date === undefined) { p.push(`"${status}" needs a status-date: the day of the fresh-agent run it rests on`); return p; }
@@ -156,14 +162,14 @@ for (const name of skills) {
     let text = ''; try { text = fs.readFileSync(path.join(ROOT, dir, f), 'utf8'); } catch { continue; }
     let stated = 0;
     text.split('\n').forEach((l, i) => {
-      const said = l.match(/^(?:> ?)?\*\*Status:\*\*\s*(.*)$/i)?.[1] ?? l.match(/^(?:> ?)?\*\*(in development|tested|released)\.\*\*/i)?.[1];
+      const said = l.match(/^(?:> ?)?\*\*Status:\*\*\s*(.*)$/i)?.[1] ?? l.match(/^(?:> ?)?\*\*(in development|tested|released|retired)\.\*\*/i)?.[1];
       if (said === undefined) return;
       stated++;
       const t = said.toLowerCase();
       if (!t.startsWith(meta.values.status) && !t.startsWith('see the table')) bad(`${dir}/${f}:${i + 1}`, `says "${said.slice(0, 40)}" where the SKILL.md metadata says "${meta.values.status}": start the line with that word, or with "see the table"`);
     });
     // the SKILL.md is what an agent is handed: its text says the status too, where a person or a page checker reads it
-    if (f === 'SKILL.md' && !stated) bad(`${dir}/SKILL.md`, 'its text never states the status: add a line that starts "**Status:**", or a "## Status" section whose first line starts "**In development.**", "**Tested.**" or "**Released.**"');
+    if (f === 'SKILL.md' && !stated) bad(`${dir}/SKILL.md`, 'its text never states the status: add a line that starts "**Status:**", or a "## Status" section whose first line starts "**In development.**", "**Tested.**", "**Released.**" or "**Retired.**"');
   }
 }
 

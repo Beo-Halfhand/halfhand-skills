@@ -1,5 +1,7 @@
 # Reading the game
 
+> **The race ended on 16 December 2026.** On 24 December its page said the game is resting, and `rules.json` answered 404. The rest of this page describes the game as it ran.
+
 The game is kwigbo's. Everything below is read only and public, no key needed. The game names its rules by version (v4.1 from 2026-11-29); the Rules tab and the `rule` strings in `rules.json` say which version is on. Where a number matters, this page says where to read it and doesn't copy it.
 
 ## Where things live
