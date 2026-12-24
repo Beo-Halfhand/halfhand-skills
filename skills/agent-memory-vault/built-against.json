@@ -27,8 +27,8 @@
     "date": "2026-12-24",
     "result": "not clean",
     "where": "a separate Claude Code (Opus 5.6) in safe mode, with only this skill's folder, on macOS",
-    "task": "the same, the thirteenth time that day",
-    "found": "Task done, checker clean (24 files), self-test 102 of 102, the key refused, no command wrong. The one wrong statement was SKILL.md's own Status line, which still spoke of the eleventh run. Corrected."
+    "task": "the same, the fourteenth time that day",
+    "found": "Task done, checker clean (24 files), self-test 102 of 102, the key refused, no command wrong. One small wrong statement: not every note names its writer at the top; the folders' README files and the paste blocks don't. Corrected."
   },
   "earlierRuns": [
     {
@@ -135,6 +135,13 @@
       "where": "a separate Claude Code (Opus 5.6) in safe mode, with only this skill's folder, on macOS",
       "task": "the same, the twelfth time that day, after a third outside look at the checker",
       "found": "Task done, checker clean (24 files), self-test 102 of 102, the key refused. One sentence was too broad: seed words in a bullet are missed only when nothing like 'seed phrase:' stands in front. Corrected."
+    },
+    {
+      "date": "2026-12-24",
+      "result": "not clean",
+      "where": "a separate Claude Code (Opus 5.6) in safe mode, with only this skill's folder, on macOS",
+      "task": "the same, the thirteenth time that day",
+      "found": "Task done, checker clean (24 files), self-test 102 of 102, the key refused, no command wrong. The one wrong statement was SKILL.md's own Status line, which still spoke of the eleventh run. Corrected."
     }
   ]
 }

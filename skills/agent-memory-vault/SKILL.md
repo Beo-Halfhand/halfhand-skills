@@ -92,7 +92,7 @@ The rule that does the work: **every note has exactly one writer**, except `INBO
 
 - **Day logs split by machine** (`logs/laptop/`, `logs/desktop/`), so two machines never write the same file at once. Two agents on one machine: the second gets `logs/<machine>-<agent>/`.
 - **The inbox is append-only.** Nobody edits a line that's there, including their own; a correction is a new line. The core writer moves filed lines, whole, to `logs/inbox-archive/YYYY-MM.md`. The one exception is a secret: whoever finds one takes the value out and tells the owner.
-- **Sign log lines, inbox entries and reports:** `— <agent> (<machine>) | YYYY-MM-DD` (an em dash; `--` is accepted too, for keyboards without one). A line with no signature has nobody to ask. Other notes name their writer at the top.
+- **Sign log lines, inbox entries and reports:** `— <agent> (<machine>) | YYYY-MM-DD` (an em dash; `--` is accepted too, for keyboards without one). A line with no signature has nobody to ask. Other notes name their writer at the top, except the `README.md` in each folder and the paste blocks: those are the core writer's.
 - **A fact lives once.** The router and HOME point; they never copy. A decision updates every note that said the old thing, in the same turn (not day logs and reports: they say what was true then; a note with another writer gets an inbox line).
 - **Git, if used: only the core writer commits, from one machine**, so a commit never races the sync.
 
