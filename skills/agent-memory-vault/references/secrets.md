@@ -35,11 +35,11 @@ It looks for shapes. These are examples of what it catches; **other spellings ca
 | A bearer token, a JSON web token | `Authorization: Bearer …`, from 20 characters; written as `bearer` or `BEARER`, only when a letter and a digit stand side by side in it |
 | 64 hex characters | with or without `0x` |
 | A seed phrase in lowercase | 12, 15, 18, 21 or 24 words alone on a line, or 12 and more after `seed:`, `mnemonic:` or `recovery phrase:` |
-| A file whose name gives it away | `.env`, `prod.env`, `*.pem`, `id_rsa`, `wallet.json`, or a key or a seed phrase in the name of a file or a folder |
+| A file whose name gives it away | `.env`, `prod.env`, `*.pem`, `id_rsa`, `wallet.json`, `credentials.json`, or a key or a seed phrase in the name of a file or a folder |
 
 **What gets through,** as far as we know:
 - **Files it doesn't read:** binary ones (a file with a zero byte in it, such as most images and PDFs; its last line counts them: "1 binary, not read"). It does read UTF-16 text, and notes, `.txt`, `.json`, `.csv`, `.yaml`, `.toml`, `.env` and `.log` files with a stray zero byte. Not read either: anything in a `.git`, `.obsidian`, `.trash` or `node_modules` folder inside the vault, or behind a link to a folder in it.
-- **Lines that name a key instead of giving it,** on purpose: a variable (`DB_PASSWORD=$OTHER_NAME`, `//user:$DB_PASS@host`), and names that say whose or where it is (`API-key-owner:`, `private-key-location:`). A real key written behind those passes too.
+- **Lines that name a key instead of giving it,** on purpose: a variable (`DB_PASSWORD=$OTHER_NAME`, `//user:$DB_PASS@host`), and names that say whose or where it is (`API-key-owner:`, `private-key-location:`). A real key written behind those can pass too, unless it has one of the other shapes in the table, such as a known beginning or 64 hex characters.
 - **Short or spoken passwords:** `DB_PASSWORD=tulip42`, "the wifi password is tulip42".
 - **A password with signs such as `&` or `!` after a colon.** After a `=` it is caught.
 - **Keys with other words around them:** "weather key: …", "API key (weather): …", "the API key is …", "passphrase: …", or a key by itself with no known beginning, outside `KEY-INDEX.md`.
