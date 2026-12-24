@@ -1,0 +1,37 @@
+name: I tried a skill
+description: Tell us what broke, what was unclear, or that it worked.
+title: "[skill name] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for trying it. Short is fine: only the first two boxes are needed.
+
+        **This page is public.** Leave out keys, seeds, passwords, `.env` contents and folder paths with your name in them.
+  - type: input
+    id: skill
+    attributes:
+      label: Which skill?
+      description: The folder's name, and the version from its SKILL.md if you have it.
+      placeholder: page-watch 0.2.0
+    validations:
+      required: true
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened?
+      description: What you or your AI did, and what broke or wasn't clear. If it worked, say that.
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: What it printed
+      description: The command and the last lines, if there were any.
+      render: text
+  - type: input
+    id: setup
+    attributes:
+      label: Your setup
+      description: Your system, the Node version, and which AI ran it.
+      placeholder: Ubuntu 24.04, Node 26, Claude Code

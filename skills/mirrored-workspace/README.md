@@ -36,3 +36,5 @@ A real install adds a LaunchAgent or a systemd timer and lines in `~/.tmux.conf`
 **Needs:** tmux 3.2+, node 20+, bash, and the [safe-logs](../safe-logs) skill next to this one. mosh and a mesh VPN client for attaching from other machines. macOS or Linux.
 
 **Status:** released (2026-11-30). See the table in the [halfhand-skills README](https://github.com/Beo-Halfhand/halfhand-skills#skills).
+
+Try it, and tell us what broke: [open an issue on GitHub](https://github.com/Beo-Halfhand/halfhand-skills/issues/new?template=tried-a-skill.yml).

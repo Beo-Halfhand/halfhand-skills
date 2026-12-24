@@ -273,3 +273,5 @@ Reads the design file and, with `--shield`, one JSON file. Writes only to the te
 ## License
 
 Apache-2.0, like the rest of this repo.
+
+Try it, and tell us what broke: [open an issue on GitHub](https://github.com/Beo-Halfhand/halfhand-skills/issues/new?template=tried-a-skill.yml).

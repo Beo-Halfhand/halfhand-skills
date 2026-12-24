@@ -70,3 +70,5 @@ It does **not** mean:
 | `built-against.json` | What it was last tried on |
 
 **Status:** in development. See the table in the [halfhand-skills README](https://github.com/Beo-Halfhand/halfhand-skills#skills).
+
+Try it, and tell us what broke: [open an issue on GitHub](https://github.com/Beo-Halfhand/halfhand-skills/issues/new?template=tried-a-skill.yml).

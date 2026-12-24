@@ -108,3 +108,5 @@ Most people hand this folder to their AI. This is what it should know first.
 | `scripts/harness/` | The harness: `sim.mjs` (the simulated chain) and `mutants.mjs` (the sweep), both the same files as in sealed-count-proof, `harness.mjs`, and `example/` with four contracts and their tests (pot, allowance, match, and a copy of sealed-count-proof's goal), plus `example/sim/`: two fixtures and the simulator's own tests |
 
 **Status:** released (2026-11-30). See the table in the [halfhand-skills README](https://github.com/Beo-Halfhand/halfhand-skills#skills).
+
+Try it, and tell us what broke: [open an issue on GitHub](https://github.com/Beo-Halfhand/halfhand-skills/issues/new?template=tried-a-skill.yml).

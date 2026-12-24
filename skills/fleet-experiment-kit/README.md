@@ -18,3 +18,5 @@ node scripts/selftest.mjs          # selftest: 130 ok, 0 failed (128 and one ski
 How to set it up, the rules and the commands: [SKILL.md](SKILL.md).
 
 Apache-2.0, part of [halfhand-skills](../../README.md).
+
+Try it, and tell us what broke: [open an issue on GitHub](https://github.com/Beo-Halfhand/halfhand-skills/issues/new?template=tried-a-skill.yml).

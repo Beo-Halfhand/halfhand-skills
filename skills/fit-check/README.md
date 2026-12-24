@@ -25,3 +25,5 @@ The commit is the v0.1.3 tag, pinned so a moved tag can't change what runs. Exit
 **Needs:** Node 20+ and the Chromium its playwright-core 1.64.1 asks for (`npx --yes playwright-core@1.64.1 install chromium-headless-shell`; on Linux, `install-deps` as root first). No keys, no accounts. It talks only to the URLs you give it and whatever those pages load.
 
 **Status:** see the table in the [halfhand-skills README](https://github.com/Beo-Halfhand/halfhand-skills#skills).
+
+Try it, and tell us what broke: [open an issue on GitHub](https://github.com/Beo-Halfhand/halfhand-skills/issues/new?template=tried-a-skill.yml).

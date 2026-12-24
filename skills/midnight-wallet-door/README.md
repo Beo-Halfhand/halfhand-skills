@@ -84,3 +84,5 @@ A mutant is a copy with one safety rule switched off: the self-test has to notic
 **Status:** released. Version 0.5.1. See the table in the [halfhand-skills README](https://github.com/Beo-Halfhand/halfhand-skills#skills).
 
 1AM and Lace are their makers' products. This skill is not connected to either.
+
+Try it, and tell us what broke: [open an issue on GitHub](https://github.com/Beo-Halfhand/halfhand-skills/issues/new?template=tried-a-skill.yml).

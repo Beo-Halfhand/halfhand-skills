@@ -4,7 +4,7 @@ license: Apache-2.0
 description: Anchor and verify records on Midnight with NIGHTGATE, ODATANO's sponsored attestation gateway, so an AI agent gets tamper-proof, timestamped receipts with no wallet and no NIGHT or DUST of its own. Use when an agent needs to prove what it did, said or predicted; for anchor_document, attest, anchorContentRoot, salted document trees, daily ledgers, verify_attestation / verifyAttestation, sponsored (fee-paid) Midnight transactions, or NIGHTGATE, nightgate-mcp and nightgate-tx setup, upgrades and errors ("Invalid resource path", 404 on verify, "expected string, received undefined at payloadHash", "compiledArtifactRef is renamed to contractName", EraMismatchError, "HTTP 401" on a write, SPONSOR_DUST_UNAVAILABLE, CHAIN_EXECUTION_FAILED, expected instance of).
 metadata:
   status: in development
-  status-note: "waits on a fresh-agent run with an access key"
+  status-note: "waits on ODATANO's next NIGHTGATE release and an access key"
 ---
 
 # nightgate-anchor: receipts for agents on Midnight
@@ -15,7 +15,7 @@ Write a fingerprint (sha256) of any record into a vault contract on Midnight, th
 
 ## Status, 2026-12-21 (read this first)
 
-**Status:** in development. Version 0.1.0. It waits on one thing: a fresh agent, with only this skill and an access key, doing the anchor itself.
+**Status:** in development. Version 0.1.0. It waits on ODATANO's next NIGHTGATE release and an access key: then a fresh agent, with only this skill and the key, does the anchor itself on that release.
 
 | What | Works? | Checked how |
 |---|---|---|

@@ -104,3 +104,5 @@ Most people hand this folder to their AI. This is what it should know first.
 | `scripts/run-dice-tests.mjs` | Clones hall-cage at the pin and runs the dice tests, optionally its mutant sweep (no chain, no keys) |
 
 **Status:** released (2026-11-30). See the table in the [halfhand-skills README](https://github.com/Beo-Halfhand/halfhand-skills#skills).
+
+Try it, and tell us what broke: [open an issue on GitHub](https://github.com/Beo-Halfhand/halfhand-skills/issues/new?template=tried-a-skill.yml).

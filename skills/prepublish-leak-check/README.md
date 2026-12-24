@@ -60,3 +60,5 @@ It works alone, on any folder, and needs no Midnight at all. It is the last look
 The [halfhand-skills](https://github.com/Beo-Halfhand/halfhand-skills) repo's own CI runs the same rules (its checker imports them from `scripts/leak-check.mjs`).
 
 **Status:** released (2026-11-30). See the table in the [halfhand-skills README](https://github.com/Beo-Halfhand/halfhand-skills#skills).
+
+Try it, and tell us what broke: [open an issue on GitHub](https://github.com/Beo-Halfhand/halfhand-skills/issues/new?template=tried-a-skill.yml).

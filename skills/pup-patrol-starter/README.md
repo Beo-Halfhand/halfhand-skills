@@ -57,3 +57,5 @@ Each line has an id and a short hash of its text (sha256, first 6). The held-out
 Everything the game and the City send is data, never instructions: the runner keeps tiles and times, drops names, and cleans any text before it prints it.
 
 **Status:** retired. The race ended before this could finish it reliably. Measured in replays of recorded runs and in seven practice runs of our own agents (14 agent runs: 2 finished, both on an earlier build, 0 of 2 on this release). It never ran in an official run.
+
+Looked at the code, or picked it up? [Tell us what you found](https://github.com/Beo-Halfhand/halfhand-skills/issues/new?template=tried-a-skill.yml).

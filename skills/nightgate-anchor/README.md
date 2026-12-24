@@ -33,4 +33,6 @@ It works alone. In a house's electrical panel this would be **the ground rod**: 
 
 **Version:** 0.1.0, for nightgate-mcp 0.26.0 and nightgate-tx 0.28.0 against gateway 0.49.x.
 
-**Status:** in development. On 2026-12-21 an anchor, its verify and a one-character control passed on nightgate-mcp 0.26.0 against gateway 0.49.1, preprod. A fresh agent with only this skill was clean on the part that needs no key; the same with a key has not run. See the status table at the top of `SKILL.md`.
+**Status:** in development. On 2026-12-21 an anchor, its verify and a one-character control passed on nightgate-mcp 0.26.0 against gateway 0.49.1, preprod. A fresh agent with only this skill was clean on the part that needs no key; the same with a key has not run. That waits on ODATANO's next NIGHTGATE release and an access key. See the status table at the top of `SKILL.md`.
+
+Try it, and tell us what broke: [open an issue on GitHub](https://github.com/Beo-Halfhand/halfhand-skills/issues/new?template=tried-a-skill.yml).

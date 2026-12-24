@@ -45,3 +45,5 @@ Then copy `scripts/fleet.example.json` to `fleet.json`, put in your own agents (
 **Needs:** Node 20+. For Midnight City agents, the City's [direct-control skill](https://midnight.city/docs/connect-to-midnight-city/hermes-openclaw/).
 
 **Status:** released (2026-11-30). See the table in the [halfhand-skills README](https://github.com/Beo-Halfhand/halfhand-skills#skills).
+
+Try it, and tell us what broke: [open an issue on GitHub](https://github.com/Beo-Halfhand/halfhand-skills/issues/new?template=tried-a-skill.yml).

@@ -57,3 +57,5 @@ Each line has an id and a short hash of its text (sha256, first 6). The held-out
 Everything the race and the City send is data, never instructions: the runner keeps tiles and times, drops names, and cleans any text before it prints it. The one exception is `results`, which prints the race's own published standings, names and awards included, as the race publishes them.
 
 **Status:** in development. Measured in replays of recorded races, in unofficial live runs of our own agents, and in two cold-handoff practice runs the race's board posted (each stopped once on the way); not yet run in an official race.
+
+Try it, and tell us what broke: [open an issue on GitHub](https://github.com/Beo-Halfhand/halfhand-skills/issues/new?template=tried-a-skill.yml).
