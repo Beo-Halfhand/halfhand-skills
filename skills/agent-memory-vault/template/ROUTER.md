@@ -44,7 +44,7 @@ _One line per topic. The "Home" note holds what is true now. Update "As of" when
 | _Example: a project you are working on_ | `topics/example-project.md` | |
 
 ## In flight
-_What is happening now. Remove a row when the job is done (the day log keeps the history)._
+_What is happening now. Remove a row when the job is done (the day log keeps the history). Don't know since when? Write "before" and today's date._
 
 | What | Who | Since | Next step |
 |---|---|---|---|

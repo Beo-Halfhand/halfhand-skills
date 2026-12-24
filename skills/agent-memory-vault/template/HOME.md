@@ -6,7 +6,7 @@ updated: {{DATE}}
 # Home
 #vault
 
-_Map of content: the top-level notes, the folders and every topic home, one line each. What is inside `agents/`, `logs/`, `reports/` and `files/` is not listed. The example topic isn't listed either. Agents start at [[ROUTER]]; people browsing start here. The links below are plain markdown so they work in Obsidian, on GitHub and in any editor._
+_Map of content: the top-level notes, the folders and every topic home, one line each. What is inside `agents/`, `logs/`, `reports/` and `files/` is not listed. Agents start at [[ROUTER]]; people browsing start here. The links below are plain markdown so they work in Obsidian, on GitHub and in any editor._
 
 ## Front door and rules
 - [Router](ROUTER.md): every agent reads it first. Standing rules, where each topic lives, what's in flight.

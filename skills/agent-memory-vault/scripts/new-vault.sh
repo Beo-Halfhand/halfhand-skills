@@ -80,3 +80,4 @@ EOF
 awk '/^```text$/{on=1;next} /^```$/{on=0} on' "$template/PASTE-INTO-YOUR-ASSISTANT.md" |
   sed -e "s|<VAULT PATH>|$abs_sed|g" -e "s|<AGENT NAME>|$agent|g" -e "s|<MACHINE NAME>|$machine|g" -e "s|<LOG FOLDER>|logs/$machine|g"
 echo "----------------------------------------------------"
+echo "new-vault: done"
