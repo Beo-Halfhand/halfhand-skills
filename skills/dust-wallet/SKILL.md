@@ -244,4 +244,4 @@ Version **0.2.2**: 0.2.0's script, except that a refusal now shows the ledger's 
 
 ## Status
 
-**Tested.** On 24 December 2026 a fresh agent did everything that needs no person from this folder alone (version 0.2.2, macOS, Preview): install, tests, wallet, first sync, and every refusal on the empty wallet. The part after the faucet was run with test money on 21 December, with 0.2.0: funding, registration and the fee test, on Preview and on Preprod. The runs that found something wrong are in `built-against.json` too. Not yet tried: paying a contract call, and a sync on Linux.
+**Tested.** On 24 December 2026 a fresh agent did everything that needs no person from this folder alone (version 0.2.2, macOS, Preview): install, tests, wallet, first sync, and every refusal on the empty wallet. The part after the faucet was run with tNIGHT and tDUST on 21 December, with 0.2.0: funding, registration and the fee test, on Preview and on Preprod. The runs that found something wrong are in `built-against.json` too. Not yet tried: paying a contract call, and a sync on Linux.
