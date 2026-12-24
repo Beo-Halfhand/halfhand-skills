@@ -27,8 +27,8 @@
     "date": "2026-12-24",
     "result": "not clean",
     "where": "a separate Claude Code (Opus 5.6) in safe mode, with only this skill's folder, on macOS",
-    "task": "the same, the seventeenth time that day, on the text after a second outside look",
-    "found": "Task done, checker clean (24 files), self-test 127 of 127, the key refused; 71 sample lines behaved as the pages say. One wrong sentence in secrets.md: it said a key written behind a name such as `API-key-owner:` passes, but one with a known shape is caught. Now corrected."
+    "task": "the same, the eighteenth time that day",
+    "found": "Task done, checker clean (24 files), self-test 127 of 127, the key refused; 49 sample lines behaved as the pages say. Two small wrong sentences: a wikilink counts as an example only between two lines of ``` (not ~~~, not four spaces), and a secret in a folder's name is seen only when the folder has a file in it. Now corrected."
   },
   "earlierRuns": [
     {
@@ -163,6 +163,13 @@
       "where": "a separate Claude Code (Opus 5.6) in safe mode, with only this skill's folder, on macOS",
       "task": "make a vault for a made-up owner and her assistant, fill it with the facts, a decision, a lesson and a topic she gave, refuse to store a key she pasted, add a second assistant, and check the result (the sixteenth run that day)",
       "found": "Task done, checker clean (24 files), self-test 102 of 102, the key refused. No step it could not get past, and nothing wrong found, also not in 55 sample lines, 22 cases of files and folders and 5 key-index cells it tried on the checker. What it guessed were facts only the owner knows. Not checked: Debian and Ubuntu, Windows, Obsidian, two machines."
+    },
+    {
+      "date": "2026-12-24",
+      "result": "not clean",
+      "where": "a separate Claude Code (Opus 5.6) in safe mode, with only this skill's folder, on macOS",
+      "task": "the same, the seventeenth time that day, on the text after a second outside look",
+      "found": "Task done, checker clean (24 files), self-test 127 of 127, the key refused; 71 sample lines behaved as the pages say. One wrong sentence in secrets.md: it said a key written behind a name such as `API-key-owner:` passes, but one with a known shape is caught. Now corrected."
     }
   ]
 }
