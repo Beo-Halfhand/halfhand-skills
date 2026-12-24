@@ -64,7 +64,7 @@ The README says what the driver may spend (DRV-32 to 35, 39, 40). These are the 
 
 | Loose spot | Strict today | Not offered yet |
 |---|---|---|
-| `pending` held 3 ticks | longer `tickSeconds`; a full `keep` list; no `sell` (fewer sales, not none) | `"sell": "never"` (0.6.0) sends no sale at all; hold until the bag shows it |
+| `pending` held 3 ticks | longer `tickSeconds`; a full `keep` list; no `sell` (fewer sales, not none); `"sell": "never"` (0.6.0) sends no sale at all | hold until the bag shows it |
 | what it may spend | `node driver.mjs spend day 50`, `spend food 3`, `spend floor 500`, `spend meal 100`; `tools off`; `quests ask` (0.6.0) | what the owner or another program buys with the same agent is not counted |
 | takeback on a lost lease | `"takeback": false` (0.6.0); one program per agent, `takebackLog`, `PAUSE` | (n/a) |
 | limits in shadow mode | `"mode": "on"` from day one, `doctor` passing | (n/a) |

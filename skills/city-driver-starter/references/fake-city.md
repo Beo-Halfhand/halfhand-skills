@@ -100,3 +100,5 @@ For `focus`, `go`, `sell-now` and holds (0.6.0), all only with `CITY_STARTER_TES
 `lease-status` answers like the City helper's: `{ "connected": false, "lease": null }` when nothing is held, or `{ "connected": true, "lease": { "sessionId": … } }`. `connect` answers with `lease.sessionId` (`s-1`, `s-2`, …).
 
 `FAKE_CITY_CALLS=calls.log` writes every command the driver sent, one per line.
+
+**Three things it does more simply than the City.** `work` puts nothing in the bag. Hunger doesn't come back by itself: edit `hunger` in `world.json` while the driver runs. And a `gather` doesn't end a `work` job, so after a work block the agent gathers once and then waits: set `agent.isPerformingJob` to `false` yourself, or test the two blocks apart.

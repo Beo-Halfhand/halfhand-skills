@@ -13,7 +13,7 @@ metadata:
 
 1. Respect PAUSE. If a `PAUSE` file is in its folder, it stops work, hands control back, writes `RELEASED`, and sends nothing until the pause ends. `RELEASED` says `released: true` only when the City's own disconnect worked; a failed one says `false` and is retried. Programs built on top of the driver (such as pig-chase-starter) have their own pair, `PAUSE-chase` / `RELEASED-chase`, so pausing one never pauses or resumes another.
 2. Read the City: `context`, `needs`, `inventory`, `merchants`, and `progression` when it needs a job.
-3. Pick one thing: wait while the agent is in the middle of an action, eat, buy food (selling first if it must), sell when loaded, or start a job from your list. With a `schedule`, the list is the current block's, and the block changes on the clock.
+3. Pick one thing: wait while the agent is in the middle of an action, eat, buy food (selling first if it must), sell when loaded, or start a job from your list. With a `schedule`, the list is the current block's, and the block changes when its minutes are over. A schedule is a loop that begins when you start the driver; it isn't tied to hours of the day, so for "mornings" and "afternoons" start it, or change the plan, at the hour you mean.
 4. Act once through the City's own helper, and read the outcome. A `pending` action isn't sent again until something changes; an action that fails 3 times in a row is rested for 10 ticks.
 5. Log honestly: one JSON line per decision with the City's own outcome (`confirmed`, `pending`, `failed` and why). Gains are logged when the next read **measures** them, never assumed.
 
@@ -140,7 +140,7 @@ If the owner asks for something the driver doesn't do (talk, fight), say so plai
 Before your agent, prove the loop on a world you control. [`scripts/fake-city.mjs`](scripts/fake-city.mjs) answers the same commands with the same JSON fields:
 
 ```sh
-node <this skill>/scripts/selftest.mjs           # expect: selftest: N ok, 0 failed (a few minutes); `commands.selftest.mjs` beside it checks the plain commands, `lease.selftest.mjs` a wait longer than the City's lease; `node <this skill>/held-out/run.mjs` runs the held-out set
+node <this skill>/scripts/selftest.mjs           # expect: selftest: N ok, 0 failed (a few minutes); `commands.selftest.mjs` beside it checks the plain commands, `lease.selftest.mjs` a wait longer than the City's lease, `requests.selftest.mjs` the commands that ask a running driver for something (`focus`, `go`, `sell-now`, `pause`), `spend.selftest.mjs` the spending limits; `node <this skill>/held-out/run.mjs` runs the held-out set
 ```
 
 To try your own `driver.json` against it, see [references/fake-city.md](references/fake-city.md).
@@ -272,7 +272,7 @@ Moving to a tile (`move-tile`) is what the race starters add on top of this driv
 ## Safety rules
 
 - One controller per agent. Two drivers, or a driver plus another controller, take control from each other. The driver never fights: it stops when control is lost, and after a City reset it takes the agent back at most 6 times in an hour (see "Run it").
-- The driver only ever sends `connect`, `disconnect`, `eat`, `trade`, `gather`, `work`, `stop-work`, and when the owner asks for it `move-area`, `craft` and `deliver-quest` (DRV-37). It refuses anything else in code. Add a new action on purpose, with its own test, not by letting a model pick.
+- The driver only ever sends `connect`, `disconnect`, `eat`, `trade`, `gather`, `work`, `stop-work`, `heartbeat` (it only renews the lease), and when the owner asks for it `move-area`, `craft` and `deliver-quest` (DRV-37). It refuses anything else in code. Add a new action on purpose, with its own test, not by letting a model pick.
 - One action at a time. While the agent is in the middle of an action it sends nothing; a new action would replace the running one. A `pending` action isn't resent until the inventory changes or 3 ticks pass; a sale, a meal, a tool, a craft or a quest whose end nobody saw waits at least 3 minutes (DRV-40).
 - Never give a model the buttons. It writes words from facts. Code decides.
 - The API token stays in the City skill's `.env`. Don't copy it into the driver folder, a log, a paste or a screenshot. Treat it like a password: we found no way to rotate it.

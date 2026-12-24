@@ -83,7 +83,7 @@ Every action prints `submitted` and `outcome.status` (`confirmed`, `pending`, `f
 
 ## What it leaves to you
 
-- Movement. `gather` and `trade` route the agent themselves. The driver never moves it. Since 2026-12-09 loggers, miners and hackers sell at their job site; fishers and scavengers walk to a buyer, so a higher sell line means fewer trips.
+- Movement. `gather` and `trade` route the agent themselves. The driver moves it by itself only when you say `go` (0.6.0). Since 2026-12-09 loggers, miners and hackers sell at their job site; fishers and scavengers walk to a buyer, so a higher sell line means fewer trips.
 - Tools. A tool can break during work. Read `inventory` yourself, or add a step that buys one, with a test.
-- Food choice. Buying picks the cheapest offer. Some foods may be better; that's a rule you can add.
-- Events, talking, fighting, quests, crafting, groups, crystal sends. Not in the starter. The City's skill documents each one. Add them one at a time, each with its own test in the fake City first.
+- Food choice. Buying picks the offer that gives the most `hungerRestore` for each crystal (0.6.0, DRV-39). When it eats, it eats down to nothing: `keepFood` holds food back from sales, not from meals.
+- Events, talking, fighting, groups, crystal sends. Not in the starter (quests and crafting are, since 0.6.0). The City's skill documents each one. Add them one at a time, each with its own test in the fake City first.

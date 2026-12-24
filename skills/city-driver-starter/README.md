@@ -44,7 +44,7 @@ Run these in the driver's folder. Each one checks what you typed, keeps your old
 | `node driver.mjs quests` | The quests the agent can hand in now, and what each one uses up |
 | `node driver.mjs quests auto` | Hands in ready quests by itself, but never one that costs crystal or takes what you keep. `quests ask` (the start setting): only when you say so |
 | `node driver.mjs run-hours 8` | How long one run lasts (0.5 to 720). Read at the next start |
-| `node driver.mjs prices` | The crystal the agent has, what the items in the bag sell for now and where, and how much of that your settings let the driver sell |
+| `node driver.mjs prices` | The crystal the agent has, what the items in the bag sell for now and where, and how much of that your settings let the driver sell (it counts your sell line only: a full bag is also sold, down to what you keep) |
 | `node driver.mjs places` | The seven places with a short name |
 | `node driver.mjs holds` | Who holds the agent now (the files in `holds/`, and the pause), and until when |
 | `node driver.mjs help` | Every command, one line each |
@@ -162,12 +162,12 @@ For a setting that has no command, give it your `driver.json` and [SKILL.md](SKI
 
 ## Coming from 0.3.x (once, by hand)
 
-Take the newest release on the [releases page](https://github.com/Beo-Halfhand/halfhand-skills/releases). Download it as in [On Windows](#on-windows-no-coding-ai), step 3. Stop the driver first (`Ctrl+C`). Your `driver.json` and logs stay. The lines below use `0.16.0` as an example, unpacked in your home folder as step 3 does: change the number to yours.
+Take the newest release on the [releases page](https://github.com/Beo-Halfhand/halfhand-skills/releases). Download it as in [On Windows](#on-windows-no-coding-ai), step 3. Stop the driver first (`Ctrl+C`). Your `driver.json` and logs stay. The lines below use `0.20.0` as an example, unpacked in your home folder as step 3 does: change the number to yours.
 
 Windows (PowerShell, in your driver's folder):
 
 ```powershell
-$S = "$HOME\halfhand-skills-0.16.0\skills\city-driver-starter\scripts"
+$S = "$HOME\halfhand-skills-0.20.0\skills\city-driver-starter\scripts"
 Copy-Item "$S\driver.mjs", "$S\pause.mjs" . -Force
 node driver.mjs --version
 ```
@@ -175,7 +175,7 @@ node driver.mjs --version
 macOS (Terminal, in your driver's folder):
 
 ```sh
-S=~/halfhand-skills-0.16.0/skills/city-driver-starter/scripts
+S=~/halfhand-skills-0.20.0/skills/city-driver-starter/scripts
 cp "$S/driver.mjs" "$S/pause.mjs" .
 node driver.mjs --version
 ```
@@ -227,18 +227,18 @@ No coding AI? You can do all of this by hand, in PowerShell, with Node installed
    notepad .env
    ```
    Fill in `MCITY_OBSERVER_URL=https://midnight.city/observer` and `MCITY_API_TOKEN=` your token, then save. Copy first, then open: Notepad saving a new file makes `.env.txt`, which the helper doesn't read. If the helper still says `missing required config`, its message names the exact file it wants.
-3. **This skill, without git.** Download the newest release as a ZIP and check it on the fake City. The newest version is the top one on the [latest release page](https://github.com/Beo-Halfhand/halfhand-skills/releases/latest); put its number where the lines below say `0.16.0` (a number that isn't a release answers 404):
+3. **This skill, without git.** Download the newest release as a ZIP and check it on the fake City. The newest version is the top one on the [latest release page](https://github.com/Beo-Halfhand/halfhand-skills/releases/latest); put its number where the lines below say `0.20.0` (a number that isn't a release answers 404):
    ```powershell
    cd $HOME
-   Invoke-WebRequest https://github.com/Beo-Halfhand/halfhand-skills/archive/refs/tags/v0.17.0.zip -OutFile halfhand-skills.zip -UseBasicParsing
+   Invoke-WebRequest https://github.com/Beo-Halfhand/halfhand-skills/archive/refs/tags/v0.20.0.zip -OutFile halfhand-skills.zip -UseBasicParsing
    Expand-Archive halfhand-skills.zip -DestinationPath . -Force
-   node halfhand-skills-0.16.0\skills\city-driver-starter\scripts\selftest.mjs
+   node halfhand-skills-0.20.0\skills\city-driver-starter\scripts\selftest.mjs
    ```
    Expect `selftest: N ok, 0 failed`. One check starts the driver through a linked folder (a junction, which Windows makes without admin rights); if Windows refuses it, that check shows as `skip` with the reason and the summary ends `, 1 skipped`.
 4. **The driver's folder.**
    ```powershell
    mkdir $HOME\my-driver; cd $HOME\my-driver
-   Copy-Item $HOME\halfhand-skills-0.16.0\skills\city-driver-starter\scripts\driver.mjs, $HOME\halfhand-skills-0.16.0\skills\city-driver-starter\scripts\pause.mjs .
+   Copy-Item $HOME\halfhand-skills-0.20.0\skills\city-driver-starter\scripts\driver.mjs, $HOME\halfhand-skills-0.20.0\skills\city-driver-starter\scripts\pause.mjs .
    ```
 5. **Settings, by menu.** `node driver.mjs setup`. It asks, one numbered question at a time: where the City's skill folder is (paste the path as Windows shows it, quotes and `\` are fine), which agent (it lists the ones your token can drive), what the agent does (one job, or a schedule like farming 40 minutes then hacking 20, picked by number from the jobs your agent can do now), what never to sell, food, and how long a run lasts. It shows a summary; choose `1` to save. It writes `driver.json` (your old one goes to `backups\`). Run it again any time to change something. To go back to the settings you had: `Copy-Item backups\driver.json.<time> driver.json` (the times are UTC, the newest sorts last).
 
