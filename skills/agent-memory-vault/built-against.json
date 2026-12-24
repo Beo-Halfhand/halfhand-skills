@@ -18,8 +18,8 @@
   "tests": [
     {
       "run": "bash scripts/selftest.sh (macOS arm64)",
-      "passed": 80,
-      "total": 80
+      "passed": 102,
+      "total": 102
     }
   ],
   "notMeasured": [],

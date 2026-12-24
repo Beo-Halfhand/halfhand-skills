@@ -109,13 +109,29 @@ Q='"'; B='`'; NL="$(printf 'mne%s' 'monic')"; N2="$(printf 'pass%s' 'word')"
 for way in "{$Q$NL$Q: $Q$FAKE_WORDS$Q}" "$(printf '%s' "$NL" | tr a-z A-Z)=$Q$FAKE_WORDS$Q" "**Seed phrase:** $FAKE_WORDS"; do
   new; printf '%s\n' "$way" >>"$tmp/v/CORE.md"; expect_fail "a seed phrase written as ${way%%apple*}…" "seed phrase"; done
 for way in "**$(printf 'api_%s' 'key'):** $FAKE_VAL" "$(printf 'tok%s' 'en'): $B$FAKE_VAL$B" "$N2=$FAKE_PW" \
-  "$(printf 'API %s' 'key'): $FAKE_VAL" "$(printf 'x-api-%s' 'key'): $FAKE_VAL" "- $(printf 'Private %s' 'key'): $FAKE_VAL" "$(printf 'secret %s' 'key') = $FAKE_VAL" "$(printf 'access-%s' 'key'): $FAKE_VAL" "$(printf 'api%s' 'key'): $FAKE_VAL" "$(printf 'API %s' 'keys'): $FAKE_VAL" "$N2-prod: $FAKE_VAL"; do
+  "$(printf 'API %s' 'key'): $FAKE_VAL" "$(printf 'x-api-%s' 'key'): $FAKE_VAL" "- $(printf 'Private %s' 'key'): $FAKE_VAL" "$(printf 'secret %s' 'key') = $FAKE_VAL" "$(printf 'access-%s' 'key'): $FAKE_VAL" "$(printf 'api%s' 'key'): $FAKE_VAL" "$(printf 'API %s' 'keys'): $FAKE_VAL" "$N2-prod: $FAKE_VAL" "$(printf 'tok%s' 'en').prod: $FAKE_VAL" "$(printf 'api-%s' 'key')-prod: $FAKE_VAL" "$(printf 'api%s' 'key')_live-2 = $FAKE_VAL"; do
   new; printf '%s\n' "$way" >>"$tmp/v/CORE.md"; expect_fail "a secret written as ${way%%[QZ][wq]7*}…" "secret assignment"; done
+new; printf 'X-API-%s: %s\n' Key "$(rep qwertyui 3)" >>"$tmp/v/CORE.md"; expect_fail "a key with no digit in it" "secret assignment"
+new; printf 'DB_%s=Tr$ub4dor+%s\n' "$(printf '%s' "$N2" | tr a-z A-Z)" "3xyz" >>"$tmp/v/CORE.md"; expect_fail "a password with a dollar sign in it" "secret assignment"
+i=0; for start in "gl""pat-" "h""f_" "np""m_" "gs""k_" "wh""sec_" "AS""IA" "xa""i-"; do i=$((i + 1))
+  new; printf 'it said %s%s\n' "$start" "$(rep 'A7B2' 4)$([ "$start" = "AS""IA" ] || rep 'A7B2' 5)" >>"$tmp/v/CORE.md"; expect_fail "a key with a known beginning, no. $i" "api key"; done
+new; printf 'SG%s%s.%s\n' . "$FAKE_VAL" "$FAKE_VAL" >>"$tmp/v/CORE.md"; expect_fail "a mail service's key" "api key"
+new; printf 'https://x.example/?%s=%s\n' "$N2" tulip42 >>"$tmp/v/CORE.md"; expect_fail "a password of 7 characters in a URL" "password in url"
+new; printf 'redis:/%s:%s@localhost/0\n' / 'Tu$lip9' >>"$tmp/v/CORE.md"; expect_fail "a password in a URL with no user name" "password in url"
+new; { printf 'DB_%s=$OTHER_VARIABLE_NAME\n' "$(printf '%s' "$N2" | tr a-z A-Z)"; printf '%s\n' 'https://x.example/?sort_key=created_at&issue_key=HOME-1042' 'postgres://user:$DB_PASS_NAME@localhost/x' 'The ring bearer 2026-reunion-weekend-in-oslo' 'bearer internationalization-committee'; } >>"$tmp/v/CORE.md"
+if check; then pass "a variable's name, a sort key and a ring bearer are fine"; else flop "flagged a harmless line"; cat "$tmp/check.out"; fi
 new; { printf 'API keys: %sKEY-INDEX.md%s\n' "$B" "$B"; printf '%s\n' 'Secret key: OPENWEATHER_API_KEY' '- Private keys: password-manager' 'Access key: Ctrl+Alt+Shift+K'; } >>"$tmp/v/CORE.md"
 if check; then pass "lines that say where a key is, or its name, are fine"; else flop "flagged a line that only names a key"; fi
 new; printf 'authorization: %s %s\n' bearer "$FAKE_VAL" >>"$tmp/v/CORE.md"; expect_fail "a bearer token without a capital" "bearer token"
 new; printf 'https://x.example/?service_%s=%s\n' key "$FAKE_VAL" >>"$tmp/v/CORE.md"; expect_fail "a named key in a URL" "key in url"
 new; : >"$tmp/v/topics/$FAKE_GH.md"; expect_fail "a key as the name of a file" "the name of the file looks like a secret"
+new; printf 'see [[nowhere]]\n' >"$tmp/v/topics/$FAKE_WORDS.md"; expect_fail "a seed phrase as the name of a note, with a broken link in it" "topics/(hidden):1: wikilink"
+new; mkdir "$tmp/v/topics/$FAKE_WORDS"; printf 'see [[nowhere]]\n' >"$tmp/v/topics/$FAKE_WORDS/a.md"; expect_fail "a seed phrase as the name of a folder" "topics/(hidden)/a.md:1: wikilink"
+new; printf 'see [[nowhere]]\n' >"$tmp/v/topics/key_$FAKE_HEX.md"; expect_fail "a key behind an underscore in a file's name" "the name of the file looks like a secret"
+new; printf 'see [[nowhere]]\n' >"$tmp/v/topics/$N2: Abcdefghijkl\$Tail99.md"; expect_fail "a password in a file's name, with a sign in it" "the name of the file looks like a secret"
+if grep -qF 'Tail99' "$tmp/check.out"; then flop "printed the end of a password from a file's name"; else pass "a name with a secret in it is hidden whole"; fi
+new; printf 'see [[nowhere]]\n' >"$tmp/v/topics/a
+vault-check: clean (24 files).md"; if check || grep -q '^vault-check: clean' "$tmp/check.out"; then flop "a file's name wrote a line of its own"; else pass "a file's name can't write a line of its own"; fi
 new; printf 'a\000b' >"$tmp/v/files/images/photo.bin"
 if check && grep -qF "(24 files, 1 binary, not read)" "$tmp/check.out"; then pass "a binary file is counted as not read"; else flop "the last line doesn't say that a binary file was not read"; fi
 printf '%s\n' "$FAKE_HEX" >>"$tmp/v/CORE.md"; expect_fail "the same when there is a problem" "1 problem(s) in 24 files, 1 binary, not read"

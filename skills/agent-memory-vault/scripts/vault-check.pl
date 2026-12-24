@@ -23,33 +23,45 @@ use File::Find;
 use File::Spec;
 
 my $root = shift @ARGV or do { print STDERR "usage: perl vault-check.pl <vault folder>\n"; exit 2 };
--d $root or do { print STDERR "vault-check: $root is not a folder\n"; exit 2 };
+-d $root or do { print STDERR "vault-check: ", shown($root), " is not a folder\n"; exit 2 };
 $root = Cwd::abs_path($root) // $root;    # the vault may be a link to a synced folder: check the real one
-opens($root) or do { print STDERR "vault-check: $root can't be opened\n"; exit 2 };
+opens($root) or do { print STDERR "vault-check: ", shown($root), " can't be opened\n"; exit 2 };
 sub opens { opendir(my $d, $_[0]) or return 0; my @x = readdir $d; closedir $d; return scalar @x }    # really try: the mode bits don't know what the system refuses
 
 my (@fail, @warn, @RULES);
-sub shown { my $s = shift; $s =~ s/$_->[1]/(hidden)/g for @RULES; return $s }    # a secret can be in a file's name too
+# A secret can be in the name of a file or a folder too. A part of the path that looks like one is hidden whole, and so is
+# the whole path when only the parts together do. Control characters become ?, so a name can't write a line of its own here.
+sub secretish { my $c = shift; (my $bare = $c) =~ s/\.[A-Za-z0-9]{1,8}$//; return scalar grep { $c =~ $_->[1] || $bare =~ $_->[1] } @RULES }
+sub odd_name { my $p = shift; return secretish($p) || grep { secretish($_) } split m{/}, $p }
+sub shown {
+  my ($s, $line) = $_[0] =~ /^(.*?)(:\d+)?\z/s;
+  $s = join '/', map { secretish($_) ? '(hidden)' : $_ } split m{/}, $s, -1;
+  $s = '(hidden)' if secretish($s);
+  $s =~ s/[\x00-\x1f\x7f]/?/g;
+  return $s . ($line // '');
+}
 sub fail { push @fail, shown($_[0]) . ": $_[1]" }
 sub warn_ { push @warn, shown($_[0]) . ": $_[1]" }
 
 # --- secret-shaped values (the same families as the prepublish-leak-check skill) ---
 my $NAMED = qr/(?:SECRET|TOKEN(?!IZ)|PASSWORD|PASSWD|(?:API|PRIVATE|ACCESS)_?KEY|SEED|MNEMONIC)[A-Za-z0-9_]{0,64}["'*`]{0,8}/i;    # a name, maybe in quotes, bold or backticks
-my $SPACED = qr/(?:(?:API|PRIVATE|ACCESS|SECRET)[ -]KEYS?|(?:SECRET|TOKEN|PASSWORD|PASSWD|SEED|MNEMONIC)[.-][A-Za-z0-9_.-]{1,64})["'*`]{0,8}/i;    # the same in plain words, or with more behind a - or a dot: only with a value that has a digit in it ("Secret key: OPENWEATHER_API_KEY" is a name, and fine)
+my $SPACED = qr/(?:(?:API|PRIVATE|ACCESS|SECRET)[ _-]?KEYS?(?:[._-][A-Za-z0-9_.-]{1,64})?|(?:SECRET|TOKEN|PASSWORD|PASSWD|SEED|MNEMONIC)[.-][A-Za-z0-9_.-]{1,64})["'*`]{0,8}/i;    # the same in plain words, or with more behind a - or a dot: only with a value that has a digit in it, or 16 letters in a row ("Secret key: OPENWEATHER_API_KEY" is a name, and fine)
 @RULES = (
   ['private key',        qr/-----BEGIN [A-Z ]*PRIVATE KEY/],
   ['api key',            qr/\b(?:sk-ant-[\w-]{10,}|sk-[A-Za-z0-9_-]{32,}|AIza[0-9A-Za-z_-]{35}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|A[KS]IA[0-9A-Z]{16}|glpat-[A-Za-z0-9_-]{20,}|(?:hf|npm)_[A-Za-z0-9]{30,}|gsk_[A-Za-z0-9]{30,}|whsec_[A-Za-z0-9+\/=]{24,}|SG\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}|xai-[A-Za-z0-9]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,})/],
   ['network-prefixed project id', qr/\b(?:mainnet|preprod|preview|testnet)[A-Za-z0-9]{32}\b/],
-  ['64-hex value',       qr/\b(?:0x)?[0-9a-f]{64}\b/i],
+  ['64-hex value',       qr/(?<![0-9a-z])(?:0x)?[0-9a-f]{64}(?![0-9a-z])/i],
   ['secret assignment',  qr/$NAMED\s{0,20}[=:]["'*`\s]{0,24}[A-Za-z0-9+\/_.-]{12,}/i],
-  ['secret assignment',  qr/$SPACED\s{0,20}[=:]["'*`\s]{0,24}(?=[A-Za-z0-9+\/_.-]{0,200}\d)[A-Za-z0-9+\/_.-]{12,}/i],
+  ['secret assignment',  qr/$SPACED\s{0,20}[=:]["'*`\s]{0,24}(?:(?=[A-Za-z0-9+\/_.-]{0,200}\d)[A-Za-z0-9+\/_.-]{12,}|[A-Za-z]{16,})/i],
   ['secret assignment',  qr/$NAMED\s{0,20}=\s{0,20}["']?(?!\$[A-Za-z_])[^\s"'`<>{}]{12,}/i],
-  ['key in url',         qr/[?&](?:[a-z]{1,20}[_-]){0,3}(?:api[_-]?key|project_?id|auth|token|secret|key|sig|signature)=[^&\s"'<\$]{8,}/i],
+  ['key in url',         qr/[?&](?:[a-z]{1,20}[_-]){0,3}(?:api[_-]?key|project_?id|auth|token|secret|sig|signature)=[^&\s"'<\$]{8,}/i],
+  ['key in url',         qr/[?&]key=[^&\s"'<\$]{8,}/i],
+  ['key in url',         qr/[?&](?:[a-z]{1,20}[_-]){1,3}key=(?=[^&\s"'<\$]{0,200}\d)[^&\s"'<\$]{16,}/i],    # not sort_key=created_at
   ['password in url',    qr/[?&](?:[a-z]{1,20}[_-]){0,3}(?:password|passwd|pwd)=[^&\s"'<\$]{6,}/i],
-  ['password in url',    qr{//[^/\s:@'"]*:[^@\s/'"<\$]{6,}@}],
+  ['password in url',    qr{//[^/\s:@'"]*:(?!\$[A-Za-z_\{])[^@\s/'"<]{6,}@}],
   ['bearer token',       qr/Bearer\s+[A-Za-z0-9._~+\/-]{20,}/],
-  ['bearer token',       qr/\bbearer:?\s+(?=[A-Za-z0-9._~+\/-]{0,200}\d)[A-Za-z0-9._~+\/-]{20,}/i],
-  ['json web token',     qr/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/],
+  ['bearer token',       qr/\bbearer:?\s+(?=[A-Za-z0-9._~+\/-]{0,200}\d)(?=[A-Za-z0-9._~+\/-]{0,200}[A-Za-z0-9_]{12})[A-Za-z0-9._~+\/-]{20,}/i],    # not "the ring bearer 2026-reunion-weekend"
+  ['json web token',     qr/\beyJ[A-Za-z0-9_-]{8,2000}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/],
   ['seed phrase',        qr/(?:seed|mnemonic|recovery|secret)[\s_]{0,20}(?:phrase|words)?["'*`]{0,8}\s{0,20}[:=]["'*`\s]{0,24}(?:[a-z]{3,8}\s+){11,}[a-z]{3,8}/i],
   ['seed phrase',        qr/^\s*(?:\d+[.)]?\s*)?(?:[a-z]{3,8}\s+){11}(?:(?:[a-z]{3,8}\s+){3}){0,4}[a-z]{3,8}\s*$/],
 );
@@ -71,7 +83,7 @@ find({ no_chdir => 1, wanted => sub {
   push @files, $rel;
 } }, $root);
 @files = sort @files;
-@files or do { print STDERR "vault-check: no files in $root\n"; exit 2 };
+@files or do { print STDERR "vault-check: no files in ", shown($root), "\n"; exit 2 };
 for my $f (@files) { my ($base) = $f =~ m{([^/]+)$}; $notes{lc $f} = 1; $notes{lc $base} = 1 }    # ![[picture.png]] names the file
 for my $f (grep { /\.md$/ } @files) {
   (my $noext = $f) =~ s/\.md$//;
@@ -91,7 +103,7 @@ if (-f "$root/ROUTER.md") {
 # --- every file ---
 my $binary = 0;
 for my $f (@files) {
-  fail($f, 'the name of the file looks like a secret') if grep { $f =~ $_->[1] } @RULES;
+  fail($f, 'the name of the file looks like a secret') if odd_name($f);
   fail($f, 'file that must never be in a vault') if $f =~ $FORBIDDEN && $f !~ m{(?:^|/)\.gitignore$};
   my $path = "$root/$f";
   my $size = -s $path;
@@ -123,7 +135,7 @@ for my $f (@files) {
     (my $text = $line) =~ s/`[^`]*`//g;    # inline code is not a link and not an entry
 
     # wikilinks
-    while ($text =~ /\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]/g) {
+    while ($text =~ /\[\[([^\[\]|#]+)(?:#[^\[\]|]*)?(?:\|[^\[\]]*)?\]\]/g) {
       my $t = $1; $t =~ s/^\s+|\s+$//g; $t =~ s/\\$//; $t =~ s/\.md$//; $t =~ s{^\./}{};    # \| is how a table writes |
       fail($where, 'wikilink to a note that does not exist') unless $notes{lc $t};
     }

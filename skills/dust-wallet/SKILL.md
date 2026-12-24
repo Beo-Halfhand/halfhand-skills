@@ -49,7 +49,7 @@ You need three endpoints for the network: a **node** (websocket), an **indexer**
 
 What each choice needs, with URLs and limits: [references/endpoints.md](references/endpoints.md). The script has no default endpoints on purpose, and no default network: every command except `self-test`, so `init` too, stops if `MIDNIGHT_NETWORK` is missing, because the funding address differs per network.
 
-Optional: a Ledger 9 **proof server**. Without one the wallet proves in-process (WASM), which is slower but needs nothing else.
+Optional: a Ledger 9 **proof server**. Without one the wallet proves in-process (WASM), which is slower but needs no server (it downloads the proving files once).
 
 ### 2. Install
 
@@ -79,7 +79,7 @@ chmod 600 .env
 printf '.env\n.dust-wallet/\nnode_modules/\n' >> .gitignore   # this folder's .gitignore; git applies it inside the folder
 ```
 
-Those are Preview's public endpoints, with no key. For Preprod, set `MIDNIGHT_NETWORK=preprod` and your own three URLs ([references/endpoints.md](references/endpoints.md#preprod-from-31-december-2026)), and `init` a new wallet name: one wallet folder belongs to one network. A provider's URLs carry its key, which is why the file is mode 600 and ignored. For a bot, or anything a scheduler starts, add one more line, `DUST_WALLET_DIR=` with the full path of a folder for the wallets: the default, `.dust-wallet/`, depends on the folder you start it from.
+Those are Preview's public endpoints, with no key. For Preprod, set `MIDNIGHT_NETWORK=preprod` and your own three URLs ([references/endpoints.md](references/endpoints.md#preprod-from-31-december-2026)), and `init` a new wallet name: one wallet folder belongs to one network. A provider's URLs carry its key, which is why the file is mode 600 and ignored. For a bot, or anything a scheduler starts, add one more line, `DUST_WALLET_DIR=` with the full path of a folder for the wallets: the default, `.dust-wallet/`, depends on the folder you start it from. Then use that path in the commands below wherever they say `.dust-wallet/`, and keep the folder out of git: the `.gitignore` here covers only the default name.
 
 Run every command from this folder as `node --env-file=.env dust-wallet.mjs …`, `init` included (the network decides the address). A variable already set in your shell wins over the same line in `.env`. The script prints only each endpoint's **host**, with any key it recognises hidden: in everything it prints, library errors included, URL paths and query strings are cut, and wallet addresses and provider ids are masked. Transaction ids and hashes are shown: they are public. A short key in a host name can still show ([references/endpoints.md](references/endpoints.md)). If the indexer can't be reached it stops within 15 seconds; if a sync makes no progress for 5 minutes (`SYNC_STALL_MIN`) it stops instead of hanging.
 
@@ -98,9 +98,11 @@ To see that no other file in this folder holds the seed as text, let `grep` comp
 command grep -rlif .dust-wallet/fees/seed . --exclude-dir=node_modules    # expect one line, ending in .dust-wallet/fees/seed
 ```
 
+A second file in the list holds the seed too. Send no money to this wallet: delete that file, and make a new wallet under another name.
+
 The command opens the seed file. If your own rules don't let you do that, leave this line for the owner.
 
-Then the faucet, which needs a **person**: a web page where you paste the address and press a button (URLs in [references/endpoints.md](references/endpoints.md#faucets)). Midnight's funding guide says each request gives 5,000 tNIGHT, asks you to complete a captcha, and has a daily limit per address. That guide shows the page's answer as `Transaction submitted. You will shortly receive 5000 tNight in your wallet. This is the transaction ID: …`, and says the money appears within a couple of minutes; what counts is `balance` in step 5. Give the user the address and the page, ask them, and wait. Don't hunt for an undocumented faucet API, and never try to get around the check.
+Then the faucet, which needs a **person**: a web page where you paste the address and press **Request tokens** (URLs in [references/endpoints.md](references/endpoints.md#faucets)). Midnight's funding guide says each request gives 5,000 tNIGHT, asks you to complete a captcha, and has a daily limit per address. That guide shows the page's answer as `Transaction submitted. You will shortly receive 5000 tNight in your wallet. This is the transaction ID: …`, and says the money appears within a couple of minutes; what counts is `balance` in step 5. Give the user the address and the page, ask them, and wait. Don't hunt for an undocumented faucet API, and never try to get around the check.
 
 ### 5. First sync
 
@@ -113,7 +115,7 @@ The first sync reads the chain's event history, so it takes a while, and longer 
 | Network | Measured | Time |
 |---|---|---|
 | Preview | 21 December 2026, public endpoints | 12 min |
-| Preview | 24 December 2026, public endpoints, four wallets | 13 min 34 s to 15 min 6 s |
+| Preview | 24 December 2026, public endpoints, five wallets | 12 min 58 s to 15 min 6 s |
 | Preprod | 21 December 2026, our own node and indexer, empty wallet | 16 min (about 510,000 events) |
 
 Progress prints every 30 s. `shielded` and `unshielded` can be at their end within a few minutes while `dust` needs ten more: that isn't a hang. The first lines can include `API/INIT: Error: FATAL …` and `RPC-CORE` lines: harmless if `syncing` lines follow. What a first sync has read is saved every 3 minutes (`SYNC_SAVE_MIN`), so if it stops, run the same line and it goes on from the last save; a stop before the first save starts over. A laptop that sleeps prints socket errors on waking (`Wallet.Sync: [object ErrorEvent]`, `1006`) and then usually carries on by itself; if it stops with `no sync progress for 5 min`, run the same line again. (We tested this with a process paused for about 6 minutes, not with a closed lid.) `unshielded 0/0` just means the wallet has no NIGHT yet. Later syncs restore from `state.json` and take seconds to minutes. The script waits for "synced" twice on a fresh wallet, because the first "synced" can fire before the DUST side has caught up. A wallet that reads as unregistered after a too-early "synced" could register a second time.
@@ -126,7 +128,7 @@ The last line has this shape (here an empty wallet):
 synced · protocol 2001100 · tNIGHT 0 · DUST 0.000 (about 0 calls at 0.8 DUST) · NIGHT coins 0, registered for DUST 0 · state saved (600)
 ```
 
-When it prints a tNIGHT balance above 0, the funding has landed. If it still reads 0, wait a few minutes and run `balance` again.
+When it prints a tNIGHT balance above 0, the funding has landed. If it still reads 0, wait a few minutes and run `balance` again. Still 0 after a quarter of an hour? Look the address up on an explorer (Midnight lists `preview.midnightexplorer.com` and `preprod.midnightexplorer.com`; open them in a browser): if the money is there, the sync is behind; if it isn't, ask the faucet again.
 
 ### 6. Register NIGHT for DUST (once)
 

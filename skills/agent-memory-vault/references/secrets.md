@@ -30,9 +30,9 @@ It looks for shapes. These are examples of what it catches; **other spellings ca
 |---|---|
 | A private key block | the line it begins with |
 | A key with a known beginning | the usual ones of cloud, code host, package, chat, mail, payment and AI services (there are many more), and `preprod`, `preview` or `mainnet` with 32 letters and digits behind it |
-| A name and a value of 12 or more letters and digits | `WEATHER_TOKEN=…`, `"api_key": "…"`, `**password:** …`, `client_secret: …`, `API key: …`, `x-api-key: …` |
-| A key or password inside a web address | `?api_key=…`, `&token=…`, a password between `//name:` and `@` |
-| A bearer token, a JSON web token | `Authorization: Bearer …` |
+| A name and a value of 12 or more letters and digits (after a name in plain words, such as `API key:`, with a digit in it, or 16 letters in a row) | `WEATHER_TOKEN=…`, `"api_key": "…"`, `**password:** …`, `client_secret: …`, `API key: …`, `x-api-key: …` |
+| A key or password inside a web address | `?api_key=…`, `&token=…`, a password of 6 or more characters, with no slash in it, between `//name:` and `@` |
+| A bearer token, a JSON web token | `Authorization: Bearer …`, from 20 characters |
 | 64 hex characters | with or without `0x` |
 | A seed phrase in lowercase | 12, 15, 18, 21 or 24 words alone on a line, or 12 and more after `seed:`, `mnemonic:` or `recovery phrase:` |
 | A file whose name gives it away | `.env`, `prod.env`, `*.pem`, `id_rsa`, `wallet.json`, or a key as the name of a file |
@@ -40,12 +40,13 @@ It looks for shapes. These are examples of what it catches; **other spellings ca
 **What gets through,** as far as we know:
 - **Files it doesn't read:** binary ones (a file with a zero byte in it, such as most images and PDFs; its last line counts them: "1 binary, not read"), and anything in a `.git`, `.obsidian`, `.trash` or `node_modules` folder inside the vault, or behind a link to a folder in it.
 - **Short or spoken passwords:** `DB_PASSWORD=tulip42`, "the wifi password is tulip42".
+- **A password with signs such as `&` or `!` after a colon.** After a `=` it is caught.
 - **Keys with other words around them:** "weather key: …", "API key (weather): …", "the API key is …", "passphrase: …", or a key by itself with no known beginning, outside `KEY-INDEX.md`.
-- **Seed words** in a bullet, in a signed line, with capital letters, or one to a line.
+- **Seed words** in a bullet, in a signed line, with capital letters, joined with hyphens, or one to a line.
 
 The rules above are what stop those; the checker is the net, not the wall.
 
-**What it flags though it's harmless:** an ordinary line of 12 short lowercase words, a public 64-hex value such as a transaction's hash (shorten it: `3fa9…c1`), and a setting with a name like the ones above and a long value (`token: weather-dashboard`).
+**What it flags though it's harmless:** an ordinary line of 12 short lowercase words, a public 64-hex value such as a transaction's hash (shorten it: `3fa9…c1`), a setting with a name like the ones above and a long value (`token: weather-dashboard`), and a token's public address (`token: 0x…`).
 
 ## If the owner pasted a key in the chat, and it never got into the vault
 The vault is clean, but the key isn't secret any more: the chat has it. Don't repeat it. Offer the `KEY-INDEX.md` line, tell the owner to replace the key where it was made, and add that to the "Hygiene to-dos" at the bottom of `KEY-INDEX.md`.
