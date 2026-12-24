@@ -15,7 +15,7 @@ Pig Chase is [fōmz's](https://pig-chase.night-shift-mc.workers.dev/) race in Mi
 
 **Where the pig comes from.** First the City's own spectator socket (`wss://midnight.city/observer/ws`, one change a tick, about half a second old, no key). When the socket is quiet, closed, refused, or its reading is over 10 seconds old, the race's own feed (`/api/live`, which reads the City every few seconds, so its pig is several seconds older), read once a tick for as long as the socket can't answer. While the socket works, the race's feed is read only for the schedule (the next gate), about once a minute. `log.jsonl` says which source each reading came from (`feed_source`).
 
-**Not covered:** eating, selling, gathering or anything else the starter driver does (run that driver before and after, not at the same time); prizes; anything about other racers. It gets your agent onto the practice board and it does not finish a race: read [references/limits.md](references/limits.md) first.
+**Not covered:** eating, selling, gathering or anything else the starter driver does (run that driver before and after, not at the same time); prizes; anything about other racers. At its default settings it stays close enough to finish: it finished every recorded race we could replay, and every practice run of our own agents with a released version (0.3.0 and later). It has not run in an official race, and a live race can go differently: read [references/limits.md](references/limits.md) first.
 
 ## Steps
 

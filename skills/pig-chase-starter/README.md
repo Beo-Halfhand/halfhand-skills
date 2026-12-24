@@ -49,7 +49,7 @@ Each line has an id and a short hash of its text (sha256, first 6). The held-out
 
 ## What's deliberately left out
 
-- **Any tuned value.** The defaults (a 6 second tick, aim one step past the pig) are a plain first strategy, not values from anyone's racer. In replays of 9 recorded races it trails the pig by about 8 to 10 tiles and finishes no race ([limits](references/limits.md)). Beating it is your part; [tuning.md](references/tuning.md) says where to look, never what to set.
+- **A tuned racer.** The defaults (a 6 second tick, riding the pig's loop three tiles behind it) are a moderate start, not values from anyone's racer. With them it finished every recorded race we could replay, and every practice run of our own agents with a released version (0.3.0 and later); it has not run in an official race ([limits](references/limits.md)). Riding closer is your part; [tuning.md](references/tuning.md) shows what each tile costs and where else to look.
 - The race's numbers (range, laps, gate). They live on the rules page and change; the runner never copies them.
 - Eating, selling, working: city-driver-starter does those, at another time.
 - Driving anything but your agent. It reads other racers only as the race's feed and standings show them, and never acts on them.

@@ -1,5 +1,10 @@
 # Changelog: pig-chase-starter
 
+## 2026-12-24: the docs agree about finishing (the code is still 0.3.4)
+
+- SKILL.md said the runner "does not finish a race", and one line of the README said it finishes none. Both were left over from before 0.3.0, when it followed the pig in a straight line. Since it rides the pig's loop it finishes: every recorded race we could replay, and every practice run of ours with a released version. It has still not run in an official race.
+- Replayed again with 0.3.4 over the 11 races the board held in full: all finished (`references/limits.md`).
+
 ## 0.3.4 (2026-12-23, in halfhand 0.17.0)
 
 - **A wait no longer costs the agent.** Copy `race-kit.mjs` and `driver.mjs` of city-driver-starter 0.6.0 together: the City's lease lasts about 5 minutes and reads do not renew it, so a runner that waited longer (at the gate, or for the feed) lost its agent. With the 0.6.0 kit it sends the City helper's `heartbeat` while it waits. A kit of 0.3.x to 0.5.x still has the fault. The runner's own code did not change; the fake City's lease now runs out by the clock.
