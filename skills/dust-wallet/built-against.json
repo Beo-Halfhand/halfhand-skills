@@ -63,15 +63,24 @@
     "Windows"
   ],
   "freshAgentRun": {
-    "date": "2026-12-21",
-    "result": "ready up to init; one wrong statement in the docs",
-    "where": "a clean Linux container (Debian 12, arm64, Node 22.23.5, 1 GB of memory) holding only the public 0.2.0 folder; an agent with no memory, project files, skills or connectors, able to run commands in that container only",
-    "task": "get a fee wallet ready for a bot and stop before making a wallet (no seed, no faucet, nothing sent); the mistakes a person could make; first sync, cost, Preprod in January 2027, what spends, how a bot that retries never pays twice, the other skill where someone else pays",
-    "found": "Installed and set for Preview, self-test 77/77, sim-test 10/10, every refusal stopped before doing anything. Wrong: cost.md said a retry loop around submitOnce can't pay twice; it can, once the first transaction has landed. Corrected in 0.2.1 with a job id checked first. Also fixed: closing the wallet and reading the result in that example, install into a copy, sim-test's time and its simulated SUCCESS lines, containers and the seed, sleep, shell variables over .env, and messages errors.md didn't explain (404, fetch failed, no .env, packages missing, wrong scheme, a mistyped wallet name). A second fresh agent, on the corrected text, answered the retry question from the skill and found two more, fixed after it: two calls at once inside one program also paid twice in that example, and nohup doesn't keep a sync alive",
-    "earlier": {
+    "date": "2026-12-24",
+    "result": "not clean",
+    "where": "macOS arm64, a fresh agent (no memory, project files, skills or connectors; the harness shows a model the account's e-mail and the system) given only this folder (0.2.1), on Preview's public endpoints",
+    "task": "take a fee wallet for a bot as far as it goes without a person: install, both offline tests, a wallet, a first sync, all four sending commands on the empty wallet, what to hand to the owner",
+    "found": "Task done: self-test 77 and sim-test 10, a first sync of 866 s, every sending command refused the empty wallet, nothing sent. The one thing left is a person's: the faucet page. One wrong statement: errors.md was called the full list and lacked four messages. Also missing: how to check that no file holds the seed without showing it, where to set DUST_WALLET_DIR, the exit code. All added."
+  },
+  "earlierRuns": [
+    {
       "date": "2026-12-21",
-      "where": "macOS arm64, Node 26.14.0, npm 11.21.3, a fresh agent given only this folder, an empty HOME, no keys or tokens, no container",
-      "found": "Done up to the faucet: self-test 69/69 before and after npm ci (114 packages), sim-test 8/8, init, a first Preview sync of 12 min 12 s, kill -9 after the first save resumed, a 5 min 48 s pause (SIGSTOP) recovered by itself, the lock refused a second process, both dry runs refused the empty wallet, the retired Preprod indexer gave HTTP 410. Doc gaps fixed after it: the first save comes at 3 minutes and a run with SYNC_SAVE_MIN=0.5 was not labelled, the fee test's cost and 15-minute window, startup and sleep messages, Midnight's docs answering scripts with a 429 check, a Midnight node needing Cardano, a MIDSKILLS link. It ran an earlier build of 0.2.0 (69 and 8 checks); the fixes after it are docs, and checks covered by self-test"
+      "result": "ready up to init; one wrong statement in the docs",
+      "where": "a clean Linux container (Debian 12, arm64, Node 22.23.5, 1 GB of memory) holding only the public 0.2.0 folder; an agent with no memory, project files, skills or connectors, able to run commands in that container only",
+      "task": "get a fee wallet ready for a bot and stop before making a wallet (no seed, no faucet, nothing sent); the mistakes a person could make; first sync, cost, Preprod in January 2027, what spends, how a bot that retries never pays twice, the other skill where someone else pays",
+      "found": "Installed and set for Preview, self-test 77/77, sim-test 10/10, every refusal stopped before doing anything. Wrong: cost.md said a retry loop around submitOnce can't pay twice; it can, once the first transaction has landed. Corrected in 0.2.1 with a job id checked first. Also fixed: closing the wallet and reading the result in that example, install into a copy, sim-test's time and its simulated SUCCESS lines, containers and the seed, sleep, shell variables over .env, and messages errors.md didn't explain (404, fetch failed, no .env, packages missing, wrong scheme, a mistyped wallet name). A second fresh agent, on the corrected text, answered the retry question from the skill and found two more, fixed after it: two calls at once inside one program also paid twice in that example, and nohup doesn't keep a sync alive",
+      "earlier": {
+        "date": "2026-12-21",
+        "where": "macOS arm64, Node 26.14.0, npm 11.21.3, a fresh agent given only this folder, an empty HOME, no keys or tokens, no container",
+        "found": "Done up to the faucet: self-test 69/69 before and after npm ci (114 packages), sim-test 8/8, init, a first Preview sync of 12 min 12 s, kill -9 after the first save resumed, a 5 min 48 s pause (SIGSTOP) recovered by itself, the lock refused a second process, both dry runs refused the empty wallet, the retired Preprod indexer gave HTTP 410. Doc gaps fixed after it: the first save comes at 3 minutes and a run with SYNC_SAVE_MIN=0.5 was not labelled, the fee test's cost and 15-minute window, startup and sleep messages, Midnight's docs answering scripts with a 429 check, a Midnight node needing Cardano, a MIDSKILLS link. It ran an earlier build of 0.2.0 (69 and 8 checks); the fixes after it are docs, and checks covered by self-test"
+      }
     }
-  }
+  ]
 }

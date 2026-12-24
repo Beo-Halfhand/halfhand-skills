@@ -4,6 +4,13 @@
   "version": "0.2.0",
   "measured": "2026-12-23",
   "platform": "macOS arm64 (Darwin 27.2)",
+  "freshAgentRun": {
+    "date": "2026-12-24",
+    "result": "not clean",
+    "where": "macOS arm64, a fresh agent (no memory, project files, skills or connectors; the harness shows a model the account's e-mail and the system) given only this folder, the folder as released in 0.2.0",
+    "task": "check a made-up design for a person who doesn't program (farms that bring oil in weekly rounds, a goal, take-backs), change it until its amounts stay hidden, and list what stays open; the quick start, a raffle and the self-test",
+    "found": "Task done: the quick start's findings and exit codes as written, the design from 6 findings to 5 with the rest left to the owner, self-test 917 of 917 in 196 s. No wrong statement found. The docs didn't say what to do with things the settings file has no key for (a take-back only in the same round, how the smallest round is counted, more than one add a round), with a question nobody is there to answer, or how to check a goal over several rounds by hand. Added to references/settings.md."
+  },
   "runtime": {
     "node": "26.15.1"
   },

@@ -26,9 +26,9 @@
   "freshAgentRun": {
     "date": "2026-12-24",
     "result": "not clean",
-    "where": "macOS arm64 (perl 5 and bash there already), a fresh agent (no memory, project files, skills or connectors; the harness shows a model the account's e-mail and the system) given only this folder, with those five fixed",
-    "task": "set up a vault with a history for a made-up bakery owner: facts, a topic, a decision, a lesson, a key to refuse, a second agent on the same machine, then the checker and the self-test",
-    "found": "Task done, checker clean (25 files), self-test 35 of 35, the key refused, the second agent set up as the docs say. Two wrong statements: step 5 said the checker reads any file (it skips binary ones), and every new vault began with a made-up decision of the owner's. Also missing: whose name the commits carry, when to commit after adding an agent, a key pasted in the chat that never got into the vault. All fixed."
+    "where": "macOS arm64, a fresh agent (no memory, project files, skills or connectors; the harness shows a model the account's e-mail and the system) given only this folder, with the fixes of the run before",
+    "task": "the same, the third time that day",
+    "found": "Task done, checker clean (25 files), self-test 35 of 35, the key refused. Four wrong statements: how many words a seed phrase needs before the checker sees it, that node_modules is skipped, what the first lines of a top-level note look like in Obsidian against the file to paste, and a status note that was out of date. All fixed."
   },
   "earlierRuns": [
     {
@@ -58,6 +58,13 @@
       "where": "macOS arm64 (perl 5 and bash there already), a fresh agent (no memory, project files, skills or connectors; the harness shows a model the account's e-mail and the system) given only this folder, as in halfhand 0.20.0",
       "task": "set up a vault with a history for a made-up bakery owner: facts, a topic, a decision, a lesson, a key to refuse, a second agent on the same machine, then the checker and the self-test",
       "found": "Task done, checker clean (25 files), self-test 32 of 32, the key refused. Five wrong statements, most about a second agent: the same paste block told it to write notes RULES.md keeps for the core writer; two agents on one machine would share a day log; \"secret-shaped values anywhere\"; who changes RULES.md; who reads the inbox. All fixed."
+    },
+    {
+      "date": "2026-12-24",
+      "result": "not clean",
+      "where": "macOS arm64 (perl 5 and bash there already), a fresh agent (no memory, project files, skills or connectors; the harness shows a model the account's e-mail and the system) given only this folder, with those five fixed",
+      "task": "set up a vault with a history for a made-up bakery owner: facts, a topic, a decision, a lesson, a key to refuse, a second agent on the same machine, then the checker and the self-test",
+      "found": "Task done, checker clean (25 files), self-test 35 of 35, the key refused, the second agent set up as the docs say. Two wrong statements: step 5 said the checker reads any file (it skips binary ones), and every new vault began with a made-up decision of the owner's. Also missing: whose name the commits carry, when to commit after adding an agent, a key pasted in the chat that never got into the vault. All fixed."
     }
   ]
 }
