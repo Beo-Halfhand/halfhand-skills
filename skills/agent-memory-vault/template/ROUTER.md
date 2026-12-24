@@ -40,7 +40,7 @@ _One line per topic. The "Home" note holds what is true now. Update "As of" when
 | Mistakes turned into rules | [[LESSONS]] | live |
 | Who writes where | [[RULES]] | {{DATE}} |
 | Keys (names and locations only) | [[KEY-INDEX]] | {{DATE}} |
-| Map of every note | [[HOME]] | {{DATE}} |
+| Map of the vault | [[HOME]] | {{DATE}} |
 | _Example: a project you are working on_ | `topics/example-project.md` | |
 
 ## In flight

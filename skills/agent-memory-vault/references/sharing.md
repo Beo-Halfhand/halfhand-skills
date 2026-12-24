@@ -8,7 +8,7 @@
 | Role | How many | Writes |
 |---|---|---|
 | Owner (human) | 1 | anything; owns `RULES.md` |
-| Core writer | exactly 1 | `ROUTER.md`, `CORE.md`, `DECISIONS.md`, `LESSONS.md`, `KEY-INDEX.md`, `HOME.md`, `PASTE-INTO-YOUR-ASSISTANT.md`, `topics/` (unless a topic names another writer), its day logs; files inbox entries |
+| Core writer | exactly 1 | `ROUTER.md`, `CORE.md`, `DECISIONS.md`, `LESSONS.md`, `KEY-INDEX.md`, `HOME.md`, `PASTE-INTO-YOUR-ASSISTANT.md`, `topics/` (unless `RULES.md` gives a topic to another agent), its day logs; files inbox entries |
 | Other agent | any | `agents/<name>/`, its day logs, new files in `files/`, new lines at the bottom of `INBOX.md` |
 | One-off session | any | `reports/` only |
 
@@ -19,6 +19,7 @@ Write each agent's row into `RULES.md` when it joins. An agent with no row write
 2. Make `agents/<name>/`.
 3. Give it the paste block from `PASTE-INTO-YOUR-ASSISTANT.md` with its own name, the machine and its own log folder. Keep the filled-in block in `agents/<name>/PASTE.md`. The block already says what an agent that isn't the core writer does differently: facts and decisions go to the inbox, and it reads the inbox for lines that name it.
 4. Its log folder: on a machine where no agent logs yet, `logs/<machine>/`. On a machine where another agent already does, `logs/<machine>-<agent>/` (such as `logs/laptop-helper/`), because every file has one writer. It still signs as `<agent> (<machine>)`.
+5. If the vault keeps a git history, the core writer commits once the agent is set up.
 
 ## The inbox
 - **Append only.** A new line at the bottom of "## Entries", signed `— <agent> (<machine>) | YYYY-MM-DD`. Never edit or delete a line, your own included; a correction is a new line ("corrects the 02-01 entry: ...").

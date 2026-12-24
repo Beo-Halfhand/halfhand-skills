@@ -13,5 +13,7 @@ Format:
 `- HH:MM · topic · **the decision** · why · Applied in: [[note]], [[note]]`
 Don't know the time or the reason? Write "time not given" or "why not given", and ask. No note said the old answer? "Applied in: none needed".
 
-## {{DATE}}
-- 00:00 · vault · **Use this vault as the shared memory for every assistant** · memory the owner keeps and can move between tools · Applied in: [[ROUTER]], [[RULES]]
+_Example (delete it when the first real one is in):_
+
+## 2026-01-10
+- _09:30 · website · **Order from the second quote** · cheaper, and a week faster · Applied in: the website's topic home, [[ROUTER]]_

@@ -12,9 +12,9 @@ _**The owner (the human) owns this file.** Agents may propose changes; the owner
 
 | Writer | Front door | Writes | Writes [[CORE]]? |
 |---|---|---|---|
-| **{{AGENT}}** (the core writer) | [[ROUTER]] | everything at the top level but this file, `topics/`, its own day logs | **Yes, the only one** |
+| **{{AGENT}}** (the core writer) | [[ROUTER]] | everything at the top level but this file, `topics/` (unless a row here gives a topic to another agent), its own day logs | **Yes, the only one** |
 | **Any other agent** with a row of its own here (another assistant, another tool) | [[ROUTER]] | its own folder `agents/<name>/`, its own day logs, new files in `files/`, new lines at the bottom of [[INBOX]] | No: it appends to [[INBOX]] |
-| **One-off sessions** (a coding tool run, a script) | the prompt it was given | `reports/` only | No |
+| **One-off sessions** (a coding tool run, a script) | the prompt it was given | `reports/` only | No: a fact goes in the report |
 | **The owner** | anywhere | anything; owns this file | Yes, by hand |
 
 Add one row per agent when you add one. An agent with no row writes nowhere except `reports/`.
@@ -31,7 +31,7 @@ Add one row per agent when you add one. An agent with no row writes nowhere exce
 
 ```text
 ROUTER.md      front door: step 0, standing rules, where each topic lives, what's in flight
-HOME.md        map of content: every note and folder, one line each
+HOME.md        map of content: top-level notes, folders and topic homes, one line each
 RULES.md       this file (the owner's)
 CORE.md        standing facts about the owner (one writer)
 INBOX.md       append-only: other agents' signed facts and requests for the core writer

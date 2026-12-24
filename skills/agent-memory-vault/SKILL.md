@@ -27,8 +27,8 @@ metadata:
 | `DECISIONS.md` | Every decision, newest first, with the notes changed to match | the core writer |
 | `LESSONS.md` | Mistakes turned into rules | the core writer |
 | `KEY-INDEX.md` | Each secret's name, where it's stored, what it unlocks. **Never a value** | the core writer |
-| `HOME.md` | Map of content: every note, one line each (plain markdown links, so it works on GitHub too) | the core writer |
-| `topics/` | One note per subject: what is true now | its creator |
+| `HOME.md` | Map of content: the top-level notes, the folders and every topic home, one line each (plain markdown links, so it works on GitHub too) | the core writer |
+| `topics/` | One note per subject: what is true now | the core writer, unless `RULES.md` gives a topic to another agent |
 | `logs/<machine>/YYYY-MM-DD.md` | Day logs: what happened, one file per machine per day | each machine's agent |
 | `agents/<name>/` | Other agents' own notes | that agent |
 | `reports/` | Finished reports from one-off sessions | the session |
@@ -48,7 +48,7 @@ bash <this skill>/scripts/new-vault.sh ~/vault --agent assistant --machine lapto
 
 - `--agent`: the core writer's name (the assistant that owns `CORE.md`). Lowercase, hyphens.
 - `--machine`: a short name for this machine. Pick a role (`laptop`, `desktop`, `server`), not the computer's network name: the vault may be read on other machines and the name shows up in every log line.
-- `--git`: also start a local git repo for history (needs git; it stops before writing anything if git is missing). It makes no commit: after step 3 run `git -C ~/vault add -A && git -C ~/vault commit -m "Vault set up"`, and from then on the core writer commits at every wrap-up. Never add a public remote.
+- `--git`: also start a local git repo for history (needs git; it stops before writing anything if git is missing). It makes no commit: after step 3 run `git -C ~/vault add -A && git -C ~/vault commit -m "Vault set up"`, and from then on the core writer commits after each change to the set-up (a new agent, say) and at every wrap-up. The commits carry this computer's git name; for another one, run `git -C ~/vault config user.name "..."` and `user.email` first. Never add a public remote.
 
 It refuses a folder that isn't empty, fills the template, makes today's day log, and prints the instructions block filled in with the path and names (the vault's own `PASTE-INTO-YOUR-ASSISTANT.md` is filled in too).
 
@@ -75,9 +75,9 @@ See [references/sharing.md](references/sharing.md). In short:
 perl <this skill>/scripts/vault-check.pl ~/vault
 ```
 
-Prints `FAIL  file:line: rule` (no line number when it's about a whole file), never the matching text. Exit 0 clean, 1 problems, 2 it could not run (perl's core modules missing). It fails on secret-shaped values in any file (the common kinds of keys and tokens, private keys, keys inside URLs, seed-phrase lines; a key in a shape it doesn't know gets past it everywhere but in `KEY-INDEX.md`, see [references/secrets.md](references/secrets.md)), files that must never be in a vault (`.env`, key and wallet files), a KEY-INDEX cell that looks like a value, an unsigned inbox line, a missing front-door file, a router over 8 KB, a misnamed day log, and a `[[wikilink]]` to no note. It warns on notes over 50 KB and leftover placeholders. Run it before sharing, backing up or syncing the vault somewhere new, and on a schedule if you like.
+Prints `FAIL  file:line: rule` (no line number when it's about a whole file), never the matching text. Exit 0 clean, 1 problems, 2 it could not run (no such folder, or perl's core modules missing). It fails on secret-shaped values in any text file (the common kinds of keys and tokens, private keys, keys inside URLs, seed-phrase lines), files that must never be in a vault (`.env`, key and wallet files), a KEY-INDEX cell that looks like a value, an unsigned inbox line, a missing front-door file, a router over 8 KB, a misnamed day log, and a `[[wikilink]]` to no note. It warns on notes over 50 KB and leftover placeholders. **It is a net, not a wall:** a key in a shape it doesn't know passes (in `KEY-INDEX.md` it does catch a run of 20 or more letters and digits mixed, unless it stands in backticks), and it doesn't read binary files, images, PDFs, or anything in `.git`, `.obsidian` and `.trash`. See [references/secrets.md](references/secrets.md). Run it before sharing, backing up or syncing the vault somewhere new, and on a schedule if you like.
 
-`bash <this skill>/scripts/selftest.sh` makes a vault in a temporary folder and plants each problem once (35 checks; 33 when git isn't installed, and it says which it skipped). Expect `selftest: N ok, 0 failed`.
+`bash <this skill>/scripts/selftest.sh` makes a vault in the system's temporary folder, deletes it at the end, and plants each problem once (35 checks; 33 when git isn't installed, and it says which it skipped). Expect `selftest: N ok, 0 failed`.
 
 ## How several agents share one vault safely
 
@@ -85,7 +85,7 @@ The rule that does the work: **every file has exactly one writer.** In a synced 
 
 | Who | Reads | Writes |
 |---|---|---|
-| Core writer | everything | top-level notes except `RULES.md`, `topics/`, its own day logs; files `INBOX.md` entries |
+| Core writer | everything | top-level notes except `RULES.md`, `topics/` (unless `RULES.md` gives a topic to another agent), its own day logs; files `INBOX.md` entries |
 | Another agent | everything | `agents/<name>/`, its own day logs, new files in `files/`, new signed lines at the bottom of `INBOX.md` |
 | One-off session (a coding run) | what its prompt says | `reports/` only |
 | Owner | everything | anything; owns `RULES.md` |
@@ -114,7 +114,7 @@ Open the vault folder as an Obsidian vault. Notes link with `[[wikilinks]]`; `HO
 Tell the owner: where the vault is, the core writer's and machine's names, that the paste block is ready (show it), and the checker result. If you set up a second agent, show its row in `RULES.md`.
 
 ## Safety rules for the agent running this skill
-- Never write a secret into the vault, even if the owner pastes one and asks you to "remember it". Offer a KEY-INDEX line (name and where it's kept) instead.
+- Never write a secret into the vault, even if the owner pastes one and asks you to "remember it". Offer a KEY-INDEX line (name and where it's kept) instead, and tell them to replace the key, because the chat has it now.
 - Never run `new-vault.sh` on a folder that already has notes; it refuses, and you shouldn't work around it.
 - Never push a vault to a remote or create a share link for it.
 

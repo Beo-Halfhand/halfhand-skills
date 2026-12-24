@@ -13,4 +13,4 @@ updated: YYYY-MM-DD
 ---
 ```
 
-Names of keys only, never values. A report that changes what is true updates the topic home too, or asks for it in [[INBOX]].
+Names of keys only, never values. A report that changes what is true says so at the top, with the topic home it touches; the core writer updates that home. A one-off session writes nowhere but here.
