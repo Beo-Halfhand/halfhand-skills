@@ -109,7 +109,7 @@ Q='"'; B='`'; NL="$(printf 'mne%s' 'monic')"; N2="$(printf 'pass%s' 'word')"
 for way in "{$Q$NL$Q: $Q$FAKE_WORDS$Q}" "$(printf '%s' "$NL" | tr a-z A-Z)=$Q$FAKE_WORDS$Q" "**Seed phrase:** $FAKE_WORDS"; do
   new; printf '%s\n' "$way" >>"$tmp/v/CORE.md"; expect_fail "a seed phrase written as ${way%%apple*}…" "seed phrase"; done
 for way in "**$(printf 'api_%s' 'key'):** $FAKE_VAL" "$(printf 'tok%s' 'en'): $B$FAKE_VAL$B" "$N2=$FAKE_PW" \
-  "$(printf 'API %s' 'key'): $FAKE_VAL" "$(printf 'x-api-%s' 'key'): $FAKE_VAL" "- $(printf 'Private %s' 'key'): $FAKE_VAL" "$(printf 'secret %s' 'key') = $FAKE_VAL" "$(printf 'access-%s' 'key'): $FAKE_VAL"; do
+  "$(printf 'API %s' 'key'): $FAKE_VAL" "$(printf 'x-api-%s' 'key'): $FAKE_VAL" "- $(printf 'Private %s' 'key'): $FAKE_VAL" "$(printf 'secret %s' 'key') = $FAKE_VAL" "$(printf 'access-%s' 'key'): $FAKE_VAL" "$(printf 'api%s' 'key'): $FAKE_VAL"; do
   new; printf '%s\n' "$way" >>"$tmp/v/CORE.md"; expect_fail "a secret written as ${way%%[QZ][wq]7*}…" "secret assignment"; done
 new; printf '{"tok%s": "sentencepiece-model"}\n' enizer >"$tmp/v/files/data/model.json"
 if check; then pass "a tokenizer's name is no token"; else flop "flagged a tokenizer"; cat "$tmp/check.out"; fi
@@ -151,7 +151,7 @@ rm -rf "$tmp/v"; bash "$here/new-vault.sh" "$tmp/v" --agent assistant --machine 
 sed -e "s|<VAULT PATH>|$tmp/v|g" -e "s|<AGENT NAME>|helper|g" -e "s|<MACHINE NAME>|laptop|g" -e "s|<LOG FOLDER>|logs/laptop-helper|g" "$here/../template/PASTE-INTO-YOUR-ASSISTANT.md" >"$P"
 sed -i.bak 's/^| \*\*One-off sessions/| **helper** | [[ROUTER]] | `agents\/helper\/`, `logs\/laptop-helper\/`, new files in `files\/`, new lines at the bottom of [[INBOX]] | No |\n&/' "$tmp/v/RULES.md"; rm -f "$tmp/v/RULES.md.bak"
 printf -- '- started. — helper (laptop) | 2026-02-01\n' >"$tmp/v/logs/laptop-helper/2026-02-01.md"
-if check && grep -qF "$(grep -F '| **helper** |' "$here/../references/sharing.md" | sed 's/^ *//')" "$tmp/v/RULES.md"; then pass "a second agent set up as sharing.md says, with its row, checks clean"; else flop "a second agent's set-up flagged"; cat "$tmp/check.out"; fi
+if check && grep -qF '| **helper** |' "$here/../references/sharing.md" && grep -qF "$(grep -F '| **helper** |' "$here/../references/sharing.md" | sed 's/^ *//')" "$tmp/v/RULES.md"; then pass "a second agent set up as sharing.md says, with its row, checks clean"; else flop "a second agent's set-up flagged"; cat "$tmp/check.out"; fi
 grep -qF "/v/logs/laptop-helper/<YYYY-MM-DD>.md" "$P" && ! grep -qE '<[A-Z][A-Z ]+>' "$P" && pass "sharing.md's command fills in the second agent's block" || flop "sharing.md's command leaves the second agent's block wrong"
 tr '\n' ' ' <"$P" | tr -s ' ' | grep -qF "never edit CORE.md, DECISIONS.md, ROUTER.md" && tr '\n' ' ' <"$P" | tr -s ' ' | grep -qF "read INBOX.md at the start of each session for lines that name you" && pass "the block says what an agent that isn't the core writer does" || flop "the block doesn't say what a second agent does"
 
