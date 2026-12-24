@@ -21,6 +21,7 @@
 #   MW_SNAP_LINES      scrollback lines per snapshot        (default 400)
 #   MW_SNAP_EVERY      seconds between snapshots in --loop  (default 60)
 #   MW_SNAP_SKIP       space-separated tab names not to snapshot
+#   MW_LOG_SCREEN      0 = don't log the rows of full-screen programs (default 1)
 #   MW_LOG_KEEP_DAYS   days of logs to keep                 (default 14)
 #   MW_LOG_MAX_MB      size of one log part before the next (default 20)
 #   MW_MASK_EXTRA      file of extra regexes to mask, one per line (your hostnames, ids)
@@ -37,6 +38,7 @@ cfg="${XDG_CONFIG_HOME:-$HOME/.config}/mirrored-workspace/config"
 : "${MW_SNAP_LINES:=400}"
 : "${MW_SNAP_EVERY:=60}"
 : "${MW_SNAP_SKIP:=}"
+: "${MW_LOG_SCREEN:=1}"
 : "${MW_LOG_KEEP_DAYS:=14}"
 : "${MW_LOG_MAX_MB:=20}"
 : "${MW_MASK_EXTRA:=}"
@@ -119,17 +121,45 @@ cmd_pipe_all() {
   echo "mw: logging turned on for $n pane(s)"
 }
 
+# Rows of a full-screen program (stdin, masked one by one) that may go to the log. Such a program wraps long lines itself, so a secret
+# can sit on two or three rows, each too short to be known as one. So neighbours are joined, with and without a space, and masked again:
+# where that finds something new, all of those rows are left out. And one piece can be long enough to be masked by itself: then the row
+# next to it is left out too when the word that touches looks like more of it (a digit, mixed capitals, 12 characters, or the only word
+# in its row), and so on while a row is one word. After a label like "seed:" that row and the next two are left out. If the masker can't answer, nothing comes out.
+screen_rows() {
+  local d; d="$(mktemp -d "$SNAPDIR/.rows.XXXXXX")" || return 1
+  cat >"$d/rows"
+  awk '{ s=$0; gsub(/│|┃|║|\|/," ",s); sub(/^[ \t]+/,"",s); sub(/[ \t]+$/,"",s); r[NR]=s } END { for (i=1;i<=NR;i++) { print r[i] r[i+1] r[i+2]; print r[i] " " r[i+1] " " r[i+2] } }' "$d/rows" >"$d/joined"
+  if mask filter <"$d/joined" >"$d/masked" && [ -s "$d/masked" ] && [ "$(wc -l <"$d/joined")" -eq "$(wc -l <"$d/masked")" ]; then
+    awk -v M="${SAFE_LOGS_MARK:-<masked>}" 'function piece(i,by, w,c) { c=split(s[i],w,/[ \t]+/); if (!c) return 0; if (c==1) return 1; w[1]=by>0?w[1]:w[c]; return w[1]~/[0-9]/ || w[1]~/.[A-Z]/ || length(w[1])>=12 }
+      function drop(i,by) { while (i>0 && i<=n && piece(i,by)) { x[i]=1; if (s[i]~/[ \t]/) break; i+=by } }
+      FILENAME==ARGV[1]{a[FNR]=$0;next} FILENAME==ARGV[2]{ if ($0!=a[FNR]) { i=int((FNR+1)/2); x[i]=x[i+1]=x[i+2]=1 } next }
+      { r[FNR]=$0; n=FNR; t=$0; gsub(/│|┃|║|\|/," ",t); gsub(/^[ \t"'"'"',;]+|[ \t"'"'"',;]+$/,"",t); s[n]=t }
+      END { for (i=1;i<=n;i++) if ((k=index(s[i],M))) { if (k==1) drop(i-1,-1); if (substr(s[i],length(s[i])-length(M)+1)==M) drop(i+1,1) }
+            for (i=1;i<=n;i++) if (tolower(s[i])~/(seed|mnemonic)[a-z _-]*["\047]?[ \t]*[:=]/) x[i]=x[i+1]=x[i+2]=1
+            for (i=1;i<=n;i++) if (!(i in x)) print r[i] }' "$d/joined" "$d/masked" "$d/rows"
+    set -- 0
+  else set -- 1; echo "mw snap: full-screen rows not logged (the masker gave no answer)" >&2; fi
+  rm -rf "$d"; return "$1"
+}
+
 cmd_snap_once() {
   mkdir -p "$SNAPDIR" "$LOGS" || return 1
   local list; list="$(panes)" || true
   [ -z "$list" ] && return 0        # no tmux server: nothing to do
-  local s w p id piped cmd name tmp now rows="" errs=0
+  local s w p id piped cmd name tmp new now rows="" errs=0
   now="$(date '+%Y-%m-%d %H:%M:%S %z')"
   while IFS='|' read -r id w p piped cmd s; do
     case " $MW_SNAP_SKIP " in *" $s "*) continue ;; esac
     name="$(printf '%s' "$s" | tr -c 'A-Za-z0-9_-' '_')-w${w}p${p}"
     tmp="$SNAPDIR/.$name.txt.tmp"
     if { printf '# %s · captured %s · masked\n' "$name" "$now"; t capture-pane -p -J -S "-$MW_SNAP_LINES" -t "$id"; } | mask filter >"$tmp"; then
+      # A full-screen program (an editor, an AI coding tool) moves the cursor instead of ending lines, so its pipe has
+      # nothing whole to log. The snapshot has whole rows, masked: the ones the last snapshot didn't have go to the log.
+      if [ "$MW_LOG_SCREEN" != 0 ] && [ "$piped" = 1 ] && [ "$(t display-message -p -t "$id" '#{alternate_on}' 2>/dev/null)" = 1 ]; then
+        new="$(tail -n +2 "$tmp" | screen_rows | grep -vxF -f <([ -f "$SNAPDIR/$name.txt" ] && cat "$SNAPDIR/$name.txt"; echo))"
+        [ -z "$new" ] || printf -- '--- on screen %s (%s, full screen)\n%s\n' "$now" "$cmd" "$new" | mask log "$LOGS" "$s" || { errs=$((errs + 1)); echo "mw snap: the full-screen rows of $name were not logged" >&2; }
+      fi
       mv -f "$tmp" "$SNAPDIR/$name.txt"
     else
       rm -f "$tmp"; errs=$((errs + 1)); echo "mw snap: $name not written (capture or mask failed)" >&2

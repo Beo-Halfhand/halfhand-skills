@@ -2,10 +2,10 @@
   "_what": "What this skill was last measured on. tools/freshness.mjs compares it with what is current; update it after every measured run.",
   "skill": "mirrored-workspace",
   "version": null,
-  "measured": "2026-11-30",
-  "platform": "macOS arm64 (Darwin 27.2)",
+  "measured": "2026-12-24",
+  "platform": "macOS arm64 (Darwin 27.3)",
   "runtime": {
-    "node": "26.12.1"
+    "node": "26.15.1"
   },
   "npm": {},
   "mcp": {},
@@ -17,8 +17,8 @@
   "tests": [
     {
       "run": "bash scripts/selftest.sh",
-      "passed": 60,
-      "total": 60
+      "passed": 72,
+      "total": 72
     }
   ],
   "notMeasured": [

@@ -118,6 +118,43 @@ if command -v tmux >/dev/null; then
   [ -z "$(find "$tmp/lonely-home2" -type f 2>/dev/null)" ] && pass "masker missing: no snapshot written" || flop "masker missing: snapshot written"
   printf '(bad\n' >"$tmp/bad2"; MW_HOME="$tmp/badre-home" MW_MASK_EXTRA="$tmp/bad2" "$mw" snap 2>/dev/null
   [ -z "$(find "$tmp/badre-home/snapshots" -name '*.txt' 2>/dev/null)" ] && pass "masker fails to start: no snapshot written" || flop "bad masker still wrote snapshots"
+  # A full-screen program moves the cursor and never ends a line: its rows reach the log from the snapshot, masked, each once
+  SK1="Zt4$(rep 'Kd7' 4)" SK2="mQ9$(rep 'xR2v' 5)"   # one 38-character value that the program itself draws on two rows
+  cat >"$tmp/full.sh" <<'FULL'
+printf '\033[?1049h\033[2J\033[1;1Hfirst page of the program\033[2;1Hopened ?key=''%s\033[3;1Hrow that stays' "$1"
+while [ ! -e "$2" ]; do sleep 0.2; done
+printf '\033[1;1H\033[2Ksecond page of the program'
+printf '\033[5;1Hwords above\033[7;1H│ token %s │\033[8;1H│ %s end │\033[10;1Hwords below' "$3" "$4"
+printf '\033[12;1Hocean table garden silver planet\033[13;1Hwindow copper forest simple\033[14;1Hmarket bridge candle'
+sleep 30
+FULL
+  t new-session -d -s fullscreen "sh '$tmp/full.sh' '$PID' '$tmp/turn' '$SK1' '$SK2'"; sleep 1.5
+  fl="$MW_HOME/logs/fullscreen-$(date +%Y%m%d).log"
+  [ "$(t display -p -t '=fullscreen:' '#{alternate_on}')" = 1 ] && [ ! -s "$fl" ] && pass "full screen: the program's own output alone puts nothing in the log" || flop "full screen: the test program is not the case it should be"
+  "$mw" snap; "$mw" snap
+  grep -q 'first page of the program' "$fl" 2>/dev/null && grep -q '^--- on screen .* full screen)$' "$fl" && pass "full screen: the rows are in the log while the program runs" || flop "full screen: no rows in the log"
+  grep -q 'opened ?key=<masked>' "$fl" 2>/dev/null && pass "full screen: the rows are masked" || flop "full screen: rows not masked"
+  : >"$tmp/turn"; sleep 1; "$mw" snap
+  [ "$(grep -c 'row that stays' "$fl" 2>/dev/null)" = 1 ] && [ "$(grep -c 'first page' "$fl")" = 1 ] && [ "$(grep -c 'second page' "$fl")" = 1 ] && pass "full screen: a later round adds only the rows that are new" || flop "full screen: rows repeated or missing"
+  ! grep -qF -e "$SK1" -e "$SK2" "$fl" && pass "full screen: a secret the program drew on two rows is left out, both halves" || flop "full screen: half a secret is in the log"
+  ! grep -qE 'ocean table|window copper|market bridge' "$fl" && pass "full screen: twelve words on three rows are left out" || flop "full screen: part of a word list is in the log"
+  grep -q 'words above' "$fl" && pass "full screen: other rows of that screen are still logged" || flop "full screen: too much was left out"
+  cp "$fl" "$tmp/full.before"; rm -f "$MW_HOME"/snapshots/fullscreen-*; MW_LOG_SCREEN=0 "$mw" snap
+  cmp -s "$fl" "$tmp/full.before" && [ -f "$MW_HOME/snapshots/fullscreen-w0p0.txt" ] && pass "MW_LOG_SCREEN=0: the snapshot is taken, the log gets no rows" || flop "MW_LOG_SCREEN=0"
+  rm -f "$MW_HOME"/snapshots/fullscreen-*; MW_SNAP_SKIP=fullscreen "$mw" snap
+  cmp -s "$fl" "$tmp/full.before" && [ ! -e "$MW_HOME/snapshots/fullscreen-w0p0.txt" ] && pass "MW_SNAP_SKIP: no rows of that tab reach the log" || flop "MW_SNAP_SKIP: a skipped tab was logged"
+  MW_TMUX_SOCKET="$sock" "$tmp/lonely/mw" snap 2>/dev/null
+  cmp -s "$fl" "$tmp/full.before" && pass "full screen, masker missing: no rows reach the log" || flop "full screen, masker missing: rows were logged"
+  # every way to cut one 40-character value in two or three rows: no piece of it comes out
+  rows() { ( mask() { "$mw" mask; }; SNAPDIR="$tmp"; eval "$(sed -n '/^screen_rows() {/,/^}/p' "$mw")"; screen_rows ); }
+  V="$(rep 'Ab9Cd' 8)" left=""; for n in 8 12 15 16 17 20 23 25 28 32; do
+    { printf 'words above\n\n| token %s |\n| %s |\n\nwords below\n' "${V:0:n}" "${V:n}"; } | "$mw" mask | rows | grep -q 'Ab9' && left="$left $n"; done
+  printf 'words above\n\ntoken %s\n%s\n%s\n\nwords below\n' "${V:0:22}" "${V:22:9}" "${V:31}" | "$mw" mask | rows >"$tmp/cut.out"
+  [ -z "$left" ] && ! grep -q 'Ab9\|b9C' "$tmp/cut.out" && grep -q 'words above' "$tmp/cut.out" && pass "full screen: wherever a secret is cut, no piece reaches the log" || flop "full screen: pieces left, cut at:$left"
+  W1='ocean table garden silver planet window' W2='copper forest simple market bridge candle' left=""
+  for l in 'seed: ' 'mnemonic: ' 'MNEMONIC=' 'Seed phrase: '; do printf 'words above\n\n%s%s\n%s\n\nwords below\n' "$l" "$W1" "$W2" | "$mw" mask | rows | grep -qE 'garden|market' && left="$left $l"; done
+  [ -z "$left" ] && pass "full screen: the words after a seed or mnemonic label never reach the log" || flop "full screen: words left after:$left"
+  t kill-session -t '=fullscreen'
   # A typed line longer than the pane: the shell echoes "<last column> \r<rest>", so the key crosses the wrap (0.12.1)
   WK="Wq3$(rep 'Ab9Cd' 5)Xy7"                          # 31 characters; "$ echo wrapped-line-test " puts it at column 25 of 40, so it splits 15/16
   values+=("$WK")
