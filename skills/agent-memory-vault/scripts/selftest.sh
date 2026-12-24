@@ -109,7 +109,7 @@ Q='"'; B='`'; NL="$(printf 'mne%s' 'monic')"; N2="$(printf 'pass%s' 'word')"
 for way in "{$Q$NL$Q: $Q$FAKE_WORDS$Q}" "$(printf '%s' "$NL" | tr a-z A-Z)=$Q$FAKE_WORDS$Q" "**Seed phrase:** $FAKE_WORDS"; do
   new; printf '%s\n' "$way" >>"$tmp/v/CORE.md"; expect_fail "a seed phrase written as ${way%%apple*}…" "seed phrase"; done
 for way in "**$(printf 'api_%s' 'key'):** $FAKE_VAL" "$(printf 'tok%s' 'en'): $B$FAKE_VAL$B" "$N2=$FAKE_PW" \
-  "$(printf 'API %s' 'key'): $FAKE_VAL" "$(printf 'x-api-%s' 'key'): $FAKE_VAL" "- $(printf 'Private %s' 'key'): $FAKE_VAL" "$(printf 'secret %s' 'key') = $FAKE_VAL" "$(printf 'access-%s' 'key'): $FAKE_VAL" "$(printf 'api%s' 'key'): $FAKE_VAL" "$(printf 'API %s' 'keys'): $FAKE_VAL"; do
+  "$(printf 'API %s' 'key'): $FAKE_VAL" "$(printf 'x-api-%s' 'key'): $FAKE_VAL" "- $(printf 'Private %s' 'key'): $FAKE_VAL" "$(printf 'secret %s' 'key') = $FAKE_VAL" "$(printf 'access-%s' 'key'): $FAKE_VAL" "$(printf 'api%s' 'key'): $FAKE_VAL" "$(printf 'API %s' 'keys'): $FAKE_VAL" "$N2-prod: $FAKE_VAL"; do
   new; printf '%s\n' "$way" >>"$tmp/v/CORE.md"; expect_fail "a secret written as ${way%%[QZ][wq]7*}…" "secret assignment"; done
 new; { printf 'API keys: %sKEY-INDEX.md%s\n' "$B" "$B"; printf '%s\n' 'Secret key: OPENWEATHER_API_KEY' '- Private keys: password-manager' 'Access key: Ctrl+Alt+Shift+K'; } >>"$tmp/v/CORE.md"
 if check; then pass "lines that say where a key is, or its name, are fine"; else flop "flagged a line that only names a key"; fi

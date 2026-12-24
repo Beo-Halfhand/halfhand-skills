@@ -24,9 +24,28 @@ Give every key a line the day it's made. Use one label pattern in your password 
 | A report from a one-off session | Put "names only, never values" in the session's prompt; check reports with `vault-check.pl` |
 
 ## What the checker catches, and what it doesn't
-Catches: private key blocks, common key prefixes (the usual ones of cloud, code host, package, chat, mail, payment and AI services; there are many more), network-prefixed project ids, a setting whose name has secret, token, password, seed, mnemonic, `api_key`, `apikey`, `private_key` or `access_key` in it (`tokenizer` and `tokenize` don't count; `WEATHER_TOKEN=`, `"api_key": "…"`, `**password:**`) with a value of 12 or more characters (after a `:`, only letters, digits and `+ / _ . -` count), the same for "API key", "private key", "access key" and "secret key" with a space or a hyphen (`x-api-key:`) when the value has a digit in it, a file's name that has one of these shapes, keys of 8 or more and passwords of 6 or more characters inside URLs, bearer tokens of 20 or more (written any other way than `Bearer <token>`, only with a digit in them), JSON web tokens, 64-hex values (with or without `0x`), seed phrases in plain lowercase words of 3 to 8 letters: 12, 15, 18, 21 or 24 of them alone on a line, or 12 and more after words like "seed:", "MNEMONIC=" or "recovery phrase:", in quotes, bold, backticks or not.
+It looks for shapes. These are examples of what it catches; **other spellings can get through**, so a clean result never proves that there is no secret.
 
-Misses: anything in a file that isn't plain text (the last line counts those: "1 binary, not read"; UTF-16 text, and a note with a stray zero byte in it, are read as text), anything in a `.git`, `.obsidian`, `.trash` or `node_modules` folder inside the vault or behind a link to a folder in it, a short password, in prose ("the wifi password is tulip42") or not (`DB_PASSWORD=tulip42`), seed words with no such word in front that stand in a bullet, in a signed line, with a capital letter or one to a line, a secret in a file with a name it doesn't know (`credentials.yml`) that has no known shape, a key with no recognisable shape (outside `KEY-INDEX.md`), also behind other words ("weather key: …", "API key (weather): …", "the API key is …", "passphrase: …") or in a table outside `KEY-INDEX.md`. The rules above are what stop those; the checker is the net, not the wall. It also flags some things that are harmless: an ordinary line of 12 lowercase words of 3 to 8 letters, a public 64-hex value such as a transaction's hash or a file's checksum (shorten it: `3fa9…c1`), and a harmless setting with one of the names above and a long value (`token: weather-dashboard`).
+| Shape | Examples it catches |
+|---|---|
+| A private key block | the line it begins with |
+| A key with a known beginning | the usual ones of cloud, code host, package, chat, mail, payment and AI services (there are many more), and `preprod`, `preview` or `mainnet` with 32 letters and digits behind it |
+| A name and a value of 12 or more letters and digits | `WEATHER_TOKEN=…`, `"api_key": "…"`, `**password:** …`, `client_secret: …`, `API key: …`, `x-api-key: …` |
+| A key or password inside a web address | `?api_key=…`, `&token=…`, a password between `//name:` and `@` |
+| A bearer token, a JSON web token | `Authorization: Bearer …` |
+| 64 hex characters | with or without `0x` |
+| A seed phrase in lowercase | 12, 15, 18, 21 or 24 words alone on a line, or 12 and more after `seed:`, `mnemonic:` or `recovery phrase:` |
+| A file whose name gives it away | `.env`, `prod.env`, `*.pem`, `id_rsa`, `wallet.json`, or a key as the name of a file |
+
+**What gets through,** as far as we know:
+- **Files it doesn't read:** binary ones (a file with a zero byte in it, such as most images and PDFs; its last line counts them: "1 binary, not read"), and anything in a `.git`, `.obsidian`, `.trash` or `node_modules` folder inside the vault, or behind a link to a folder in it.
+- **Short or spoken passwords:** `DB_PASSWORD=tulip42`, "the wifi password is tulip42".
+- **Keys with other words around them:** "weather key: …", "API key (weather): …", "the API key is …", "passphrase: …", or a key by itself with no known beginning, outside `KEY-INDEX.md`.
+- **Seed words** in a bullet, in a signed line, with capital letters, or one to a line.
+
+The rules above are what stop those; the checker is the net, not the wall.
+
+**What it flags though it's harmless:** an ordinary line of 12 short lowercase words, a public 64-hex value such as a transaction's hash (shorten it: `3fa9…c1`), and a setting with a name like the ones above and a long value (`token: weather-dashboard`).
 
 ## If the owner pasted a key in the chat, and it never got into the vault
 The vault is clean, but the key isn't secret any more: the chat has it. Don't repeat it. Offer the `KEY-INDEX.md` line, tell the owner to replace the key where it was made, and add that to the "Hygiene to-dos" at the bottom of `KEY-INDEX.md`.
