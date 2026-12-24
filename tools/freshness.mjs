@@ -208,6 +208,7 @@ export async function compare(records, sources, { today = new Date(), maxAge = 3
   const out = [];
   for (const { name, rec, missing, problems, retired } of records) {
     const why = [], info = [], unk = [];
+    if (missing && retired) { out.push({ name, state: 'retired', why, info: ['retired: not kept up to date, and it has no record'] }); continue; }
     if (missing) { out.push({ name, state: 'none', why: [`no ${RECORD}: what it runs on was never written down`], info }); continue; }
     if (!rec) { out.push({ name, state: 'stale', why: problems, info }); continue; }
     if (retired && !problems.length) { out.push({ name, state: 'retired', why, info: ['retired: not kept up to date, so not compared'], measured: rec.measured, tests: rec.tests }); continue; }
