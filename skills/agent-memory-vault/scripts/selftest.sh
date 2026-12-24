@@ -20,11 +20,12 @@ FAKE_PID="$(printf 'pre%s' 'prod')$(rep 'Ab3d' 8)"                 # network-pre
 FAKE_GH="$(printf 'gh%s_' 'p')$(rep 'Zx9' 12)"                   # personal-access-token shape
 FAKE_HEX="$(rep 'a1b2c3d4' 8)"                                     # 64 hex chars
 FAKE_WORDS="$(rep 'apple ' 11)apple"                               # 12 lowercase words
+FAKE_PW="$(rep 'Zq7&!' 4)"                                        # a password with other signs in it
 FAKE_VAL="$(rep 'Qw7e' 6)"                                         # 24-char mixed value
 
 new() { rm -rf "$tmp/v"; bash "$here/new-vault.sh" "$tmp/v" --agent helper --machine laptop >"$tmp/new.out" 2>&1; }
 check() { perl "$here/vault-check.pl" "$tmp/v" >"$tmp/check.out" 2>&1; }
-leaked() { grep -qF -e "$FAKE_PID" -e "$FAKE_GH" -e "$FAKE_HEX" -e "$FAKE_VAL" "$tmp/check.out"; }
+leaked() { grep -qF -e "$FAKE_PID" -e "$FAKE_GH" -e "$FAKE_HEX" -e "$FAKE_VAL" -e "$FAKE_PW" -e "$FAKE_WORDS" "$tmp/check.out"; }
 
 # expect_fail <label> <rule text expected in output>
 expect_fail() {
@@ -59,7 +60,7 @@ if bash "$here/new-vault.sh" "$tmp/x" --machine "My Laptop" >/dev/null 2>&1; the
 bash "$here/new-vault.sh" "$tmp/a&b|c d" >"$tmp/amp.out" 2>&1; [ "$(grep -cF "/a&b|c d/ROUTER.md" "$tmp/amp.out")" = 1 ] && grep -qF "/a&b|c d/ROUTER.md" "$tmp/a&b|c d/PASTE-INTO-YOUR-ASSISTANT.md" && pass "a path with & and | in it is filled in whole" || flop "a path with & or | came out wrong"
 
 mkdir -p "$tmp/real"; ln -s "$tmp/real" "$tmp/tolink"; bash "$here/new-vault.sh" "$tmp/tolink" >/dev/null 2>&1; [ -f "$tmp/real/ROUTER.md" ] && ! grep -rqF '{{' "$tmp/real" && pass "a vault made behind a link is filled in" || flop "a vault made behind a link keeps its placeholders"
-mv "$tmp/real" "$tmp/.trash"; printf '%s\n' "$FAKE_HEX" >>"$tmp/.trash/CORE.md"; perl "$here/vault-check.pl" "$tmp/.trash" >"$tmp/check.out" 2>&1; [ $? = 1 ] && pass "a vault in a folder called .trash is checked too" || flop "a vault called .trash was skipped"
+mv "$tmp/real" "$tmp/.trash"; printf '%s\n' "$FAKE_HEX" >>"$tmp/.trash/CORE.md"; perl "$here/vault-check.pl" "$tmp/.trash" >"$tmp/check.out" 2>&1; [ $? = 1 ] && grep -qF "CORE.md:" "$tmp/check.out" && grep -qF "64-hex value" "$tmp/check.out" && ! leaked && pass "a vault in a folder called .trash is checked too" || flop "a vault called .trash was skipped"
 
 # 3. secrets anywhere in the vault
 new; echo "- project id for the dashboard: $FAKE_PID" >>"$tmp/v/topics/example-project.md"
@@ -79,14 +80,15 @@ expect_fail "a key in a UTF-16 text file" "64-hex value"
 
 # the vault behind a link (a synced folder often is one), and what the checker can't open
 new; printf 'test wallet private key: %s\n' "$FAKE_HEX" >>"$tmp/v/CORE.md"; ln -s "$tmp/v" "$tmp/link"
-for way in "$tmp/link" "$tmp/link/"; do perl "$here/vault-check.pl" "$way" >"$tmp/check.out" 2>&1; [ $? = 1 ] && grep -qF "CORE.md" "$tmp/check.out" && ! leaked && pass "a secret is found when the vault's path is a link (${way#"$tmp/"})" || flop "the vault behind a link was not checked"; done; rm "$tmp/link"
+for way in "$tmp/link" "$tmp/link/"; do perl "$here/vault-check.pl" "$way" >"$tmp/check.out" 2>&1; [ $? = 1 ] && grep -qF "64-hex value" "$tmp/check.out" && ! leaked && pass "a secret is found when the vault's path is a link (${way#"$tmp/"})" || flop "the vault behind a link was not checked"; done; rm "$tmp/link"
 new; mkdir "$tmp/other"; ln -s "$tmp/other" "$tmp/v/files/elsewhere"
 if check && grep -qF "files/elsewhere: link to a folder" "$tmp/check.out"; then pass "says that it didn't look behind a link to a folder"; else flop "a link to a folder passed without a word"; fi
+new; mkfifo "$tmp/v/files/pipe"
+expect_fail "a named pipe (it doesn't wait for it)" "not a plain file"
+mkdir "$tmp/empty"; for way in "$tmp/no-such-folder" "$tmp/empty"; do perl "$here/vault-check.pl" "$way" >"$tmp/check.out" 2>&1; [ $? = 2 ] && ! grep -qF clean "$tmp/check.out" && pass "${way##*/}: exit 2, never clean" || flop "${way##*/} did not give exit 2"; done
 if [ "$(id -u)" = 0 ]; then echo "skip  files that can't be opened (root opens everything)"; else
 new; echo x >"$tmp/v/files/data/closed.txt"; chmod 000 "$tmp/v/files/data/closed.txt"
 expect_fail "a file it can't open" "could not be opened"
-new; mkfifo "$tmp/v/files/pipe"
-expect_fail "a named pipe (it doesn't wait for it)" "not a plain file"
 if [ "$(uname)" = Darwin ]; then    # what macOS refuses, the mode bits don't show
 new; echo x >"$tmp/v/files/data/x.txt"; chmod +a "$(id -un) deny list,search" "$tmp/v/files/data"
 expect_fail "a folder the system refuses" "could not be opened"; chmod -N "$tmp/v/files/data"
@@ -106,7 +108,7 @@ expect_fail "key assignment pasted from an env file" "secret assignment"
 Q='"'; B='`'; NL="$(printf 'mne%s' 'monic')"; N2="$(printf 'pass%s' 'word')"
 for way in "{$Q$NL$Q: $Q$FAKE_WORDS$Q}" "$(printf '%s' "$NL" | tr a-z A-Z)=$Q$FAKE_WORDS$Q" "**Seed phrase:** $FAKE_WORDS"; do
   new; printf '%s\n' "$way" >>"$tmp/v/CORE.md"; expect_fail "a seed phrase written as ${way%%apple*}…" "seed phrase"; done
-for way in "**$(printf 'api_%s' 'key'):** $FAKE_VAL" "$(printf 'tok%s' 'en'): $B$FAKE_VAL$B" "$N2=$(rep 'Zq7&!' 4)"; do
+for way in "**$(printf 'api_%s' 'key'):** $FAKE_VAL" "$(printf 'tok%s' 'en'): $B$FAKE_VAL$B" "$N2=$FAKE_PW"; do
   new; printf '%s\n' "$way" >>"$tmp/v/CORE.md"; expect_fail "a secret written as ${way%%[QZ][wq]7*}…" "secret assignment"; done
 new; printf '{"tok%s": "sentencepiece-model"}\n' enizer >"$tmp/v/files/data/model.json"
 if check; then pass "a tokenizer's name is no token"; else flop "flagged a tokenizer"; cat "$tmp/check.out"; fi
@@ -133,7 +135,7 @@ expect_fail "unsigned inbox entry" "inbox entry not signed"
 new; echo "the owner moved to a new time zone" >>"$tmp/v/INBOX.md"
 expect_fail "unsigned inbox line without a dash in front" "inbox entry not signed"
 new; printf '```\nthe owner moved\n' >>"$tmp/v/INBOX.md"
-expect_fail "unsigned inbox line behind a code fence" "inbox entry not signed"
+if check; then flop "unsigned inbox lines behind a code fence passed"; elif [ "$(grep -cF "inbox entry not signed" "$tmp/check.out")" = 2 ]; then pass "unsigned inbox line behind a code fence, and the fence"; else flop "an unsigned inbox line behind a code fence was skipped"; fi
 new; sed -i.bak 's/^## Entries$/## New entries/' "$tmp/v/INBOX.md"; rm "$tmp/v/INBOX.md.bak"
 expect_fail "an inbox without its Entries heading" "heading: entries were not checked"
 new; echo "- the owner moved to UTC+1 — helper (laptop) | 2026-02-01" >>"$tmp/v/INBOX.md"
@@ -144,11 +146,11 @@ new; rm "$tmp/v/topics/example-project.md"; sed -i.bak 's/example-project/kitche
 if check; then pass "step 3 as written (replace the example topic, fix CORE and ROUTER) checks clean"; else flop "step 3 leaves broken links"; cat "$tmp/check.out"; fi
 
 # a second agent on the same machine: the command and the row from references/sharing.md
-new; mkdir -p "$tmp/v/agents/helper" "$tmp/v/logs/laptop-helper"; P="$tmp/v/agents/helper/PASTE.md"
+rm -rf "$tmp/v"; bash "$here/new-vault.sh" "$tmp/v" --agent assistant --machine laptop >"$tmp/new.out" 2>&1; mkdir -p "$tmp/v/agents/helper" "$tmp/v/logs/laptop-helper"; P="$tmp/v/agents/helper/PASTE.md"
 sed -e "s|<VAULT PATH>|$tmp/v|g" -e "s|<AGENT NAME>|helper|g" -e "s|<MACHINE NAME>|laptop|g" -e "s|<LOG FOLDER>|logs/laptop-helper|g" "$here/../template/PASTE-INTO-YOUR-ASSISTANT.md" >"$P"
-sed -i.bak 's/^| \*\*One-off sessions/| **helper** | [[ROUTER]] | `agents\/helper\/`, `logs\/laptop-helper\/`, new lines at the bottom of [[INBOX]] | No |\n&/' "$tmp/v/RULES.md"; rm -f "$tmp/v/RULES.md.bak"
+sed -i.bak 's/^| \*\*One-off sessions/| **helper** | [[ROUTER]] | `agents\/helper\/`, `logs\/laptop-helper\/`, new files in `files\/`, new lines at the bottom of [[INBOX]] | No |\n&/' "$tmp/v/RULES.md"; rm -f "$tmp/v/RULES.md.bak"
 printf -- '- started. — helper (laptop) | 2026-02-01\n' >"$tmp/v/logs/laptop-helper/2026-02-01.md"
-if check; then pass "a second agent set up as sharing.md says checks clean"; else flop "a second agent's set-up flagged"; cat "$tmp/check.out"; fi
+if check && grep -qF "$(grep -F '| **helper** |' "$here/../references/sharing.md" | sed 's/^ *//')" "$tmp/v/RULES.md"; then pass "a second agent set up as sharing.md says, with its row, checks clean"; else flop "a second agent's set-up flagged"; cat "$tmp/check.out"; fi
 grep -qF "/v/logs/laptop-helper/<YYYY-MM-DD>.md" "$P" && ! grep -qE '<[A-Z][A-Z ]+>' "$P" && pass "sharing.md's command fills in the second agent's block" || flop "sharing.md's command leaves the second agent's block wrong"
 tr '\n' ' ' <"$P" | tr -s ' ' | grep -qF "never edit CORE.md, DECISIONS.md, ROUTER.md" && tr '\n' ' ' <"$P" | tr -s ' ' | grep -qF "read INBOX.md at the start of each session for lines that name you" && pass "the block says what an agent that isn't the core writer does" || flop "the block doesn't say what a second agent does"
 

@@ -18,8 +18,8 @@
   "tests": [
     {
       "run": "bash scripts/selftest.sh (macOS arm64)",
-      "passed": 64,
-      "total": 64
+      "passed": 66,
+      "total": 66
     }
   ],
   "notMeasured": [],
@@ -27,8 +27,8 @@
     "date": "2026-12-24",
     "result": "not clean",
     "where": "macOS arm64, a fresh agent (no memory, project files, skills or connectors; the harness shows a model the account's e-mail and the system) given only this folder, with the fixes of the run before",
-    "task": "the same, the third time that day",
-    "found": "Task done, checker clean (25 files), self-test 35 of 35, the key refused. Four wrong statements: how many words a seed phrase needs before the checker sees it, that node_modules is skipped, what the first lines of a top-level note look like in Obsidian against the file to paste, and a status note that was out of date. All fixed."
+    "task": "the same, the fifth time that day, after the outside review's fixes",
+    "found": "Task done, checker clean (24 files), self-test 64 of 64, the key refused. One wrong statement, new since the run before: step 3 said every example is marked \"Example\", and two lines in CORE.md were not. A comment in the self-test was wrong too. Both fixed."
   },
   "earlierRuns": [
     {
@@ -65,6 +65,20 @@
       "where": "macOS arm64 (perl 5 and bash there already), a fresh agent (no memory, project files, skills or connectors; the harness shows a model the account's e-mail and the system) given only this folder, with those five fixed",
       "task": "set up a vault with a history for a made-up bakery owner: facts, a topic, a decision, a lesson, a key to refuse, a second agent on the same machine, then the checker and the self-test",
       "found": "Task done, checker clean (25 files), self-test 35 of 35, the key refused, the second agent set up as the docs say. Two wrong statements: step 5 said the checker reads any file (it skips binary ones), and every new vault began with a made-up decision of the owner's. Also missing: whose name the commits carry, when to commit after adding an agent, a key pasted in the chat that never got into the vault. All fixed."
+    },
+    {
+      "date": "2026-12-24",
+      "result": "not clean",
+      "where": "macOS arm64, a fresh agent (no memory, project files, skills or connectors; the harness shows a model the account's e-mail and the system) given only this folder, with the fixes of the run before",
+      "task": "the same, the third time that day",
+      "found": "Task done, checker clean (25 files), self-test 35 of 35, the key refused. Four wrong statements: how many words a seed phrase needs before the checker sees it, that node_modules is skipped, what the first lines of a top-level note look like in Obsidian against the file to paste, and a status note that was out of date. All fixed."
+    },
+    {
+      "date": "2026-12-24",
+      "result": "clean",
+      "where": "macOS arm64, a fresh agent (no memory, project files, skills or connectors; the harness shows a model the account's e-mail and the system) given only this folder, with the fixes of the run before",
+      "task": "the same, the fourth time that day, after every sentence had been checked against the scripts",
+      "found": "Task done, checker clean (24 files), self-test 49 of 49, the key refused. No wrong statement found. Three small things it had to guess (which day a decision told a day later gets, what to write for a start nobody knows, who signs a message for an agent that hasn't run yet) and seven remarks on wording. The outside review then found more in the checker, so the scripts and texts changed again."
     }
   ]
 }

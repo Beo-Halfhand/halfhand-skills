@@ -6,7 +6,7 @@ updated: {{DATE}}
 # Inbox
 #vault
 
-_For any agent with a row in [[RULES]]: a fact, a decision or a fix for {{AGENT}} to file, or a request to another agent (start it with "for <name>:"). {{AGENT}} may add lines too. **Append only.**_
+_For any agent with a row in [[RULES]]: a fact, a decision or a fix for {{AGENT}} to file, or a request to another agent. Start a line for one agent with "for <name>:". {{AGENT}} may add lines too. **Append only.**_
 
 **How to add an entry**
 - One line, at the bottom of "Entries". Never edit or delete a line that is already there, yours included (only a secret is taken out, by whoever finds it). To correct one, add a new line that says what it corrects.

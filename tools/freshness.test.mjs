@@ -109,6 +109,7 @@ try {
     const res = await compare(readRecords(root), sources(), { today: TODAY }), st = Object.fromEntries(res.skills.map((s) => [s.name, s.state]));
     t('a retired skill is not compared, one in development still is', st.old === 'retired' && st.quoted === 'retired' && st.live === 'stale', JSON.stringify(st));
     t('retired skills alone exit 0, and the report counts them by that name', exitCode({ ...res, skills: res.skills.filter((s) => s.name !== 'live') }) === 0 && /2 retired/.test(render(res)) && /^RETIRED +old/m.test(render(res)), render(res));
+    fs.rmSync(path.join(root, 'skills', 'quoted', RECORD)); t('a retired skill without a record is only listed', (await compare(readRecords(root), sources(), { today: TODAY })).skills.find((s) => s.name === 'quoted').state === 'retired');
     fs.writeFileSync(path.join(root, 'skills', 'old', RECORD), '{'); t('a retired skill with a broken record is still reported', (await compare(readRecords(root), sources(), { today: TODAY })).skills.find((s) => s.name === 'old').state === 'stale');
   }
   t('npm newer → stale, named in plain words', (await one(good('a', { npm: { 'pkg-a': '1.1.0' } }))).why.join() === 'pkg-a 1.1.0 → 1.2.0 on npm');

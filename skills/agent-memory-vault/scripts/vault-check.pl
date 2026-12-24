@@ -6,12 +6,12 @@
 # Fails (exit 1) on:
 #   - a secret-shaped value in any text file (keys, tokens, private keys, seed-phrase lines, keys in URLs)
 #   - a file whose name says it must never be in a vault (.env, key files, wallet and seed files)
-#   - a file or folder it can't open (it was not checked)
+#   - a file or folder it can't open, or that isn't a plain file (it was not checked)
 #   - a value-shaped cell in KEY-INDEX.md (it holds names and locations only)
-#   - any unsigned line under "## Entries" in INBOX.md
+#   - any unsigned line under "## Entries" in INBOX.md, or no such heading
 #   - a missing front-door file, or a ROUTER.md over 8 KB
 #   - a day log not named logs/<machine>/YYYY-MM-DD.md
-#   - a [[wikilink]] that points at no note
+#   - a [[wikilink]] that points at no note or file
 # Warns (exit 0) on: notes over 50 KB (not in an archive), template placeholders left in,
 # a link to a folder (it doesn't look behind those).
 #
