@@ -22,7 +22,7 @@ import { SEND_WORDS, WORDS } from './door-words.js';
 import { pressGuard } from './press-guard.js';
 
 export { NETWORKS, WORDS, SEND_WORDS };
-export const VERSION = '0.5.0';
+export const VERSION = '0.5.1';
 export const CHOICE_KEY = 'mn_wallet';
 const RESUME_KEY = 'mn_wallet.resume'; // this tab only: "finish connecting after the reload I asked for"
 const RESUME_MS = 30_000;

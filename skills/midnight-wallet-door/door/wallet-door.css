@@ -16,6 +16,7 @@
   & p { margin: 0; overflow-wrap: anywhere }
   & .mn-door-now { display: flex; gap: 16px; align-items: start; outline: 0 }
   & .mn-door-mark, & .mn-door-face { display: block; flex: none }
+  &:not([data-wallet]) .mn-door-mark, &[data-face="idle"] .mn-door-mark { display: none } /* no wallet, no icon: and no empty place for one */
   & .mn-door-face { width: 52px; height: 52px; border-radius: 14px }
   & .mn-door-face img { display: block; width: 100%; height: 100%; border-radius: inherit; object-fit: cover }
   & .mn-door-talk { min-width: 0; flex: 1 }
@@ -67,7 +68,6 @@
   & .mn-door-foot { color: #c3cadb }
   & .mn-door-ask { color: #fff }
   & .mn-door-face { box-shadow: 0 0 0 1px #ffffff26, 0 8px 18px -6px #000a }
-  &:not([data-wallet]) .mn-door-mark, &[data-face="idle"] .mn-door-mark { display: none }
   &[data-face="connected"]:not([data-refused]) .mn-door-face { box-shadow: 0 0 0 2px var(--net), 0 0 34px 6px color-mix(in srgb, var(--net) 65%, transparent) }
   & .mn-door-btn { border-radius: 15px }
   & .mn-door-acts .mn-door-btn { background: linear-gradient(#ffffff24, #ffffff0d); box-shadow: inset 0 1px 0 #ffffff40, inset 0 0 0 1px #ffffff1a, 0 6px 14px -8px #000; transition: translate .12s, filter .2s }

@@ -356,9 +356,23 @@ await t('references/every-line.md names every line, with the words the code has 
   for (const [k, v] of [...Object.entries(WORDS), ...Object.entries(SEND_WORDS)]) assert.ok(row(k).some((said) => fits(v, said)), `${k} is missing, or its words changed`);
   const named = [...md.matchAll(/\| `(\w+)` \|$/gm)].map((m) => m[1]); for (const k of named) assert.ok(k in WORDS || k in SEND_WORDS, `${k} is on the page, and not in the code any more`);
 });
-await t('the long sheet: 25 lines, each says why it is there, none asks for a phrase or real money', () => {
-  const rows = fs.readFileSync(path.join(ROOT, 'references/wallet-checklist.md'), 'utf8').split('\n').filter((l) => /^\| \d+ \|/.test(l)).map((l) => l.split(' | '));
-  assert.equal(rows.length, 25); rows.forEach((r, i) => { assert.equal(r.length, 4, r[0]); assert.equal(r[0], `| ${i + 1}`); assert.ok(r[3].length > 20); assert.doesNotMatch(r.join(' '), /phrase|seed|mainnet/i); assert.doesNotMatch(r.join(' ').replaceAll('"Authorized DApps"', ''), BANNED); }); // that one is what Lace’s own settings call it
+const sheet = () => { // the run with real wallets: { head, rows: [[number, …cells]] } for each of its tables
+  const out = []; for (const l of fs.readFileSync(path.join(ROOT, 'references/wallet-checklist.md'), 'utf8').split('\n')) { if (/^## /.test(l)) out.push({ head: l.slice(3), rows: [] }); else if (/^\| \d+ \|/.test(l)) out.at(-1).rows.push(l.slice(2, -2).split(' | ')); }
+  return out.filter((x) => x.rows.length);
+};
+await t('the run with real wallets: a short tour of 17 steps, one wallet at a time, each step names where you are; the odd cases are optional', () => {
+  const [one, lace, more, ...rest] = sheet(); assert.deepEqual([one.head, lace.head, more.head, rest.length], ['1AM', 'Lace', 'Optional: the odd cases', 0]);
+  const all = [...one.rows, ...lace.rows, ...more.rows]; all.forEach((r, i) => { assert.equal(r.length, 4, r[0]); assert.equal(r[0], String(i + 1)); assert.doesNotMatch(r.join(' '), /phrase|seed|mainnet/i); assert.doesNotMatch(r.join(' ').replaceAll('"Authorized DApps"', ''), BANNED); }); // that one is what Lace’s own settings call it
+  assert.equal(one.rows.length + lace.rows.length, 17);
+  for (const r of one.rows) assert.doesNotMatch(r.join(' '), /Lace/, r[0]); for (const r of lace.rows) assert.doesNotMatch(r.join(' '), /1AM/, r[0]);
+  for (const r of [...one.rows, ...lace.rows]) { assert.match(r[3], /Preview|Preprod|^Not connected/, `step ${r[0]} says where you are`); if (/switch the network/.test(r[1])) assert.match(r[1], /to (Preview|Preprod)\b/, r[0]); }
+  for (const r of all) { assert.doesNotMatch(r.join(' '), /the other network|the same network/i, `line ${r[0]} names the network`); if (/switch/i.test(r[1])) assert.match(r[1], /Preview|Preprod/, r[0]); }
+});
+await t('words: what people hold on a test network is tNIGHT, everywhere in the skill, and never called unreal', () => {
+  const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]));
+  const bad = new RegExp(`\\b(${['practice', 'pretend', 'fake', 'play'].join('|')})[ -](money|tokens?|coins?|funds)\\b`, 'i');
+  for (const f of walk(ROOT)) assert.doesNotMatch(fs.readFileSync(f, 'utf8'), bad, path.relative(ROOT, f));
+  assert.match(WORDS.mainnetSub('1AM', 'Preview and Preprod'), /This page is for tNIGHT, on Preview and Preprod\./);
 });
 await t('holdsText: what a wallet holds, in a few words; nothing told is null', () => {
   const c = (o) => ({ network: 'preview', night: 5_000_000n, dust: { balance: 4n * 10n ** 14n, cap: 0n }, shielded: 0, failed: [], ...o });
@@ -520,7 +534,7 @@ await t('1AM switched, and "Stay": it says 1AM is elsewhere, never brings it up 
 });
 await t('1AM went somewhere the door didn’t guess (mainnet): pressing finds out, nothing is connected, and Try again works once it is back', async () => {
   const r = await on('1am', 'preview'); pretend.flip('1am', 'mainnet'); await r.look(); assert.match(r.said(), /Use Preprod now\?$/);
-  await r.press('Use Preprod'); assert.equal(r.said(), '1AM was on another network: Mainnet. That’s real money. This page is for practice tokens, on Preview and Preprod. Switch 1AM to one of them. Then press “Try again”.'); assert.equal(r.door.api, null); assert.equal(P['1am'].session, null);
+  await r.press('Use Preprod'); assert.equal(r.said(), '1AM was on another network: Mainnet. That’s real money. This page is for tNIGHT, on Preview and Preprod. Switch 1AM to one of them. Then press “Try again”.'); assert.equal(r.door.api, null); assert.equal(P['1am'].session, null);
   pretend.flip('1am', 'preview'); await r.press('Try again'); assert.match(r.now(), /^Connected to 1AM on Preview/); r.door.destroy();
 });
 await t('1AM switched there and straight back between two looks: still connected, nothing said', async () => {
@@ -617,7 +631,7 @@ await t('leaving waits for the page to finish; it can be called off; a page that
   let go; const gate = () => new Promise((ok) => { go = ok; }); const r = await on('1am', 'preprod', { opts: { beforeLeave: gate } }); await r.press('Use Preprod'); assert.equal(r.said(), 'Taking you to Preprod… Finishing what you started first.'); assert.deepEqual(r.moves, []); assert.deepEqual(r.labels(), ['Stay on Preview']);
   await r.press('Stay on Preview'); assert.equal(r.said(), '1AM is on another network: Preprod. This page stays on Preview.'); assert.deepEqual(r.heard, ['stayed off preprod']); go(); await wait(10); assert.deepEqual(r.moves, [], 'a late finish moves nothing');
   await r.press('Use Preprod'); go({ note: 'Your seat stays on Preview.' }); await wait(15); assert.match(r.now(), /^Connected to 1AM on Preprod/); assert.match(r.shown(), /Your seat stays on Preview\./); r.door.destroy();
-  for (const [opts, text] of [[{ beforeLeave: async () => { throw new Error('a send is running'); } }, /couldn’t leave Preview yet: a send is running/], [{ beforeLeave: () => new Promise(() => {}), leaveMs: 20 }, /couldn’t leave Preview yet: something you started on Preview hasn’t finished/], [{ onNetwork: async () => { throw new Error('no data'); } }, /couldn’t leave Preview yet: no data/]]) {
+  for (const [opts, text] of [[{ beforeLeave: async () => { throw new Error('a send is running'); } }, /couldn’t leave Preview yet: a send is running/], [{ beforeLeave: () => new Promise(() => {}), leaveMs: 20 }, /couldn’t leave Preview yet: something you started on Preview hadn’t finished/], [{ onNetwork: async () => { throw new Error('no data'); } }, /couldn’t leave Preview yet: no data/]]) {
     const q = await on('lace', 'preprod', { opts }); await q.press('Use Preprod', 60); assert.match(q.shown(), text); assert.equal(q.door.here, 'preview'); assert.equal(q.door.api, null); assert.equal(q.heard.at(-1), 'stayed off preprod'); assert.ok(q.find('Use Preprod')); q.door.destroy();
   }
 });
@@ -842,7 +856,7 @@ await t('the page can see what the door sees: whether this is a switch, and wher
   pretend.flip('1am', 'preview'); await r.look(); assert.deepEqual([r.door.state.switched, r.door.state.to], [true, 'preview']); r.door.destroy();
 });
 await t('nobody is ever told which network to start on: not by the page, the tour, the README or a guide', () => {
-  const files = ['SKILL.md', 'README.md', 'example/index.html', 'example/tour-words.js', ...fs.readdirSync(path.join(ROOT, 'references')).map((f) => `references/${f}`)];
+  const files = ['SKILL.md', 'README.md', 'example/index.html', 'example/tour-words.js', ...fs.readdirSync(path.join(ROOT, 'references')).filter((f) => f !== 'wallet-checklist.md').map((f) => `references/${f}`)]; // that one is a builder's own test run: it names a network, so each step can say where you should be
   for (const f of files) for (const line of fs.readFileSync(path.join(ROOT, f), 'utf8').split('\n')) if (!/take it out\.$|If the page has text like/.test(line)) assert.doesNotMatch(line, /\b(make sure|be sure|check that|set|put|have|start)\b[^.|]{0,40}\b(wallets?|1AM|Lace)\b[^.|]{0,20}\b(to|on)\b (preview|preprod)/i, `${f}: ${line.slice(0, 90)}`);
 });
 await t('the tour: every line that sends somebody to the wallet says so, with the names the wallets’ own windows use', async () => {
@@ -858,8 +872,8 @@ await t('the page shows three things, and a lock and a no are on the checklist f
   const T = await import('../example/tour-words.js'); assert.deepEqual(Object.keys(T.STEPS), ['connect', 'switch', 'guest']);
   const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
   for (const f of ['example/tour.js', 'example/tour-words.js', 'example/app.js', 'example/index.html']) assert.doesNotMatch(read(f), /signData|Lock Wallet|“Reject”|“Cancel”/, f);
-  const line = (n) => read('references/wallet-checklist.md').split('\n').find((x) => x.startsWith(`| ${n} |`));
-  for (const [n, what] of [[2, /press "Reject".*didn’t get a yes/], [9, /press "Lock Wallet".*Leave a pebble.*No 1AM window.*is locked/], [13, /press "Cancel".*didn’t get a yes/], [18, /Lock Lace.*Leave a pebble.*Lace is locked/]]) assert.match(line(n), what, `line ${n}`);
+  const rows = Object.fromEntries(sheet().flatMap((x) => x.rows).map((r) => [r[0], r.join(' | ')]));
+  for (const [n, what] of [[2, /press \*\*"Reject"\*\*.*didn’t get a yes/], [7, /press "Lock Wallet".*Leave a pebble.*Nothing was sent/], [9, /press \*\*"Cancel"\*\*.*didn’t get a yes/], [14, /Settings, then "Modify app lockout time".*1 minute.*Lace is locked/], [15, /Leave a pebble.*Lace is locked\. Nothing was sent/], [16, /press nothing.*by itself/]]) assert.match(rows[n], what, `line ${n}`);
 });
 
 // ================= what the second reader found missing =================
@@ -900,7 +914,8 @@ await t('reader: on a page that sends, the door shows “no DUST” and Lace’s
 });
 await t('reader: the example server listens on this computer only, and gives out nothing but pages, scripts and styles from its own folder', async () => {
   const { serve } = await import('./serve-example.mjs'); const server = await serve(0);
-  try { const { port, address } = server.address(); assert.equal(address, '127.0.0.1'); const get = async (p) => (await fetch(`http://127.0.0.1:${port}${p}`)).status; for (const p of ['/example/', '/door/wallet-door.js', '/door/wallet-door.css']) assert.equal(await get(p), 200, p); for (const p of ['/SKILL.md', '/built-against.json', '/%2e%2e/%2e%2e/etc/passwd', '/..%2f..%2fetc/passwd', '/..%2f..%2fREADME.md']) assert.ok((await get(p)) >= 400, p); } finally { server.close(); }
+  try { const { port, address } = server.address(); assert.equal(address, '127.0.0.1'); const get = async (p) => (await fetch(`http://127.0.0.1:${port}${p}`)).status; for (const p of ['/example/', '/door/wallet-door.js', '/door/wallet-door.css']) assert.equal(await get(p), 200, p); for (const p of ['/SKILL.md', '/built-against.json', '/%2e%2e/%2e%2e/etc/passwd', '/..%2f..%2fetc/passwd', '/..%2f..%2fREADME.md']) assert.ok((await get(p)) >= 400, p);
+    const { spawnSync } = await import('node:child_process'); const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts/serve-example.mjs'), String(port)], { encoding: 'utf8', timeout: 10_000 }); assert.equal(r.status, 1); assert.match(r.stderr, new RegExp(`^Port ${port} is taken by something else\\. Try another: node scripts/serve-example\\.mjs ${port + 1}\\s*$`)); } finally { server.close(); }
 });
 await t('reader: the waits people live with: 90 seconds for a yes, a hint after 8, a look every 2, 20 to leave, Lace’s amounts every 15', async () => {
   const real = globalThis.setTimeout; const now = Date.now; const waits = new Set(); globalThis.setTimeout = (f, ms, ...a) => { waits.add(ms); return real(f, ms, ...a); };
@@ -927,10 +942,12 @@ await t('reader: a press right after coming back from another tab doesn’t coun
 });
 
 // ================= what a new builder tripped over =================
-await t('builder: a guard that stops a send says which network the wallet is not on; “try again in a moment” only when a moment helps', async () => {
+await t('builder: a guard that stops a send says which network the wallet is not on; “isn’t ready” only while the door is moving or asking', async () => {
   const r = await on('lace', 'preview'); pretend.flip('lace', 'preprod'); let g = await r.door.guard(); assert.deepEqual([g.code, g.text], ['NetworkMoved', 'Lace isn’t on Preview. Nothing was sent.']);
   await r.press('Stay on Preview'); g = await r.door.guard(); assert.deepEqual([g.code, g.text], ['NetworkMoved', 'Lace isn’t on Preview. Nothing was sent.'], 'after Stay, trying again would never work'); r.door.destroy();
-  const q = await on('lace', 'preview', { opts: { onNetwork: () => new Promise(() => {}) } }); pretend.flip('lace', 'preprod'); await q.look(); await q.press('Use Preprod'); g = await q.door.guard(); assert.equal(g.code, 'NetworkMoved'); assert.match(g.text, /isn’t ready on Preview yet\. Nothing was sent\. Try again in a moment\./); q.door.destroy();
+  const q = await on('lace', 'preview', { opts: { onNetwork: () => new Promise(() => {}) } }); pretend.flip('lace', 'preprod'); await q.look(); await q.press('Use Preprod'); g = await q.door.guard(); assert.equal(g.code, 'NetworkMoved'); assert.match(g.text, /isn’t ready on Preview yet\. Nothing was sent\. If this page is asking you something about Lace, answer that first\. Then try again\./); q.door.destroy();
+  // Lace connected for Preprod, the page stayed after all, and they switched back: the door asks, and only its button helps. The words say so.
+  const b = await on('lace', 'preview', { opts: { onNetwork: () => {}, beforeLeave: async ({ to }) => { if (to === 'preprod') throw new Error('not now'); } } }); pretend.flip('lace', 'preprod'); await b.look(); await b.press('Use Preprod'); pretend.flip('lace', 'preview'); await b.look(); assert.equal(b.door.state.face, 'question', b.said()); g = await b.door.guard(); assert.match(g.text, /answer that first/); await b.press('Use Preview'); assert.equal((await b.door.guard()).ok, true, b.said()); b.door.destroy();
 });
 await t('builder: the page hears when a refused 1AM is awake again, once, however that is found out; Lace says it with onConnected', async () => {
   const lc = await on('lace', 'preview'); pretend.lock('lace'); await lc.look(); const before = lc.heard.length; pretend.unlock('lace'); await lc.look(); assert.equal(lc.heard.slice(before).filter((x) => x.startsWith('+')).length, 1); lc.door.destroy();
@@ -952,7 +969,7 @@ await t('builder: a send the wallet never answers ends when the page says so, in
   assert.equal(await s.run('quick', async () => 7, { forMs: 1000 }), 7); assert.equal((await failing(s.run('bad', async () => { throw new Error('mine'); }, { forMs: 1000 }))).message, 'mine');
 });
 await t('reader: a wallet that won’t say what it holds, and one that has left the browser, are each said in words', async () => {
-  const r = await on('lace', 'preview'); for (const k of ['getUnshieldedBalances', 'getShieldedBalances', 'getDustBalance']) r.api[k] = async () => { throw new Error('no idea'); }; await r.door.refresh(); assert.match(r.said(), /^Connected to Lace on Preview\. It didn’t say what it holds\. We’ll ask again\./); r.door.destroy();
+  const r = await on('lace', 'preview'); for (const k of ['getUnshieldedBalances', 'getShieldedBalances', 'getDustBalance']) r.api[k] = async () => { throw new Error('no idea'); }; await r.door.refresh(); assert.match(r.said(), /^Connected to Lace on Preview\. It didn’t say what it holds\./); r.door.destroy();
   const all = { ...pretend.midnight }; const q = rig({ midnight: () => all }); for (const k of Object.keys(all)) delete all[k]; await q.press('Connect Lace'); assert.match(q.said(), /That wallet isn’t in this browser any more\./); assert.equal(q.door.api, null); assert.equal(P.lace.connects, 0); q.door.destroy();
 });
 await t('reader: a page’s own ending for what stays behind, its own name for what may still land, and a long note cut at 300 letters', async () => {
@@ -972,31 +989,41 @@ await t('router: a kept path keeps its own ?net=, so does a page’s own call; a
   assert.equal(keep.status, 201); assert.equal(keep.headers.get('cache-control'), 'private, max-age=60'); assert.equal(keep.headers.get('vary'), 'cookie, x-mn-net');
   const sock = { status: 101 }; assert.equal(R.perNetwork(sock), sock);
 });
+// A page that sends takes no second press within a second of a send that went through. This is that second, without the wait.
+const realNow = Date.now; let ahead = 0; const later = () => { ahead += 1100; Date.now = () => realNow() + ahead; };
 await t('the guide’s own deposit(), run as it is written: one send at a time, and none while an earlier one may be out', async () => {
-  const guide = fs.readFileSync(path.join(ROOT, 'references/wire-it-in.md'), 'utf8'); const code = /```js\n(const notes = [\s\S]*?)```/.exec(guide)?.[1]; assert.ok(code, 'the guide has the code');
+  const guide = fs.readFileSync(path.join(ROOT, 'references/wire-it-in.md'), 'utf8'); const code = /```js\nimport \{ explain \}[^\n]*\nimport \{ guardSend, netStorage \}[^\n]*\n\n(const notes = [\s\S]*?)```/.exec(guide)?.[1]; assert.ok(code, 'the guide has the code');
   const disk = {}; const storage = () => ({ getItem: (k) => disk[k] ?? null, setItem: (k, v) => { disk[k] = String(v); }, removeItem: (k) => { delete disk[k]; } });
   const page = () => { // one page, or one tab: its own code, the same storage
-    const l = { asked: 0, shown: [], look: 0, end: null }; const door = { here: 'preview', api: {}, guard: async () => ({ ok: true }), explain: (e) => ({ kind: e.message, text: e.message }) };
+    const l = { asked: 0, shown: [], look: 0, end: null }; const door = { here: 'preview', at: null, api: { getConnectionStatus: async () => ({ status: 'connected', networkId: door.at ?? door.here }) }, wallet: { id: 'a', name: '1AM', kind: '1am' }, get state() { return { wallet: this.wallet }; }, guard: async () => ({ ok: true }), check: async () => {}, explain: (e) => ({ kind: e.message, text: e.message }) };
     const reallyDeposit = () => { l.asked += 1; return new Promise((yes, no) => { l.end = (kind) => (kind ? no(new Error(kind)) : yes()); }); };
-    l.deposit = new Function('netStorage', 'door', 'sends', 'reallyDeposit', 'show', 'askThemToLook', `${code}; return deposit;`)((o) => M.netStorage({ ...o, storage }), door, M.inFlight(), reallyDeposit, (x) => l.shown.push(x), () => { l.look += 1; }); l.door = door; return l;
+    l.deposit = new Function('netStorage', 'door', 'sends', 'reallyDeposit', 'show', 'askThemToLook', 'explain', 'guardSend', 'list', `${code}; return deposit;`)((o) => M.netStorage({ ...o, storage }), door, M.inFlight(), reallyDeposit, (x) => l.shown.push(x), (...a) => { l.look += 1; l.said = a; }, W.explain, M.guardSend, { name: 'x', default: 'preview', play: ['preview', 'preprod'], networks: { preview: {}, preprod: {} } }); l.door = door; return l;
   };
   const a = page(); const first = a.deposit(); a.deposit(); await wait(); assert.equal(a.asked, 1, 'a second click asks nothing');
   const b = page(); b.deposit(); await wait(); assert.deepEqual([b.asked, b.look], [0, 1], 'a second tab, or the page opened again halfway, asks nothing and says to look');
   b.door.here = 'preprod'; const there = b.deposit(); await wait(); assert.equal(b.asked, 1, 'the other network is not held up'); b.end(); await there;
-  a.end(); await first; assert.deepEqual(disk, {}, 'it went through: no note'); const no = a.deposit(); await wait(); a.end('rejected'); await no; assert.deepEqual([a.look, Object.keys(disk).length], [0, 0], 'a clear no: no note');
+  a.end(); await first; assert.deepEqual(disk, {}, 'it went through: no note'); a.deposit(); await wait(); assert.equal(a.asked, 1, 'the second half of a double click, after a wallet that answered at once'); later(); const no = a.deposit(); await wait(); a.end('rejected'); await no; assert.deepEqual([a.look, Object.keys(disk).length], [0, 0], 'a clear no: no note');
   const odd = a.deposit(); await wait(); a.end('unsure'); await odd; a.deposit(); await wait(); assert.deepEqual([a.asked, a.look], [3, 2], 'nobody knows how it ended: not again until they have looked');
+  delete disk['net.preview.open']; const m = page(); const moving = m.deposit(); await wait(); m.door.here = 'preprod'; m.end(); await moving; assert.deepEqual([m.look, m.said, Object.keys(disk)], [1, ['preview', '1AM'], ['net.preview.open']], 'the wallet moved during the send, and the page went along: the note stays, for where it was sent'); m.door.here = 'preview'; m.deposit(); await wait(); assert.equal(m.asked, 1);
+  delete disk['net.preview.open']; const n = page(); const slow = n.deposit(); await wait(); delete disk['net.preview.open']; n.door.at = 'preprod'; n.end(); await slow; assert.deepEqual([n.look, Object.keys(disk)], [1, ['net.preview.open']], 'they had looked already, and then a yes from a wallet that had moved: the note is back');
+  delete disk['net.preview.open']; const w = page(); const closed = w.deposit(); await wait(); delete disk['net.preview.open']; w.end('unsure'); await closed; assert.deepEqual([w.look, Object.keys(disk)], [1, ['net.preview.open']], 'another tab said "I’ve looked" while the wallet was still asking: the note is back'); w.deposit(); await wait(); assert.equal(w.asked, 1);
+  delete disk['net.preview.open']; for (const change of [(d) => { d.wallet = { id: 'b', name: 'Lace', kind: 'lace' }; }, (d) => { d.here = 'preprod'; }]) { const x = page(); let go; x.door.guard = () => new Promise((r) => { go = () => r({ ok: true }); }); const slowly = x.deposit(); await wait(); change(x.door); go(); await slowly; assert.equal(x.asked, 0, 'pressed for one wallet on one network, and it changed while the guard waited'); assert.match(x.shown.at(-1), /Nothing was sent\. Press again\./); assert.deepEqual(disk, {}); }
+  const c = page(); const gone = c.deposit(); await wait(); c.door.wallet = { id: 'b', name: 'Lace', kind: 'lace' }; c.end('Wallet UI disconnected'); await gone; assert.match(c.shown.at(-1), /^1AM didn’t say how this ended.*activity in 1AM/, 'they took another wallet meanwhile: it names the one that was asked'); assert.equal(c.look, 1);
+});
+await t('the guide never tells a page to delete what people can’t get again', async () => {
+  const p = fs.readFileSync(path.join(ROOT, 'references/wire-it-in.md'), 'utf8').split('\n').find((l) => l.startsWith('**Did your page keep things before')); assert.match(p, /can’t get again \(a receipt[^)]*\), never delete/); assert.doesNotMatch(p, /delete the old key/);
 });
 await t('the guide’s own deposit(): a late answer to an old send leaves a newer one’s note alone, and a browser that keeps nothing is told nothing was sent', async () => {
-  const code = /```js\n(const notes = [\s\S]*?)```/.exec(fs.readFileSync(path.join(ROOT, 'references/wire-it-in.md'), 'utf8'))[1].replace(/\n    \}\);/, '\n    }, { forMs: 25 });'); assert.match(code, /forMs: 25/, 'with the time limit the guide advises');
+  const code = /```js\nimport \{ explain \}[^\n]*\nimport \{ guardSend, netStorage \}[^\n]*\n\n(const notes = [\s\S]*?)```/.exec(fs.readFileSync(path.join(ROOT, 'references/wire-it-in.md'), 'utf8'))[1].replace('forMs: 300_000', 'forMs: 25'); assert.match(code, /forMs: 25/, 'with the time limit the guide advises');
   const b = box(); let blocked = false; const storage = () => { if (blocked) throw new Error('The operation is insecure.'); return b; };
-  const ends = []; const shown = []; let look = 0; const door = { here: 'preview', api: {}, guard: async () => ({ ok: true }), explain: (e) => ({ kind: e.kind === 'timeout' ? 'unsure' : e.message, text: e.message }) };
-  const deposit = new Function('netStorage', 'door', 'sends', 'reallyDeposit', 'show', 'askThemToLook', `${code}; return deposit;`)((o) => M.netStorage({ ...o, storage }), door, M.inFlight(), () => new Promise((yes, no) => { ends.push({ yes, no }); }), (x) => shown.push(x), () => { look += 1; });
+  const ends = []; const shown = []; let look = 0; const door = { here: 'preview', api: { getConnectionStatus: async () => ({ status: 'connected', networkId: 'preview' }) }, wallet: { id: 'a', name: '1AM', kind: '1am' }, state: { wallet: { id: 'a' } }, check: async () => {}, guard: async () => ({ ok: true }), explain: (e) => ({ kind: e.kind === 'timeout' ? 'unsure' : e.message, text: e.message }) };
+  const deposit = new Function('netStorage', 'door', 'sends', 'reallyDeposit', 'show', 'askThemToLook', 'explain', 'guardSend', 'list', `${code}; return deposit;`)((o) => M.netStorage({ ...o, storage }), door, M.inFlight(), () => new Promise((yes, no) => { ends.push({ yes, no }); }), (x) => shown.push(x), () => { look += 1; }, W.explain, M.guardSend, { name: 'x', default: 'preview', play: ['preview', 'preprod'], networks: { preview: {}, preprod: {} } }); const press = () => { later(); return deposit(); };
   for (const late of ['yes', 'no']) { // the old send went through after all, or was refused after all
-    ends.length = 0; look = 0; await deposit(); assert.equal(look, 1, 'no answer in time: go and look'); b.removeItem('net.preview.open'); // “I’ve looked”
-    await deposit(); assert.deepEqual([ends.length, look], [2, 2], 'a second one, also without an answer'); ends[0][late](new Error('rejected')); await wait(); await deposit(); assert.deepEqual([ends.length, look], [2, 3], `the second may still be out (the first: ${late})`);
+    ends.length = 0; look = 0; await press(); assert.equal(look, 1, 'no answer in time: go and look'); b.removeItem('net.preview.open'); // “I’ve looked”
+    await press(); assert.deepEqual([ends.length, look], [2, 2], 'a second one, also without an answer'); ends[0][late](new Error('rejected')); await wait(); await press(); assert.deepEqual([ends.length, look], [2, 3], `the second may still be out (the first: ${late})`);
     ends[1].yes(); await wait(); assert.equal(b.getItem('net.preview.open'), null, 'its own late answer does wipe it');
   }
-  blocked = true; shown.length = 0; await deposit(); assert.equal(ends.length, 2, 'the wallet is not asked'); assert.match(shown.join(), /nothing was sent/i); assert.equal(look, 3, 'and nobody is sent to look for it');
+  blocked = true; shown.length = 0; await press(); assert.equal(ends.length, 2, 'the wallet is not asked'); assert.match(shown.join(), /nothing was sent/i); assert.equal(look, 3, 'and nobody is sent to look for it');
 });
 await t('the example that sends: a late answer to an old send leaves a newer one alone, and another tab’s news doesn’t wipe what only this tab knows', async () => {
   const names = ['document', 'window', 'location', 'history', 'localStorage', 'midnight', 'addEventListener', 'removeEventListener']; const had = names.map((n) => [n, Object.getOwnPropertyDescriptor(globalThis, n)]); const put = (n, value) => Object.defineProperty(globalThis, n, { configurable: true, writable: true, value });
@@ -1008,19 +1035,101 @@ await t('the example that sends: a late answer to an old send leaves a newer one
     put('document', d); put('window', globalThis); put('location', new URL('http://x.test/example/sends.html?real')); put('history', { state: null, replaceState() {} }); put('localStorage', kept); put('midnight', { k: { rdns: 'com.example.w', name: 'W', apiVersion: '4.1.0', icon: '', connect: async () => api } });
     put('addEventListener', (k, f) => { if (k === 'storage') news.push(f); }); put('removeEventListener', () => {});
     globalThis.setTimeout = (f, ms, ...a) => { if (ms === 300_000) { clock = f; return realTimer(() => {}, 0); } return realTimer(f, ms, ...a); }; // the five minutes, when we say so
-    await import('../example/sends.js'); const { __door: door } = globalThis; await door.connect('com.example.w'); await wait(20); const send = async () => { $('leave').onclick(); await wait(15); };
+    await import('../example/sends.js'); const { __door: door } = globalThis; await door.connect('com.example.w'); await wait(20); const send = async () => { later(); $('leave').onclick(); await wait(15); };
     await send(); assert.equal(asks.length, 1); clock(); await wait(10); assert.match($('warn').textContent, /may or may not have been sent/); $('looked').onclick(); await wait(5); assert.equal($('leave').disabled, false);
     await send(); assert.equal(asks.length, 2); asks[0].yes(); await wait(10); assert.ok(kept.getItem('net.preview.open'), 'the second is still out, and another tab must know'); assert.doesNotMatch($('msg').textContent, /shore/, 'nothing says that the second one is done');
     asks[1].no(Object.assign(new Error('Wallet UI disconnected'), { code: 'InternalError' })); await wait(10); assert.equal($('leave').disabled, true); assert.match($('warn').textContent, /may or may not have been sent/); $('looked').onclick();
-    await send(); clock(); await wait(10); $('looked').onclick(); await send(); clock(); await wait(10); asks[2].yes(); await wait(10); assert.equal($('leave').disabled, true, 'the newest may still be out'); asks[3].yes(); await wait(10); assert.equal($('leave').disabled, false, 'its own late answer clears it'); assert.match($('msg').textContent, /shore/);
+    await send(); clock(); await wait(10); $('looked').onclick(); await send(); clock(); await wait(10); asks[2].yes(); await wait(10); assert.equal($('leave').disabled, true, 'the newest may still be out'); asks[3].yes(); await wait(10); assert.equal($('leave').disabled, false, 'its own late answer clears it'); assert.equal($('count').textContent, '15', 'and it is counted'); assert.match($('msg').textContent, /shore/);
     kept.setItem = () => { throw new Error('full'); }; await send(); asks[4].no(Object.assign(new Error('Wallet UI disconnected'), { code: 'InternalError' })); await wait(10); assert.equal($('leave').disabled, true); for (const f of news) f({ key: 'sound' }); assert.equal($('leave').disabled, true, 'only this tab knows: another tab’s news changes nothing'); $('looked').onclick(); assert.equal($('leave').disabled, false);
     // Two tabs: the other one looked, and sent its own. Neither send's answer may hide or wipe the other's warning.
     const theirs = JSON.stringify({ id: 'other tab', text: 'Theirs may be out.' }); const disk = kept.getItem; let stored = null; kept.getItem = (k) => (k === 'net.preview.open' ? stored : disk(k)); kept.setItem = (k, v) => { stored = v; }; kept.removeItem = () => { stored = null; };
     await send(); stored = theirs; asks[5].no(Object.assign(new Error('Wallet UI disconnected'), { code: 'InternalError' })); await wait(10); assert.match($('warn').textContent, /may or may not have been sent/, 'this tab’s own is shown'); assert.equal(stored, theirs, 'and theirs is still there');
-    stored = null; for (const f of news) f({ key: 'net.preview.open' }); assert.equal($('leave').disabled, true, 'theirs went through: ours still may be out'); stored = theirs; $('looked').onclick(); assert.equal($('warn').textContent, 'Theirs may be out.', 'one look, one send'); $('looked').onclick(); assert.equal($('leave').disabled, false);
-    kept.setItem = () => { throw new Error('full'); }; await send(); stored = theirs; asks[6].yes(); await wait(10); assert.equal(stored, theirs, 'our answer never wipes theirs'); assert.equal($('leave').disabled, true); $('looked').onclick();
+    stored = null; for (const f of news) f({ key: 'net.preview.open' }); assert.equal($('leave').disabled, true, 'theirs went through: ours still may be out'); assert.match(stored, /may or may not have been sent/, 'and now there is room for it, so a reload finds it'); $('looked').onclick(); assert.equal($('leave').disabled, false);
+    await send(); stored = theirs; asks[6].no(Object.assign(new Error('Wallet UI disconnected'), { code: 'InternalError' })); await wait(10); $('looked').onclick(); assert.equal($('warn').textContent, 'Theirs may be out.', 'one look, one send'); $('looked').onclick(); assert.equal($('leave').disabled, false);
+    kept.setItem = () => { throw new Error('full'); }; await send(); stored = theirs; asks[7].yes(); await wait(10); assert.equal(stored, theirs, 'our answer never wipes theirs'); assert.equal($('leave').disabled, true); $('looked').onclick();
     await wait(20); door.destroy();
   } finally { globalThis.setTimeout = realTimer; for (const [n, was] of had) { if (was) Object.defineProperty(globalThis, n, was); else delete globalThis[n]; } delete globalThis.__door; }
+});
+await t('the example that sends, when a second send costs something: no note, no send; and a warning that went along is taken back when it lands after all', async () => {
+  const names = ['document', 'window', 'location', 'history', 'localStorage', 'midnight', 'addEventListener', 'removeEventListener']; const had = names.map((n) => [n, Object.getOwnPropertyDescriptor(globalThis, n)]); const put = (n, value) => Object.defineProperty(globalThis, n, { configurable: true, writable: true, value });
+  const realTimer = globalThis.setTimeout; let clock = null;
+  try {
+    const d = fakeDom(); for (const id of ['about', 'door', 'where', 'count', 'leave', 'msg', 'open', 'warn', 'looked']) { const e = d.createElement('div'); e.id = id; d.body.appendChild(e); }
+    const $ = (id) => d.getElementById(id); const kept = box(); const asks = []; ss = box(); let net = 'preview';
+    const api = { getConnectionStatus: async () => ({ status: 'connected', networkId: net }), getConfiguration: async () => ({ networkId: net }), getUnshieldedBalances: async () => ({}), getShieldedBalances: async () => ({}), getDustBalance: async () => ({ balance: 1n, cap: 1n }), signData: () => new Promise((yes, no) => { asks.push({ yes, no }); }) };
+    put('document', d); put('window', globalThis); put('location', new URL('http://x.test/example/sends.html?real&costs')); put('history', { state: null, replaceState() {} }); put('localStorage', kept); put('midnight', { k: { rdns: 'com.example.w', name: 'W', apiVersion: '4.1.0', icon: '', connect: async () => api } }); put('addEventListener', () => {}); put('removeEventListener', () => {});
+    globalThis.setTimeout = (f, ms, ...a) => { if (ms === 300_000) { clock = f; return realTimer(() => {}, 0); } return realTimer(f, ms, ...a); };
+    await import('../example/sends.js?costs'); const { __door: door } = globalThis; await door.connect('com.example.w'); await wait(20); assert.equal(door.state.connected, true);
+    const set = kept.setItem; kept.setItem = () => { throw new Error('full'); }; later(); $('leave').onclick(); await wait(15); assert.equal(asks.length, 0, 'the wallet is not asked'); assert.match($('msg').textContent, /so nothing was sent/); assert.equal($('leave').disabled, false);
+    kept.setItem = (k, v) => { if (String(v).length > 20) throw new Error('full'); set.call(kept, k, v); }; later(); $('leave').onclick(); await wait(15); assert.equal(asks.length, 0, 'almost full: a short test would have fitted, the note doesn’t'); assert.match($('msg').textContent, /so nothing was sent/); kept.setItem = set;
+    later(); $('leave').onclick(); await wait(15); assert.equal(asks.length, 1); clock(); await wait(15); assert.match($('warn').textContent, /may or may not have been sent/);
+    net = 'preprod'; await door.check(); assert.equal(door.state.face, 'question', door.state.now); await door.use(); await wait(20); assert.equal(door.here, 'preprod'); assert.match(door.state.notes.join(), /^On Preview: W didn’t say how this ended/);
+    net = 'preview'; asks[0].yes(); await wait(20); assert.equal($('msg').textContent, 'Your pebble is on the Preview shore after all.');
+    await door.check(); assert.equal(door.state.face, 'question', door.state.now); await door.use(); await wait(20); assert.equal(door.here, 'preview'); assert.match(door.state.notes.join(), /^Your pebble is on the Preview shore after all/, 'and back again: not "On Preprod: …"');
+    door.destroy();
+  } finally { globalThis.setTimeout = realTimer; for (const [n, was] of had) { if (was) Object.defineProperty(globalThis, n, was); else delete globalThis[n]; } delete globalThis.__door; }
+});
+await t('the example that sends: a press is for the wallet and the network it was made on; a yes that couldn’t be checked names no network; a no just before a move goes along', async () => {
+  const names = ['document', 'window', 'location', 'history', 'localStorage', 'midnight', 'addEventListener', 'removeEventListener']; const had = names.map((n) => [n, Object.getOwnPropertyDescriptor(globalThis, n)]); const put = (n, value) => Object.defineProperty(globalThis, n, { configurable: true, writable: true, value });
+  try {
+    const d = fakeDom(); for (const id of ['about', 'door', 'where', 'count', 'leave', 'msg', 'open', 'warn', 'looked']) { const e = d.createElement('div'); e.id = id; d.body.appendChild(e); }
+    const $ = (id) => d.getElementById(id); const asks = []; ss = box(); const at = { A: 'preview', B: 'preview' }; let hold = null; let mute = false;
+    const wallet = (n) => ({ rdns: `com.example.${n}`, name: n, apiVersion: '4.1.0', icon: '', connect: async () => ({ getConnectionStatus: async () => { if (n === 'A' && hold) await hold; if (mute) throw new Error('no idea'); return { status: 'connected', networkId: at[n] }; }, getConfiguration: async () => { if (mute) throw new Error('no idea'); return { networkId: at[n] }; }, getUnshieldedBalances: async () => ({}), getShieldedBalances: async () => ({}), getDustBalance: async () => ({ balance: 1n, cap: 1n }), signData: () => new Promise((yes, no) => { asks.push({ n, yes, no }); }) }) });
+    put('document', d); put('window', globalThis); put('location', new URL('http://x.test/example/sends.html?real')); put('history', { state: null, replaceState() {} }); put('localStorage', box()); put('midnight', { a: wallet('A'), b: wallet('B') }); put('addEventListener', () => {}); put('removeEventListener', () => {});
+    await import('../example/sends.js?press'); const { __door: door } = globalThis; const press = async () => { later(); $('leave').onclick(); await wait(15); };
+    await door.connect('com.example.A'); await wait(20); assert.equal(door.state.connected, true, door.state.now);
+    let go; hold = new Promise((r) => { go = r; }); await press(); door.disconnect(); await door.connect('com.example.B'); await wait(20); assert.equal(door.state.wallet.name, 'B'); hold = null; go(); await wait(30);
+    assert.equal(asks.length, 0, 'B never heard of it'); assert.equal($('msg').textContent, 'The wallet or the network changed after you pressed. Nothing was sent. Press again.'); assert.equal($('leave').disabled, false);
+    // B says yes, and then nothing more: which network it is on by now, nobody knows
+    await press(); assert.equal(asks.length, 1); mute = true; asks[0].yes(); for (let i = 0; i < 300 && !/yes/.test($('msg').textContent); i += 1) await wait(10); assert.match($('msg').textContent, /^B said yes\. Then it didn’t tell this page which network it is on/); assert.doesNotMatch($('msg').textContent, /shore/); assert.equal($('leave').disabled, false); mute = false; await door.check(); await wait(20);
+    // a no while the door asks "Use Preprod now?"
+    if (!door.state.connected) { door.disconnect(); await door.connect('com.example.B'); await wait(20); } await press(); assert.equal(asks.length, 2, $('msg').textContent); at.B = 'preprod'; await door.check(); assert.equal(door.state.face, 'question', door.state.now); asks[1].no(Object.assign(new Error('User rejected'), { code: 'Rejected' })); await wait(15); await door.use(); await wait(20); assert.equal(door.here, 'preprod'); assert.match(door.state.notes.join(), /^On Preview: B didn’t get a yes\. Nothing was sent/);
+    // the same wallet, but let go and taken again on the other network while the guard waits
+    door.disconnect(); at.A = 'preprod'; await door.connect('com.example.A'); await wait(20); assert.equal(door.state.connected, true, door.state.now); hold = new Promise((r) => { go = r; }); await press(); door.disconnect(); hold = null; at.A = 'preview'; await door.connect('com.example.A'); await wait(20); if (door.state.face === 'question') await door.use(); await wait(20); assert.deepEqual([door.here, door.state.connected], ['preview', true]);
+    go(); await wait(30); assert.equal(asks.length, 2, 'pressed on Preprod, so nothing is asked for Preview'); assert.match($('msg').textContent, /Nothing was sent\. Press again\./);
+    // the wallet they let go of is fine, the new one is elsewhere: nothing untrue about either
+    hold = new Promise((r) => { go = r; }); await press(); door.disconnect(); hold = null; at.B = 'preprod'; await door.connect('com.example.B'); await wait(20); go(); await wait(30); assert.match($('msg').textContent, /^The wallet or the network changed/); assert.equal(asks.length, 2);
+    // a no while the door asks, then "Stay", then they let go of it: it doesn't come back at a later move
+    door.disconnect(); at.B = 'preview'; await door.connect('com.example.B'); await wait(20); assert.equal(door.here, 'preview'); await press(); assert.equal(asks.length, 3, $('msg').textContent); at.B = 'preprod'; await door.check(); asks[2].no(Object.assign(new Error('User rejected'), { code: 'Rejected' })); await wait(15); door.stay(); door.disconnect(); $('door').handlers.click({}); await door.connect('com.example.B'); await wait(20); if (door.state.face === 'question') await door.use(); await wait(20); assert.equal(door.here, 'preprod'); assert.doesNotMatch(door.state.notes.join(), /didn’t get a yes/);
+    let stopped = 0; const key = (k, repeat) => $('leave').handlers.keydown({ key: k, repeat, preventDefault: () => { stopped += 1; } }); key('Enter', false); key('Tab', true); assert.equal(stopped, 0, 'a held Tab goes on to the next button'); key('Enter', true); assert.equal(stopped, 1, 'a held Enter key is one press');
+    door.destroy();
+  } finally { for (const [n, was] of had) { if (was) Object.defineProperty(globalThis, n, was); else delete globalThis[n]; } delete globalThis.__door; }
+});
+await t('the example that sends: a line about a wallet goes when they let go of that wallet, locked or not; a line about a sent pebble stays', async () => {
+  const names = ['document', 'window', 'location', 'history', 'localStorage', 'midnight', 'addEventListener', 'removeEventListener']; const had = names.map((n) => [n, Object.getOwnPropertyDescriptor(globalThis, n)]); const put = (n, value) => Object.defineProperty(globalThis, n, { configurable: true, writable: true, value });
+  pretend.reset(); pretend.auto = true;
+  try {
+    const d = fakeDom(); for (const id of ['about', 'door', 'where', 'count', 'leave', 'msg', 'open', 'warn', 'looked']) { const e = d.createElement('div'); e.id = id; d.body.appendChild(e); }
+    const $ = (id) => d.getElementById(id); const msg = () => $('msg').textContent; ss = box();
+    put('document', d); put('window', globalThis); put('location', new URL('http://x.test/example/sends.html?real')); put('history', { state: null, replaceState() {} }); put('localStorage', box()); put('midnight', pretend.midnight); put('addEventListener', () => {}); put('removeEventListener', () => {});
+    await import('../example/sends.js?let-go'); const { __door: door } = globalThis; const leave = async () => { later(); $('leave').onclick(); await wait(30); };
+    const press = async (fn) => { fn(); $('door').handlers.click({}); await wait(10); }; // a browser hands the press to the button first, then to the box around it
+    const ids = Object.fromEntries(M.listWallets(pretend.midnight).map((w) => [w.kind, w.id])); pretend.flip('lace', 'preview');
+    for (const kind of ['1am', 'lace']) {
+      await door.connect(ids[kind]); await wait(20); assert.equal(door.state.connected, true, kind); pretend.lock(kind); if (kind === 'lace') { await door.check(); assert.equal(door.state.face, 'locked'); }
+      await leave(); assert.match(msg(), /is locked\. Nothing was sent/, kind); await press(() => {}); assert.match(msg(), /is locked/, `${kind}: a press that lets go of nothing leaves the line`);
+      await press(() => door.disconnect()); assert.equal(door.state.face, 'idle'); assert.equal(msg(), '', `${kind}: let go, so its line is gone`); pretend.unlock(kind);
+    }
+    await door.connect(ids['1am']); await wait(20); await leave(); assert.match(msg(), /^Your pebble is on the Preview shore/); assert.equal($('count').textContent, '13'); $('leave').onclick(); await wait(30); assert.equal($('count').textContent, '13', 'a double click is one pebble, also when the wallet answers at once'); for (let i = 0; i < 4; i += 1) { ahead += 700; Date.now = () => realNow() + ahead; $('leave').onclick(); await wait(15); } assert.equal($('count').textContent, '13', 'and so is a held Enter key'); later(); await press(() => door.disconnect()); assert.match(msg(), /^Your pebble is on the Preview shore/, 'that one is still true');
+    await door.connect(ids.lace); await wait(20); pretend.lock('lace'); await door.check(); pretend.unlock('lace'); await door.check(); await wait(10); assert.equal(door.state.connected, true); assert.match(msg(), /^Your pebble is on/, 'also after a lock and an unlock'); await press(() => door.disconnect());
+    // They let go of 1AM while it asks, take Lace, and then answer in 1AM.
+    pretend.auto = false; const answer = async (a) => { for (let i = 0; i < 20 && pretend.open['1am']?.what !== 'sign'; i += 1) await wait(10); door.disconnect(); await door.connect(ids.lace); await wait(20); assert.equal(door.state.wallet.kind, 'lace'); pretend.answer('1am', a); await wait(20); };
+    pretend.state.lace.allowed = true; for (const a of ['no', 'close']) { door.connect(ids['1am']); await wait(20); pretend.answer('1am', 'yes'); await wait(20); assert.equal(door.state.connected, true); $('leave').onclick(); await answer(a); const said = a === 'no' ? msg() : $('warn').textContent; assert.match(said, /^1AM didn’t /, a); assert.doesNotMatch(said, /Lace/, a); assert.equal($('leave').disabled, a === 'close'); door.disconnect(); }
+    // The same with a yes. 1AM stayed on Preview, so it landed there, wherever Lace is. A Lace that moved after it was let go: nobody knows.
+    pretend.flip('lace', 'preprod'); door.connect(ids['1am']); await wait(20); pretend.answer('1am', 'yes'); await wait(20); $('looked').onclick(); later(); $('leave').onclick(); await answer('yes'); assert.match(msg(), /^Your pebble is on the Preview shore/, 'the wallet that was asked is still on Preview'); assert.equal($('leave').disabled, false); door.disconnect();
+    pretend.flip('lace', 'preview'); await door.connect(ids.lace); await wait(20); assert.equal(door.state.connected, true); later(); $('leave').onclick(); for (let i = 0; i < 20 && pretend.open.lace?.what !== 'sign'; i += 1) await wait(10); door.disconnect(); pretend.flip('lace', 'preprod'); pretend.answer('lace', 'yes'); await wait(20); assert.match($('warn').textContent, /^Your pebble may still land on Midnight Preview.*You asked Lace\.$/); assert.equal($('leave').disabled, true); assert.doesNotMatch(msg(), /shore/);
+    // 1AM moves during the send: the door hears it, and asks.
+    door.disconnect(); $('looked').onclick(); door.connect(ids['1am']); await wait(20); if (pretend.open['1am']) pretend.answer('1am', 'yes'); await wait(20); assert.equal(door.state.connected, true); later(); $('leave').onclick(); for (let i = 0; i < 20 && pretend.open['1am']?.what !== 'sign'; i += 1) await wait(10); pretend.flip('1am', 'preprod'); pretend.answer('1am', 'yes'); await wait(30); assert.match($('warn').textContent, /You asked 1AM\.$/); assert.equal(door.state.face, 'question', door.state.now);
+    // They go along: the page on the other network says what may still be out on the first.
+    const moved = door.use(); await wait(20); if (pretend.open['1am']) pretend.answer('1am', 'yes'); await moved; await wait(20); assert.equal(door.here, 'preprod'); assert.match(door.state.notes.join(), /^Your pebble may still land on Midnight Preview.*You asked 1AM\.$/); assert.equal($('warn').textContent, '');
+    // The answer comes while the page is leaving: the page on the other network says how it ended, a yes and a no.
+    const asked = async (k) => { for (let i = 0; i < 20 && pretend.open[k]?.what !== 'sign'; i += 1) await wait(10); }; const go = async (k, a) => { const m = door.use(); await wait(20); assert.equal(door.state.face, 'moving'); pretend.answer(k, a); await m; await wait(20); };
+    door.disconnect(); await door.connect(ids.lace); await wait(20); assert.deepEqual([door.here, door.state.connected], ['preprod', true]); $('looked').onclick(); later(); $('leave').onclick(); await asked('lace'); door.disconnect(); pretend.flip('1am', 'preview'); door.connect(ids['1am']); await wait(20); if (pretend.open['1am']) pretend.answer('1am', 'yes'); await wait(20); assert.equal(door.state.face, 'question', door.state.now);
+    await go('lace', 'yes'); assert.equal(door.here, 'preview'); assert.equal(door.state.notes.join(), 'Your pebble is on the Preprod shore.');
+    door.disconnect(); $('looked').onclick(); pretend.flip('lace', 'preview'); await door.connect(ids.lace); await wait(20); assert.equal(door.state.connected, true); later(); $('leave').onclick(); await asked('lace'); pretend.flip('lace', 'preprod'); await door.check(); assert.equal(door.state.face, 'question');
+    await go('lace', 'no'); assert.equal(door.here, 'preprod'); assert.match(door.state.notes.join(), /^On Preview: Lace didn’t get a yes\. Nothing was sent/); assert.equal($('leave').disabled, false);
+    door.destroy();
+  } finally { pretend.reset(); for (const [n, was] of had) { if (was) Object.defineProperty(globalThis, n, was); else delete globalThis[n]; } delete globalThis.__door; }
 });
 await t('second outside review: the page is never told to leave after a Stay, a move that took too long, or a door that is gone', async () => {
   for (const how of ['stay', 'late', 'gone']) {

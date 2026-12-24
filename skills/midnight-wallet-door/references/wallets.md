@@ -7,9 +7,10 @@ Read this before you trust a line in it. Each fact carries a tag that says how i
 - **[1AM package 12-21]**: read in the public 1AM extension package, version 6.4.37 (17 December 2026), on 21 December 2026. Read, not run. 1AM publishes no connector documentation we could find.
 - **[docs 12-21]**: from Midnight's own documentation, read 21 December 2026.
 - **[seen]**: seen with the real extension on a page of ours.
+- **[seen 12-23]**: seen by a person on 23 December 2026 with the real 1AM 6.4.37 or Lace 2.5.3, on version 0.5.0 of this door.
 - **[unchecked]**: inferred, or reported once. Needs a real-wallet run before you tell a player.
 
-**Status.** The pretend wallets in this skill's demo and self-test act as these rows read. They are not a recording of either wallet. The first version of them got one row wrong (they never opened a window), and 191 checks passed on a door that failed a person with a real 1AM within minutes, on 22 December 2026. Rows marked **[seen 12-22]** are what that person saw; the rows around them were read again that day. The same evening the real 1AM went through the demo of version 0.4.0 (connect, switch there and back, Reject, no wallet) and all of it worked. On 23 December a person connected the real Lace on version 0.5.0; what else Lace does is still from its code. Wallets update often: re-check a row before you rely on it, and run [wallet-checklist.md](wallet-checklist.md) with the real extensions before you write "tested with 1AM and Lace" anywhere.
+**Status.** The pretend wallets in this skill's demo and self-test act as these rows read. They are not a recording of either wallet. The first version of them got one row wrong (they never opened a window), and 191 checks passed on a door that failed a person with a real 1AM within minutes, on 22 December 2026. Rows marked **[seen 12-22]** are what that person saw; the rows around them were read again that day. The same evening the real 1AM went through the demo of version 0.4.0 (connect, switch there and back, Reject, no wallet) and all of it worked. On 23 December a person took version 0.5.0 through both real wallets: a no, a yes, a switch and a lock in each. Rows marked **[seen 12-23]** are from that run; the rest is still from their code. Wallets update often: re-check a row before you rely on it, and do [the run with real wallets](wallet-checklist.md) before you write "tested with 1AM and Lace" about a page of yours.
 
 ## The connector (4.1.0, the newest release)
 
@@ -44,8 +45,8 @@ What follows for a page:
 
 | | Lace 2.5.3 | 1AM 6.4.37 |
 |---|---|---|
-| Wallet is locked | The promise **stays pending** while Lace shows its own unlock step, then carries on [Lace source 12-21]. To the page this is silence | With a session still alive for the site: answers at once, although locked, and the reads then fail. Without one: 1AM opens its window [1AM package 12-21]; what that shows, and what the page gets, is [unchecked] |
-| The player says no | `Rejected` "Access to wallet api denied" [Lace source 12-21] | `Rejected` "User rejected the connection" [1AM package 12-21] |
+| Wallet is locked | The promise **stays pending** while Lace shows its own unlock step, then carries on [Lace source 12-21]. To the page this is silence | With a session still alive for the site: answers at once, although locked, and balances still come from memory (see the row about locking, below). Without one: 1AM opens its window [1AM package 12-21]; what that shows, and what the page gets, is [unchecked] |
+| The player says no | `Rejected` "Access to wallet api denied" [Lace source 12-21] [seen 12-23] | `Rejected` "User rejected the connection" [1AM package 12-21] [seen 12-23] |
 | Right after the player said no | asks again on the next connect [Lace source 12-21] | turns the site away for a few seconds: `Rejected` "Connection was denied — all requests from this origin are blocked" [1AM package 12-21] |
 | The player closes the window without answering | the same `Rejected` [Lace source 12-21] | `InternalError` "Wallet UI disconnected", once no 1AM window, tab or side panel is left open. While one is, it keeps waiting, 5 minutes at most [1AM package 12-21]. During a send the answer is the same, and doesn't tell whether they had approved, so the door says it may have gone out |
 | A second connect while the first is unanswered | [unchecked] | `InternalError` "Connection request already pending" [1AM package 12-21] |
@@ -71,9 +72,9 @@ What follows for a page:
 | | Lace 2.5.3 | 1AM 6.4.37 |
 |---|---|---|
 | The session | **Stays.** Lace never throws `Disconnected` in its Midnight connector [Lace source 12-21] | **Ends** [1AM package 12-21]. [seen] on a staging page on 20 November 2026: a real 1AM flipped Preview, Preprod, Preview and the page followed each time |
-| `getConnectionStatus()` | `connected` with the **new** `networkId` [Lace source 12-21] | `{ status: 'disconnected' }` [1AM package 12-21] |
+| `getConnectionStatus()` | `connected` with the **new** `networkId` [Lace source 12-21] [seen 12-23: the page noticed by itself] | `{ status: 'disconnected' }` [1AM package 12-21] |
 | Any other call | Answers for the network Lace is on now. Nothing throws for the change itself | `Disconnected` "Network changed - please reconnect" (1AM writes some of these with a long dash) [1AM package 12-21] |
-| A call on a locked wallet | `Rejected` "Wallet is locked. Please unlock the wallet first." [Lace source 12-21] | Balances are answered from memory, as if nothing happened, so **a page can't see that 1AM is locked**, only find out: anything that needs a key (`signData()`, a transfer, balancing, submitting) is refused at once, with no window: `InternalError` "Wallet is locked — open 1AM to unlock it". So is a balance read while it hasn't caught up [1AM package 12-22] |
+| A call on a locked wallet | `Rejected` "Wallet is locked. Please unlock the wallet first." [Lace source 12-21] [seen 12-23: nothing was signed, and after unlocking the page was connected again by itself] | Balances are answered from memory, as if nothing happened, so **a page can't see that 1AM is locked**, only find out: anything that needs a key (`signData()`, a transfer, balancing, submitting) is refused at once, with no window: `InternalError` "Wallet is locked — open 1AM to unlock it". So is a balance read while it hasn't caught up [1AM package 12-22]. [seen 12-23]: a locked 1AM signed nothing, and the page found out only by asking |
 | `signData()` while unlocked | opens its "Sign data" window; after "Sign" it may ask for the password [Lace source 12-22] | opens its window, or uses the one that is open: "Sign Data" [1AM package 12-22] |
 | Connecting again after a switch | no window, if the site is on its list and there is one account [Lace source 12-21] | **always opens its window and asks again**: the yes was for the old network. This is right, and it is what somebody means by "it opened by itself" [1AM package 12-22] [seen 12-22] |
 | A balance read after a switch | **Can open Lace's unlock window**, unasked: the account it lent the site belongs to the other network [Lace source 12-21]. Connect again first | fails with `Disconnected` [1AM package 12-21] |
@@ -90,7 +91,7 @@ Tell a person which button, by its name, and where it is: "in 1AM's window, not 
 |---|---|---|
 | The window that asks to connect | "Authorize DApp": **Authorize**, **Cancel** | "Connection Request": **Approve**, **Reject** |
 | The window that asks to sign words | "Sign data": **Sign**, **Deny** | "Sign Data": **Approve**, **Reject** |
-| Locking it | Settings has "Modify App Lock Timeout". Its texts name no lock button; whether there is one is [unchecked] | "Lock Wallet" in its menu |
+| Locking it | No lock button was found, in its texts or by the person who looked [seen 12-23]. It locks itself: Settings, "Modify app lockout time"; one minute was used (its published English file writes "Modify App Lock Timeout"). A page that looks every two seconds doesn't keep it awake [seen 12-23] | "Lock Wallet" in its menu |
 | The list of sites | Settings, "Authorized DApps", **Remove** | Settings lists connected sites, with **Disconnect** |
 
 Lace's texts are from its published English file, 1AM's from its package, both read on 22 December 2026.

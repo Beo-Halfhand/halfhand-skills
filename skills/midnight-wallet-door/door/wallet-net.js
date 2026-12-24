@@ -11,7 +11,7 @@
 import { NETWORKS, labelOf, networkOfAddress, normalizeNetworkId } from './networks.js';
 
 export { NETWORKS, labelOf, networkOfAddress, normalizeNetworkId };
-export const VERSION = '0.5.0';
+export const VERSION = '0.5.1';
 export const COOKIE = 'mn_net';
 const NOTE_KEY = 'mn_net.note';
 const ASK_MS = 8000;
@@ -256,7 +256,7 @@ export async function readWallet(api, { askMs = ASK_MS, only = null } = {}) {
   const out = { network: net.status === 'connected' ? net.networkId : null, night: null, dust: null, shielded: null, failed: [], locked: false, syncing: false };
   if (net.status !== 'connected') { out.failed.push('network'); out.locked = !!net.locked; return out; }
   if (only && net.networkId !== only) return out; // Lace opens a window if it is asked for another network's account
-  const ask = (name, fn) => within(Promise.resolve().then(fn), askMs).catch((e) => { out.failed.push(name); if (isLocked(e)) out.locked = true; if (/\bsyncing\b/i.test(wordsOf(e))) out.syncing = true; return null; }); // 1AM stays connected while it is locked, and answers no reads
+  const ask = (name, fn) => within(Promise.resolve().then(fn), askMs).catch((e) => { out.failed.push(name); if (isLocked(e)) out.locked = true; if (/\bsyncing\b/i.test(wordsOf(e))) out.syncing = true; return null; }); // 1AM stays connected while it is locked; one that is locked and still catching up refuses these
   const [unshielded, shielded, dust] = await Promise.all([
     ask('NIGHT', () => api.getUnshieldedBalances()),
     ask('shielded tokens', () => api.getShieldedBalances()),

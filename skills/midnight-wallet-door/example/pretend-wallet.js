@@ -5,6 +5,7 @@
 // connect() straight away and never opened a window. The real 1AM opens its window FIRST and compares networks inside it, so
 // a wrong network means a window with nothing to approve. This version counts windows, and says which of them were empty.
 //
+// 1AM starts on Preview and Lace on Preprod. What you change, `auto` too, stays for the tab, also after a reload; __pretend.reset() starts over.
 // Drive them from the demo page's own buttons, or from the console:
 //   __pretend.flip('1am', 'preprod')   the person switches that wallet's network; any other name is one the page doesn't know
 //   __pretend.lock('lace')             it locks; __pretend.unlock('lace')

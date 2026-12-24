@@ -40,19 +40,21 @@ It's plain browser code with no dependencies. It comes in a finished look and in
 - **Leaving with something unfinished.** A send is still under way when they switch, or something of theirs stays on the other network: the page waits for the send, and can say what was left behind.
 - **A wallet that never answers.** Every wait ends, and there's a way to stop.
 
-The demo sticks to the three things at the top. This list is tested with pretend wallets; of these, a real one has only been through a Reject (see below). To try it all with your own, follow [the checklist](references/wallet-checklist.md).
+The demo sticks to the three things at the top. Real wallets have been through the first two of this list (see below); the rest is tested with pretend wallets. To try it with your own, follow [the run with real wallets](references/wallet-checklist.md): ten minutes, step by step.
 
 ## Tested with
 
-| Wallet | Which version | What was tried |
-|---|---|---|
-| **1AM**, the real one | In Chrome 159, 22 December 2026; 1AM's own version wasn't written down. This was version 0.4.0 of the wallet door | By a person, on Preview and Preprod: connect, switch there and back, Reject, carry on without a wallet. All worked |
-| **Lace**, the real one | 23 December 2026; Lace's own version wasn't written down. This was version 0.5.0 of the wallet door, before its last fixes | By a person: connecting, which worked. We claim nothing else for it |
-| **Pretend 1AM and Lace** | Written from the code of 1AM 6.4.37 and Lace 2.5.3 | What this README says the door does, in headless Chromium and WebKit |
+A person ran version 0.5.0 with both real wallets on 23 December 2026, in Chrome 159.0.8154.110 on macOS 27.2.1, on Preview and Preprod.
 
-- **Since the run with Lace,** the demo got shorter, and an outside review found faults that we fixed in the door, the page that sends and the guides. Connecting didn't change. The fixed version has only been run with pretend wallets.
-- **A locked wallet:** what the real wallets do was read in their code, then tested with the pretend ones. Nobody has recorded it with a real wallet. **A Reject** was read and tested the same way, and the real 1AM took one on 0.4.0.
-- **Not tried:** any other wallet, real phones, Firefox, screen readers.
+| Wallet | What was tried, and what happened |
+|---|---|
+| **1AM 6.4.37** | Opened the page and pressed nothing: not connected, no window. Reject: the page said so at once. Approve: connected on Preprod in one press. Switched to Preview in 1AM: the page noticed by itself, and "Use Preview" connected there. Locked 1AM, then asked it to sign: 1AM said no, the page said why, and nothing was sent |
+| **Lace 2.5.3** | Cancel: the page said so. Authorize, with Lace on Preprod and the page on Preview: the page asked "Use Preprod?", then connected. Switched to Preview in Lace: the page noticed by itself. Lace locked itself with the page open: the page said so right away. Asked it to sign while locked: nothing was sent. Unlocked it: connected again by itself |
+
+- **Since that run,** version 0.5.1 changed four sentences the door shows, one line of its looks, the example page that sends, and the guides. How the door talks to a wallet is the same.
+- **Not tried with a real wallet:** closing 1AM's window without answering, "Stay on …", another account, a reload, 1AM's side panel, taking the page off Lace's list, two tabs, a phone.
+- **With pretend wallets,** written from the code of 1AM 6.4.37 and Lace 2.5.3: what this README says the door does, in headless Chromium and WebKit.
+- **Not tried at all:** any other wallet, real phones, Firefox, screen readers.
 
 ## What it doesn't do
 
@@ -67,18 +69,18 @@ The demo sticks to the three things at the top. This list is tested with pretend
 | `SKILL.md` | The agent: when to use it, the steps, the safety rules |
 | `door/` | What goes on your page: five small modules and one stylesheet |
 | `example/` | The demo, a page that sends, and the pretend wallets |
-| `references/` | Wiring it in, every line it can say, what the wallets do, what each network needs, the checklist |
+| `references/` | Wiring it in, every line it can say, what the wallets do, what each network needs, the run with real wallets |
 | `scripts/` | The tests, the example server, and a small router if you run one Cloudflare Worker per network |
 | `built-against.json` | What it was last measured on |
 
 ```sh
-node scripts/self-test.mjs            # self-test: 128 ok, 0 failed (15 seconds)
-node scripts/mutants.mjs --check      # mutants: all 176 match the code (a second)
-node scripts/mutants.mjs              # mutants: 176 of 176 caught (about 3 minutes)
+node scripts/self-test.mjs            # self-test: 133 ok, 0 failed (about 20 seconds)
+node scripts/mutants.mjs --check      # mutants: all 211 match the code (a second)
+node scripts/mutants.mjs              # mutants: 211 of 211 caught (about 3 minutes)
 ```
 
 A mutant is a copy with one safety rule switched off: the self-test has to notice. `scripts/page-check.mjs` and `scripts/first-look.mjs` do the same job in a headless browser you already have.
 
-**Status:** in development. Version 0.5.0. See the table in the [halfhand-skills README](https://github.com/Beo-Halfhand/halfhand-skills#skills).
+**Status:** released. Version 0.5.1. See the table in the [halfhand-skills README](https://github.com/Beo-Halfhand/halfhand-skills#skills).
 
 1AM and Lace are their makers' products. This skill is not connected to either.

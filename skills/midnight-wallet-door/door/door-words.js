@@ -24,7 +24,7 @@ export const WORDS = {
   connected: (w, net) => `Connected to ${w} on ${net}.`,
   holds: (what) => `It holds ${what}.`,
   reading: 'Looking at what it holds…',
-  cantSee: 'It didn’t say what it holds. We’ll ask again.',
+  cantSee: 'It didn’t say what it holds.',
   syncing: (w) => `${w} is still catching up. What it holds will show here soon.`,
   switchTip: (w, net) => `To use ${net}, switch ${w} to ${net}. This page will notice.`,
   noDust: (w) => `${w} has no DUST here yet, so it can’t pay a fee. DUST builds up from the NIGHT you hold.`,
@@ -42,7 +42,7 @@ export const WORDS = {
   notHere: (w, net) => `${w} is on another network: ${net}.`,
   notHereSub: (w, nets) => `This page works on ${nets}. Switch ${w} to one of them.`,
   unknownSub: (w, nets) => `This page doesn’t know that network. It works on ${nets}. Switch ${w} to one of them.`,
-  mainnetSub: (w, nets) => `That’s real money. This page is for practice tokens, on ${nets}. Switch ${w} to one of them.`,
+  mainnetSub: (w, nets) => `That’s real money. This page is for tNIGHT, on ${nets}. Switch ${w} to one of them.`,
   somewhere: (w) => `${w} is on another network.`,
   wasThere: (w, net) => `${w} was on another network: ${net}.`, // it isn't connected, so this is only what it said last
   thenAgain: 'Then press “Try again”.',
@@ -66,7 +66,7 @@ export const WORDS = {
   movingNow: 'Nearly there.',
   cookiesOff: (net) => `Your browser didn’t keep the change, so this page stays on ${net}. Allow cookies for this site to switch.`,
   leaveFailed: (net, words) => `This page couldn’t leave ${net} yet: ${words}`,
-  notFinished: (net) => `something you started on ${net} hasn’t finished.`,
+  notFinished: (net) => `something you started on ${net} hadn’t finished.`,
   // it didn't work
   nothing: 'Nothing was connected.',
   timeout: (w) => `${w} didn’t answer.`,
@@ -117,7 +117,7 @@ export const WORDS = {
 export const SEND_WORDS = {
   noWallet: 'Connect a wallet to do this. Nothing was sent.',
   ended: (w) => `${w} is no longer connected. Nothing was sent.`,
-  notReady: (w, net) => `${w} isn’t ready on ${net} yet. Nothing was sent. Try again in a moment.`,
+  notReady: (w, net) => `${w} isn’t ready on ${net} yet. Nothing was sent. If this page is asking you something about ${w}, answer that first. Then try again.`,
   unsure: (w, words) => `${w} didn’t say how this ended, so it may or may not have been sent. Look at your activity in ${w} before you try again.${words ? ` It said: “${words}”` : ''}`,
   rejected: (w) => `${w} didn’t get a yes. Nothing was sent.`,
   locked: (w) => `${w} is locked. Nothing was sent. Unlock it, then try again.`,

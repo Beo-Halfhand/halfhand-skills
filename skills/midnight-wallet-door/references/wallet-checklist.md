@@ -1,57 +1,72 @@
-# The checklist, for builders who want to check it all
+# The run with real wallets
 
-The demo page shows three things: connecting, switching, and carrying on without a wallet. The door handles more than that, and this is where you check the rest with the real 1AM and Lace: 25 lines, about 25 minutes. Do it before you tell people "tested with 1AM and Lace". Any line can be skipped.
+A short tour with the real 1AM and the real Lace: 17 steps, about ten minutes, one wallet at a time. After each step it says where you should be. Do it once before you tell anybody "works with 1AM and Lace". Only have one of the two? Do that half.
 
-**Short on time?** The two that matter most and aren't on the demo page are a no (line 2 for 1AM, line 13 for Lace) and a locked wallet (line 9 for 1AM, lines 18 and 19 for Lace).
+**Your tokens are safe.** Use a test wallet, with tNIGHT or with nothing in it. No step sends anything. "Leave a pebble" asks your wallet to sign the words "One pebble": that costs nothing and goes nowhere. Nothing here asks for your recovery phrase. If something does, stop: it isn’t this page.
 
-**Use test wallets only,** with practice money or none. Nothing here sends anything: lines 9 and 18 ask a wallet to sign the words "One pebble", which costs nothing and goes nowhere. Nothing here ever asks for your recovery phrase. If something does, stop: it isn’t this page.
+## Before you start
 
-**Start:** run `node scripts/serve-example.mjs`, then open `http://127.0.0.1:8080/example/` in the browser that has your wallets. Leave your wallets on whatever network they are on: the page tells you. Below, "the other network" means the one you’re not on.
+1. **Unlock both wallets and set them to Preprod,** in each wallet’s own network setting. Only have one? Do its half. Midnight has two test networks, Preview and Preprod. This page starts on Preview, so you’ll see it notice that you’re somewhere else.
+2. **Been on this page before with these wallets? Take it off their lists,** or a wallet may skip its window in step 2 or 9. In 1AM: Settings, the list of connected sites, "Disconnect". In Lace: Settings, "Authorized DApps", and remove it.
+3. In a terminal, go to the folder `midnight-wallet-door` (this sheet is in its `references` folder) and run `node scripts/serve-example.mjs`. It prints two addresses: you want the second. Leave that terminal open until you’re done. Then stop it with Ctrl+C. If it says that port 8080 is taken, do what it says, and use that number below.
+4. In the browser that has your wallets, open `http://127.0.0.1:8080/example/sends.html?real&net=preview`. Not the address that ends in `?pretend`: that one doesn’t use your wallets.
 
-**Where to press:** "Press" means on the page. Anything in your wallet says "in 1AM" or "in Lace", with the button’s own name.
-
-For each line, write down only what was different from "You’ll see".
+**How to read the steps.** "On the page" is the page you just opened. "In 1AM" and "in Lace" are the wallet’s own window, or its icon at the top of your browser. The page may say more than what is written here: look for these words. The line "Pebbles on the … shore" always shows which network the page is on. Write down only what was different.
 
 ## 1AM
 
-| # | Do this | You’ll see | Why it’s here |
+| # | Do this | The page says | Where you are now |
 |---|---|---|---|
-| 1 | Open the page and touch nothing for ten seconds | "Not connected." No network is lit, and no wallet window opens | A page must never bother your wallet before you ask it to |
-| 2 | Press "Connect 1AM". In 1AM’s window, press "Reject" | "1AM didn’t get a yes…" and a "Try again" button | Saying no is normal. Many sites get stuck here |
-| 3 | Wait ten seconds, press "Try again", and close 1AM’s window without answering | The same line, within a few seconds | A closed window gives the page no answer unless it is listening for one |
-| 4 | Press "Try again". In 1AM’s window, press "Approve" | "Connected to 1AM on …", with the network you’re really on, and the same amounts as in 1AM. If the page was showing the other network, it asks first | One press should be enough, and it should find out where you are by itself |
-| 5 | In 1AM, switch to the other network, and leave this page in view | Within about 3 seconds: "You switched networks in 1AM", and that 1AM will ask you again. No window opens yet | This is what failed on 22 December: the page never noticed |
-| 6 | Press "Use …". In 1AM’s window, press "Approve" | "Connected to 1AM on …" and what it holds there | 1AM asks again after every switch. You should end up connected, not halfway |
-| 7 | In 1AM, switch back, then press "Stay on …" and wait a minute | It says you switched and that this page stays where it is, and doesn’t ask again | A page that keeps asking is worse than one that never does |
-| 8 | Press "Connect 1AM" | It finds out where 1AM is and asks "Use …?" Note whether 1AM’s window opened with nothing in it | The page remembers where 1AM was. This is the one case where it can guess wrong |
-| 9 | Open `/example/sends.html?real` and connect 1AM there. In 1AM’s menu, press "Lock Wallet". Then, on the page, press "Leave a pebble" | No 1AM window. "1AM was locked, so it said no.", and next to the button "1AM is locked. Nothing was sent." If it says your pebble is on the shore, a locked 1AM signed: stop and tell us | 1AM doesn’t tell sites that it locked. What counts is that nothing gets through |
-| 10 | Still on that page: in 1AM, unlock it, then pick another account, if you have one | "You switched accounts in 1AM. Connect again to use this one." | The page must not go on showing the first account’s money |
-| 11 | Go back to `/example/` and reload it | "Not connected. You used 1AM here last time." and one button. No window | A reload shouldn’t open anything, or make you search for your wallet |
-| 12 | Open 1AM in its side panel, leave it open, and press "Connect 1AM" | Connected, or a question in the panel. Note which | With the panel open, 1AM asks there and no new window appears |
+| 1 | Nothing. Wait ten seconds | "Not connected." No 1AM window opens | Not connected |
+| 2 | On the page, press "Connect 1AM". (Not there? Press "Use another wallet" first.) A 1AM window opens. In that window, press **"Reject"**. Is the window empty at first? Wait a few seconds, and don’t close it | "1AM didn’t get a yes." | Not connected. That’s right: you said no |
+| 3 | Count to five: 1AM waits a little after a no. On the page, press "Try again". This time, in 1AM’s window, press **"Approve"** | "Your 1AM is on Preprod." and "Use Preprod?" | 1AM is on Preprod. The page is still on Preview and is asking you |
+| 4 | On the page, press "Use Preprod" | "Connected to 1AM on Preprod." | Connected, both on Preprod |
+| 5 | In 1AM itself, not on the page, switch the network to Preview. Then look at the page, and press nothing | In a few seconds: "You switched networks in 1AM." and "Use Preview now?" No 1AM window opens by itself | 1AM is on Preview. The page is still on Preprod and is asking you |
+| 6 | On the page, press "Use Preview". In 1AM’s window, press "Approve". 1AM asks again after every switch | "Connected to 1AM on Preview." | Connected, both on Preview |
+| 7 | In 1AM’s menu, press "Lock Wallet". The page still says you’re connected, because 1AM doesn’t tell it. On the page, press "Leave a pebble" | At the top: "1AM was locked, so it said no." Under the pebble button: "1AM is locked. Nothing was sent." | On Preview, with 1AM locked |
+| 8 | On the page, press "Stop using 1AM" | "Not connected." The line under the pebble button is gone | Not connected. The page is on Preview. Done with 1AM. It’s still locked: unlock it when you need it |
+
+If step 7 says "Your pebble is on the Preview shore", a locked 1AM signed something. Stop, and [tell us](https://github.com/Beo-Halfhand/halfhand-skills/issues).
 
 ## Lace
 
-| # | Do this | You’ll see | Why it’s here |
-|---|---|---|---|
-| 13 | Press "Use another wallet", then "Connect Lace". In Lace’s window, press "Cancel" | "Lace didn’t get a yes…" | The same as line 2, in a wallet that works differently |
-| 14 | Press "Try again". In Lace’s window, press "Authorize" | "Connected to Lace on …", or a question if the page was showing the other network | The plain case, which every line below builds on |
-| 15 | In Lace, switch to the other network, and leave this page in view | "You switched Lace to …" with a question. No Lace window by itself | Lace stays connected and says nothing, so a page can go on showing old amounts |
-| 16 | Press "Use …" | Connected there. Note whether Lace opened a window | We expect none, because Lace remembers you said yes |
-| 17 | In Lace, switch back, press "Stay on …", then switch Lace to the page’s network again | It’s connected again by itself, with no question | You came back to where the page is, so there is nothing to ask |
-| 18 | Open `/example/sends.html?real` and connect Lace there. Lock Lace and wait five seconds. Then, on the page, press "Leave a pebble" | "Lace is locked. Unlock it and we’ll pick up where you were.", no Lace window, and "Nothing was sent" next to the button. If it says your pebble is on the shore, a locked Lace signed: stop and tell us | Your wallet locks when you walk away. Most sites freeze |
-| 19 | Still on that page: unlock Lace | Connected again, with what it holds | It should carry on without you pressing anything |
-| 20 | Back on `/example/`: press "Stop using Lace" if it’s there, lock Lace, then press "Connect Lace" and unlock it when it asks | "Asking Lace…", then connected | A locked wallet is the most common reason a connect seems dead |
-| 21 | In Lace, open Settings, then "Authorized DApps", and remove this page | "Lace took this page off its list." with a button to connect again | People tidy that list, and the page has to notice |
+Lace is still on Preprod, and the page is on Preview. Skipped the 1AM half? Start here, with the page freshly opened. If the page mentions DUST or a helper program, ignore that: nothing here is sent.
 
-## Everything else
-
-| # | Do this | You’ll see | Why it’s here |
+| # | Do this | The page says | Where you are now |
 |---|---|---|---|
-| 22 | Open the page in a browser with no wallet (a Guest window will do) | "There’s no Midnight wallet in this browser." and "Continue without a wallet", which works | Most visitors have no wallet yet |
-| 23 | Connected, open the page in a second tab, then switch networks in the wallet | Each tab asks once. No stream of windows | Two tabs are one wallet. They mustn’t fight |
-| 24 | Turn the wallet’s extension off in the browser’s extensions page while connected | Within a few seconds the page says it lost touch, or isn’t answering | Extensions update by themselves, and the page is left holding a dead line |
-| 25 | On a phone, or with the window as narrow as it goes, press each button once | Nothing cut off. Note any press that did nothing | A press right after the page moves is ignored for a third of a second, on purpose. If you notice it, that wait is too long |
+| 9 | On the page, press "Use another wallet", then "Connect Lace". (If "Connect Lace" is there already, press that.) In Lace’s window, press **"Cancel"** | "Lace didn’t get a yes." | Not connected. That’s right: you said no |
+| 10 | On the page, press "Try again". This time, in Lace’s window, press **"Authorize"** | "Your Lace is on Preprod." and "Use Preprod?" | Lace is on Preprod. The page is still on Preview and is asking you |
+| 11 | On the page, press "Use Preprod" | "Connected to Lace on Preprod." | Connected, both on Preprod |
+| 12 | In Lace, switch the network to Preview. Then look at the page, and press nothing | In a few seconds: "You switched Lace to Preview." and "Use Preview now?" | Lace is on Preview. The page is still on Preprod and is asking you |
+| 13 | On the page, press "Use Preview". Lace remembers your yes, so it doesn’t have to ask again | "Connected to Lace on Preview." | Connected, both on Preview |
+| 14 | Lock Lace. We found no lock button, so let it lock itself: in Lace, open Settings, then "Modify app lockout time", and choose 1 minute. Go back to the page, leave it open, and don’t touch Lace for a little over a minute | "Lace is locked." | On Preview, with Lace locked |
+| 15 | On the page, press "Leave a pebble" | Under the pebble button: "Lace is locked. Nothing was sent." | The same: on Preview, with Lace locked |
+| 16 | In Lace, unlock it. On the page, press nothing | "Connected to Lace on Preview." by itself. The line under the pebble button is gone | Connected, both on Preview |
+| 17 | In Lace, set the lockout time back to what you had. Then, on the page, press "Stop using Lace" | "Not connected." | Not connected. Done |
+
+If step 15 says "Your pebble is on the Preview shore", a locked Lace signed something. Stop, and [tell us](https://github.com/Beo-Halfhand/halfhand-skills/issues).
 
 ## Afterwards
 
-Hand back what was different, with the browser and the wallet versions. Without a version, "tested with" says little a month later: in Chrome, the menu at the top right, Extensions, Manage Extensions, then Details on your wallet. Lines 8, 12, 16 and 18 settle things [wallets.md](wallets.md) still marks "unchecked".
+Write down the date, your browser’s version and each wallet’s version. Without them, "tested with" says little a month later. In Chrome: the menu at the top right, Extensions, Manage Extensions, then Details on your wallet.
+
+## Optional: the odd cases
+
+None of these is needed for "works with 1AM and Lace". Pick what your page depends on, in any order. Each line says where it starts. "Connected on Preview" means that the wallet and the page are both on Preview, as after step 6 or step 13. To get there: unlock the wallet, set it to Preview, open the page’s address again, press "Connect 1AM" or "Connect Lace", and say yes if a window opens. In every line: if the "Connect" button you need isn’t there, press "Use another wallet" first.
+
+| # | Start from | Do this | The page says |
+|---|---|---|---|
+| 18 | Not connected, and this page taken off 1AM’s list | On the page, press "Connect 1AM". Close 1AM’s window without answering. Close any other 1AM tab or side panel too | In a few seconds: "1AM didn’t get a yes." |
+| 19 | 1AM, connected on Preview | Lock 1AM and press "Leave a pebble", as in step 7. In 1AM, unlock it. On the page, press "I’ve unlocked it", then "Leave a pebble". In 1AM’s window, press "Approve" | "Connected to 1AM on Preview.", then "Your pebble is on the Preview shore." |
+| 20 | 1AM, connected on Preview | In 1AM, switch to Preprod. On the page, press "Stay on Preview" and wait a minute | "Not connected. You switched networks in 1AM. This page stays on Preview." It doesn’t ask again |
+| 21 | Right after line 20: 1AM on Preprod, the page on Preview | On the page, press "Connect 1AM". In 1AM’s window, press "Approve". When you’re done, switch 1AM back to Preview. The page asks about that too; you can leave it | "Your 1AM is on Preprod." and "Use Preprod?" Write down if 1AM’s window was empty at first |
+| 22 | 1AM, connected on Preview | In 1AM, pick another account | "You switched accounts in 1AM. Connect again to use this one." |
+| 23 | 1AM, connected on Preview | Reload the page | "Not connected. You used 1AM here last time." No window opens |
+| 24 | Not connected, 1AM on Preview and open in the browser’s side panel | On the page, press "Connect 1AM" | Connected, or a question. Write down if 1AM asked in the panel or in a new window |
+| 25 | Lace, connected on Preview | In Lace, switch to Preprod. On the page, press "Stay on Preview". Then, in Lace, switch back to Preview | First: "Lace is on another network: Preprod. This page stays on Preview." After you switch back: "Connected to Lace on Preview.", with no question |
+| 26 | Lace, connected on Preview | Let it lock, as in step 14. On the page, press "Stop using Lace", then "Connect Lace". In Lace, unlock it, and press "Authorize" if it asks. Set the lockout time back when you’re done | "Asking Lace…", then connected |
+| 27 | Lace, connected on Preview | In Lace, open Settings, then "Authorized DApps", and remove this page | "Lace took this page off its list." |
+| 28 | A browser with no wallet (a Guest window will do) | Open the page | "There’s no Midnight wallet in this browser." and a button "Continue without a wallet" |
+| 29 | Either wallet, connected on Preview | Open the page in a second tab and connect there too. Then, in the wallet, switch to Preprod | Lace: each tab asks once, "Use Preprod now?" 1AM: one tab asks; the other may say that 1AM "ended the connection". No wallet window opens after another |
+| 30 | Either wallet, connected on Preview | Turn the wallet’s extension off on your browser’s extensions page | In a few seconds, that the wallet "isn’t answering", or "restarted and lost touch with this page" |
+| 31 | A phone, or a window as narrow as it goes | Press each button once | Nothing is cut off. Write down any press that did nothing: right after the page changes, a press doesn’t count for half a second (a full second after a try that failed), on purpose |

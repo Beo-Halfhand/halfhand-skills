@@ -1,6 +1,6 @@
 # Every line the door can say
 
-All of them live in [`door/door-words.js`](../door/door-words.js). Don’t edit that file; pass your own with `walletDoor(host, { words: { notConnected: 'Hello.' } })`. The last column is its name. `1AM`, `Lace`, `Preview` and `Preprod` stand for whatever is true at that moment. The self-test fails if this page and the code differ.
+All but a few live in [`door/door-words.js`](../door/door-words.js); the others are named at the end of the send part. Don’t edit that file; pass your own with `walletDoor(host, { words: { notConnected: 'Hello.' } })`. The last column is its name. `1AM`, `Lace`, `Preview` and `Preprod` stand for whatever is true at that moment. The self-test fails if this page and the code differ.
 
 ### Not connected
 
@@ -34,7 +34,7 @@ All of them live in [`door/door-words.js`](../door/door-words.js). Don’t edit 
 | Connected to 1AM on Preview. | The wallet is ready | `connected` |
 | It holds 20 tNIGHT and 1.3 DUST. | Under it | `holds` |
 | Looking at what it holds… | For the moment before the amounts arrive | `reading` |
-| It didn’t say what it holds. We’ll ask again. | The wallet didn’t give its amounts | `cantSee` |
+| It didn’t say what it holds. | The wallet didn’t give its amounts. Lace is asked again by itself, 1AM when they press “Check what it holds” | `cantSee` |
 | 1AM is still catching up. What it holds will show here soon. | The wallet hasn’t caught up with the network | `syncing` |
 | To use Preprod, switch 1AM to Preprod. This page will notice. | They pressed the other network’s button | `switchTip` |
 | 1AM has no DUST here yet, so it can’t pay a fee. DUST builds up from the NIGHT you hold. | No DUST, on a page that sends things | `noDust` |
@@ -58,8 +58,8 @@ All of them live in [`door/door-words.js`](../door/door-words.js). Don’t edit 
 
 | It says | When | Name |
 |---|---|---|
-| 1AM is on another network: Mainnet. | The wallet is on a network the page doesn’t use | `notHere` |
-| That’s real money. This page is for practice tokens, on Preview and Preprod. Switch 1AM to one of them. | Under it, for mainnet | `mainnetSub` |
+| Lace is on another network: Mainnet. | A connected wallet moved to a network the page doesn’t use | `notHere` |
+| That’s real money. This page is for tNIGHT, on Preview and Preprod. Switch 1AM to one of them. | Under it, for mainnet | `mainnetSub` |
 | This page works on Preview and Preprod. Switch 1AM to one of them. | Under it, for one it knows | `notHereSub` |
 | This page doesn’t know that network. It works on Preview and Preprod. Switch 1AM to one of them. | Under it, for one it doesn’t know (its name is in quotes above) | `unknownSub` |
 | 1AM was on another network: Mainnet. | The same, when the wallet isn’t connected, so it may have moved since | `wasThere` |
@@ -97,7 +97,7 @@ All of them live in [`door/door-words.js`](../door/door-words.js). Don’t edit 
 | Nearly there. | Under it, once the page itself is changing | `movingNow` |
 | Your browser didn’t keep the change, so this page stays on Preview. Allow cookies for this site to switch. | The browser blocks cookies | `cookiesOff` |
 | This page couldn’t leave Preview yet: (the site’s words) | The site couldn’t finish something first | `leaveFailed` |
-| something you started on Preview hasn’t finished. | The end of that line when it took over 20 seconds | `notFinished` |
+| something you started on Preview hadn’t finished. | The end of that line when it took over 20 seconds | `notFinished` |
 
 ### It didn’t work
 
@@ -128,14 +128,14 @@ All of them live in [`door/door-words.js`](../door/door-words.js). Don’t edit 
 | Wait a minute, then try again. | Under it | `unreachableSub` |
 | 1AM couldn’t connect. | Anything else | `other` |
 | It said: “(the wallet’s words)” | Under it | `otherSub` |
-| Nothing was connected. | Added where it isn’t clear that nothing happened | `nothing` |
+| Nothing was connected. | Not shown by the door: in the `text` of `connectOnce()` and `explain()`, when the wallet is on another network | `nothing` |
 
 ### Buttons
 
 | It says | When | Name |
 |---|---|---|
 | Connect 1AM | One for each wallet, with its icon | `btnConnect` |
-| Continue without a wallet | Whenever nothing is connected | `btnGuest` |
+| Continue without a wallet | While nothing is connected, if you gave `onGuest`. Not while the door asks “Use Preprod now?” | `btnGuest` |
 | Use another wallet | To pick a different wallet | `btnOther` |
 | Look again | No wallet was found | `btnLook` |
 | Stop asking | While it asks | `btnStop` |
@@ -163,7 +163,7 @@ The door doesn’t show these. `door.guard()` and `door.explain(e)` hand them to
 |---|---|---|
 | Connect a wallet to do this. Nothing was sent. | Nothing is connected | `noWallet` |
 | 1AM is no longer connected. Nothing was sent. | The connection ended | `ended` |
-| 1AM isn’t ready on Preview yet. Nothing was sent. Try again in a moment. | The wallet isn’t ready on this network | `notReady` |
+| 1AM isn’t ready on Preview yet. Nothing was sent. If this page is asking you something about 1AM, answer that first. Then try again. | The wallet isn’t ready on this network | `notReady` |
 | 1AM didn’t say how this ended, so it may or may not have been sent. Look at your activity in 1AM before you try again. It said: “(the wallet’s words)” | It broke off, and may have gone out | `unsure` |
 | 1AM didn’t get a yes. Nothing was sent. | They said no | `rejected` |
 | 1AM is locked. Nothing was sent. Unlock it, then try again. | Locked | `locked` |
@@ -180,7 +180,7 @@ The door doesn’t show these. `door.guard()` and `door.explain(e)` hand them to
 |---|---|---|
 | `NoWallet` | Nothing is connected | Bring the door into view |
 | `Disconnected` | The wallet ended the connection, or switched | Show `text`. The door already offers the button |
-| `Locked` | It is locked | Show `text` |
+| `Locked` | Lace is locked. A locked 1AM can’t be seen from here: that comes out of `door.explain(e)` | Show `text` |
 | `NetworkMoved` | The wallet isn’t on this page’s network, or the page is just changing | Show `text`. The door already asks, or says where the wallet is |
 | `ReadOnly` | This network is in `read`, not `play` | Show `text` |
 | `NoAnswer` | It didn’t answer in time | Show `text`. Never send on a guess |
@@ -200,7 +200,7 @@ The door doesn’t show these. `door.guard()` and `door.explain(e)` hand them to
 | `proof` | no | The proof couldn’t be made. The same |
 | `network` | no | The wallet is on another network. The door asks |
 
-Two more lines come from `wallet-net.js`: `sends.run()` throws “The page is switching networks: nothing new is sent.” (with `leaving: true`) while the page changes, and `mayStillLandText()` and `leftBehindText()` are in [mid-switch.md](mid-switch.md). `words` changes the door’s lines, not these: the page shows them, so change them there.
+More lines come from `wallet-net.js`: `guardSend()` has its own five (`door.guard()` passes on those for `ReadOnly` and `NoAnswer`), `sends.run()` throws “The page is switching networks: nothing new is sent.” (with `leaving: true`) while the page changes, and `mayStillLandText()` and `leftBehindText()` are in [mid-switch.md](mid-switch.md). `words` changes the door’s lines, not these: the page shows them, so change them there.
 
 ## Rules for your own lines
 

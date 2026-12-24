@@ -40,7 +40,7 @@ If the **server** differs per network, there are two shapes:
 2. **One address for all.** A front server reads which network a request is for and passes it on. [`scripts/worker-router.js`](../scripts/worker-router.js) does this for Cloudflare Workers, with a service binding to each network's Worker:
 
 ```js
-import { routeByNetwork } from './worker-router.js';   // it imports door/networks.js: keep the two folders side by side, or change that line
+import { perNetwork, routeByNetwork } from './worker-router.js';   // it imports door/networks.js: keep the two folders side by side, or change that line
 export default {
   async fetch(request, env) {
     const r = await routeByNetwork(request, env, { here: 'preprod', bindings: { preview: 'NET_PREVIEW' } });

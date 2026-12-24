@@ -13,8 +13,8 @@ Four situations, from easiest to hardest. When the person presses "Use Preprod",
 The player flipped while a deposit, a stake or a call was between "approve" and "confirmed".
 
 - **Wait for it.** Give the door your `inFlight()` as `sends`: it stops new sends from starting and waits for the running ones. It gives them, and your `beforeLeave`, 20 seconds together; after that the page stays and says so. Whenever a move doesn't happen (your `beforeLeave` failed, cookies are off, the person pressed Stay), sends may start again and the door calls `onStayed`. Meanwhile the door says "Taking you to Preprod… Finishing what you started first."
-- **Then leave.** The door waits for the function you gave `sends.run()`, then calls `beforeLeave`, then moves. So write the send's result into the network's storage inside that function, and the page that opens next reads it there. `beforeLeave` already sees it.
-- **If the wallet moved *during* the call**, the call may have landed on the old network, the new one, or neither (this is **unchecked** on both wallets). Say what `mayStillLandText({ what, from })` gives (without `what` it starts with "That"): "That may still land on Midnight Preview. Check your wallet's history there before trying again: this page won't send it again by itself." Do not resend for the player.
+- **Then leave.** The door waits for the function you gave `sends.run()`, then calls `beforeLeave`, then moves. So write the send's result into the network's storage inside that function: it is there when they come back to this network, and `beforeLeave` already sees it. The page that opens next is on the *other* network and doesn't read it. So return `{ note }` from `beforeLeave`, with the network's name in it, when the send may still be out and also when it just went through or was refused: the door shows it there.
+- **If the wallet moved *during* the call** (ask the wallet you asked: `door.check()` first, then `guardSend()` with that send's own `api` and network, as in [wire-it-in.md](wire-it-in.md), part 3), the call may have landed on the old network, the new one, or neither (this is **unchecked** on both wallets). Say what `mayStillLandText({ what, from })` gives (without `what` it starts with "That"): "That may still land on Midnight Preview. Check your wallet's history there before trying again: this page won't send it again by itself." If the send isn't a call to a contract that lives on that one network (a plain transfer, say), add the new network to that sentence: "Look on Preprod as well." Do not resend for the player.
 - **A send that starts after the wallet moved** never reaches the wallet: `door.guard()` answers no, with a sentence that ends "Nothing was sent." Lace would otherwise build it for the new network.
 
 ## 3. The player holds a stake or a seat
@@ -23,7 +23,7 @@ Something of theirs is in a contract or on a server on the old network, and the 
 
 Pick **one** of two designs per dapp and say which in your list's notes:
 
-- **Tell and let it sit** (the simple one, and the right one for money in a contract that never expires). `beforeLeave` returns a note; the next page shows it once:
+- **Tell and let it sit** (the simple one, and the right one for money in a contract that never expires). `beforeLeave` returns a note; the next page shows it once (`leftBehindText`, `labelOf` and `mayStillLandText` come from `door/wallet-net.js`):
 
   ```js
   beforeLeave: async ({ from }) => {
@@ -57,7 +57,7 @@ A race in flight, an auction that closes, a timed round: the stake is committed 
 
 - Per-network storage (wire-it-in.md, part 4) keeps a Preprod seat token from being read on Preview.
 - A **note** survives one reload only (it's read once with `takeNote()`). Keep what must last (a stake you want listed on the next visit) in your per-network storage or read it back from the contract.
-- **The wallet comes back.** If the person switches back, the door asks again, or is simply ready if the page never left. Nothing is lost, because each network's things stayed where they were.
+- **The wallet comes back.** If the person switches back and the page never left, a page with Lace is simply ready again. (After "Use …" and then "Stay", or a move that took too long, Lace is connected for the other network: the door asks "Use Preview now?", and one press does it.) 1AM hung up at the switch and says nothing more without opening its window, so with 1AM the door goes on showing the question, or "Not connected" after a Stay, until they press. Either button leads back to a connection where 1AM really is. Nothing is lost, because each network's things stayed where they were.
 
 ## Server side
 
