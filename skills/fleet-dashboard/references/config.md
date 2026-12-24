@@ -15,8 +15,11 @@ One JSON file. Paths may start with `~/`; relative paths are taken from the fold
 | `jobsFile` | none | Jobs kept outside fleet.json, re-read at most once a minute (below) |
 | `timeZone` | the browser's | An IANA name such as `"Europe/Berlin"` for every time on the page |
 | `skillColors` | | Pin a colour to a skill: `{ "research": "#3987e5" }` |
+| `routesFile` | none | Routes kept outside fleet.json: `{ "agents": { "<key>": [ …stops… ] } }`, re-read at most once a minute (below) |
+| `xpGuard` | limits for Midnight City, none for others | What counts as a false XP jump, for every agent without its own (below) |
+| `tabs` | off | The Tab Board: which terminal tab waits for you ([tabs.md](tabs.md)) |
 | `showLog` | `true` | `false` hides the log lines on Details |
-| `access` | localhost only | Phone or second-machine access through a private proxy: `hosts`, `loginHeader`, `allowLogins` (all three or none; see [always-on.md](always-on.md#phone)) |
+| `access` | localhost only | Phone or second-machine access through a private proxy: `hosts`, `loginHeader`, `allowLogins` (all three or none; see [always-on.md](always-on.md#phone)). `"commands": true` lets those logins press command buttons too; without it they can only look and switch commands off |
 | `agents` | required | The list below |
 
 ## Each agent
@@ -36,6 +39,10 @@ One JSON file. Paths may start with `~/`; relative paths are taken from the fold
 | `links` | none | `[{ "label": "Profile", "url": "https://…" }]` on Details. https only |
 | `job` | none | The job in words and one number for it (below) |
 | `lastDid` | none | Rules for the card's "Last:" line (below) |
+| `levelXp` | none | For a source that gives XP but no levels: the totals at which level 1, 2, 3 … start, `[0, 100, 250, 500]` |
+| `xpGuard` | the top level's | `{ "maxStep": 50, "perMinute": 5 }`: what is too much for this agent to earn in one step, or per minute (below) |
+| `route` | none | The stops on the Route page (below) |
+| `commands` | none | Buttons that leave the agent a request ([commands.md](commands.md)) |
 | `retired` | `false` | `true`, or a short note: the agent is retired (below) |
 | `retiredFile` | none | If this file exists, the agent is retired; its text is the note and its modified time is "since" |
 
@@ -62,6 +69,51 @@ One JSON file. Paths may start with `~/`; relative paths are taken from the fold
 One of `xp`, `counter` or `value`, exactly. A number with no reading yet shows "—, not read yet", never a made-up 0. Every text is masked, stripped of control characters and capped. Groups are masked before underscores become spaces, so a key in a capture can't slip through. **A `lastDid` group should never capture chat text, names or anything personal**: the card is a summary, and the log is on Details for the rest. Up to 2,000 lines back are searched.
 
 **`jobsFile`**: `{ "agents": { "<key>": { "title": "…", "slot": "…", "status": "…", "number": { … } } } }`. It is read at most once a minute (and only when its modified time changed), so you can change a job without restarting. An entry here wins over that agent's `job` in fleet.json. A missing or broken file means fleet.json's own jobs show, and a bad entry is dropped on its own.
+
+## Skills, levels and pace
+
+Details lists every skill: total, level, XP to the next level, what it gained in the last 6 hours, its XP per hour, and how long the next level takes at that pace. Skills with no XP in 6 hours are folded away.
+
+- Levels come from the adapter's readings (Midnight City gives them), or from `levelXp`. With neither, there are no levels and no bars, only totals and pace.
+- The bar needs to know where the current level **starts**. A reading tells only where the next one starts, so after a fresh install the bar appears once some reading has shown the level before (any of your agents from the same source will do in Midnight City; anywhere else each skill learns only from itself), or at once with `levelXp`. One `levelXp` list is for all of that agent's skills.
+- The pace is the gain of the last 6 hours divided by the time the readings cover. It needs one hour of readings. It is a guess about the future, not a promise.
+
+## Route
+
+```json
+"route": [
+  { "skill": "mining", "level": 20, "note": "opens the deep mine" },
+  { "skill": "smithing", "xp": 50000 }
+]
+```
+
+This is also the place for "how far to its next goal" when the agent counts something else: `{ "skill": "tickets", "xp": 500 }` is the stop "500 tickets". (The page calls every running total XP.)
+
+Up to 30 stops in your order, each a `skill` with a `level` **or** an `xp` total, and an optional `note` (80 characters). `/route` shows the stops behind (folded), the next one, and the ones ahead, with XP to go and the time at the agent's own pace. The dashboard only draws the route. It tells the agent nothing.
+
+A `routesFile` works like `jobsFile`: an entry there wins over that agent's `route`, a missing or broken file falls back to fleet.json, and `--check` names a bad entry.
+
+## False XP jumps
+
+A game can rescale its XP overnight, and a counter can start again from 0. Neither is work, and counting one puts an absurd bar on the graph. So these are left out, and the graph says so under it ("Not counted as work: …"):
+
+| Left out | What it looks like |
+|---|---|
+| A change of scale | Two or more agents of one shared world jump or fall between the same two readings. Or one agent, in one step: 3 or more skills jump or fall. Or totals of 1,000 and more grow by half or more **by the same factor**, three quarters of all the agent has: 3 skills or more in a step of up to 30 minutes, or fewer, or a longer step, when a second agent of that world shows it too. Everything in that step is left out, for all agents it hit |
+| A jump | One skill rises by more than `maxStep`, or by more than `perMinute` × the minutes between the readings, whichever is higher |
+| A fall, and the way back | A total that goes down adds nothing. When the next reading that moves it brings it back to where it was, that return isn't counted either, only what is above the old total |
+
+**Who gets limits.** Midnight City agents have them from the start: 500,000 in one step or 100,000 a minute, far above what an agent earns there. An agent on `command` or `file` can count anything, tokens too, so **nothing is a jump there until you say what is too much**. Set it for that agent, in its own numbers:
+
+```json
+{ "key": "helper", "adapter": "command", "xpGuard": { "maxStep": 50, "perMinute": 5 } }
+```
+
+At the top level, `xpGuard` holds for every agent that has none of its own. A simple way to choose: `maxStep` = ten times the most it has ever done between two readings, `perMinute` = ten times its best minute. The higher of the two limits counts: at 5 minutes between readings, `perMinute` 10 allows 50 in one step, whatever `maxStep` says. Too high is better than too low, because honest work over the limit is lost from the graph. `--check` has a note for each agent without limits. Falls are handled with or without limits.
+
+**Only gains are guarded.** The card's number, the Skills totals and the Route show the total as it was read, so while a wrong total lasts, a stop can say "reached".
+
+**What still slips through:** a lone jump under your limits, and a change of scale that stays under the limits when it is less than half, isn't the same factor for all skills, or hits only one agent, when that agent has one or two skills or is read less often than every 30 minutes. The history files are never changed, so a new limit also applies to the last 24 hours.
 
 ## Retired agents
 

@@ -17,12 +17,18 @@ const HOME_DIR = os.homedir();   // held first, so the ~/ expansion check below 
 import { xpInto, strip, stripXp, output, prune, appendRound, makeReader, GAP_EST } from './lib/history.mjs';
 import { timeOf, logFacts } from './lib/logs.mjs';
 import { listAsks, answerAsk } from './lib/asks.mjs';
-import { agentStatus, skillColors, buildFleet, PALETTE, activeAgents } from './lib/fleet.mjs';
+import { agentStatus, guardFor, skillColors, buildFleet, PALETTE, activeAgents } from './lib/fleet.mjs';
 import { parseJob, numberView, lastDidOf, jobsFromFile, retiredOf, jobsFileReport } from './lib/jobs.mjs';
 import { round } from './lib/sampler.mjs';
 import { createServer } from './lib/server.mjs';
 import { buildDemo } from './lib/demo.mjs';
-import { launchdPlist, systemdUnit } from './install.mjs';
+import { GUARD, guarded, rescales, parseGuard } from './lib/xpguard.mjs';
+import { skillRows, startsFor } from './lib/skills.mjs';
+import { parseRoute, routeView, routeFor, routesFileReport } from './lib/route.mjs';
+import { LIMITS, parseCommands, press, blocked, recent, readSwitch, setSwitch } from './lib/commands.mjs';
+import { board, parseTabs, readScreen, runsScript, screenText } from './lib/tabs.mjs';
+import { takeRequest, finish } from './command-reader.mjs';
+import { launchdPlist, steadyNode, systemdUnit } from './install.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const TEMPS = [];
@@ -343,6 +349,181 @@ console.log(JSON.stringify({ skills: { hacking: { xp: 1200, level: 3 }, mining: 
   check('retired: removing the retiredFile brings the agent back', activeAgents(c).map((x) => x.key).join() === 'a,c');
 }
 
+// ── false XP jumps ──
+{
+  const H = 60 * MIN, T0 = NOW - 6 * H, two = (k) => (k === 'solo' ? 'solo' : 'town');
+  const recsOf = (rows) => rows.map(([m, a]) => ({ t: T0 + m * MIN, a: Object.fromEntries(Object.entries(a).map(([k, xp]) => [k, { xp }])) }));
+  const sum = (p) => p.reduce((n, x) => n + Object.values(x.gains).reduce((q, v) => q + v, 0), 0), kinds = (p) => p.flatMap((x) => x.held.map((h) => h.kind)).join();
+  const g = (rows, key = 'a', opts = {}) => guarded(recsOf(rows), key, { worldOf: two, ...opts }).pairs;
+
+  const honest = g([[0, { a: { mining: 1_000_000 } }], [5, { a: { mining: 1_030_000 } }], [10, { a: { mining: 1_060_000 } }]]);
+  check('guard: honest work is counted in full, nothing held', sum(honest) === 60_000 && kinds(honest) === '', JSON.stringify(honest));
+  const scale = [[0, { a: { mining: 1_000_000, fishing: 900 }, b: { mining: 2_000_000 } }], [5, { a: { mining: 1_010_000, fishing: 950 }, b: { mining: 2_010_000 } }], [10, { a: { mining: 4_040_000, fishing: 3_800 }, b: { mining: 8_040_000 } }], [15, { a: { mining: 4_050_000, fishing: 3_800 }, b: { mining: 8_050_000 } }]];
+  const sc = g(scale);
+  check('guard: two agents of one world jump together = a change of scale; the small rise in that step is left out too; work before and after it counts', sum(sc) === 20_050 && kinds(sc) === 'rescale,rescale', JSON.stringify(sc));
+  const apart = guarded(recsOf(scale), 'a', { worldOf: (k) => k }).pairs;
+  check('guard: agents of different worlds are not taken together (each has its own lone jump)', kinds(apart) === 'jump' && sum(apart) === 22_900, JSON.stringify(apart));
+  const lone = g([[0, { a: { mining: 100_000, fishing: 500 } }], [5, { a: { mining: 5_100_000, fishing: 600 } }]]);
+  check('guard: one agent, one skill, one jump: that skill only', sum(lone) === 100 && kinds(lone) === 'jump');
+  const wrong = g([[0, { a: { mining: 800_000 } }], [5, { a: { mining: 2_000 } }], [10, { a: { mining: 801_000 } }]]);
+  check('guard: a reading that was wrong for a moment: the fall and the way back are held, the 1,000 earned meanwhile count', sum(wrong) === 1_000 && kinds(wrong) === 'fell,back', JSON.stringify(wrong));
+  const reset = g([[0, { a: { mining: 800_000 } }], [5, { a: { mining: 0 } }], [10, { a: { mining: 4_000 } }], [15, { a: { mining: 9_000 } }]]);
+  check('guard: a counter that starts again: the fall is held, work after it counts', sum(reset) === 9_000 && kinds(reset) === 'fell');
+  const three = g([[0, { solo: { x: 10_000, y: 20_000, z: 30_000 } }], [5, { solo: { x: 900_000, y: 1_800_000, z: 2_700_000 } }]], 'solo');
+  check('guard: a single agent whose three skills jump at once is a change of scale', kinds(three) === 'rescale,rescale,rescale' && sum(three) === 0);
+  const down = g([[0, { a: { mining: 900_000, fishing: 700 }, b: { mining: 600_000 } }], [5, { a: { mining: 300_000, fishing: 720 }, b: { mining: 200_000 } }]]);
+  check('guard: totals that fall together are a change of scale too, so the small rise beside them is not counted', sum(down) === 0 && kinds(down) === 'rescale,rescale', JSON.stringify(down));
+  const late = g([[0, { a: { mining: 1_000_000 }, b: { mining: 1_000_000 }, c: { mining: 1_000_000 } }], [5, { a: { mining: 3_000_000 }, b: { mining: 3_000_000 }, c: { mining: 1_001_000 } }], [10, { a: { mining: 3_001_000 }, b: { mining: 3_001_000 }, c: { mining: 3_003_000 } }]], 'c');
+  check('guard: an agent that picks the new scale up one reading later joins the same change', kinds(late).endsWith('rescale') && sum(late) === 0, JSON.stringify(late));
+  const small = parseGuard({ maxStep: 50, perMinute: 10 });
+  const at = (o) => ({ a: o }), six = (f) => Object.fromEntries(['mining', 'fishing', 'smithing', 'hacking', 'agility', 'farming'].map((k, i) => [k, f(k, i)]));
+  const low = g([[0, at(six((k, i) => 60_000 + i * 2_000))], [5, at(six((k, i) => 6 * (60_000 + i * 2_000)))]]);
+  check('guard: a change of scale of small totals: every skill grew six times over in one step, each under the jump limit', sum(low) === 0 && kinds(low).startsWith('rescale'), JSON.stringify(low));
+  const busy = g([[0, at(six(() => 2_000))], [5, at({ ...six(() => 2_000), mining: 3_100, fishing: 3_100, smithing: 3_100 })]]);
+  check('guard: three of six skills growing by half is honest work, not a change of scale', sum(busy) === 3_300 && kinds(busy) === '', JSON.stringify(busy));
+  const pages = parseGuard({ maxStep: 50, perMinute: 5 }).guard, slept = g([[0, at({ pages: 120 })], [180, at({ pages: 300 })], [240, at({ pages: 360 })]], 'a', { guard: pages });
+  check('guard: small limits and a long sleep: steady work is counted in full', sum(slept) === 240 && kinds(slept) === '', JSON.stringify(slept));
+  const pace = parseGuard({ maxStep: 200, perMinute: 20 }).guard, gap = g([[0, at({ p: 900, q: 1_000 })], [180, at({ p: 1_620, q: 1_720 })]], 'a', { guard: pace });
+  check('guard: small limits, two steady skills and a long sleep: all of it counts', sum(gap) === 1_440, JSON.stringify(gap));
+  const falls = g([[0, at({ m: 400_000 })], [5, at({ m: 200_000 })], [10, at({ m: 0 })], [15, at({ m: 400_500 })]]);
+  check('guard: two falls in a row and then the old total back: only what is above it counts', sum(falls) === 500 && kinds(falls) === 'fell,fell,back', JSON.stringify(falls));
+  const small2 = (f) => ({ ...six((k, i) => f * (60_000 + i * 2_000)), tiny: 100 * f, tiny2: 90 * f, tiny3: 80 * f });
+  check('guard: a few totals too small to judge don\'t hide a change of scale', sum(g([[0, at(small2(1))], [5, at(small2(6))]])) === 0);
+  const duo = (f) => ({ mining: 69_600 * f, fishing: 50_000 * f }), pair = [[0, { a: duo(1), b: duo(1) }], [5, { a: duo(6), b: duo(6) }]];
+  check('guard: two skills each, but two agents of one world by the same factor: a change of scale', sum(g(pair, 'a', { worldOf: () => 'w' })) === 0 && sum(g([[0, at(duo(1))], [5, at(duo(6))]])) > 0);
+  const Y = (n) => ({ m: 1_200 + n, f: 1_000 + n, c: 1_100 + n }), nap = [[0, { big: { m: 3e6 }, y1: Y(0), y2: { m: 1_500, f: 1_300, c: 1_000 } }], [300, { big: { m: 3_096_000 }, y1: Y(2_000), y2: { m: 3_500, f: 3_300, c: 3_000 } }]];
+  check('guard: after a five-hour gap the honest work of young agents, and of the big one beside them, counts in full', sum(g(nap, 'big', { worldOf: () => 'w' })) === 96_000 && sum(g(nap, 'y1', { worldOf: () => 'w' })) === 6_000);
+  const hourly = [0, 1, 2, 3].map((i) => [i * 60, at({ m: 1_200 + i * 900, f: 1_000 + i * 700, c: 1_100 + i * 800 })]);
+  check('guard: one young agent read once an hour: all of its work counts', sum(g(hourly)) === 7_200, String(sum(g(hourly))));
+  const daily = g([[0, at({ n: 14 })], [5, at({ n: 0 })], [10, at({ n: 8 })], [15, at({ n: 16 })]]);
+  check('guard: a counter that starts at 0 every day counts in full after its reset', sum(daily) === 16 && kinds(daily) === 'fell', JSON.stringify(daily));
+  { const T = (n) => ({ t: T0 + n * 5 * MIN, a: { tok: { xp: { tokens: n * 700_000 } }, scout: { xp: { mining: n * 700_000 } } } }), recs = [1, 2, 3].map(T), city = { skillDir: '/x', agentId: 'a' };
+    const c = (x, y) => cfg([{ key: 'tok', adapter: 'file', file: { path: '/x' }, ...x }, { key: 'scout', adapter: 'midnight-city', 'midnight-city': city }], y).config, got = (conf, k) => output(recs, [k], T0 + 20 * MIN, guardFor(conf, recs)).totals.xp;
+    check('guard: an agent on a "file" or "command" adapter counts what it likes: no jump limit until you set one (0.2.0 counted it too); a City agent has one', got(c(), 'tok') === 1_400_000 && got(c(), 'scout') === 0);
+    check('guard: xpGuard works for the whole fleet or for one agent', got(c({}, { xpGuard: { maxStep: 1_000, perMinute: 10 } }), 'tok') === 0 && got(c({ xpGuard: { maxStep: 1_000, perMinute: 10 } }), 'tok') === 0 && got(c({ xpGuard: { maxStep: 9e6 } }), 'scout') === 0 && cfg([{ key: 'a', adapter: 'fake', xpGuard: { max: 1 } }]).errors.length === 1); }
+  check('guard: the limits are yours to set; a typo or a zero is refused', small.errors.length === 0 && kinds(g([[0, { a: { m: 100 } }], [1, { a: { m: 300 } }]], 'a', { guard: small.guard })) === 'jump' && parseGuard({ maxstep: 5 }).errors.length === 1 && parseGuard({ maxStep: 0 }).errors.length === 1 && cfg([{ key: 'a', adapter: 'fake' }], { xpGuard: 5 }).errors.length === 1);
+  const o = output(recsOf(scale), ['a', 'b'], T0 + 15 * MIN, { worldOf: two });
+  check('guard: the 24-hour graph leaves the change of scale out and says so', o.totals.xp === 40_050 && o.held.length === 1 && o.held[0].kind === 'rescale' && o.held[0].agents === 2 && o.held[0].xp > 9_000_000, JSON.stringify([o.totals, o.held]));
+}
+
+// ── levels, pace, route ──
+{
+  const H = 60 * MIN, table = [0, 100, 250, 500, 1_000, 5_000];
+  const recs = Array.from({ length: 25 }, (_, i) => ({ t: NOW - (24 - i) * 15 * MIN, a: { a: { xp: { mining: 400 + i * 10, fishing: 90 }, lv: { mining: 400 + i * 10 >= 500 ? [4, 1_000] : [3, 500], fishing: [1, 100] } } } }));
+  const opts = (r) => ({ guard: GUARD, worldOf: () => 'w', windows: rescales(r, { worldOf: () => 'w' }), mates: () => ['a'] });
+  const rows = skillRows({ key: 'a' }, recs, NOW, opts(recs)), m = rows[0], fi = rows[1];
+  check('skills: level, XP to the next one, the bar from a start the readings showed, the pace and the time left', m.skill === 'mining' && m.level === 4 && m.toNext === 360 && m.pct === 28 && m.rate === 40 && m.etaMs === 9 * H && m.state === 'now', JSON.stringify(m));
+  check('skills: one with no XP in 6 h is quiet: no pace, no time left', fi.state === 'quiet' && fi.rate === null && fi.etaMs === null && fi.toNext === 10 && fi.pct === 90, JSON.stringify(fi));
+  const bare = recs.map((r) => ({ t: r.t, a: { a: { xp: r.a.a.xp } } })), noLv = skillRows({ key: 'a' }, bare, NOW, opts(bare))[0];
+  check('skills: a source with no levels: no level, no bar, nothing invented', noLv.level === null && noLv.pct === null && noLv.toNext === null && noLv.rate === 40);
+  const own = skillRows({ key: 'a', levelXp: table }, bare, NOW, opts(bare))[0];
+  check('skills: "levelXp" in the config gives the levels', own.level === 4 && own.next === 1_000 && own.pct === 28, JSON.stringify(own));
+  const top = skillRows({ key: 'a', levelXp: table }, [{ t: NOW, a: { a: { xp: { mining: 9_000 } } } }], NOW, opts([]))[0];
+  check('skills: at the top level there is no next one', top.level === 6 && top.next === null && top.pct === null);
+  const one = skillRows({ key: 'a', levelXp: table }, recs.slice(-3), NOW, opts(recs.slice(-3)))[0];
+  check('skills: under an hour of history gives no pace', one.rate === null && one.etaMs === null);
+  const own2 = [{ t: NOW - 9 * MIN, a: { a: { xp: { wood: 90, cook: 90 }, lv: { wood: [4, 100], cook: [4, 60] } } } }, { t: NOW, a: { a: { xp: { wood: 150, cook: 90 }, lv: { wood: [5, 200], cook: [5, 95] } } } }];
+  check('skills: an agent with its own tables: a skill learns its level starts only from itself', skillRows({ key: 'a' }, own2, NOW, opts(own2)).find((r) => r.skill === 'wood').start === 100);
+  { const sc = [0, 1, 2, 3].map((i) => ({ t: NOW - (30 - i * 10) * MIN, a: Object.fromEntries(['p', 'q'].map((k) => [k, { xp: { mining: i < 2 ? 6_000_000 : 600_000 }, lv: { mining: i < 2 ? [19, 7_000_000] : [18, 610_000] } }])) })), o2 = { ...opts(sc), mates: () => ['p', 'q'], shared: () => true };
+    check('route: after a change of scale the old level starts are forgotten', startsFor({ key: 'p' }, sc, o2)('mining', 20) === null && startsFor({ key: 'p' }, sc, o2)('mining', 19) === 610_000); }
+  const slow = Array.from({ length: 25 }, (_, i) => ({ t: NOW - (24 - i) * 15 * MIN, a: { a: { xp: { tickets: 100 + Math.floor(i / 12) } } } }));
+  check('route: a pace under 1 an hour still gives a time', routeView(parseRoute([{ skill: 'tickets', xp: 104 }], 'r').route, skillRows({ key: 'a' }, slow, NOW, opts(slow)), () => null).stops.every((x) => x.etaMs !== null && Math.abs(x.etaMs - 6 * H) < MIN));
+  check('skills: a bad levelXp list is refused', [[0], [0, 5, 5], [1, 2], 'x'].every((x) => cfg([{ key: 'a', adapter: 'fake', levelXp: x }]).errors.length === 1));
+
+  const starts = (_, l) => table[l - 1] ?? null, route = parseRoute([{ skill: 'Mining', level: 3, note: 'a pick' }, { skill: 'mining', level: 5 }, { skill: 'mining', xp: 4_000 }, { skill: 'sailing', level: 2 }, { skill: 'mining', level: 40 }], 'r').route;
+  const v = routeView(route, rows, starts);
+  check('route: the stops behind, the next one, XP to go and the time at its own pace', v.done === 1 && v.here === 1 && v.stops[0].reached && v.stops[1].toGo === 360 && v.stops[1].etaMs === 9 * H && v.stops[2].toGo === 3_360, JSON.stringify(v.stops));
+  check('route: the bar starts at the stop before it (640 of 4,000 XP, from the 250 of level 3)', v.stops[1].pct === 52, String(v.stops[1].pct));
+  check('route: a skill never read, or a level nobody has shown: no time, no bar, never "reached"', !v.stops[3].reached && v.stops[3].etaMs === null && v.stops[3].pct === null && !v.stops[4].reached && v.stops[4].toGo === null);
+  check('route: a stop with both goals, no goal or no skill is refused', [[{ skill: 'a', level: 2, xp: 5 }], [{ skill: 'a' }], [{ level: 3 }], [], [{ skill: 'a', level: 2.5 }]].every((x) => parseRoute(x, 'r').errors.length === 1));
+  const dir = tmp('fd-route-'), rf = path.join(dir, 'routes.json'), a = { key: 'a', route };
+  check('routesFile: not there yet → the config\'s own route', routeFor(a, rf, NOW) === route && /no file there yet/.test(routesFileReport(rf).errors[0]));
+  fs.writeFileSync(rf, JSON.stringify({ agents: { a: [{ skill: 'fishing', level: 9 }], b: [{ skill: 'x' }] } }));
+  check('routesFile: read within a minute, wins for its agent; a bad entry is named and skips only itself', routeFor(a, rf, NOW + 61_000)[0].skill === 'fishing' && routesFileReport(rf).errors.length === 1 && routeFor({ key: 'b', route: null }, rf, NOW + 61_000) === null);
+}
+
+// ── the command box ──
+{
+  const dir = tmp('fd-cmd-'), inbox = path.join(dir, 'in'), dataDir = path.join(dir, 'data'); fs.mkdirSync(inbox); fs.mkdirSync(dataDir);
+  const send = { kind: 'focus', jobs: ['ore_vein'], minutes: 30 }, good = { dir: inbox, buttons: [{ label: 'Mine for 30 minutes', send }, { label: 'Back to the plan', send: { kind: 'back' }, ends: true }] };
+  const parse = (b) => parseCommands(b, 'c', (p) => p), one = (s, extra = {}) => parse({ dir: inbox, buttons: [{ label: 'x', send: s, ...extra }] }).errors.join();
+  const { commands, errors } = parse(good), a = { key: 'a', name: 'Ann', commands }, okStatus = { paused: false, light: 'green' };
+  check('commands: a good list is accepted', errors.length === 0 && commands.buttons.length === 2);
+  check('commands: buying, selling, giving, speaking, crafting, raw and run are refused, whatever stands around the word', ['buy', 'sell-now', 'trade', 'give', 'speak', 'craft', 'hand-in', 'raw', 'run', 'do-pay', 'send', 'selling', 'trading', 'making', 'post', 'sign'].every((k) => /never sent from a button/.test(one({ kind: k }))) && ['action', 'type'].every((f) => /never sent/.test(one({ kind: 'go', [f]: 'sell' }))) && one({ kind: 'go', place: 'market' }) === '');
+  check('commands: an odd kind, a nested value, a filled-in field, no label, no folder or nine buttons are refused', /lowercase/.test(one({ kind: '../x' })) && /short values/.test(one({ kind: 'go', to: { x: 1 } })) && /filled in/.test(one({ kind: 'go', id: 'x' })) && /label/.test(one({ kind: 'go' }, { label: '' })) && /dir must/.test(parse({ buttons: good.buttons }).errors.join()) && /1 to 8/.test(parse({ dir: inbox, buttons: Array(9).fill(good.buttons[0]) }).errors.join()));
+  const mine = commands.buttons[0].id, back = commands.buttons[1].id, go = (button, now, status = okStatus) => press(a, { agent: 'a', button }, { dataDir, status, now });
+  const files = () => fs.readdirSync(inbox).filter((f) => f.endsWith('.json'));
+  check('commands: the switch starts OFF and nothing is sent', readSwitch(dataDir) === false && go(mine, NOW)[0] === 409 && /switched off/.test(go(mine, NOW)[1].error) && files().length === 0);
+  fs.writeFileSync(path.join(dataDir, 'commands-switch.json'), '{"on": "true"');
+  check('commands: a broken switch file counts as off; only true and false can be set', readSwitch(dataDir) === false && setSwitch(dataDir, 'yes')[0] === 400 && setSwitch(dataDir, true)[0] === 200 && readSwitch(dataDir) === true);
+  check('commands: refused while the agent is paused, or red, an "ends" button too', /paused/.test(go(back, NOW, { paused: true, light: 'yellow' })[1].error) && /not reporting/.test(go(back, NOW, { light: 'red' })[1].error) && /paused/.test(go(mine, NOW, { paused: true, light: 'yellow' })[1].error) && /not reporting/.test(go(mine, NOW, { light: 'red' })[1].error) && files().length === 0);
+  check('commands: extra fields and a button from an older page are refused', press(a, { agent: 'a', button: mine, minutes: 999 }, { dataDir, status: okStatus, now: NOW })[0] === 400 && /reload/.test(go('000000000000', NOW)[1].error) && files().length === 0);
+  const p1 = go(mine, NOW), written = JSON.parse(fs.readFileSync(path.join(inbox, files()[0]), 'utf8'));
+  check('commands: a press writes exactly the request from the config, plus v, id and at, readable only by you', p1[0] === 200 && JSON.stringify(written) === JSON.stringify({ v: 1, id: p1[1].id, ...send, at: new Date(NOW).toISOString() }) && (fs.statSync(path.join(inbox, files()[0])).mode & 0o77) === 0, JSON.stringify(written));
+  check('commands: a second press while the first is open is refused; "ends" may follow, but not within 10 seconds', /not finished/.test(go(mine, NOW + 20_000)[1].error) && /10 seconds/.test(go(back, NOW + 5_000)[1].error) && go(back, NOW + 20_000)[0] === 200 && files().length === 2);
+  check('commands: what was asked is listed with its state', recent(a, dataDir, NOW + 21_000).map((r) => `${r.label}:${r.state}`).join() === 'Back to the plan:waiting or running,Mine for 30 minutes:waiting or running');
+
+  const kinds = { focus: (r) => Number.isInteger(r.minutes) && r.minutes <= 60, back: () => true };
+  const t1 = takeRequest(inbox, { kinds, now: NOW + 30_000 });
+  check('command-reader: the oldest request first, and it stays until it is finished', t1.id === p1[1].id && takeRequest(inbox, { kinds, now: NOW + 30_000 }).id === t1.id);
+  finish(inbox, t1, 'done', 'mined 12', NOW + 40_000);
+  check('command-reader: finish writes the result and takes the request away; the box shows it', !files().includes(`${t1.id}.json`) && recent(a, dataDir, NOW + 41_000)[1].state === 'done' && recent(a, dataDir, NOW + 41_000)[1].why === 'mined 12');
+  { const d2 = path.join(dir, 'in2'); fs.mkdirSync(d2); const put = (id, kind, t) => fs.writeFileSync(path.join(d2, `${id}.json`), JSON.stringify({ v: 1, id, kind, minutes: 30, at: new Date(t).toISOString() }));
+    put('r1', 'focus', NOW); const r1 = takeRequest(d2, { kinds, now: NOW }); put('r2', 'back', NOW + 15 * MIN);
+    check('command-reader: while a long request runs, the "back" behind it is seen, and the running one never expires', takeRequest(d2, { kinds, running: r1, now: NOW + 15 * MIN })?.id === 'r2' && fs.existsSync(path.join(d2, 'r1.json')) && !fs.existsSync(path.join(d2, 'r1.result.json'))); }
+  check('command-reader: a request older than 10 minutes never starts', takeRequest(inbox, { kinds, now: NOW + 20 * MIN }) === null && /expired/.test(recent(a, dataDir, NOW + 20 * MIN)[0].state));
+  const drop = (id, o) => fs.writeFileSync(path.join(inbox, `${id}.json`), typeof o === 'string' ? o : JSON.stringify(o)), res = (id) => JSON.parse(fs.readFileSync(path.join(inbox, `${id}.result.json`), 'utf8')).state, at = new Date(NOW).toISOString();
+  drop('x1', { v: 1, id: 'x1', kind: 'trade', at }); drop('x2', { v: 1, id: 'x2', kind: 'focus', minutes: 9_999, at }); drop('x3', { v: 1, id: 'other', kind: 'back', at }); drop('x4', '{"half'); drop('x5', { v: 1, id: 'x5', kind: 'constructor', at }); drop('x6', { v: 1, id: 'x6', kind: 'back', at: new Date(NOW + 9 * MIN).toISOString() });
+  drop('package', { name: 'my-agent' }); drop('x7', { v: 1, id: 'x7', kind: 'focus', at });
+  const strict = { ...kinds, focus: (r) => r.minutes.toFixed() !== '' && kinds.focus(r) };
+  check('command-reader: an unknown kind, a value out of range, a built-in name, a time in the future and one that makes your check throw are refused', takeRequest(inbox, { kinds: strict, now: NOW }) === null && ['x1', 'x2', 'x5', 'x6', 'x7'].every((x) => res(x) === 'refused'));
+  check('command-reader: a file that is no request (another id, half a file, the agent\'s own package.json) is left alone, and doesn\'t block the buttons', ['x3', 'x4', 'package'].every((x) => files().includes(`${x}.json`) && !files().includes(`${x}.result.json`)) && blocked(a, commands.buttons[0], { dataDir, status: okStatus, now: NOW + 60 * MIN }) === null);
+  for (const f of files()) fs.rmSync(path.join(inbox, f));
+  fs.writeFileSync(path.join(dataDir, 'commands.jsonl'), Array.from({ length: 30 }, (_, i) => JSON.stringify({ t: NOW - (i + 1) * 60_000, id: `o${i}`, agent: 'a', label: 'x', kind: 'go' })).join('\n') + '\n');
+  check('commands: 30 in an hour is the limit, and it is per agent', LIMITS.perHour === 30 && /presses an hour/.test(go(mine, NOW)[1].error) && blocked({ ...a, key: 'b' }, commands.buttons[0], { dataDir, status: okStatus, now: NOW }) === null);
+  fs.rmSync(path.join(dataDir, 'commands.jsonl')); fs.mkdirSync(path.join(dataDir, 'commands.jsonl'));
+  check('commands: the list of presses can\'t be read → nothing is sent', /can't be read/.test(go(mine, NOW)[1].error)); fs.rmdirSync(path.join(dataDir, 'commands.jsonl'));
+  check('commands: the agent\'s folder is missing → nothing is sent, and the dashboard doesn\'t make it', /isn't there/.test(press({ ...a, commands: { ...commands, dir: path.join(dir, 'nope') } }, { agent: 'a', button: mine }, { dataDir, status: okStatus, now: NOW })[1].error) && !fs.existsSync(path.join(dir, 'nope')));
+}
+
+// ── the Tab Board ──
+{
+  const box = ['────────────', '❯ write the tests next?', '────────────', '  ⏵⏵ accept edits on (shift+tab to cycle)'], S = (lines, o = {}) => readScreen(lines.join('\n'), { now: NOW, changedAt: NOW - 5 * MIN, ...o }), st = (...x) => S(...x).state;
+  check('tabs: a permission question, a menu, a y/n, a password and "press enter" wait on you', st(['Do you want to proceed?', '❯ 1. Yes', '  2. No', 'Esc to cancel']) === 'waiting' && st(['Which one?', '❯ 1. Red', '  2. Blue', 'Enter to select']) === 'waiting' && st(['Overwrite? [y/N] '], { command: 'cp' }) === 'waiting' && st(['Password: '], { command: 'sudo' }) === 'waiting' && st(['Press enter to continue'], { command: 'node' }) === 'waiting');
+  check('tabs: other tools\' questions: (y), (yes/no)?, [Y/n]? and a plain question; a shell line that ends in ? is not one', ['Ok to proceed? (y) ', 'Go on (yes/no)?', 'Continue [Y/n]? ', 'Which file should I open?'].every((l) => st([l], { command: 'node' }) === 'waiting') && st(['what now?', 'me@box ~ %'], { command: 'zsh' }) === 'ready');
+  check('tabs: a shell that runs a script is running, and its question waits on you', st(['step 50 of 100'], { command: 'bash', busy: true }) === 'running' && st(['Which folder should I use?'], { command: 'bash', busy: true }) === 'waiting' && st(['Which folder should I use?'], { command: 'bash' }) === 'ready');
+  check('tabs: a script is told from a bare shell by how it was started', ['bash longjob.sh', '/bin/bash ./x', 'sh -c while true; do date; done', 'zsh -lc make', 'bash -x y.sh'].every(runsScript) && !['-zsh', '/bin/zsh -l', 'bash', '-bash', 'bash --rcfile /x/y -i', 'zsh -o vi', 'bash -O globstar', 'fish -C clear'].some(runsScript));
+  { const t0 = Date.now(); runsScript(`zsh -${'c'.repeat(90_000)}1`); check('tabs: a very long flag costs nothing', Date.now() - t0 < 200); }
+  check('tabs: the question itself is what the card shows', S(['⏺ Old text?', '', 'Do you want to make this edit to a.md?', '❯ 1. Yes']).text === 'Do you want to make this edit to a.md?');
+  check('tabs: a finished answer is ready for an hour, then idle; one that ends in a question waits', st(['⏺ All done.', '', '✻ Worked for 3m', ...box]) === 'ready' && st(['⏺ All done.', ...box], { changedAt: NOW - 2 * 60 * MIN }) === 'idle' && st(['⏺ Shall I push it?', '', '✻ Worked for 3m', ...box]) === 'waiting');
+  check('tabs: a grey suggestion in the prompt box is not a question', S(['⏺ All done.', ...box]).state === 'ready');
+  check('tabs: working is running, also when the text above asks something', st(['⏺ Shall I look?', '✻ Pondering… (12s · esc to interrupt)', ...box]) === 'running');
+  check('tabs: a shell prompt with a busy program is running, a bare one is not', st(['$ npm test', 'compiling'], { command: 'node' }) === 'running' && st(['42 passed', 'me@box ~ %'], { command: 'zsh' }) === 'ready' && st(['42 passed', 'me@box ~ %']) === 'ready');
+  check('tabs: your own signs work', st(['>> NEEDS OPERATOR <<'], { command: 'node', waiting: [/NEEDS OPERATOR/] }) === 'waiting');
+  const shape = ['sk', 'ant', 'api03', 'Q7xV2', 'mB9tL', '4wZ8n'].join('-'), addr = [10, 1, 2, 3].join('.'), t = screenText(`\u001b[31mmail joe@example.com at ${addr} --password hunter2 ${shape}\u0007`);
+  check('tabs: keys, passwords, e-mails, addresses and control characters never reach the page', !t.includes(addr) && !/joe@|hunter2|Q7xV2/.test(t) && !/[\u0000-\u001f]/.test(t), t);
+  const pw = ['s3', 'cr3t'].join(''), envs = screenText(`DB_PASS=hunter2x STRIPE_KEY=abcd1234 PGPASSWORD='two words' https://x.example/?key=zz11yy&page=2 postgres://bob:${pw}@db curl -u bob:${pw}`), plain = screenText('built 14 pages in 3 s, monkey 5, tests=42');
+  check('tabs: passwords in NAME=value, in an address, in ?key= and after curl -u are masked; plain words stay', !envs.includes(pw) && !/hunter2x|abcd1234|two words|zz11yy/.test(envs) && /page=2/.test(envs) && plain === 'built 14 pages in 3 s, monkey 5, tests=42', envs);
+  const h = ['hunter', '2x'].join(''), named = [`db_password: ${h}`, `API_TOKEN: ${h}`, `"client_secret": "${h}"`, `redis://:${h}@db:6379`, `DB_PASS=abc&${h}`, `PASSPHRASE => ${h}`].map((x) => screenText(x));
+  check('tabs: "name: value", an address with a password and no name, and a "&" inside a password are masked; a test count stays', named.every((x) => !x.includes(h)) && screenText('pass: 12, fail: 0') === 'pass: 12, fail: 0', named.join(' | '));
+  { const t0 = Date.now(); S(Array(200).fill('::::::'.repeat(80))); screenText('pass'.repeat(20_000)); S([('a@' + 'a.'.repeat(40_000)), '✻ ' + 'A'.repeat(90_000), '('.repeat(90_000)]); screenText('a.'.repeat(90_000)); check('tabs: a very long line costs nothing', Date.now() - t0 < 2_000, `${Date.now() - t0} ms`); }
+
+  const dir = tmp('fd-tabs-'), calls = path.join(dir, 'calls'), fake = path.join(dir, 'tmux'), tabs = (extra = {}) => parseTabs({ from: 'tmux', tmux: fake, ...extra }, (p) => p).tabs;
+  const sh = (body) => fs.writeFileSync(fake, `#!/bin/sh\necho "$*" >> '${calls}'\n${body}\n`, { mode: 0o755 });
+  sh(`case "$*" in *list-panes*) printf '%%1|0|0|1|${Math.floor(NOW / 1000)}||1|zsh|zsh|a|b\\n%%2|1|0|2|0||3|node|build site|work\\n%%3|0|0|1|0||1|zsh|zsh|private\\n';; *capture-pane*%1) printf 'done\\nme@box %% ';; *) printf 'Continue? (y/n) ';; esac`);
+  const b = await board(tabs({ skip: ['private'] }), NOW + MIN);
+  check('tabs: tmux is read; waiting ones first; a window\'s own name is on its card; a "|" in a name survives; a skipped tab never shows', b.tabs.map((x) => `${x.name}:${x.state}`).join() === 'work · 1.0 build site:waiting,a|b:ready', JSON.stringify(b));
+  check('tabs: it only ever lists and reads (no key is sent to a tab)', fs.readFileSync(calls, 'utf8').trim().split('\n').every((l) => /^-u (list-panes|capture-pane) /.test(l)));
+  check('tabs: showText false shows states and no words', (await board(tabs({ showText: false }), NOW)).tabs.every((x) => x.text === null && !/Continue|done/.test(x.why)));
+  sh(`echo 'no server running on /tmp/x' >&2; exit 1`); const none = await board(tabs()); sh(`echo 'lost server' >&2; exit 1`); const err = await board(tabs()), gone = await board(tabs({ tmux: path.join(dir, 'nope') }));
+  check('tabs: "no tmux server" is an empty board; "can\'t be read" is an error, never an empty board', none.tabs.length === 0 && /no tmux server/.test(none.note) && !none.error && /lost server/.test(err.error) && /not found/.test(gone.error), JSON.stringify([none, err, gone]));
+  const mw = path.join(dir, 'mw'); fs.mkdirSync(path.join(mw, 'snapshots'), { recursive: true });
+  fs.writeFileSync(path.join(mw, 'snapshots', 'nets-w0p0.txt'), '# nets-w0p0 · captured\nContinue? (y/n) '); fs.writeFileSync(path.join(mw, 'snapshots', 'old-w0p0.txt'), '# old\nContinue? (y/n) '); fs.utimesSync(path.join(mw, 'snapshots', 'old-w0p0.txt'), new Date(Date.now() - 60 * MIN), new Date(Date.now() - 60 * MIN));
+  const fb = await board(parseTabs({ from: mw }, (p) => p).tabs);
+  check('tabs: a mirrored-workspace folder works too; an old snapshot is never "waiting on you"', fb.tabs.map((x) => `${x.name}:${x.state}`).join() === 'nets:waiting,old:idle' && /no fresh snapshot/.test(fb.tabs[1].why) && /snapshots folder/.test((await board(parseTabs({ from: dir }, (p) => p).tabs)).error), JSON.stringify(fb));
+  check('tabs: a bad "tabs" is refused', [{}, { from: 'tmux', waiting: ['('] }, { from: 'tmux', skip: 'x' }, { from: 'tmux', socket: '-S/x' }, { from: 'tmux', showText: 'no' }].every((x) => parseTabs(x, (p) => p).errors.length === 1));
+}
+
 // ── the demo, the server and the pages ──
 {
   const d = tmp('fd-demo-');
@@ -367,11 +548,11 @@ console.log(JSON.stringify({ skills: { hacking: { xp: 1200, level: 3 }, mining: 
     });
     r.on('error', reject); if (body !== undefined) r.write(typeof body === 'string' ? body : JSON.stringify(body)); r.end();
   });
-  for (const p of ['/', '/m', '/agent', '/deck.css', '/common.js', '/cards.js', '/map.js', '/graph.js', '/asks.js', '/glance.js', '/agent.js', '/icon.svg', '/manifest.webmanifest']) {
+  for (const p of ['/', '/m', '/agent', '/deck.css', '/common.js', '/cards.js', '/map.js', '/graph.js', '/asks.js', '/glance.js', '/agent.js', '/route', '/route.js', '/skills.js', '/commands.js', '/tabs', '/tabs.js', '/icon.svg', '/manifest.webmanifest']) {
     const r = await req('GET', p); check(`GET ${p} → 200 with a strict CSP`, r.code === 200 && /script-src 'self'/.test(r.headers['content-security-policy'] ?? '') && r.headers['x-content-type-options'] === 'nosniff', String(r.code));
   }
   for (const p of ['/../server.mjs', '/%2e%2e/deck.mjs', '/lib/server.mjs', '/fleet.json', '/selftest.mjs']) check(`GET ${p} → 404 (only the page files are served)`, (await req('GET', p)).code === 404);
-  check('a page with no inline script (the CSP would block it)', !/<script>(?!<\/script>)/.test(fs.readFileSync(path.join(HERE, 'public', 'index.html'), 'utf8')) && !/ on[a-z]+="/.test(['index', 'm', 'agent'].map((x) => fs.readFileSync(path.join(HERE, 'public', `${x}.html`), 'utf8')).join('')));
+  check('a page with no inline script (the CSP would block it)', !/<script>(?!<\/script>)/.test(fs.readFileSync(path.join(HERE, 'public', 'index.html'), 'utf8')) && !/ on[a-z]+="/.test(['index', 'm', 'agent', 'route', 'tabs'].map((x) => fs.readFileSync(path.join(HERE, 'public', `${x}.html`), 'utf8')).join('')));
   check('an unknown Host is refused (421), which stops DNS rebinding', (await req('GET', '/api/fleet', { headers: { host: 'evil.example' } })).code === 421);
   const api = await req('GET', '/api/fleet'); const j = api.json();
   check('/api/fleet: agents, totals, colours and the map', j.agents.length === 8 && j.totals.asksOpen === 2 && j.skills.order.length >= 5 && j.maps.fake.tiles.length === 12);
@@ -388,6 +569,15 @@ console.log(JSON.stringify({ skills: { hacking: { xp: 1200, level: 3 }, mining: 
   check('POST /api/ask over 8 KB → refused', await req('POST', '/api/ask', { body: 'x'.repeat(20_000), headers: { 'x-deck': '1' } }).then((r) => r.code === 400, () => true));
   check('POST /api/ask from the page → 200', (await req('POST', '/api/ask', { body, headers: { 'x-deck': '1', origin: `http://127.0.0.1:${port}` } })).code === 200);
   check('POST /api/ask again → 409', (await req('POST', '/api/ask', { body, headers: { 'x-deck': '1' } })).code === 409);
+  const H = { 'x-deck': '1' }, btn = det.commands.buttons[0].id, cmd = { agent: 'wren', button: btn }, inbox = config.agents[0].commands.dir;
+  const rt = (await req('GET', '/api/route')).json(), tb = (await req('GET', '/api/tabs')).json();
+  check('/api/route: a route for the agents that have one; /api/tabs: one made-up tab in each state', rt.agents.length === 3 && rt.agents.every((x) => x.done === 1 && x.here === 1 && x.stops[1].etaMs > 0) && tb.tabs.map((x) => x.state).join() === 'waiting,ready,running,idle' && j.pages.route && j.pages.tabs, JSON.stringify(tb.tabs));
+  check('demo: the doubled totals are left out of the graph, and the graph says so', (await req('GET', '/api/output?key=fleet')).json().held.some((x) => x.kind === 'rescale' && x.agents >= 2) && (await req('GET', '/api/output?key=fleet')).json().totals.xp < 2_000_000);
+  check('POST /api/command: no X-Deck, or another site → 403', (await req('POST', '/api/command', { body: cmd })).code === 403 && (await req('POST', '/api/command', { body: cmd, headers: { ...H, origin: 'https://evil.example' } })).code === 403 && (await req('POST', '/api/commands-switch', { body: { on: true } })).code === 403);
+  check('POST /api/command: switched off → 409 and no file', (await req('POST', '/api/command', { body: cmd, headers: H })).code === 409 && fs.readdirSync(inbox).length === 0);
+  check('POST /api/commands-switch, then /api/command → one request file', (await req('POST', '/api/commands-switch', { body: { on: true }, headers: H })).code === 200 && (await req('POST', '/api/command', { body: cmd, headers: H })).code === 200 && fs.readdirSync(inbox).length === 1);
+  check('POST /api/command: an agent with no buttons, a retired one, an unknown one, a list → refused', (await Promise.all(['pike', 'tansy', 'nobody'].map((agent) => req('POST', '/api/command', { body: { agent, button: btn }, headers: H })))).every((r) => r.code === 404) && (await req('POST', '/api/command', { body: [1], headers: H })).code === 400);
+  check('GET never presses a button', (await req('GET', `/api/command?agent=wren&button=${btn}`)).code === 404);
   check('PUT and DELETE do nothing', (await req('PUT', '/api/ask', { body, headers: { 'x-deck': '1' } })).code === 404 && (await req('DELETE', '/api/fleet')).code === 404);
   server.close();
 
@@ -398,12 +588,31 @@ console.log(JSON.stringify({ skills: { hacking: { xp: 1200, level: 3 }, mining: 
   check('proxy host: no login header → 403', (await req('GET', '/api/health', { headers: { host: 'deck.example.net' } })).code === 403);
   check('proxy host: a login not on the list → 403', (await req('GET', '/api/health', { headers: { host: 'deck.example.net', 'x-login': 'other@example.com' } })).code === 403);
   check('proxy host: an allowed login → 200', (await req('GET', '/api/health', { headers: { host: 'deck.example.net', 'x-login': 'ME@example.com' } })).code === 200);
+  const ph = { host: 'deck.example.net', 'x-login': 'me@example.com', 'x-deck': '1' }, sw = (on, headers) => req('POST', '/api/commands-switch', { body: { on }, headers });
+  check('proxy host: it may look, but a button and "on" → 403; "off" always works', (await req('POST', '/api/command', { body: cmd, headers: ph })).code === 403 && (await req('GET', '/api/agent/wren', { headers: ph })).json().commands.allowed === false && (await sw(false, ph)).code === 200 && (await sw(true, ph)).code === 403 && readSwitch(config.dataDir) === false);
+  check('a proxy that hides the real Host is still not "this machine", for a button either', (await req('POST', '/api/command', { body: cmd, headers: { 'x-deck': '1', via: '1.1 box' } })).code === 403 && (await sw(true, { 'x-deck': '1', 'x-forwarded-for': '192.0.2.7' })).code === 403 && (await sw(true, { 'x-deck': '1', via: '1.1 box' })).code === 403 && (await sw(true, { 'x-deck': '1', 'x-real-ip': '192.0.2.7' })).code === 403 && (await sw(true, { 'x-deck': '1', 'x-login': 'anyone' })).code === 403 && readSwitch(config.dataDir) === false);
   s2.close();
+  const s3 = createServer({ config: { ...proxied, access: { ...proxied.access, commands: true }, tabs: null }, records: makeReader(config.dataDir), version: 'test' });
+  await new Promise((res) => s3.listen(port, '127.0.0.1', res));
+  check('proxy host with access.commands: true → the switch works there too', (await sw(true, ph)).code === 200 && readSwitch(config.dataDir) === true);
+  check('no "tabs" in the config → /api/tabs says 404', (await req('GET', '/api/tabs')).code === 404);
+  s3.close();
+  {   // one agent, and ten
+    for (const n of [1, 10]) {
+      const dn = tmp('fd-demo-n-'), { config: c } = await buildDemo(dn, { port, agents: n }), fl = buildFleet(c, makeReader(c.dataDir), 'test', 0);
+      check(`demo with ${n} agent${n === 1 ? '' : 's'}: every card complete, a route, nothing left over from the others`, fl.agents.length === n && fl.agents.every((x) => stripXp(x.strip) > 0 && x.job?.title && x.lastDid?.text) && fl.pages.route && listAsks(c.asksDir, c.agents.map((x) => x.key)).asks.every((x) => c.agents.some((y) => y.key === x.agent)) && fl.retired.length === (n === 1 ? 0 : 1), JSON.stringify(fl.totals));
+    }
+  }
 
   // the command line
   const run = (args) => new Promise((resolve) => execFile(process.execPath, [path.join(HERE, 'deck.mjs'), ...args], { timeout: 60_000 }, (err, stdout, stderr) => resolve({ code: err ? err.code : 0, out: stdout + stderr })));
   const ck = await run(['--config', file, '--check']);
   check('deck.mjs --check: reads each agent once and reports', ck.code === 1 && /config ok: 9 agent/.test(ck.out) && /✓ wren .*job "Fishing at the Docks", 2 lastDid rule/.test(ck.out) && /✗ basil/.test(ck.out) && /– tansy \(fake\): retired \(moved to the mainland crew \(made up\)\), not read/.test(ck.out), ck.out.slice(0, 300));
+  { const nf = path.join(d, 'nolimit.json'), sf = path.join(d, 'st.json'); fs.writeFileSync(sf, '{"xp":{"tickets":4}}');
+    const say = async (x) => { fs.writeFileSync(nf, JSON.stringify({ agents: [{ key: 'pip', adapter: 'file', file: { path: './st.json' }, ...x }] })); return (await run(['--config', nf, '--check'])).out; };
+    check('deck.mjs --check: says when an agent has no limits against false jumps', /note: no "xpGuard"/.test(await say({})) && !/xpGuard/.test(await say({ xpGuard: { maxStep: 50 } }))); }
+  check('deck.mjs --check: names the buttons and counts the tabs', /✓ 3 button\(s\): Fishing for 30 minutes/.test(ck.out) && /✓ Tab Board: 4 tab/.test(ck.out), ck.out.slice(0, 900));
+  check('deck.mjs --agents: 0, 11 or without --demo is refused', (await Promise.all([['--demo', '--agents', '0'], ['--demo', '--agents', '11'], ['--config', file, '--agents', '3']].map(run))).every((r) => r.code === 2 && /1 to 10/.test(r.out)));
   const before = makeReader(config.dataDir)(Date.now() - 3_600_000).length;
   const once = await run(['--config', file, '--once']);
   check('deck.mjs --once: appends one round and exits', once.code === 0 && makeReader(config.dataDir)(Date.now() - 3_600_000).length === before + 1, once.out);
@@ -434,6 +643,9 @@ console.log(JSON.stringify({ skills: { hacking: { xp: 1200, level: 3 }, mining: 
   }
   const u = systemdUnit({ ...o, config: '/srv/x/fleet 100%.json' });
   check('systemd: arguments quoted and % escaped', u.includes('--config "/srv/x/fleet 100%%.json"') && /Restart=always/.test(u) && /NoNewPrivileges=yes/.test(u));
+  check('systemd: a private /tmp, except when the Tab Board needs tmux\'s socket there', /PrivateTmp=yes/.test(u) && /PrivateTmp=no/.test(systemdUnit({ ...o, tmux: true })));
+  { const cellar = '/opt/homebrew/Cellar/node/26.1.0/bin/node', at22 = '/opt/homebrew/Cellar/node@22/22.1.0/bin/node', real = (f) => ({ '/opt/homebrew/bin/node': cellar, '/opt/homebrew/opt/node@22/bin/node': at22 })[f] ?? f;
+    check('install: Homebrew\'s node is started through its link, which survives an upgrade; any other path stays', steadyNode(cellar, real) === '/opt/homebrew/bin/node' && steadyNode(at22, real) === '/opt/homebrew/opt/node@22/bin/node' && steadyNode('/usr/bin/node', real) === '/usr/bin/node' && steadyNode('/opt/homebrew/Cellar/node/25.0.0/bin/node', real).includes('25.0.0')); }
   const uw = systemdUnit({ ...o, workdir: '/srv/my fleet 100%' });
   check('systemd: WorkingDirectory is not quoted (systemd rejects a quoted path); spaces and % escaped', uw.includes('WorkingDirectory=/srv/my\\x20fleet\\x20100%%\n'), uw.split('\n').find((l) => l.startsWith('WorkingDirectory')));
   let sdOk = null; try { execFileSync('systemd-analyze', ['--version'], { stdio: 'ignore' }); sdOk = true; } catch { /* not on this machine */ }

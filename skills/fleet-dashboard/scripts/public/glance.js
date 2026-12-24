@@ -26,6 +26,7 @@
     if ($('ver')) $('ver').textContent = `v${f.version}`;
     if ($('glance')) { $('glance').replaceChildren(...glance(f)); $('glance').removeAttribute('aria-busy'); }
     if ($('updated')) $('updated').textContent = f.lastRound ? `last reading ${ago(f.lastRound)}` : 'no readings yet';
+    for (const [id, on] of [['toRoute', f.pages?.route], ['toTabs', f.pages?.tabs]]) if ($(id)) $(id).hidden = !on;
     if ($('askBadge')) { $('askBadge').hidden = !f.totals.asksOpen; $('askBadge').textContent = String(f.totals.asksOpen); }
     document.dispatchEvent(new CustomEvent('fd:fleet', { detail: f }));
   }, (e) => { if ($('updated')) $('updated').textContent = 'dashboard unreachable: ' + e.message; });

@@ -6,10 +6,14 @@ For building on top: a status bar, a script that posts a daily summary, another 
 |---|---|
 | `GET /api/health` | `{ ok, version, agents, lastRound }`: is it up, how many agents are active (retired ones aren't counted), and when did the sampler last finish a round |
 | `GET /api/fleet` | Everything the main page draws (below) |
-| `GET /api/agent/<key>` | One agent: the fleet fields plus `skillsNow` (current totals), `log` (last 30 lines, masked; `null` when `showLog` is off) |
-| `GET /api/output?key=fleet\|<key>` | The 24-hour graph: 48 bins of 30 minutes, each `{ t, xp: {skill: n}, total, cov, est }`, plus `totals`, `skills` (sorted) and `historyFrom` |
+| `GET /api/agent/<key>` | One agent: the fleet fields plus `skillsNow` (a list, busiest first: `{ skill, xp, level, start, next, toNext, pct, gained, rate, etaMs, state }`; `gained` and `rate` (XP per hour) cover 6 hours, `state` is `now`, `today` or `quiet`, and what isn't known is `null`), `route` (is there one), `commands` (`null`, or `{ on, allowed, buttons: [{ id, label, blocked }], recent }`), `log` (last 30 lines, masked; `null` when `showLog` is off) |
+| `GET /api/output?key=fleet\|<key>` | The 24-hour graph: 48 bins of 30 minutes, each `{ t, xp: {skill: n}, total, cov, est }`, plus `totals`, `skills` (sorted), `historyFrom` and `held`: what wasn't counted, `[{ kind: "rescale" \| "jump" \| "fell" \| "back", t, agents, xp, fell }]` |
+| `GET /api/route` | The agents that have a route: `{ agents: [{ key, name, stops, done, here }] }`. `here` is the index of the next stop, `null` when all are reached. A stop is your own `{ skill, level or xp, note }` plus `{ now: { level, xp }, reached, toGo, pct, rate, etaMs, working }`; `rate` is XP per hour, and what isn't known is `null` |
+| `GET /api/tabs` | The Tab Board: `{ tabs: [{ name, state, why, text, changedAt, old }], note?, error? }`, `state` one of `waiting`, `ready`, `running`, `idle`. 404 when it is off |
 | `GET /api/asks` | `{ enabled, max, asks: [{ id, agent, question, draft, at, open }] }` |
 | `POST /api/ask` | `{ id, verdict: "ok" \| "skip" \| "own", text? }`. Needs header `X-Deck: 1` and, if the browser sends `Origin`, the same origin |
+| `POST /api/command` | `{ agent, button }`, the button's `id` from `/api/agent/<key>`. Same headers. 409 with the reason when it is refused ([commands.md](commands.md)) |
+| `POST /api/commands-switch` | `{ on: true \| false }`. Same headers |
 
 Answering from a terminal, without the page (once per ask; a second answer gets 409):
 
@@ -23,11 +27,11 @@ node -e "fetch('http://localhost:7700/api/ask',{method:'POST',headers:{'X-Deck':
 
 ```json
 {
-  "version": "0.2.0", "now": 1763402400000, "title": "My fleet", "timeZone": null, "sampleMinutes": 5,
+  "version": "0.3.0", "now": 1763402400000, "title": "My fleet", "timeZone": null, "sampleMinutes": 5,
   "skills": { "colors": { "fishing": "#199e70" }, "order": ["fishing"], "other": "#6e6680" },
   "maps": { "midnight-city": { "title": "Midnight City", "tiles": [], "rooms": {} } },
   "totals": { "agents": 3, "green": 2, "yellow": 1, "red": 0, "xp6": 81234, "asksOpen": 1 },
-  "lastRound": 1763402100000,
+  "pages": { "route": true, "tabs": false }, "lastRound": 1763402100000,
   "agents": [{
     "key": "scout", "name": "Scout", "main": true, "adapter": "midnight-city",
     "light": "yellow", "why": ["paused"], "paused": true,
@@ -56,4 +60,4 @@ node -e "fetch('http://localhost:7700/api/ask',{method:'POST',headers:{'X-Deck':
 {"t":1763402100000,"v":1,"a":{"scout":{"xp":{"fishing":182340},"act":{"label":"fishing","detail":"mackerel","space":"docks","name":"Docks","area":null},"c":{"coins":412}},"helper":{"err":"status command exit 1: …"}}}
 ```
 
-`xp` holds running totals. A gain is the difference between two readings, spread evenly over the time between them. Readings more than 6 hours apart are not bridged. Files older than `keepDays` are deleted by the sampler.
+`xp` holds running totals. `lv`, when the source gives levels, is `{ "fishing": [12, 190000] }`: the level, and the total at which the next one starts (`null` at the top). A gain is the difference between two readings, spread evenly over the time between them. Readings more than 6 hours apart are not bridged, and false jumps are left out ([config.md](config.md#false-xp-jumps)): if you add up `xp` yourself, do the same. Files older than `keepDays` are deleted by the sampler.

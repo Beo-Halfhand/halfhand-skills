@@ -9,6 +9,7 @@
 //
 // Fields read from the answer (as the helper printed them when this was written; the City is a preview game):
 //   skills.<skill>.xp (or progression.skills)       → xp
+//   skills.<skill>.level, .nextLevelXp               → levels (nextLevelXp is the total for the next level; null at the top)
 //   agent.activeAction.activity | kind, .phase       → doing
 //   activeWork.kind, activeWork.source_id           → doing (profession work)
 //   agent.position.spaceId                          → position
@@ -19,6 +20,7 @@ import path from 'node:path';
 import { expand } from '../lib/config.mjs';
 
 export const name = 'midnight-city';
+export const sharedLevels = true;   // one game, one level table; it changes with the game's content, so it is read, never built in
 
 // Seven colours checked for contrast against the dashboard's dark panels, one per common City skill.
 export const skillColors = { hacking: '#3987e5', mining: '#d95926', fishing: '#199e70', woodcutting: '#c98500', scavenging: '#d55181', smithing: '#008300', agility: '#9085e9' };
@@ -60,6 +62,7 @@ export async function sample(agent, ctx) {
   const j = await run(agent, ['progression', agent.opts.agentId], Math.max(5_000, (ctx.timeoutMs ?? 25_000) - 1_000));
   const sk = j?.skills ?? j?.progression?.skills ?? {};
   const xp = Object.fromEntries(Object.entries(sk).filter(([k, v]) => /^[a-z_]{2,30}$/.test(k) && Number(v?.xp) > 0).map(([k, v]) => [k, Number(v.xp)]));
+  const levels = Object.fromEntries(Object.entries(sk).filter(([k, v]) => k in xp && Number.isInteger(v?.level)).map(([k, v]) => [k, { level: v.level, next: v.nextLevelXp ?? null }]));
   const ag = j?.agent ?? {}, act = ag.activeAction ?? null, work = j?.activeWork ?? null;
   let doing;
   if (act) doing = { label: nice(act.activity ?? act.kind) ?? 'busy', detail: nice(act.phase) };
@@ -71,7 +74,7 @@ export async function sample(agent, ctx) {
     if (sp.startsWith('agent-room:')) position = { space: 'private-room', name: 'a private room' };   // never the room's id
     else if (/^[a-z0-9-]{1,60}$/.test(sp)) position = { space: sp, name: NAMES[sp] ?? pretty(sp) };
   }
-  return { xp, doing, position };
+  return { xp, levels, doing, position };
 }
 
 // The City as a schematic, not to scale: compass districts around Central, Central's buildings drawn inside it,

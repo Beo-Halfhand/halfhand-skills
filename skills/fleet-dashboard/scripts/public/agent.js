@@ -1,7 +1,7 @@
 // fleet-dashboard: one agent's Details page (/agent?key=…). Head, 24-hour graph, its map, skills, recent log.
 'use strict';
 (() => {
-  const { h, fmt, nice, ago, clock, zoneName, setZone, setSkills, swatch, getJSON, $ } = window.fd;
+  const { h, fmt, nice, ago, clock, zoneName, setZone, setSkills, getJSON, $ } = window.fd;
   const q = new URLSearchParams(location.search), KEY = (q.get('key') ?? '').toLowerCase(), FROM = q.get('from') === 'm' ? 'm' : '';
   $('back').href = FROM ? '/m' : '/';
   $('output').dataset.key = KEY;
@@ -21,12 +21,6 @@
       a.links?.length ? h('div', { class: 'a-links' }, ...a.links.map((l) => h('a', { href: l.url, rel: 'noopener noreferrer', target: '_blank' }, `${l.label} ↗`))) : null,
     ];
   }
-  function skills(a) {
-    const gain = {}; for (const b of a.strip?.bins ?? []) for (const [k, v] of b.x) gain[k] = (gain[k] ?? 0) + v;
-    if (!a.skillsNow.length) return [h('h2', {}, 'Skills'), h('p', { class: 'muted' }, 'No skills read yet.')];
-    return [h('h2', {}, 'Skills ', h('span', { class: 'sec-note muted' }, 'total XP · gained in 6 h')),
-      ...a.skillsNow.map(({ skill, xp }) => h('div', { class: 'sk-row' }, swatch(skill), h('span', {}, nice(skill)), h('span', { class: 'n' }, fmt(xp)), h('span', { class: 'g' }, gain[skill] ? `+${fmt(gain[skill])}` : '')))];
-  }
   async function load() {
     try {
       const [f, a] = await Promise.all([getJSON('/api/fleet'), getJSON('/api/agent/' + encodeURIComponent(KEY))]);
@@ -35,7 +29,10 @@
       $('name').textContent = a.name; $('dot').className = `dot ${a.light}`;
       $('head').replaceChildren(...head(a).filter(Boolean));
       window.fdMap.render($('where'), a, maps[a.adapter]);
-      $('skills').replaceChildren(...skills(a));
+      window.fdSkills.render($('skills'), a.skillsNow);
+      window.fdCommands.render($('commands'), a, load);
+      $('toRoute').hidden = !a.route; $('toRoute').href = '/route?key=' + encodeURIComponent(KEY);
+      if (a.commands) $('foot').textContent = 'The dashboard never drives an agent. It writes your answers to asks, and your button requests, as files.';
       if (a.log) $('log').replaceChildren(h('h2', {}, 'Recent log ', h('span', { class: 'sec-note muted' }, `last ${a.log.length} lines · keys and home paths masked`)), h('pre', { class: 'logpre' }, a.log.join('\n') || '(empty)'));
       else $('log').hidden = true;
       $('updated').textContent = `as of ${clock(Date.now())} ${zoneName()}`;

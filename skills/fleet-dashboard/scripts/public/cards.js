@@ -3,7 +3,7 @@
 // Tapping a card opens that agent's Details page. Redraws on 'fd:fleet' (the page's one 15-second read); no fetches.
 'use strict';
 window.fdCards = (() => {
-  const { h, s, fmt, compact, nice, clock, ago, sigil, colorOf, rank } = window.fd;
+  const { h, s, put, fmt, compact, nice, clock, ago, sigil, colorOf, rank } = window.fd;
   const STALE = 20 * 60_000;
 
   const doing = (a) => (a.doing ? nice(a.doing.label) + (a.doing.detail ? ` · ${nice(a.doing.detail)}` : '') : a.light === 'red' ? 'not reporting' : 'no recent reading');
@@ -89,9 +89,9 @@ window.fdCards = (() => {
     document.addEventListener('fd:fleet', (e) => {
       const f = e.detail, list = order(f.agents);
       try {
-        root.replaceChildren(
+        put(root,
           h('h2', { class: 'sec ro-h' }, 'Agents ', h('span', { class: 'muted' }, `· ${list.length}`), h('span', { class: 'sec-note muted' }, 'graph = XP per 15 min, last 6 h · tap a card for details')),
-          h('div', { class: 'ro-grid' }, ...list.map((a) => card(a, f, from))), retiredStrip(f.retired));
+          h('div', { class: 'ro-grid' + (list.length === 1 ? ' one' : '') }, ...list.map((a) => card(a, f, from))), retiredStrip(f.retired));
       } catch (err) { root.replaceChildren(h('p', { class: 'muted' }, 'agent cards unavailable: ' + err.message)); }
     });
   }

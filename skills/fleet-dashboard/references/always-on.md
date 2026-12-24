@@ -1,6 +1,6 @@
 # Always on
 
-The dashboard is one process: page and sampler together. Run it under your system's service manager so it starts at login and comes back if it stops. `install.mjs` writes the file for you. It prints first, writes with `--write`, and starts with `--start`.
+The dashboard is one process: page and sampler together. Run it under your system's service manager so it starts at login and comes back if it stops. Stop the one you started by hand first: two would want the same port, and only one may write the history. This keeps the dashboard running, not your agents: they need their own service. `install.mjs` writes the file for you. It prints first, writes with `--write`, and starts with `--start`.
 
 Install from a **copy** (for example `~/fleet-dashboard`), not from inside the skill folder. The service file points at the copy's `deck.mjs`, so updating the skill doesn't change a running dashboard until you copy it over.
 
@@ -76,4 +76,4 @@ The dashboard listens on 127.0.0.1 only and checks the `Host` of every request. 
    ```
 3. Restart. Open `https://<that host>/m` on the phone, then Share → Add to Home Screen.
 
-Any other host gets 421. A request through the proxy without an allowed login gets 403 and a line in `deck.log` (the login is not recorded). Only use a proxy that sets the login header itself and overwrites any copy a client sends: otherwise a client could forge it.
+Any other host gets 421. A request through the proxy without an allowed login gets 403 and a line in `deck.log` (the login is not recorded). The proxy must pass the real `Host` on: with `Host: localhost` and no login header, a visitor looks like you at this machine. Only use a proxy that sets the login header itself and overwrites any copy a client sends: otherwise a client could forge it.

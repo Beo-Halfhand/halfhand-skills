@@ -17,6 +17,7 @@
       "staleMinutes": 30,
       "warnPattern": "\"event\":\"(failed|backoff|giving_up|config_error)\"",
       "job": { "title": "Woodcutting at the tree stand", "number": { "label": "Woodcutting total", "xp": "woodcutting" } },
+      "route": [{ "skill": "woodcutting", "level": 20 }, { "skill": "mining", "level": 10, "note": "opens the next cave" }],
       "lastDid": [
         { "match": "\"event\":\"act\",\"act\":\\[\"(\\w+)\"(?:,\"([\\w-]+)\")?.*\"result\":\"confirmed\"", "say": "$1 $2 (confirmed)" },
         { "match": "\"event\":\"paused\",\"by\":\"([\\w-]+)\"", "say": "paused by $1" }

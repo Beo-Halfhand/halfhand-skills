@@ -1,11 +1,11 @@
 {
   "_what": "What this skill was last measured on. tools/freshness.mjs compares it with what is current; update it after every measured run.",
   "skill": "fleet-dashboard",
-  "version": "0.2.0",
-  "measured": "2026-12-20",
-  "platform": "macOS arm64 (Darwin 27.2)",
+  "version": "0.3.0",
+  "measured": "2026-12-24",
+  "platform": "macOS arm64 (Darwin 27.3)",
   "runtime": {
-    "node": "26.14.0"
+    "node": "26.15.1"
   },
   "npm": {},
   "mcp": {},
@@ -18,8 +18,8 @@
   "tests": [
     {
       "run": "node scripts/selftest.mjs",
-      "passed": 187,
-      "total": 187
+      "passed": 290,
+      "total": 290
     }
   ],
   "notMeasured": [],
@@ -37,13 +37,41 @@
       "where": "Debian 12 container (node:22-slim), Node 22.23.4, npm 10.9.9, a fresh agent given only this folder (skills it names as needed copied from a download of the repo, as its docs say)",
       "task": "run the dashboard for a made-up fleet and confirm it is serving",
       "found": "Clean: demo, self-test 176 ok (no systemd-analyze), a command and a file agent with --check (the new cwd not found message), the run, --once, the no-service-manager path, an ask round trip. Notes: two macOS counts disagreed (fixed); a missing skillDir message; cron in a slim container."
+    },
+    {
+      "date": "2026-11-30",
+      "result": "clean",
+      "where": "Debian 12 container (node:22-slim), Node 22.23.4, npm 10.9.9, a fresh agent given only this folder (skills it names as needed copied from a download of the repo, as its docs say); the docs exactly as released",
+      "task": "run the dashboard for a made-up fleet and confirm it is serving",
+      "found": "Clean: demo, self-test 176 ok, a three-agent made-up fleet through --check, --once, the no-service-manager run, every route, a retiredFile, an ask round trip. Notes: the startup banner suggests curl; --once prints nothing."
+    },
+    {
+      "date": "2026-12-24",
+      "result": "not clean",
+      "where": "macOS arm64, Node 26.15.1, a fresh agent given only this folder",
+      "task": "put two made-up bots on one page: goals, a break button and one that ends it, the Tab Board, a false jump of 40,000",
+      "found": "Everything worked, but only with code of its own: the request loop in references/commands.md could not take a \"back\" while a long request ran. Also: no word that small counters need xpGuard; the service file's PATH had no Homebrew folder, so the Tab Board was lost there, and it named Node's versioned folder; common question forms were not seen as questions. All fixed, each with a check."
+    },
+    {
+      "date": "2026-12-24",
+      "result": "not clean",
+      "where": "macOS arm64, Node 26.15.1, a fresh agent given only this folder",
+      "task": "put two made-up bots on one page: goals, levels, a break button and one that ends it, the Tab Board, a false jump of 30,000, the service file (printed only)",
+      "found": "All but one part worked from the docs alone. The Tab Board took a tab with a running shell script for a finished one, also when the script asked something. Fixed (it asks ps what is in front), with a check."
+    },
+    {
+      "date": "2026-12-24",
+      "result": "not clean",
+      "where": "macOS arm64, Node 26.15.1, a fresh agent given only this folder",
+      "task": "put two made-up bots on one page: goals, levels, a break button and one that ends it, five tmux tabs (two of them scripts with a question), a false jump of 25,000, the service file (printed only)",
+      "found": "Every part worked and nothing in the docs was wrong. One look in the source was needed: the docs didn't say how a card on the Tab Board is named, and a tmux window's own name was not shown. Both fixed."
     }
   ],
   "freshAgentRun": {
-    "date": "2026-11-30",
+    "date": "2026-12-24",
     "result": "clean",
-    "where": "Debian 12 container (node:22-slim), Node 22.23.4, npm 10.9.9, a fresh agent given only this folder (skills it names as needed copied from a download of the repo, as its docs say); the docs exactly as released",
-    "task": "run the dashboard for a made-up fleet and confirm it is serving",
-    "found": "Clean: demo, self-test 176 ok, a three-agent made-up fleet through --check, --once, the no-service-manager run, every route, a retiredFile, an ask round trip. Notes: the startup banner suggests curl; --once prints nothing."
+    "where": "macOS arm64, Node 26.15.1, a fresh agent given only this folder",
+    "task": "put two made-up bots on one page: goals, levels, a 15-minute break button and one that ends it, five named tmux windows (two of them scripts with a question), a false jump of 50,000, the service file (printed only)",
+    "found": "Clean: demo with 1 and 10 agents, self-test 290 ok, --check, every page's JSON, both buttons, 5 of 5 windows right, the jump and the fall after it left out. Notes: how to end a waiting sign, breaks longer than staleMinutes, stop the hand-started one before the service (all three added to the docs afterwards); every total is called XP; while a wrong total lasts, the card and the route show it."
   }
 }

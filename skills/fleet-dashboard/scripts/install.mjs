@@ -22,6 +22,12 @@ const xml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 const sdPath = (s) => String(s).replace(/\\/g, '\\\\').replace(/ /g, '\\x20').replace(/%/g, '%%');
 const sdq = (s) => `"${String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/%/g, '%%')}"`;   // systemd: quoted, % escaped
 
+// Homebrew's node says it lives in a folder with its version in the name, and the next upgrade deletes that folder. Its link stays.
+export function steadyNode(p, real = (f) => { try { return fs.realpathSync(f); } catch { return null; } }) {
+  const m = /^(.*)\/Cellar\/(node(?:@\d+)?)\/[^/]+\/bin\/node$/.exec(p); if (!m) return p;
+  return [`${m[1]}/bin/node`, `${m[1]}/opt/${m[2]}/bin/node`].find((f) => real(f) === (real(p) ?? p)) ?? p;
+}
+
 export function launchdPlist({ label, node, deck, config, workdir, out, pathEnv }) {
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -40,7 +46,8 @@ export function launchdPlist({ label, node, deck, config, workdir, out, pathEnv 
 `;
 }
 
-export function systemdUnit({ name, node, deck, config, workdir, pathEnv }) {
+// tmux: the Tab Board reads tmux through a socket in /tmp, which a private /tmp would hide
+export function systemdUnit({ name, node, deck, config, workdir, pathEnv, tmux = false }) {
   return `[Unit]
 Description=${name}: agent fleet dashboard (127.0.0.1 only)
 After=network-online.target
@@ -53,7 +60,7 @@ Environment=${sdq(`PATH=${pathEnv}`)}
 Restart=always
 RestartSec=30
 NoNewPrivileges=yes
-PrivateTmp=yes
+PrivateTmp=${tmux ? 'no' : 'yes'}
 
 [Install]
 WantedBy=default.target
@@ -83,8 +90,8 @@ function main() {
   const r = loadConfig(config, ADAPTERS);
   if (r.errors.length) { console.error(`fleet.json has ${r.errors.length} problem(s); fix them first (node deck.mjs --config ${cfgArg} --check):\n- ${r.errors.join('\n- ')}`); process.exit(2); }
   if (r.config.agents.some((x) => x.adapter === 'fake')) console.error('note: this config uses the fake adapter (made-up agents).');
-  const opts = { label, name, node: process.execPath, deck: DECK, config, workdir: path.dirname(config), out: path.join(r.config.dataDir, 'service.out'),
-    pathEnv: [path.dirname(process.execPath), '/usr/local/bin', '/usr/bin', '/bin'].filter((x, i, l) => l.indexOf(x) === i).join(':') };
+  const node = steadyNode(process.execPath), opts = { label, name, node, tmux: Boolean(r.config.tabs?.tmux), deck: DECK, config, workdir: path.dirname(config), out: path.join(r.config.dataDir, 'service.out'),
+    pathEnv: [path.dirname(node), '/usr/local/bin', '/usr/bin', '/bin'].filter((x, i, l) => l.indexOf(x) === i).join(':') };
   const text = kind === 'launchd' ? launchdPlist(opts) : systemdUnit(opts);
 
   if (!has('--write') && !has('--start')) {

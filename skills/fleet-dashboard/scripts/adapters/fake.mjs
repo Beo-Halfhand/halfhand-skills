@@ -6,6 +6,7 @@
 //   "adapter": "fake",
 //   "fake": { "skills": ["fishing", "smithing"], "pace": 1, "offlineSince": <ms, optional> }
 export const name = 'fake';
+export const sharedLevels = true;
 
 export const skillColors = { fishing: '#199e70', mining: '#d95926', woodcutting: '#c98500', smithing: '#3987e5', farming: '#008300', crafting: '#d55181', scouting: '#9085e9' };
 const SKILLS = Object.keys(skillColors);
@@ -63,6 +64,10 @@ export function totalsAt(agent, t) {
   return Object.fromEntries(Object.entries(xp).map(([k, v]) => [k, Math.round(v)]));
 }
 
+// An invented level table: level L starts at 400 × (L − 1)^2.2 XP
+export const levelStart = (l) => Math.round(400 * (l - 1) ** 2.2);
+const levelsOf = (xp) => Object.fromEntries(Object.entries(xp).map(([k, v]) => { let l = 1; while (levelStart(l + 1) <= v) l++; return [k, { level: l, next: levelStart(l + 1) }]; }));
+
 const WORK = {
   fishing: ['fishing', ['docks', 'lighthouse'], 'harbour mackerel'], mining: ['mining', ['quarry', 'deep-mine'], 'iron seam'],
   woodcutting: ['chopping wood', ['pine-woods', 'north-road'], 'tall pines'], smithing: ['smithing', ['forge'], 'iron nails'],
@@ -79,7 +84,7 @@ export async function sample(agent, ctx) {
   if (x.skill) { const [label, places, detail] = WORK[x.skill]; doing = { label, detail }; space = places[hash(agent.key + Math.floor(t / BLOCK / 4)) % places.length]; }
   else { const [label, sp] = REST[hash(agent.key + Math.floor(t / BLOCK)) % REST.length]; doing = { label }; space = sp; }
   const xp = totalsAt(agent, t);
-  return { xp, doing, position: { space, name: NAMES[space] }, counters: { coins: 150 + (hash(agent.key + 'coins') % 800) + Math.floor(Object.values(xp).reduce((n, v) => n + v, 0) / 9000) } };
+  return { xp, levels: levelsOf(xp), doing, position: { space, name: NAMES[space] }, counters: { coins: 150 + (hash(agent.key + 'coins') % 800) + Math.floor(Object.values(xp).reduce((n, v) => n + v, 0) / 9000) } };
 }
 
 const TILES = [

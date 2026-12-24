@@ -17,7 +17,10 @@ window.fd = (() => {
     for (const c of kids.flat()) if (c !== null && c !== undefined) el.append(c instanceof Node ? c : document.createTextNode(String(c)));
     return el;
   }
+  // replaceChildren() writes the word "null" for a null: every page fills its parts through put(), which leaves those out
+  const put = (el, ...kids) => el.replaceChildren(...kids.flat().filter((c) => c !== null && c !== undefined && c !== false));
   const fmt = (n) => Number(n).toLocaleString('en-US');
+  const rate = (n) => (n >= 10 ? fmt(Math.round(n)) : String(Number(n.toPrecision(2))));   // a slow pace keeps its decimals
   const compact = (n) => { const a = Math.abs(n); return a >= 1e6 ? (n / 1e6).toFixed(a >= 1e7 ? 0 : 1).replace(/\.0$/, '') + 'M' : a >= 1e4 ? Math.round(n / 1e3) + 'K' : a >= 1e3 ? (n / 1e3).toFixed(1).replace(/\.0$/, '') + 'K' : fmt(Math.round(n)); };
   const nice = (v) => String(v ?? '').replace(/[_-]+/g, ' ').trim();
   let TZ;   // the config's timeZone, or the browser's own
@@ -26,6 +29,9 @@ window.fd = (() => {
   const hourLabel = (t) => new Date(t).toLocaleTimeString('en-US', { timeZone: TZ, hour: 'numeric' });
   const zoneName = () => new Intl.DateTimeFormat('en-US', { timeZone: TZ, timeZoneName: 'short' }).formatToParts(new Date()).find((p) => p.type === 'timeZoneName')?.value ?? '';
   const ago = (t) => { const m = Math.max(0, Math.round((Date.now() - t) / 60000)); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : `${Math.floor(m / 60)} h ${m % 60} min ago`; };
+
+  // how long something takes, in words: "about 40 min", "about 5 h", "about 3 days"
+  const span = (ms) => { const m = Math.max(1, Math.round(ms / 60000)); return m < 90 ? `about ${m} min` : m < 48 * 60 ? `about ${Math.round(m / 60)} h` : m < 60 * 1440 ? `about ${Math.round(m / 1440)} days` : 'months'; };
 
   // Sigils: one generated icon per agent, the same style for all (5×5 mirrored pixels). Seeded by the key, so it
   // stays put when a display name changes. The main agent's pixels are brass.
@@ -67,5 +73,5 @@ window.fd = (() => {
     go(); return go;
   }
   const $ = (id) => document.getElementById(id);
-  return { h, s, fmt, compact, nice, clock, hourLabel, zoneName, ago, setZone, sigil, setSkills, colorOf, rank, swatch, getJSON, post, poll, $ };
+  return { h, s, put, fmt, rate, compact, nice, clock, hourLabel, zoneName, ago, span, setZone, sigil, setSkills, colorOf, rank, swatch, getJSON, post, poll, $ };
 })();

@@ -18,6 +18,7 @@ Once per round, per agent: `node scripts/mcity-control.mjs progression <agentId>
 | Field in the answer | Becomes |
 |---|---|
 | `skills.<skill>.xp` (or `progression.skills`) | `xp` (skills with 0 XP are left out) |
+| `skills.<skill>.level` and `.nextLevelXp` | `levels`: the City gives the total XP at which the next level starts, so nothing about levels is built in here |
 | `agent.activeAction.activity` or `.kind`, and `.phase` | `doing` |
 | `activeWork.kind`, `activeWork.source_id` | `doing` when there is no active action (profession work) |
 | `agent.isPerformingJob` | `doing` = "working" or "idle" when neither of the above is set |
@@ -56,6 +57,8 @@ For the card's job and "Last:" line, add these two (they are in `fleet.example.j
 A line like `{"t":"…","event":"act","act":["gather","pine_tree"],…,"result":"confirmed"}` becomes "Last: gather pine tree (confirmed) · 3 min ago". The self-test checks this recipe against lines in the starter's format. The adapter itself reads no rank or leaderboard: for a place on a board, write it yourself as `"number": { "label": "Woodcutting board", "value": "#12", "asOf": "Nov 18" }`, or have a `command` adapter return it as a counter and use `"counter": "rank", "as": "rank"`.
 
 To take an agent off the page when you stop running it, create a `RETIRED` file in its folder and point `retiredFile` at it. The dashboard stops reading it at once; nothing else changes.
+
+For buttons ("mine for 30 minutes", "back to the plan"), point `commands.dir` at the driver's `focus/` folder: [commands.md](commands.md#with-city-driver-starter).
 
 ## Skill colours
 

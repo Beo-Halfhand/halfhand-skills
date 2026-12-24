@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#110e16">
+<meta name="robots" content="noindex">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<title>Route · Fleet dashboard</title>
+<link rel="stylesheet" href="/deck.css">
+</head>
+<body class="desk">
+<header class="top">
+  <a class="back" href="/">‹ Fleet</a>
+  <h1 class="who">Route</h1>
+  <div class="top-actions"><a href="/route" id="all" hidden>All routes</a><span id="updated">loading…</span></div>
+</header>
+<main class="rpage">
+  <div class="routes" id="routes" aria-live="off"><p class="muted">loading…</p></div>
+  <p class="foot muted">The stops are yours, from fleet.json. Times are what is left divided by the agent's own XP per hour over the last 6 hours: a guess, not a promise.</p>
+</main>
+<script src="/common.js"></script>
+<script src="/skills.js"></script>
+<script src="/route.js"></script>
+</body>
+</html>

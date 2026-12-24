@@ -11,10 +11,19 @@
 
   const sel = h('select', { class: 'out-pick', 'aria-label': 'Whose output', onchange: (e) => { KEY = e.target.value; store.set('outKey', KEY); load(); } });
   const tblBtn = h('button', { class: 'btn small', type: 'button', 'aria-pressed': 'false', onclick: () => { TABLE = !TABLE; tblBtn.setAttribute('aria-pressed', String(TABLE)); tblBtn.textContent = TABLE ? 'Chart' : 'Table'; draw(); } }, 'Table');
-  const headline = h('div', { class: 'out-headline' }, 'loading…'), sub = h('div', { class: 'out-sub muted' }), legendEl = h('div', { class: 'out-legend' }), plot = h('div', { class: 'out-plot' });
+  const headline = h('div', { class: 'out-headline' }, 'loading…'), sub = h('div', { class: 'out-sub muted' }), legendEl = h('div', { class: 'out-legend' }), heldEl = h('div', { class: 'out-held muted' }), plot = h('div', { class: 'out-plot' });
   root.classList.add('panel');
-  root.replaceChildren(h('div', { class: 'out-head' }, h('div', {}, h('div', { class: 'out-eyebrow' }, 'Output · last 24 hours'), headline, sub), h('div', { class: 'out-controls' }, FIXED ? null : sel, tblBtn)), legendEl, plot);
+  root.replaceChildren(h('div', { class: 'out-head' }, h('div', {}, h('div', { class: 'out-eyebrow' }, 'Output · last 24 hours'), headline, sub), h('div', { class: 'out-controls' }, FIXED ? null : sel, tblBtn)), legendEl, plot, heldEl);
 
+  // what the graph left out, and why (lib/xpguard.mjs): shown, so a missing bar is never a riddle
+  function held(d) {
+    const by = Object.fromEntries((d.held ?? []).map((x) => [x.kind, x])), out = [], r = by.rescale, amount = (x) => (x.xp ? `+${fmt(x.xp)} XP` : `−${fmt(x.fell)} XP`);
+    if (r) out.push(`${r.agents > 1 ? 'the totals of several agents' : 'its totals'} changed scale at ${clock(r.t)} (${amount(r)})`);
+    if (by.jump) out.push(`${amount(by.jump)} came in one jump at ${clock(by.jump.t)}`);
+    if (by.fell) out.push(`a total fell at ${clock(by.fell.t)} (${amount(by.fell)})`);
+    if (by.back) out.push(`${amount(by.back)} that had only been missing came back at ${clock(by.back.t)}`);
+    return out.length ? `Not counted as work: ${out.join('; ')}.` : '';
+  }
   async function load() {
     try {
       const j = await getJSON('/api/output?key=' + encodeURIComponent(KEY));
@@ -29,13 +38,13 @@
     const d = DATA; if (!d) return;
     const want = ['fleet', ...d.roster.map((a) => a.key)].join(',');
     if (sel.dataset.keys !== want) { sel.replaceChildren(h('option', { value: 'fleet' }, 'Whole fleet'), ...d.roster.map((a) => h('option', { value: a.key }, a.name))); sel.dataset.keys = want; }
-    sel.value = d.key;
+    sel.value = d.key; sel.hidden = d.roster.length < 2;
     headline.textContent = `+${fmt(d.totals.xp)} XP`;
     const notes = [];
     if (d.historyFrom === null) notes.push('fills in from the next reading');
     else if (d.historyFrom > d.t0) notes.push(`since ${clock(d.historyFrom)} (readings started then)`);
     if (d.totals.peak) notes.push(`peak ${fmt(d.totals.peak)} XP / 30 min`);
-    sub.textContent = notes.join(' · ');
+    sub.textContent = notes.join(' · '); heldEl.textContent = held(d); heldEl.hidden = !heldEl.textContent;
     const skills = d.skills.map((x) => x.skill).sort((a, b) => rank(a) - rank(b));
     legendEl.replaceChildren(...(skills.length ? skills.map((k) => h('span', { class: 'li' }, swatch(k), nice(k))) : [h('span', { class: 'li muted' }, 'skills appear as XP is read')]));
     if (TABLE) return drawTable(d);

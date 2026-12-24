@@ -6,6 +6,9 @@ import { strip, stripXp, output, latest, lastGood } from './history.mjs';
 import { logFacts, timeOf } from './logs.mjs';
 import { numberView, lastDidOf, jobsFromFile, retiredOf } from './jobs.mjs';
 import { mask } from './mask.mjs';
+import { GUARD, NO_JUMPS, rescales } from './xpguard.mjs';
+import { skillRows, startsFor } from './skills.mjs';
+import { routeFor, routeView } from './route.mjs';
 
 export const PLACE_MAX_AGE = 20 * 60_000;
 // Seven colours that stay apart from each other and from the panels; skills past seven share "other".
@@ -24,15 +27,24 @@ export function pausedNow(file, now) {
 const mins = (ms) => Math.round(ms / 60_000);
 const span = (m) => (m < 120 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`);
 
+// What the XP guard and the level maths need to know about these records, worked out once per page read. Agents on an adapter
+// that says so (`sharedLevels`) live in one world: one level table, and a rescale hits them all.
+export function guardFor(config, recs) {
+  const world = new Map(config.agents.map((a) => [a.key, ADAPTERS[a.adapter].sharedLevels ? `adapter ${a.adapter}` : `agent ${a.key}`]));
+  const worldOf = (key) => world.get(key) ?? `agent ${key}`, own = new Map(config.agents.map((a) => [a.key, a.xpGuard ?? config.xpGuard ?? (ADAPTERS[a.adapter].sharedLevels ? GUARD : NO_JUMPS)]));
+  const guardOf = (key) => own.get(key) ?? NO_JUMPS;
+  return { guardOf, worldOf, windows: rescales(recs, { guardOf, worldOf }), shared: (key) => worldOf(key).startsWith('adapter '), mates: (key) => [...new Set([key, ...world.keys()])].filter((k) => worldOf(k) === worldOf(key)) };
+}
+
 // One colour per skill, the same on every card and graph. Pinned colours (config, then the adapter's) first; the rest
 // go to unused slots by XP in the last 24 hours, so the busiest skills get their own colour.
-export function skillColors(config, recs, now) {
+export function skillColors(config, recs, now, opts) {
   const colors = {};
   const taken = new Set();
   for (const src of [config.skillColors, ...new Set(config.agents.map((a) => ADAPTERS[a.adapter].skillColors).filter(Boolean))]) {
     for (const [k, v] of Object.entries(src ?? {})) if (!colors[k] && !taken.has(v.toLowerCase())) { colors[k] = v; taken.add(v.toLowerCase()); }
   }
-  const out = output(recs, config.agents.map((a) => a.key), now);
+  const out = output(recs, config.agents.map((a) => a.key), now, opts);
   const free = PALETTE.filter((c) => !taken.has(c.toLowerCase()));
   for (const { skill } of out.skills) if (!colors[skill] && free.length) colors[skill] = free.shift();
   const rank = (c) => { const i = PALETTE.indexOf(c); return i < 0 ? PALETTE.length : i; };
@@ -53,7 +65,7 @@ export function jobFor(a, jobsFile, good, counters, now) {
   return j ? { title: j.title, slot: j.slot, status: j.status, number: numberView(j.number, good, counters) } : null;
 }
 
-export function agentStatus(a, recs, now, sampleMinutes, jobsFile = null) {
+export function agentStatus(a, recs, now, sampleMinutes, jobsFile = null, opts = undefined) {
   const lf = logFacts(a, now);
   const paused = Boolean(a.pauseFile && pausedNow(a.pauseFile, now));
   const last = latest(recs, a.key, Math.max(PLACE_MAX_AGE, 3 * sampleMinutes * 60_000), now);
@@ -74,7 +86,7 @@ export function agentStatus(a, recs, now, sampleMinutes, jobsFile = null) {
   const act = good && now - good.t <= PLACE_MAX_AGE ? good.act : null;
   const doing = paused ? { label: 'paused' } : act?.label ? { label: act.label, detail: act.detail ?? null } : null;
   const place = act?.space ? { space: act.space, name: act.name ?? null, area: act.area ?? null, at: good.t } : null;
-  const st = strip(recs, a.key, now);
+  const st = strip(recs, a.key, now, opts);
   const counters = { ...(good?.c ?? {}), ...(lf.counters ?? {}) };
   return {
     key: a.key, name: a.name, main: a.main, adapter: a.adapter, light, why,
@@ -85,15 +97,16 @@ export function agentStatus(a, recs, now, sampleMinutes, jobsFile = null) {
 }
 
 export function buildFleet(config, records, version, asksOpen, now = Date.now()) {
-  const recs = records(now - 24 * 3_600_000);
+  const recs = records(now - 24 * 3_600_000), opts = guardFor(config, recs);
   const live = activeAgents(config);
-  const agents = live.map((a) => agentStatus(a, recs, now, config.sampleMinutes, config.jobsFile));
+  const agents = live.map((a) => agentStatus(a, recs, now, config.sampleMinutes, config.jobsFile, opts));
   const maps = {};
   for (const a of live) { const ad = ADAPTERS[a.adapter]; if (ad.map && !maps[a.adapter]) maps[a.adapter] = ad.map(a); }
   const count = (l) => agents.filter((x) => x.light === l).length;
   return {
     version, now, title: config.title, timeZone: config.timeZone, sampleMinutes: config.sampleMinutes,
-    skills: skillColors(config, recs, now), maps,
+    skills: skillColors(config, recs, now, opts), maps,
+    pages: { route: live.some((a) => routeFor(a, config.routesFile, now)), tabs: Boolean(config.tabs) },
     totals: { agents: agents.length, green: count('green'), yellow: count('yellow'), red: count('red'), xp6: agents.reduce((n, x) => n + x.xp6, 0), asksOpen },
     lastRound: recs.length ? recs[recs.length - 1].t : null,
     agents, retired: retiredList(config),
@@ -101,13 +114,12 @@ export function buildFleet(config, records, version, asksOpen, now = Date.now())
 }
 
 export function agentDetail(config, records, a, now = Date.now()) {
-  const recs = records(now - 24 * 3_600_000);
-  const base = agentStatus(a, recs, now, config.sampleMinutes, config.jobsFile);
-  const good = lastGood(recs, a.key);
+  const recs = records(now - 24 * 3_600_000), opts = guardFor(config, recs);
+  const base = agentStatus(a, recs, now, config.sampleMinutes, config.jobsFile, opts);
   const lf = config.showLog ? logFacts(a, now) : null;
   return {
     ...base,
-    skillsNow: Object.entries(good?.xp ?? {}).sort((x, y) => y[1] - x[1]).map(([skill, xp]) => ({ skill, xp })),
+    skillsNow: skillRows(a, recs, now, opts), route: Boolean(routeFor(a, config.routesFile, now)),
     log: lf?.lines ? lf.lines.slice(-30).map((l) => mask(l).slice(0, 300)) : null,
     staleMinutes: a.staleMinutes,
   };
@@ -117,7 +129,19 @@ export function outputFor(config, records, key, now = Date.now()) {
   const live = activeAgents(config);
   const keys = key === 'fleet' ? live.map((a) => a.key) : [key];
   const recs = records(now - 24 * 3_600_000);
-  const o = output(recs, keys, now);
+  const o = output(recs, keys, now, guardFor(config, recs));
   return { key, name: key === 'fleet' ? 'Whole fleet' : config.agents.find((a) => a.key === key)?.name, ...o,
     roster: live.map((a) => ({ key: a.key, name: a.name })) };
+}
+
+// The Route page: every active agent that has a route, with its stops worked out against its newest reading.
+export function routesFor(config, records, now = Date.now()) {
+  const recs = records(now - 24 * 3_600_000), opts = guardFor(config, recs);
+  const agents = [];
+  for (const a of activeAgents(config)) {
+    const route = routeFor(a, config.routesFile, now); if (!route) continue;
+    const starts = startsFor(a, recs, opts);
+    agents.push({ key: a.key, name: a.name, main: a.main, sampleAt: lastGood(recs, a.key)?.t ?? null, ...routeView(route, skillRows(a, recs, now, opts), starts) });
+  }
+  return { now, title: config.title, timeZone: config.timeZone, skills: skillColors(config, recs, now, opts), agents };
 }

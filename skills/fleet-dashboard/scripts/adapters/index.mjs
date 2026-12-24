@@ -5,10 +5,11 @@
 //   check(agent) → string[]   config problems for one agent (agent.opts = that agent's "<adapter name>" object)
 //   sample(agent, ctx)        → Promise<Sample>: one read of one agent, made by the sampler every few minutes
 //   map?(agent) → Map | null  optional: a schematic of the world, for the Details page
+//   sharedLevels?             optional: true when all agents on this adapter live in one game, with one level table
 //   skillColors?              optional: { skill: "#rrggbb" } so a skill keeps one colour everywhere
 //
 // Sample (every field optional):
-//   { xp: { <skill>: <running total> }, doing: { label, detail }, position: { space, name, area }, counters: { <name>: <number> } }
+//   { xp: { <skill>: <running total> }, levels: { <skill>: { level: <number>, next: <TOTAL xp at which the next level starts> } }, doing: { label, detail }, position: { space, name, area }, counters: { <name>: <number> } }
 // Map:
 //   { title, tiles: [{ id, label, pos }], rooms?: { in: <tile id>, list: [{ id, label, also?: [ids], in?: <tile id> }] } }
 //   pos is one of nw n ne w c e sw s se (a 3×3 compass) or x1 x2 x3, x4 x5 x6 (two rows under it). A room's own `in`
@@ -33,6 +34,14 @@ export function normalize(s) {
   if (s?.xp && typeof s.xp === 'object') {
     const xp = Object.entries(s.xp).filter(([k, v]) => /^[a-z0-9][a-z0-9_ -]{0,39}$/i.test(k) && Number.isFinite(Number(v)) && Number(v) >= 0).slice(0, 40);
     if (xp.length) out.xp = Object.fromEntries(xp.map(([k, v]) => [k.toLowerCase().replace(/[ -]+/g, '_'), Math.round(Number(v))]));
+  }
+  if (s?.levels && typeof s.levels === 'object' && out.xp) {
+    const lv = {};
+    for (const [k, v] of Object.entries(s.levels).slice(0, 80)) {
+      const skill = k.toLowerCase().replace(/[ -]+/g, '_'), level = typeof v === 'number' ? v : v?.level, next = v?.next;
+      if (Object.hasOwn(out.xp, skill) && Number.isInteger(level) && level >= 0 && level <= 10_000) lv[skill] = [level, typeof next === 'number' && Number.isFinite(next) && next > 0 ? Math.round(next) : null];
+    }
+    if (Object.keys(lv).length) out.lv = lv;
   }
   if (s?.doing && typeof s.doing === 'object') {
     const label = word(s.doing.label, 40);

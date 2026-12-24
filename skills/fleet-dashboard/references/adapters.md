@@ -9,6 +9,7 @@ Every field is optional. Return what you have.
 ```json
 {
   "xp":       { "fishing": 182340, "smithing": 90211 },
+  "levels":   { "fishing": { "level": 12, "next": 190000 } },
   "doing":    { "label": "fishing", "detail": "harbour mackerel" },
   "position": { "space": "docks", "name": "Docks", "area": "the north pier" },
   "counters": { "coins": 412 }
@@ -17,7 +18,8 @@ Every field is optional. Return what you have.
 
 | Field | Meaning |
 |---|---|
-| `xp` | A **running total** per skill (or any "work done" number that only goes up: tasks closed, pages read, tokens processed). The graphs show the gain between readings, spread evenly over the time between them. A total that drops (a reset) adds nothing |
+| `xp` | A **running total** per skill (or any "work done" number that only goes up: tasks closed, pages read, tokens processed). The graphs show the gain between readings, spread evenly over the time between them. A total that drops (a reset) adds nothing, and a false jump is left out ([config.md](config.md#false-xp-jumps)) |
+| `levels` | Per skill: the `level`, and `next`, the **total** XP at which the next level starts (`null` at the top). Leave it out if the source has no levels |
 | `doing` | Two short phrases: what, and on what. Up to 40 and 60 characters |
 | `position` | `space` is a stable id (letters, digits, `- _ :`); `name` is what to show. If the adapter has a map and `space` is on it, that place is lit |
 | `counters` | Up to 12 numbers shown on Details |
@@ -69,6 +71,8 @@ Add a module to `scripts/adapters/` and register it in `scripts/adapters/index.m
 // scripts/adapters/my-game.mjs
 export const name = 'my-game';                       // "adapter": "my-game" in fleet.json
 export const skillColors = { farming: '#008300' };   // optional: one colour per skill everywhere
+
+export const sharedLevels = true;                    // optional: all its agents use one XP scale and one level table
 
 export function check(agent) {                       // agent.opts = the agent's "my-game" object
   return typeof agent.opts.playerId === 'string' ? [] : ['"my-game".playerId is required'];
