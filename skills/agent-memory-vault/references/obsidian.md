@@ -8,6 +8,6 @@ Obsidian is optional: the vault is plain markdown and works in any editor. If yo
 - **Tags:** one per note (`#vault`, `#topic`, `#log`). More than one makes the graph noisy.
 - **Graph filter:** to keep generated or old material out of the picture, filter with `-path:archive -path:files`.
 - **Quick open** (Cmd/Ctrl-O) finds a note by name; **search** (Cmd/Ctrl-Shift-F) finds by content.
-- **Frontmatter:** the vault's top-level notes and its topic homes start with `type`, `writer` and `updated`. Obsidian shows them as properties; assistants use `writer` to know whether they may edit.
+- **Frontmatter:** the vault's top-level notes (not the paste file) and its topic homes start with `type`, `writer` and `updated`. Obsidian shows them as properties; assistants use `writer` to know whether they may edit.
 - **Settings folder:** `.obsidian/` holds your Obsidian settings. The template's `.gitignore` keeps its per-device workspace files out of git.
 - **Phone:** the Obsidian mobile app can open the same synced folder. Treat the phone as another machine: it reads freely, and if it writes, it writes its own day log (`logs/phone/`).

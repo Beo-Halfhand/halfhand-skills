@@ -128,7 +128,7 @@ A run is clean when the agent finished the task and met no step it could not get
 
 **Every skill's README ends with an invitation**: one short line that asks people to try it and say what broke, with a link to the issue form (`.github/ISSUE_TEMPLATE/tried-a-skill.yml`). Copy it from any skill.
 
-**Retired** (Beo, 2026-12-24). `retired` is for a skill whose reason has gone: the race it was for ended, or the service it needs closed. It stays in the repo to read. It needs no fresh run and takes no date, and nobody keeps it up to date: `tools/freshness.mjs` lists it as retired and doesn't compare it. It needs a `status-note` that says why, and its SKILL.md and README say it near the top, kindly, with what it did reach and that anybody is welcome to pick it up. If the reason comes back, the label goes back to `in development`, with a note on what it waits for.
+**Retired** (Beo, 2026-12-24). `retired` is for a skill whose reason has gone: the race it was for ended, or the service it needs closed. It stays in the repo to read. It needs no fresh run and takes no date, and nobody keeps it up to date: `tools/freshness.mjs` lists it as retired and doesn't compare it (a `built-against.json` that is there and can't be read is still reported). It needs a `status-note` that says why, and its SKILL.md and README say it near the top, kindly, with what it did reach and that anybody is welcome to pick it up. If the reason comes back, the label goes back to `in development`, with a note on what it waits for.
 
 **Race skills** (Beo, 2026-12-04). For a skill whose task is a race (pig-chase-starter, pup-patrol-starter), the fresh agent's task for `tested` is a practice run: it gets its agent in, the run finishes, and the race's own practice board posts it as a finished run. That posted run is the score. An official race is the later, higher label: `released` for a race skill also needs a run of the skill in an official race, written in `built-against.json` like the fresh-agent run.
 
@@ -137,7 +137,8 @@ What the check can't see, and whoever lands the commit has to, the same as the r
 - The record is written by hand. Nothing proves a run happened or went as the record says.
 - A status is not tied to the folder as it is today. A skill that changed after its run keeps its date until someone changes it.
 - What a note says. A later run that was not clean needs a note; the check does not read whether the note mentions it.
-- For a skill in development, the run on record is not read at all.
+- For a skill in development or a retired one, the run on record is not read at all.
+- Whether a retired skill's README says, near the top, that it is retired and why, and whether a README ends with the invitation.
 - Status written in another form than the two bold ones below (a plain `Status: released`, a heading), in a SKILL.md or a skill's README.
 
 The Status column in the README repeats the SKILL.md (`released (2026-11-30)`, `in development; waits on a run on Preprod`). `node tools/check.mjs` fails when a cell and its SKILL.md disagree, when a skill has no row or two rows, when a row names a skill with no folder or has a cell too many, and when a `tested` or `released` has no clean run on record for that day. A row has to start with `|` at the left edge and end with one, in a table whose header names `Skill` and `Status`, and its first cell is a link to the skill's folder with the folder's name as its text, as in `[fit-check](skills/fit-check/)`; a row anywhere else (indented, in a comment or a code block, in another table) is refused, and so are an HTML link into `skills/` and a README with no such table. Change the SKILL.md first, then the cell.

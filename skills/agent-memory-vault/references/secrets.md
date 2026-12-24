@@ -24,9 +24,9 @@ Give every key a line the day it's made. Use one label pattern in your password 
 | A report from a one-off session | The session's prompt says "names only, never values"; check reports with `vault-check.pl` |
 
 ## What the checker catches, and what it doesn't
-Catches: private key blocks, common key prefixes (cloud, code host, chat, payment, AI providers), network-prefixed project ids, `SECRET=`/`TOKEN=`-style assignments, keys and passwords inside URLs, bearer tokens, JSON web tokens, 64-hex values, seed-phrase lines (12 to 24 short lowercase words, alone or after "seed:"/"mnemonic:").
+Catches: private key blocks, common key prefixes (cloud, code host, chat, payment, AI providers), network-prefixed project ids, `SECRET=`/`TOKEN=`-style assignments, keys and passwords inside URLs, bearer tokens, JSON web tokens, 64-hex values, seed phrases in plain lowercase words of 3 to 8 letters: 12, 15, 18, 21 or 24 of them alone on a line, or 12 and more after words like "seed:", "mnemonic:" or "recovery phrase:".
 
-Misses: anything in a file that isn't plain text, a short password in prose ("the wifi password is tulip42"), a key with no recognisable shape (outside `KEY-INDEX.md`). The rules above are what stop those; the checker is the net, not the wall.
+Misses: anything in a file that isn't plain text, anything in a `.git`, `.obsidian`, `.trash` or `node_modules` folder, a short password in prose ("the wifi password is tulip42"), a key with no recognisable shape (outside `KEY-INDEX.md`). The rules above are what stop those; the checker is the net, not the wall.
 
 ## If the owner pasted a key in the chat, and it never got into the vault
 The vault is clean, but the key isn't secret any more: the chat has it. Don't repeat it. Offer the `KEY-INDEX.md` line, tell the owner to replace the key where it was made, and add that to the "Hygiene to-dos" at the bottom of `KEY-INDEX.md`.

@@ -10,7 +10,9 @@ updated: {{DATE}}
 
 Every key, token, seed and login you set up gets a line here the day it is made: what it is, where it is stored, what it unlocks. That way an assistant can tell you *which* key a job needs and *where to find it* without ever seeing it.
 
-Label pattern for your password manager (so the "Where" column is exact): `<Service> — <purpose> (<environment>)`.
+Don't know when it was made? Leave that cell empty. The key already has a name in the password manager? Use that name.
+
+Label pattern for new ones in your password manager (so the "Where" column is exact): `<Service> — <purpose> (<environment>)`.
 
 ## API keys and tokens
 | Name | Where it is stored | Unlocks | Made | Rotated |

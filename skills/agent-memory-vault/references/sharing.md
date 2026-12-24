@@ -17,8 +17,13 @@ Write each agent's row into `RULES.md` when it joins. An agent with no row write
 ## Adding an agent
 1. Pick a name (lowercase, hyphens) and add its row to `RULES.md`. That file is the owner's: when the owner asks you to set the agent up, that is the yes for its row. Show it to them.
 2. Make `agents/<name>/`.
-3. Give it the paste block from `PASTE-INTO-YOUR-ASSISTANT.md` with its own name, the machine and its own log folder. Keep the filled-in block in `agents/<name>/PASTE.md`. The block already says what an agent that isn't the core writer does differently: facts and decisions go to the inbox, and it reads the inbox for lines that name it.
-4. Its log folder: on a machine where no agent logs yet, `logs/<machine>/`. On a machine where another agent already does, `logs/<machine>-<agent>/` (such as `logs/laptop-helper/`), because every file has one writer. It still signs as `<agent> (<machine>)`.
+3. Give it the paste block from `PASTE-INTO-YOUR-ASSISTANT.md` with its own name, the machine and its own log folder. Keep the filled-in block in `agents/<name>/PASTE.md`. For an agent called `helper`, on a machine called `laptop` where another agent already logs, with the vault in `~/vault`:
+   ```sh
+   sed -e "s|<VAULT PATH>|$HOME/vault|g" -e "s|<AGENT NAME>|helper|g" -e "s|<MACHINE NAME>|laptop|g" -e "s|<LOG FOLDER>|logs/laptop-helper|g" \
+     <this skill>/template/PASTE-INTO-YOUR-ASSISTANT.md > ~/vault/agents/helper/PASTE.md
+   ```
+   The block already says what an agent that isn't the core writer does differently: facts and decisions go to the inbox, and it reads the inbox for lines that name it.
+4. Its log folder: on a machine where no agent logs yet, `logs/<machine>/`. On a machine where another agent already does, `logs/<machine>-<agent>/` (such as `logs/laptop-helper/`), because every file has one writer. It still signs as `<agent> (<machine>)`. The agent writes its own first line there when it first runs; nobody writes it for them. If it already has something to say to the others, whoever sets it up adds that to the inbox, signed with their own name.
 5. If the vault keeps a git history, the core writer commits once the agent is set up.
 
 ## The inbox

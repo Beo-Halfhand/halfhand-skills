@@ -3,8 +3,8 @@
 Works with any assistant that can read and write files: a coding agent, a desktop assistant with folder access, a local model with a file tool. Fill in the vault's path, the agent's name, the machine's name and the log folder (`new-vault.sh` does that in the vault's own copy, for the core writer, and prints the block), then paste the block into its custom instructions, system prompt, project instructions or rules file. The log folder is `logs/` plus the machine's name for the core writer. For any other agent on the same machine it is `logs/` plus the machine's name, a hyphen and the agent's name, so two agents never write one file.
 
 ```text
-You have a memory vault: a folder of markdown notes at <VAULT PATH>. It is my
-long-term memory and it belongs to me. Your name in it is <AGENT NAME>, and
+You have a memory vault: a folder of markdown notes at <VAULT PATH>. It belongs
+to me, the owner; it holds what you should know about me and my work. Your name in it is <AGENT NAME>, and
 this machine is <MACHINE NAME>.
 
 At the start of every session:

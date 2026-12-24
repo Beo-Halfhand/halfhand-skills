@@ -3,7 +3,7 @@ name: agent-memory-vault
 description: Set up a memory vault for AI assistants, a plain folder of markdown notes that the owner keeps and can move between tools. One router file every session reads first (standing rules, a pointer table, what's in flight), day logs split by machine, a single-writer core file with an append-only inbox other agents sign, a decisions ledger, lessons, a key index that holds names and locations only (never values), and a files layout. Works with any assistant that can read files (paste-in instructions block included), opens in Obsidian (wikilinks and a map-of-content index) and reads fine on GitHub. Includes a one-command setup and a checker that fails on secrets, value-shaped key-index cells, unsigned inbox lines and broken links. Use it when someone wants their assistant to remember across sessions, tools or machines without a vendor's memory feature, wants several agents to share one memory safely, or asks how to keep secrets out of an assistant's notes.
 metadata:
   status: in development
-  status-note: "waits on a complete fresh-agent run; on 30 November the test harness refused its root install of perl, so the checker did not run"
+  status-note: "waits on a clean fresh-agent run; in the runs so far the task was done and the docs had wrong sentences, corrected each time"
 ---
 
 # agent-memory-vault
@@ -59,14 +59,14 @@ It refuses a folder that isn't empty, fills the template, makes today's day log,
 Paste the block from [`template/PASTE-INTO-YOUR-ASSISTANT.md`](template/PASTE-INTO-YOUR-ASSISTANT.md) (step 1 prints it filled in) into the assistant's custom instructions, system prompt, project instructions or rules file. It works with any assistant that can read and write files. It tells the assistant to read `ROUTER.md` first, where it may write, how to sign, and to never write a secret.
 
 ### 3. Fill in CORE and the first topic home
-Ask the assistant to interview the owner for `CORE.md` (who, how they like to work, people, projects), then replace `topics/example-project.md` with a real topic and change the two places that point at it (`CORE.md` "Projects" and the `ROUTER.md` "Now" table) to the new name, and add the new topic's line under `HOME.md` "Topic homes". Step 5 catches a missed `CORE.md` link ("wikilink to a note that does not exist"). The `ROUTER.md` row is a path in backticks, which the checker does not read, so check it yourself: `grep -rn example-project <vault>` should then find only the topics README and the sample line in `HOME.md`. Keep the router's "Now" table pointing at each home.
+Ask the assistant to interview the owner for `CORE.md` (who, how they like to work, people, projects), then take out the examples as the real lines come in, replace `topics/example-project.md` with a real topic and change the two places that point at it (`CORE.md` "Projects" and the `ROUTER.md` "Now" table) to the new name, and add the new topic's line under `HOME.md` "Topic homes". Step 5 catches a missed `CORE.md` link ("wikilink to a note that does not exist"). The `ROUTER.md` row is a path in backticks, which the checker does not read, so check it yourself: `grep -rn example-project <vault>` should then find only the topics README and the sample line in `HOME.md`. Keep the router's "Now" table pointing at each home.
 
 Nobody there to ask? Write down what you were told, leave out what you weren't, and put your questions where they will be seen: a topic's under its "Open questions", the rest in today's day log, with one row in the router's "In flight" that points at them.
 
 ### 4. Add a second agent (optional)
 See [references/sharing.md](references/sharing.md). In short:
 1. Add a row for it in `RULES.md`: its name, its folder `agents/<name>/`, and "appends to INBOX". `RULES.md` is the owner's file; when the owner asked for this agent, that is the yes for its row. Show it to them.
-2. Give it the same paste block, filled in with its own name and its own log folder: `logs/<machine>-<agent>/` when another agent already logs on that machine. Keep a copy in `agents/<name>/PASTE.md`. It is **not** the core writer, and the block says what that changes.
+2. Give it the same paste block, filled in (sharing.md has the command) with its own name and its own log folder: `logs/<machine>-<agent>/` when another agent already logs on that machine. Keep a copy in `agents/<name>/PASTE.md`. It is **not** the core writer, and the block says what that changes.
 3. It reads `ROUTER.md` and `INBOX.md` like everyone else, writes its own day log and folder, and puts any fact, decision or fix for a note it doesn't own in `INBOX.md` as a signed line.
 
 ### 5. Check it
@@ -75,9 +75,9 @@ See [references/sharing.md](references/sharing.md). In short:
 perl <this skill>/scripts/vault-check.pl ~/vault
 ```
 
-Prints `FAIL  file:line: rule` (no line number when it's about a whole file), never the matching text. Exit 0 clean, 1 problems, 2 it could not run (no such folder, or perl's core modules missing). It fails on secret-shaped values in any text file (the common kinds of keys and tokens, private keys, keys inside URLs, seed-phrase lines), files that must never be in a vault (`.env`, key and wallet files), a KEY-INDEX cell that looks like a value, an unsigned inbox line, a missing front-door file, a router over 8 KB, a misnamed day log, and a `[[wikilink]]` to no note. It warns on notes over 50 KB and leftover placeholders. **It is a net, not a wall:** a key in a shape it doesn't know passes (in `KEY-INDEX.md` it does catch a run of 20 or more letters and digits mixed, unless it stands in backticks), and it doesn't read binary files, images, PDFs, or anything in `.git`, `.obsidian` and `.trash`. See [references/secrets.md](references/secrets.md). Run it before sharing, backing up or syncing the vault somewhere new, and on a schedule if you like.
+Prints `FAIL  file:line: rule` (no line number when it's about a whole file), never the matching text. Exit 0 clean, 1 problems, 2 it could not run (no such folder, or perl's core modules missing). It fails on secret-shaped values in any text file (the common kinds of keys and tokens, private keys, keys inside URLs, seed-phrase lines), files that must never be in a vault (`.env`, key and wallet files), a KEY-INDEX cell that looks like a value, an unsigned inbox line, a missing front-door file, a router over 8 KB, a misnamed day log, and a `[[wikilink]]` to no note. It warns on notes over 50 KB and leftover placeholders. **It is a net, not a wall:** a key in a shape it doesn't know passes (in `KEY-INDEX.md` it does catch a run of 20 or more letters and digits mixed, unless it stands in backticks), and it doesn't read binary files, images, PDFs, or anything in a `.git`, `.obsidian`, `.trash` or `node_modules` folder. See [references/secrets.md](references/secrets.md). Run it before sharing, backing up or syncing the vault somewhere new, and on a schedule if you like.
 
-`bash <this skill>/scripts/selftest.sh` makes a vault in the system's temporary folder, deletes it at the end, and plants each problem once (35 checks; 33 when git isn't installed, and it says which it skipped). Expect `selftest: N ok, 0 failed`.
+`bash <this skill>/scripts/selftest.sh` makes a vault in the system's temporary folder, deletes it at the end, and plants each problem once (37 checks; 35 when git isn't installed, and it says which it skipped). Expect `selftest: N ok, 0 failed`.
 
 ## How several agents share one vault safely
 
