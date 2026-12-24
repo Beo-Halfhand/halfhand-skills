@@ -33,18 +33,18 @@ sub fail { push @fail, "$_[0]: $_[1]" }
 sub warn_ { push @warn, "$_[0]: $_[1]" }
 
 # --- secret-shaped values (the same families as the prepublish-leak-check skill) ---
-my $NAMED = qr/(?:SECRET|TOKEN(?!IZ)|PASSWORD|PASSWD|API_?KEY|SEED|MNEMONIC|PRIVATE_KEY)[A-Za-z0-9_]{0,64}["'*`]*/i;    # a name, maybe in quotes, bold or backticks
+my $NAMED = qr/(?:SECRET|TOKEN(?!IZ)|PASSWORD|PASSWD|(?:API|PRIVATE|ACCESS|SECRET)[ _-]?KEY|SEED|MNEMONIC)[A-Za-z0-9_-]{0,64}["'*`]*/i;    # a name, with _, - or a space in it, maybe in quotes, bold or backticks
 my @RULES = (
   ['private key',        qr/-----BEGIN [A-Z ]*PRIVATE KEY/],
   ['api key',            qr/\b(?:sk-ant-[\w-]{10,}|sk-[A-Za-z0-9_-]{32,}|AIza[0-9A-Za-z_-]{35}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|AKIA[0-9A-Z]{16}|xai-[A-Za-z0-9]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,})/],
   ['network-prefixed project id', qr/\b(?:mainnet|preprod|preview|testnet)[A-Za-z0-9]{32}\b/],
+  ['64-hex value',       qr/\b(?:0x)?[0-9a-f]{64}\b/i],
   ['secret assignment',  qr/$NAMED\s{0,20}[=:]["'*`]*\s{0,20}["'*`]*[A-Za-z0-9+\/_.-]{12,}/i],
   ['secret assignment',  qr/$NAMED\s{0,20}=\s{0,20}["']?[^\s"'`<>{}\$]{12,}/i],
   ['key in url',         qr/[?&](?:api[_-]?key|apikey|project_?id|access_token|auth|token|secret|key|sig|signature|password)=[^&\s"'<\$]{8,}/i],
   ['password in url',    qr{//[^/\s:@'"]+:[^@\s/'"<\$]{6,}@}],
   ['bearer token',       qr/Bearer\s+[A-Za-z0-9._~+\/-]{20,}/],
   ['json web token',     qr/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/],
-  ['64-hex value',       qr/\b(?:0x)?[0-9a-f]{64}\b/i],
   ['seed phrase',        qr/(?:seed|mnemonic|recovery|secret)[\s_]{0,20}(?:phrase|words)?["'*`]*\s{0,20}[:=]["'*`]*\s{0,20}["'*`]*(?:[a-z]{3,8}\s+){11,}[a-z]{3,8}/i],
   ['seed phrase',        qr/^\s*(?:\d+[.)]?\s*)?(?:[a-z]{3,8}\s+){11}(?:(?:[a-z]{3,8}\s+){3}){0,4}[a-z]{3,8}\s*$/],
 );

@@ -108,7 +108,8 @@ expect_fail "key assignment pasted from an env file" "secret assignment"
 Q='"'; B='`'; NL="$(printf 'mne%s' 'monic')"; N2="$(printf 'pass%s' 'word')"
 for way in "{$Q$NL$Q: $Q$FAKE_WORDS$Q}" "$(printf '%s' "$NL" | tr a-z A-Z)=$Q$FAKE_WORDS$Q" "**Seed phrase:** $FAKE_WORDS"; do
   new; printf '%s\n' "$way" >>"$tmp/v/CORE.md"; expect_fail "a seed phrase written as ${way%%apple*}…" "seed phrase"; done
-for way in "**$(printf 'api_%s' 'key'):** $FAKE_VAL" "$(printf 'tok%s' 'en'): $B$FAKE_VAL$B" "$N2=$FAKE_PW"; do
+for way in "**$(printf 'api_%s' 'key'):** $FAKE_VAL" "$(printf 'tok%s' 'en'): $B$FAKE_VAL$B" "$N2=$FAKE_PW" \
+  "$(printf 'API %s' 'key'): $FAKE_VAL" "$(printf 'x-api-%s' 'key'): $FAKE_VAL" "- $(printf 'Private %s' 'key'): $FAKE_VAL" "$(printf 'secret %s' 'key') = $FAKE_VAL" "$(printf 'access-%s' 'key'): $FAKE_VAL"; do
   new; printf '%s\n' "$way" >>"$tmp/v/CORE.md"; expect_fail "a secret written as ${way%%[QZ][wq]7*}…" "secret assignment"; done
 new; printf '{"tok%s": "sentencepiece-model"}\n' enizer >"$tmp/v/files/data/model.json"
 if check; then pass "a tokenizer's name is no token"; else flop "flagged a tokenizer"; cat "$tmp/check.out"; fi

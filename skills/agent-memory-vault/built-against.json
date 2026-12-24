@@ -18,8 +18,8 @@
   "tests": [
     {
       "run": "bash scripts/selftest.sh (macOS arm64)",
-      "passed": 66,
-      "total": 66
+      "passed": 71,
+      "total": 71
     }
   ],
   "notMeasured": [],
@@ -27,8 +27,8 @@
     "date": "2026-12-24",
     "result": "not clean",
     "where": "macOS arm64, a fresh agent (no memory, project files, skills or connectors; the harness shows a model the account's e-mail and the system) given only this folder, with the fixes of the run before",
-    "task": "the same, the fifth time that day, after the outside review's fixes",
-    "found": "Task done, checker clean (24 files), self-test 64 of 64, the key refused. One wrong statement, new since the run before: step 3 said every example is marked \"Example\", and two lines in CORE.md were not. A comment in the self-test was wrong too. Both fixed."
+    "task": "the same, the sixth time that day",
+    "found": "Task done, checker clean (24 files), self-test 66 of 66, the key refused. One wrong statement: secrets.md said the checker catches a setting named \"API key\" or \"private key\", and it caught them only with an underscore or nothing between the words. The checker catches them with a space or a hyphen now."
   },
   "earlierRuns": [
     {
@@ -79,6 +79,13 @@
       "where": "macOS arm64, a fresh agent (no memory, project files, skills or connectors; the harness shows a model the account's e-mail and the system) given only this folder, with the fixes of the run before",
       "task": "the same, the fourth time that day, after every sentence had been checked against the scripts",
       "found": "Task done, checker clean (24 files), self-test 49 of 49, the key refused. No wrong statement found. Three small things it had to guess (which day a decision told a day later gets, what to write for a start nobody knows, who signs a message for an agent that hasn't run yet) and seven remarks on wording. The outside review then found more in the checker, so the scripts and texts changed again."
+    },
+    {
+      "date": "2026-12-24",
+      "result": "not clean",
+      "where": "macOS arm64, a fresh agent (no memory, project files, skills or connectors; the harness shows a model the account's e-mail and the system) given only this folder, with the fixes of the run before",
+      "task": "the same, the fifth time that day, after the outside review's fixes",
+      "found": "Task done, checker clean (24 files), self-test 64 of 64, the key refused. One wrong statement, new since the run before: step 3 said every example is marked \"Example\", and two lines in CORE.md were not. A comment in the self-test was wrong too. Both fixed."
     }
   ]
 }

@@ -17,7 +17,7 @@ _For any agent with a row in [[RULES]]: a fact, a decision or a fix for {{AGENT}
 - Put each fact where it belongs ([[CORE]], a topic home, [[DECISIONS]], [[LESSONS]] or [[KEY-INDEX]]), then move the filed lines, whole and unedited, to `logs/inbox-archive/YYYY-MM.md`.
 - Leave a line for another agent until that agent has answered in a new line.
 
-Example (this line is outside "Entries", so the checker ignores it):
+Example (this line is outside "Entries", so the checker doesn't ask for a signature):
 `- The owner's new laptop is called "laptop-2"; day logs from it go in logs/laptop-2/. — helper (laptop-2) | 2026-01-15`
 
 ## Entries
