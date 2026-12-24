@@ -11,9 +11,9 @@ Rule: one line per decision under the day it was made (`## YYYY-MM-DD`), newest 
 
 Format:
 `- HH:MM · topic · **the decision** · why · Applied in: [[note]], [[note]]`
-Don't know the time or the reason? Write "time not given" or "why not given", and ask. No note said the old answer? "Applied in: none needed".
+Don't know the time or the reason? Write "time not given" or "why not given", and ask. No note said the old answer? "Applied in: none needed". A decision every session should know, and that no topic holds, also gets one line in [[CORE]], in the section it fits best.
 
-_Example (delete it when the first real one is in; a decision every session should know, and that no topic holds, also gets one line in [[CORE]], in the section it fits best):_
+_Example (delete it when the first real one is in):_
 
 ## 2026-01-10
 - _09:30 · website · **Order from the second quote** · cheaper, and a week faster · Applied in: the website's topic home, [[ROUTER]]_

@@ -42,7 +42,7 @@ It looks for shapes. These are examples of what it catches; **other spellings ca
 - **Short or spoken passwords:** `DB_PASSWORD=tulip42`, "the wifi password is tulip42".
 - **A password with signs such as `&` or `!` after a colon.** After a `=` it is caught.
 - **Keys with other words around them:** "weather key: …", "API key (weather): …", "the API key is …", "passphrase: …", or a key by itself with no known beginning, outside `KEY-INDEX.md`.
-- **Seed words** in a bullet, in a signed line, with capital letters, joined with hyphens, or one to a line.
+- **Seed words with nothing like `seed phrase:` in front of them,** in a bullet, in a signed line, with capital letters, joined with hyphens, or one to a line.
 
 The rules above are what stop those; the checker is the net, not the wall.
 
