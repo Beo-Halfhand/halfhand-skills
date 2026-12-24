@@ -2,6 +2,40 @@
 
 What changed in each release of the `halfhand` plugin and its skills. Versions follow the plugin version in `.claude-plugin/plugin.json`. Releases are tagged from `v0.7.0` on.
 
+## 0.20.0 (2026-12-23)
+
+**midnight-wallet-door 0.5.1 is released.** On 23 December 2026 a person took 0.5.0 through a real 1AM (6.4.37) and a real Lace (2.5.3), on Preview and Preprod: a no, a yes, a switch and a lock in each. "In development" comes off. Nothing in how the door talks to a wallet has changed since that run.
+
+### Added
+
+- **When a skill that connects a wallet counts as released.** The README's status words now say it: one full run by a person with a real 1AM and a real Lace, once per skill. After that only what changed is run with real wallets again, and only if it touches the wallet part.
+
+- **midnight-wallet-door, `costs` in the example that sends:** set it to `true` when a second send costs people something. Then a browser that can't keep that send's note sends nothing.
+
+### Changed
+
+- **midnight-wallet-door: the checklist is now a short tour** (`references/wallet-checklist.md`). 17 steps, about ten minutes, one wallet at a time. Every step names the network and says where you should be. The odd cases moved to a second part, marked optional. It also says how to lock Lace, which has no lock button that we found: Settings, "Modify app lockout time", 1 minute.
+- **midnight-wallet-door says tNIGHT** for what people hold on a test network. One sentence in `door/door-words.js` changed for it (`mainnetSub`, what a wallet on mainnet is told). A second lost its end: "It didn't say what it holds. We'll ask again." wasn't true for 1AM (`cantSee`). Two more now stay true: `notReady` says to answer the question on the page first, and `notFinished` speaks of the past. If you copied `door/`, those four, one line of looks, a comment and the version number are the only differences there.
+
+### Fixed
+
+- **midnight-wallet-door, the example that sends and the guide's `deposit()`: a press is for the wallet and the network it was made on.** With a slow wallet, somebody could press, let go of it, connect another one, and that one was asked, on another network if they had changed that too. Nothing went out without a yes in the wallet, but it wasn't what they had pressed for. Now nothing is asked, and the page says to press again. This was in 0.5.0. **If your page copied either one, take this over.**
+- **midnight-wallet-door, the guide's `deposit()`: a warning another tab took away comes back.** Somebody pressed "I've looked" in a second tab while the wallet was still asking, and the send then ended without a clear answer: no note was left, and the next press sent again. This was in 0.5.0. **If your page copied `deposit()`, take this over.**
+- **midnight-wallet-door, the example that sends:** after a yes from a wallet that then stops answering or locks, the page no longer says on which network it landed, because it couldn't check. A warning that only one tab knew is written down as soon as there is room.
+- **midnight-wallet-door, the example that sends:** "1AM is locked. Nothing was sent." stayed on the page after "Stop using 1AM", until another wallet connected. It goes now, for a locked Lace too. If your page copied `example/sends.js`, take over the listener under `walletDoor(…)` and the second argument of `show(g.text, g.code)`; `references/wire-it-in.md`, part 3, says why.
+- **midnight-wallet-door, the example that sends and the guide's `deposit()`: the right wallet is named.** Somebody lets go of 1AM while it is still asking, connects Lace, and then answers in 1AM: the page said Lace gave that answer, and sent them to look in Lace. They would find nothing there, and might send again. Both now remember which wallet was asked, on which network, and look at that one after the send. **If your page copied either one, take this over.**
+- **midnight-wallet-door, the example that sends and the guide's `deposit()`: a double click sends once,** also when the wallet answers within milliseconds, and a held Enter key sends once (one line for your own button: `references/wire-it-in.md`, part 3). A wallet that opens a window for each send would have asked a second time.
+- **midnight-wallet-door, the guide:** it told pages with old, mixed storage to delete it. Not for receipts any more: what people can't get again stays, shown as "from Preview or Preprod". The code to copy also looks at the wallet again right after a send, and stops waiting after five minutes.
+- **midnight-wallet-door, a send and a change of network at the same time:** an answer that came while the page was leaving was wiped before anybody could read it, so a send could land and nobody was told. The example now takes that line along, through `beforeLeave`, and also the one about a send that may still be out. **If your page copied `example/sends.js`, take this over.** `references/mid-switch.md` said the next page would read it from storage; it can't, because it is on the other network. The example also asks people to refuse a question their wallet still has open before they send again.
+- **midnight-wallet-door, the guides:** every sentence was checked against the code, and 19 were corrected. The ones that matter: a locked 1AM still gives its balances; on a dark page set `--mn-on-accent`; give the door the same `inFlight()` your page uses; keep `door.api` for one send, no longer.
+- **midnight-wallet-door, the `bare` look:** no empty square any more before a wallet is chosen.
+- **midnight-wallet-door, the example that sends:** a yes that comes after the five-minute limit now shows in the count, and a line about a pebble that was sent stays when a wallet locks and unlocks.
+
+### Measured
+
+- **midnight-wallet-door**, 2026-12-23. With real wallets, by a person, version 0.5.0: 1AM 6.4.37 and Lace 2.5.3 in Chrome 159.0.8154.110, macOS 27.2.1. With pretend wallets, version 0.5.1, Node 26.15.1, macOS arm64: self-test 133, mutants 211 of 211, 183 checks and 30 whole tours in headless Chromium, 185 in WebKit. A fresh agent with only the folder put it on a page that sends and found nothing wrong; a few lines of the sending code changed after that, each with a test. An outside review of the sending code has no High or Medium finding left.
+- **Not run with a real wallet:** closing 1AM's window without answering, "Stay on …", another account, a reload, 1AM's side panel, taking the page off Lace's list, two tabs, a phone.
+
 ## 0.19.0 (2026-12-23)
 
 **ground-fault 0.2.0.** Everything a goal, a cap, a total or "everyone paid" says about the range of one hidden amount now comes from one model, checked in the self-test against a brute force that plays small designs out. An exact amount is a LEAK when it is likely and NARROWS when it is rare, by the line GF-L17 already drew for totals. It closes what five outside reviews found (the three gaps the 0.1.0 README listed, and what four reviews of 0.2.0 found before it shipped). A design that passed 0.1.0 can fail 0.2.0: that is the point of the release. ground-fault stays in development.
