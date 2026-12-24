@@ -111,6 +111,11 @@ for way in "{$Q$NL$Q: $Q$FAKE_WORDS$Q}" "$(printf '%s' "$NL" | tr a-z A-Z)=$Q$FA
 for way in "**$(printf 'api_%s' 'key'):** $FAKE_VAL" "$(printf 'tok%s' 'en'): $B$FAKE_VAL$B" "$N2=$FAKE_PW" \
   "$(printf 'API %s' 'key'): $FAKE_VAL" "$(printf 'x-api-%s' 'key'): $FAKE_VAL" "- $(printf 'Private %s' 'key'): $FAKE_VAL" "$(printf 'secret %s' 'key') = $FAKE_VAL" "$(printf 'access-%s' 'key'): $FAKE_VAL" "$(printf 'api%s' 'key'): $FAKE_VAL"; do
   new; printf '%s\n' "$way" >>"$tmp/v/CORE.md"; expect_fail "a secret written as ${way%%[QZ][wq]7*}…" "secret assignment"; done
+new; { printf 'API keys: %sKEY-INDEX.md%s\n' "$B" "$B"; printf '%s\n' 'Secret key: OPENWEATHER_API_KEY' '- Private keys: password-manager' 'Access key: Ctrl+Alt+Shift+K'; } >>"$tmp/v/CORE.md"
+if check; then pass "lines that say where a key is, or its name, are fine"; else flop "flagged a line that only names a key"; fi
+new; : >"$tmp/v/topics/$FAKE_GH.md"; expect_fail "a key as the name of a file" "the name of the file looks like a secret"
+new; printf 'a\000b' >"$tmp/v/files/images/photo.bin"
+if check && grep -qF "(24 files, 1 binary, not read)" "$tmp/check.out"; then pass "a binary file is counted as not read"; else flop "the last line doesn't say that a binary file was not read"; fi
 new; printf '{"tok%s": "sentencepiece-model"}\n' enizer >"$tmp/v/files/data/model.json"
 if check; then pass "a tokenizer's name is no token"; else flop "flagged a tokenizer"; cat "$tmp/check.out"; fi
 new; { printf 'a stray zero byte \000 here\n'; printf 'the other wallet: %s\n' "$FAKE_HEX"; } >>"$tmp/v/topics/example-project.md"

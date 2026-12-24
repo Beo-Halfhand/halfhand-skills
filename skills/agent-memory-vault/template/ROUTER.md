@@ -15,7 +15,7 @@ _Every agent with a row in [[RULES]] reads this file first, then opens only what
 4. Read [[INBOX]]. The core writer files what's waiting (a line for another agent stays until that agent has answered) and looks in `reports/` for new ones that change a topic; anyone else looks for lines that name them.
 
 ## Standing rules
-_Each rule names where it came from: who set it and when (the ones that came with the vault say "Template rule"). Add yours the same way; delete the examples you don't want._
+_Each rule names where it came from: who set it and when (the ones that came with the vault say "Template rule"). Add yours the same way._
 
 **Secrets**
 - Never write a password, key, token, seed phrase or recovery code into any file here, not even once and not "for a minute". [[KEY-INDEX]] holds the name of each secret and **where** it is stored, never the value. (Template rule.)

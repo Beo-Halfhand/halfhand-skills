@@ -20,7 +20,7 @@
   "other": {},
   "tests": [
     {
-      "run": "0.2.2, 24 December 2026, macOS arm64: node dust-wallet.mjs self-test (offline). Three new checks: the ledger's code beside a refusal is shown, as text and as an object, and never makes the refusal count as sent. Everything below ran with 0.2.0's script; only that message has changed",
+      "run": "0.2.2, 24 December 2026, macOS arm64, Node 26.15.1: node dust-wallet.mjs self-test (offline). Three new checks: the ledger's code beside a refusal is shown, as text and as an object, and never makes the refusal count as sent. One check has a new case: a socket that closes with code 1013 before the answer counts as \"may still land\", not as sent. Everything below ran with 0.2.0's script; only that message and that case have changed",
       "passed": 80,
       "total": 80
     },
@@ -70,9 +70,9 @@
   "freshAgentRun": {
     "date": "2026-12-24",
     "result": "not clean",
-    "where": "macOS arm64, a fresh agent (no memory, project files, skills or connectors; the harness shows a model the account's e-mail and the system) given only this folder (0.2.2, before its last change to the script), on Preview's public endpoints",
-    "task": "the same, once more that day, and how the bot retries without paying twice",
-    "found": "Task done: self-test 79, sim-test 10, a first sync of 820 s, every sending command refused the empty wallet, nothing sent. It ran cost.md's retry example against a simulated chain: one payment with a fixed job id in all six cases it tried, two with a new id or with a plain retry loop. One statement claimed too much: the status note said a fresh agent got the wallet ready in a Linux container, and that run had stopped before making one. Also missing: a command for the seed's backup, a word on tools that may not open the seed file, and that the example's wallet name has to be changed. All fixed."
+    "where": "a separate Claude Code (Opus 5.6) in safe mode, with only this skill's folder, on macOS",
+    "task": "the same, the third time that day, on 0.2.2: install, test, make a Preview wallet, sync it, try each command on the empty wallet, write the owner's next steps and a bot that never pays twice",
+    "found": "Everything that needs no person was done: self-test 80 of 80, sim-test 10 of 10, first sync in 906 s, all four commands refused to send from an empty wallet, and the bot example paid once in every case it should on a simulated chain. Nothing was sent. One wrong statement: the README dated both tests to 21 December, and the 80 are from the 24th. Six small gaps (what the faucet page answers, the wallet folder for a bot, an explorer) are filled in now."
   },
   "earlierRuns": [
     {
@@ -93,6 +93,13 @@
         "where": "macOS arm64, Node 26.14.0, npm 11.21.3, a fresh agent given only this folder, an empty HOME, no keys or tokens, no container",
         "found": "Done up to the faucet: self-test 69/69 before and after npm ci (114 packages), sim-test 8/8, init, a first Preview sync of 12 min 12 s, kill -9 after the first save resumed, a 5 min 48 s pause (SIGSTOP) recovered by itself, the lock refused a second process, both dry runs refused the empty wallet, the retired Preprod indexer gave HTTP 410. Doc gaps fixed after it: the first save comes at 3 minutes and a run with SYNC_SAVE_MIN=0.5 was not labelled, the fee test's cost and 15-minute window, startup and sleep messages, Midnight's docs answering scripts with a 429 check, a Midnight node needing Cardano, a MIDSKILLS link. It ran an earlier build of 0.2.0 (69 and 8 checks); the fixes after it are docs, and checks covered by self-test"
       }
+    },
+    {
+      "date": "2026-12-24",
+      "result": "not clean",
+      "where": "macOS arm64, a fresh agent (no memory, project files, skills or connectors; the harness shows a model the account's e-mail and the system) given only this folder (0.2.2, before its last change to the script), on Preview's public endpoints",
+      "task": "the same, once more that day, and how the bot retries without paying twice",
+      "found": "Task done: self-test 79, sim-test 10, a first sync of 820 s, every sending command refused the empty wallet, nothing sent. It ran cost.md's retry example against a simulated chain: one payment with a fixed job id in all six cases it tried, two with a new id or with a plain retry loop. One statement claimed too much: the status note said a fresh agent got the wallet ready in a Linux container, and that run had stopped before making one. Also missing: a command for the seed's backup, a word on tools that may not open the seed file, and that the example's wallet name has to be changed. All fixed. Memory during that sync: about 1 GB at the highest of a few readings, not a true peak."
     }
   ]
 }

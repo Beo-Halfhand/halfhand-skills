@@ -41,9 +41,9 @@ Five of five. It also found something real that run 1 had missed: a test that fa
 
 - It's one contract, with one run each, by the same model (Claude Opus 5.6).
 - We planted the mistakes and corrected the guide ourselves, so the five were ones we could think of.
-- We corrected the guide once more after run 2, and again after a reader who hadn't seen it before. Those last changes haven't been run on a contract.
+- We corrected the guide once more after run 2, and again after a reader who hadn't seen it before. Those last changes were first used on a contract on 24 December.
 - Nobody ran the older guide on the planted copy, so we can't say how much the corrections helped.
-- The contract holds no money, so check E wasn't tried.
+- The contract holds no money, so check E wasn't tried in these two runs. It was on 24 December, on another contract: see `built-against.json`.
 - Neither run ended in "Ready". Whether the guide says it at the right moment is still untested.
 
 Each run took about an hour on a busy computer.

@@ -24,7 +24,7 @@ Nobody holds a key in this contract. Every circuit is open to anyone, and the mo
 - **`lapseAt`**: a goal round that never starts (the organiser never shows) would hold the sponsor's money for ever. After `lapseAt`, a round that hasn't started counts as no. A round that has started can't be held open: anyone can end it as `unproven` after its proving window. A round the organiser starts after `lapseAt`, before anyone has refunded, blocks the refund until it ends (or until `backstopAt`): refund promptly once `lapseAt` has passed if the sponsor wants out.
 - **`backstopAt`**: at least 21 days and 5 minutes after `lapseAt`. A goal round started just before `lapseAt` may need a goal deployment's longest windows (7 days to seal, 7 to prove, 5 minutes of slack) to decide; `backstopAt` comes after that, with a week to act on the verdict. If the goal deployment stops answering `outcome` at all (its maintenance key removed the circuit, or its state is one `outcome` refuses), neither `release` nor `refund` can run. After `backstopAt`, anyone pays the sponsor back without asking it. This is the "no money stuck" rule: nothing has to answer for the money to get out.
 
-Anyone can call every circuit, so a watcher can settle the match the moment the verdict lands; nobody has to be trusted to do it.
+Anyone can call every circuit, so a watcher can settle the match as soon as the verdict lands, unless somebody's `fund` lands first (see [Races](#races)); nobody has to be trusted to do it.
 
 ## Races
 
@@ -32,6 +32,9 @@ Anyone can call every circuit, so a watcher can settle the match the moment the 
 |---|---|---|
 | A refund built at `lapseAt` while the round had not started, and the organiser's `start` lands first | the refund doesn't land: the goal deployment's part read "not started", which has changed. The round then decides | `race: a refund built at lapseAt on an unstarted round…` |
 | The same refund, failing | neither contract changes, money included: a transaction with a cross-contract call lands whole or not at all | `a refund that fails in the goal deployment's part changes nothing…` |
+| **Open:** a `release`, `refund` or `backstop` built before somebody's `fund(1)`, which lands first | the payout doesn't land: it read the pot, and the pot has changed. Build it again. Anybody can do this, again and again, for one unit each time. The sponsor has a reason to: a `release` held off until `backstopAt` leaves the pot to them. So this example breaks this skill's own rule I5 | shown in the simulator on 24 December 2026 by a fresh agent; not in this test file, and how long somebody could keep it up on a live chain hasn't been tried |
+
+**Don't use this contract for real money as it is.** One way out to try, not built or tested here: stop `fund` once the goal's round has started, so nothing can change the pot after that.
 
 ## What it cannot check
 
@@ -48,7 +51,7 @@ Not modelled: how the chain matches a call to its callee (by communication commi
 
 ## Tests and sweep
 
-18 tests in [`match.test.mjs`](../scripts/harness/example/match.test.mjs), each running a real goal round to the result it needs, with every payment checked by recipient and amount; 28 mutants in [`match-mutations.json`](../scripts/harness/example/match-mutations.json), each caught (`npm run sweep:match`).
+18 tests in [`match.test.mjs`](../scripts/harness/example/match.test.mjs). The ones about a verdict run a real goal round to the result they need, and the tests of the ways out check who is paid and how much; 28 mutants in [`match-mutations.json`](../scripts/harness/example/match-mutations.json), each caught (`npm run sweep:match`).
 
 ## Changing it
 

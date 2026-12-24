@@ -28,24 +28,27 @@ $root = Cwd::abs_path($root) // $root;    # the vault may be a link to a synced 
 opens($root) or do { print STDERR "vault-check: $root can't be opened\n"; exit 2 };
 sub opens { opendir(my $d, $_[0]) or return 0; my @x = readdir $d; closedir $d; return scalar @x }    # really try: the mode bits don't know what the system refuses
 
-my (@fail, @warn);
-sub fail { push @fail, "$_[0]: $_[1]" }
-sub warn_ { push @warn, "$_[0]: $_[1]" }
+my (@fail, @warn, @RULES);
+sub shown { my $s = shift; $s =~ s/$_->[1]/(hidden)/g for @RULES; return $s }    # a secret can be in a file's name too
+sub fail { push @fail, shown($_[0]) . ": $_[1]" }
+sub warn_ { push @warn, shown($_[0]) . ": $_[1]" }
 
 # --- secret-shaped values (the same families as the prepublish-leak-check skill) ---
-my $NAMED = qr/(?:SECRET|TOKEN(?!IZ)|PASSWORD|PASSWD|(?:API|PRIVATE|ACCESS|SECRET)[ _-]?KEY|SEED|MNEMONIC)[A-Za-z0-9_-]{0,64}["'*`]*/i;    # a name, with _, - or a space in it, maybe in quotes, bold or backticks
-my @RULES = (
+my $NAMED = qr/(?:SECRET|TOKEN(?!IZ)|PASSWORD|PASSWD|(?:API|PRIVATE|ACCESS)_?KEY|SEED|MNEMONIC)[A-Za-z0-9_]{0,64}["'*`]{0,8}/i;    # a name, maybe in quotes, bold or backticks
+my $SPACED = qr/(?:API|PRIVATE|ACCESS|SECRET)[ -]KEY["'*`]{0,8}/i;    # the same in plain words: only with a value that has a digit in it ("Secret key: OPENWEATHER_API_KEY" is a name, and fine)
+@RULES = (
   ['private key',        qr/-----BEGIN [A-Z ]*PRIVATE KEY/],
   ['api key',            qr/\b(?:sk-ant-[\w-]{10,}|sk-[A-Za-z0-9_-]{32,}|AIza[0-9A-Za-z_-]{35}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|AKIA[0-9A-Z]{16}|xai-[A-Za-z0-9]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,})/],
   ['network-prefixed project id', qr/\b(?:mainnet|preprod|preview|testnet)[A-Za-z0-9]{32}\b/],
   ['64-hex value',       qr/\b(?:0x)?[0-9a-f]{64}\b/i],
-  ['secret assignment',  qr/$NAMED\s{0,20}[=:]["'*`]*\s{0,20}["'*`]*[A-Za-z0-9+\/_.-]{12,}/i],
+  ['secret assignment',  qr/$NAMED\s{0,20}[=:]["'*`\s]{0,24}[A-Za-z0-9+\/_.-]{12,}/i],
+  ['secret assignment',  qr/$SPACED\s{0,20}[=:]["'*`\s]{0,24}(?=[A-Za-z0-9+\/_.-]{0,200}\d)[A-Za-z0-9+\/_.-]{12,}/i],
   ['secret assignment',  qr/$NAMED\s{0,20}=\s{0,20}["']?[^\s"'`<>{}\$]{12,}/i],
   ['key in url',         qr/[?&](?:api[_-]?key|apikey|project_?id|access_token|auth|token|secret|key|sig|signature|password)=[^&\s"'<\$]{8,}/i],
   ['password in url',    qr{//[^/\s:@'"]+:[^@\s/'"<\$]{6,}@}],
   ['bearer token',       qr/Bearer\s+[A-Za-z0-9._~+\/-]{20,}/],
   ['json web token',     qr/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/],
-  ['seed phrase',        qr/(?:seed|mnemonic|recovery|secret)[\s_]{0,20}(?:phrase|words)?["'*`]*\s{0,20}[:=]["'*`]*\s{0,20}["'*`]*(?:[a-z]{3,8}\s+){11,}[a-z]{3,8}/i],
+  ['seed phrase',        qr/(?:seed|mnemonic|recovery|secret)[\s_]{0,20}(?:phrase|words)?["'*`]{0,8}\s{0,20}[:=]["'*`\s]{0,24}(?:[a-z]{3,8}\s+){11,}[a-z]{3,8}/i],
   ['seed phrase',        qr/^\s*(?:\d+[.)]?\s*)?(?:[a-z]{3,8}\s+){11}(?:(?:[a-z]{3,8}\s+){3}){0,4}[a-z]{3,8}\s*$/],
 );
 my $FORBIDDEN = qr{(?:^|/)(?:\.env[^/]*|[^/]*\.(?:env|pem|key|p12|pfx|jks)|id_(?:rsa|ed25519|ecdsa)[^/]*|[^/]*(?:seed|mnemonic)[^/]*\.(?:txt|json|hex)|seed|mnemonic|[^/]*wallet[^/]*\.(?:json|dat)|[^/]*credentials[^/]*\.(?:json|txt|csv))$}i;
@@ -84,15 +87,18 @@ if (-f "$root/ROUTER.md") {
 }
 
 # --- every file ---
+my $binary = 0;
 for my $f (@files) {
+  fail($f, 'the name of the file looks like a secret') if grep { $f =~ $_->[1] } @RULES;
   fail($f, 'file that must never be in a vault') if $f =~ $FORBIDDEN && $f !~ m{(?:^|/)\.gitignore$};
   my $path = "$root/$f";
   my $size = -s $path;
   open(my $fh, '<:raw', $path) or do { fail($f, 'file that could not be opened: not checked'); next };
   local $/; my $buf = <$fh>; close $fh;
-  if (!defined $buf && $size) { fail($f, 'file that could not be read: not checked'); next }
+  if ($size && (!defined $buf || length($buf) < $size)) { fail($f, 'file that could not be read to its end: not checked'); next }
   $buf =~ s/\0//g if defined $buf && ($f =~ /\.(?:md|txt|json|csv|ya?ml|toml|env|log)$/i || $buf =~ /^(?:\xFF\xFE|\xFE\xFF)/);    # text all the same: UTF-16, or a stray zero byte
-  next if !defined $buf || index($buf, "\0") >= 0;    # binary
+  next if !defined $buf;    # an empty file
+  if (index($buf, "\0") >= 0) { $binary++; next }
   warn_($f, 'note over 50 KB: split it or move the older part into archive/') if $f =~ /\.md$/ && $size > 50 * 1024 && $f !~ m{(?:^|/)(?:inbox-)?archive/};
 
   my @lines = split /\n/, $buf, -1;
@@ -142,5 +148,5 @@ print "warn  $_\n" for @warn;
 print "FAIL  $_\n" for @fail;
 my $n = scalar @files;
 if (@fail) { print "vault-check: " . scalar(@fail) . " problem(s) in $n files\n"; exit 1 }
-print "vault-check: clean ($n files" . (@warn ? ", " . scalar(@warn) . " warning(s)" : "") . ")\n";
+print "vault-check: clean ($n files" . ($binary ? ", $binary binary, not read" : "") . (@warn ? ", " . scalar(@warn) . " warning(s)" : "") . ")\n";
 exit 0;

@@ -3,7 +3,7 @@ name: breaker-box
 description: Plan the checks for a Midnight (Compact) contract that keeps something hidden, run them in order, and say honestly whether anything still stops a deploy to a test network. Five yes or no questions pick the tools (ground-fault, sealed-count-proof, capped-cage, prepublish-leak-check), one sheet holds each result with a fingerprint of the files it belongs to, and a result for an older file never counts. Use when someone asks "are we ready to deploy", "which checks does my contract need", or wants to just check a contract they already have. A guide only, with no script. Not a security audit, and never a yes for mainnet.
 metadata:
   status: in development
-  status-note: "waits on a first contract that holds money, taken through check E"
+  status-note: "check E ran on a contract that holds money on 2026-12-24; waits on a clean run with the guide as corrected after it"
 ---
 
 # breaker-box
@@ -36,15 +36,15 @@ Ask the person. If the project's own files already answer one, use that, write "
 | Does something outside the chain decide the result (a judge, a score, a delivery)? | check F |
 | Will the code or the folder be public? | check G |
 
-A "no" to a question makes that one row (A, E, F or G) DOESN'T FIT, with the answer that says so. B, C and D never are. A project that already has its own tests and sweep keeps them: see [D](#d-tests-and-sweep). If it has none and neither kit fits, D is the tests you write for it, in the kit that comes closest. The second question only picks the kit, so an open answer to it stops nothing. The network is `preview`, `preprod` or a local one.
+The fourth question is also about somebody the contract names who can't lie but can stay silent (an auditor whose proof is needed, say): if money moves when they do nothing, the answer is yes, and F says what happens then. A "no" to a question makes that one row (A, E, F or G) DOESN'T FIT, with the answer that says so. B, C and D never are. A project that already has its own tests and sweep keeps them: see [D](#d-tests-and-sweep). If it has none and neither kit fits, D is the tests you write for it, in the kit that comes closest. The second question only picks the kit, so an open answer to it stops nothing. The network is `preview`, `preprod` or a local one.
 
 ### 2. Start the sheet
 
-Copy [`examples/PANEL.md`](examples/PANEL.md) as `PANEL.md` into the project, or next to it if the folder goes public: the sheet has people's names on it. Fill in the top: the answers, the network, who will hold the upgrade key after the deploy (or "nobody", with how it will be given up), and every number that matters with each file it stands in. At least these: the network and its endpoints; every limit, wait and size in the contract; the deploy settings; the compiler, runtime and Node versions. Look in the design, the contract, the deploy tool, the page, the instructions for people and the tools and scripts around the contract. Every check gets a row now, marked NOT RUN or DOESN'T FIT. No contract yet, only a design? Then B, D and, if it holds money, E stay NOT RUN. No deploy tool yet? Then B and C do. A row is never deleted because it's awkward.
+Copy [`examples/PANEL.md`](examples/PANEL.md) as `PANEL.md` into the project, or next to it if the folder goes public: the sheet has people's names on it. Fill in the top: the answers, the network, who will hold the upgrade key after the deploy (or "nobody", with how it will be given up), and every number that matters with each file it stands in. At least these: the network and its endpoints; every limit, wait and size in the contract; the deploy settings; the compiler, runtime and Node versions. Look in the design, the contract, the deploy tool, the page, the instructions for people and the tools and scripts around the contract. Every check gets a row now, marked NOT RUN or DOESN'T FIT. No contract yet, only a design? Then B, D and, if it holds money, E stay NOT RUN. No deploy tool yet? Then B and C can't pass: they stay NOT RUN too. A row is never deleted because it's awkward.
 
 ### 3. Run the checks, in this order
 
-`<skills>` is the folder that holds `breaker-box` and the other skills side by side. Run the commands from the project's folder, except where a row says otherwise. Anything you make yourself (a settings file, a kit, an extra test) goes in a copy or next to the project, so the project stays as it was. A tool that isn't there: get it from [halfhand-skills](https://github.com/Beo-Halfhand/halfhand-skills), or leave the row on NOT RUN.
+`<skills>` is the folder that holds `breaker-box` and the other skills side by side. Run the commands from the project's folder (for a contract inside a bigger repo, the folder that has its `package.json`), except where a row says otherwise. Anything you make yourself (a settings file, a kit, an extra test) goes in a copy or next to the project, so the project stays as it was. A tool that isn't there: get it from [halfhand-skills](https://github.com/Beo-Halfhand/halfhand-skills), or leave the row on NOT RUN.
 
 | | Check | How | A pass is | Not a pass, though it may look like one |
 |---|---|---|---|---|
@@ -52,7 +52,7 @@ Copy [`examples/PANEL.md`](examples/PANEL.md) as `PANEL.md` into the project, or
 | **B** | **Contract against design.** | Read the contract next to the design. Go through the design sentence by sentence: each "must", "never", "at most" and "only" needs a line in the contract that enforces it. Then go through the contract the other way: is anything public, or allowed, that the design doesn't list? Quote the line for each. Read the deploy tool too: does it send these settings, and does it leave the upgrade key where the sheet says? No design file? Write the rules down first, from what the person says and not from the contract, and use that | an answer with a line number for each rule | "looks the same"; a rule you ticked because a test has its name. No tool here does this step, so say who read it, a person or an AI. If the same AI ran everything else, say that too: a second reader who hasn't seen the first one's notes is worth more |
 | **C** | **Numbers.** | Each number on the sheet, looked up in every file it stands in | the same everywhere; the deploy tool works on the network on the sheet; and there is a node and an indexer for that network you can use (`<skills>/dust-wallet/references/endpoints.md` says which there are) | the same in two of three files; a difference between two instructions (somebody will follow the wrong one); a deploy tool that only knows another network; two names that may mean the same thing (a "cap" of 300, a "max" of 250). Ask which it is. Until you know, the row is TRIPPED |
 | **D** | **Tests.** | `npm ci --ignore-scripts`, compile, `npm test`, then the mutant sweep: see [D](#d-tests-and-sweep) | tests: exit 0, more than 0 tests, 0 failed, 0 skipped, 0 todo. Sweep: exit 0, every mutant caught or marked as changing nothing with a reason, the two together as many as the list holds, and **no rule or limit missing from the list** | a run that failed once and passed the next time with the same files: TRIPPED until you know why; `0 of 0 caught`; tests without a compile first (they run on the old build); the kit's own example passing while your contract isn't in it; a contract in the kit that isn't the one you'll deploy (compare their fingerprints); tests at other numbers than yours, unless you can say why the same rules bind |
-| **E** | **Money.** | capped-cage's six rules (`<skills>/capped-cage/SKILL.md`, step 2), each with a test | a named test for each rule, or the reason it doesn't apply (a jar with no operator has no operator's cap). No test here can show who will hold the upgrade key (part of I6): quote the line that sets it and mark that rule ANSWERED. The row takes the state of its weakest rule | a rule that "should hold"; rules checked against a design with no contract yet |
+| **E** | **Money.** | capped-cage's six rules (`<skills>/capped-cage/SKILL.md`, step 2), each with a test | a named test for each rule, or the reason it doesn't apply (a jar with no operator has no operator's cap). No test here can show who will hold the upgrade key (part of I6): quote the line that sets it and mark that rule ANSWERED. The row takes the state of its weakest rule. Nobody can accept a way to lose or block money on the sheet: it gets fixed, or the row stays TRIPPED | a rule that "should hold"; rules checked against a design with no contract yet |
 | **F** | **Who decides.** | Write down who or what judges, what happens if nobody answers, how somebody can object, and what the judge can't see | four answers the person agrees with | "the oracle does it" |
 | **G** | **Files.** Last, just before they go public | all three commands in `<skills>/prepublish-leak-check/SKILL.md`, step 3, with the person's own terms file (step 2 of that page). A repo that goes public: on a fresh mirror clone, as that page says | exit 0 from each, and a `leak-check:` summary line. With hits: see [G](#g-many-hits) | no summary line (it never ran); "+ history" in a folder that isn't a git repo: there was none to read. There, leave out `--history` and `gitleaks git`, and write that down. Otherwise, one of the three left out, or no terms file (nothing looked for the person's own names): that's NOT RUN |
 
@@ -72,21 +72,21 @@ An answer that breaks a promise in the design is TRIPPED. If the tool has no wor
 
 #### D: tests and sweep
 
-- **Compile first, and compare.** If the project keeps its compiled build, a fresh compile must give the same files. That build is what gets deployed.
+- **Compile first, and compare.** If the project keeps its compiled build, a fresh compile must give the same files. That build is what gets deployed. The two kits compile without proving keys (`--skip-zk`), which is enough for the tests; the build you deploy needs them, so compile that once without the flag, from the same file and with the same compiler.
 - **The project has its own tests and sweep:** run those, with its own commands. Its sweep doesn't have to print `PASS`: exit 0 and every mutant caught is enough. Read how it decides "caught": only a named test that fails may count, not a compile error, a crash or a timeout. Say on the sheet that it's the project's own sweep.
-- **It has none:** copy the kit next to the project. The commands for your own contract: `<skills>/sealed-count-proof/references/kit.md`, or `<skills>/capped-cage/SKILL.md` steps 3 and 4. The contract in the copy must have the same fingerprint as the one you'll deploy.
+- **It has none:** copy the kit next to the project. The commands for your own contract: `<skills>/sealed-count-proof/references/kit.md`, or `<skills>/capped-cage/SKILL.md` steps 3 and 4. The contract in the copy must have the same fingerprint as the one you'll deploy. The kits' held-out tests count the tests in `example/`, so run those before you add your own there.
 - **The list of mutants is yours to check.** "All caught" says nothing about a rule nobody put on the list. Go through the contract with the list next to it:
   - every `assert` taken out;
   - every limit moved **one step each way**, in an `assert` or not: `<`, `<=`, `>`, `>=`, and time limits like `blockTimeLt` and `blockTimeGte`;
   - every part of an `&&` or `||` taken out by itself;
-  - every value it writes, swapped for a wrong one.
+  - every value it writes, or hands to another circuit's check, swapped for a wrong one.
 
   Add what's missing to a copy of the list, **plus one entry that changes nothing**, and run that. The empty one must not be caught. If it is, the sweep fails for some other reason and none of its catches count. (In the two kits, give it `"equivalent": "changes nothing"`, or the sweep counts it as a failure.)
 
   A mutant that stays alive is TRIPPED, also when the contract itself is right: the next change to that line won't be noticed. The way out is a test, not an acceptance. The one exception is a mutant that can't change anything anybody sees: say why, and list it (`"equivalent"` in the kits).
 - **A test can pass without looking.** Search the test files for a `return` or an `if` before the first check, and for a check nobody awaits.
 - **The deploy tool counts too.** If it has a `package.json` of its own, `npm test` in the project doesn't touch it: install it, run its own checks that need no wallet and no network, and say what is untested.
-- **Time:** expect 2 to 20 seconds a mutant, so a hundred take 3 to 30 minutes. Start with the ones you added, and give each a time limit: a mutant can make a test wait forever. A timeout is undecided, not caught. Stop a run by its process id, never by its name: somebody else's run can have the same one.
+- **Time:** expect 2 to 30 seconds a mutant, more for a contract with many tests, so a hundred take 3 to 50 minutes. You can run the list in parts: write each part's last line on the sheet, and the row passes only when the parts together cover the list. A sweep that ran only in part is NOT RUN, or TRIPPED if a mutant stayed alive; the person can't skip the rest of it. Start with the ones you added, and give each a time limit: a mutant can make a test wait forever. A timeout is undecided, not caught. Stop a run by its process id, never by its name: somebody else's run can have the same one.
 
 #### G: many hits
 
@@ -117,6 +117,8 @@ Don't go by file dates: a copy or a clone can set them all to now.
 | NOT RUN | nobody ran it, it crashed, it couldn't finish, or it only did part | no | |
 | OUT OF DATE | a file it read has changed since | no | |
 
+**When two states fit,** TRIPPED wins: a row that found something still open is TRIPPED, also when it couldn't finish. Write next to it what wasn't done.
+
 ### 5. Before you answer "are we ready"
 
 1. Make every fingerprint again and compare it with the sheet. Different, or never written down: OUT OF DATE. F, SKIPPED and DOESN'T FIT read no file: ask whether the answer still holds.
@@ -141,7 +143,7 @@ For somebody who wants the checks and not the whole plan.
 
 1. Take the five answers from what they gave you, and show them. Ask only what you need to pick the checks.
 2. Run the ones that fit. With only a design or a SPEC card that is A, and G if it goes public.
-3. Report one line per check, then **"Checked: 2 of 6"** (the checks you ran, of the checks that fit), then what wasn't run and what it would need. Don't write "ready" or "not ready": you didn't see the whole job.
+3. Report one line per check, then **"Checked: 2 of 6"** (the checks you ran, of the checks that fit; D is one check, though it has two rows on the sheet), then what wasn't run and what it would need. Don't write "ready" or "not ready": you didn't see the whole job.
 
 A sheet is optional here. If they come back later, it saves them the work.
 
@@ -164,4 +166,4 @@ The sheet, the ready line from step 6 (or the "Checked" line, if you only checke
 
 ## Status
 
-**In development.** On 23 December 2026 two fresh agents took a real contract through every step that fits it, with the compiler: [what they found](examples/real-run.md). That contract holds no money, so check E has never been tried on a real one, and no contract has reached "Ready" with this guide yet. The guide was corrected again after that, and those last changes haven't been run. All runs are in `built-against.json`.
+**In development.** On 23 December 2026 two fresh agents took a real contract through every step that fits it, with the compiler: [what they found](examples/real-run.md). That contract holds no money. On 24 December a fresh agent took one that does, capped-cage's `match` example, through every step with check E: it wasn't ready, and the run found a way for a stranger to hold up its payouts ([Races](../capped-cage/references/match.md#races)). No contract has reached "Ready" with this guide yet. All runs are in `built-against.json`.

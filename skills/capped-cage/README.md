@@ -7,7 +7,7 @@ For Midnight contracts that hold other people's money while another key can act 
 - **Whether an attack works on your contract, offline.** Build a transaction now, let the attacker's land first, then replay yours the way the chain would. The replay uses the budget the ledger fixes when a transaction is built, so a transaction that would run out of budget on chain is refused here too.
 - **Two example contracts, each tested rule by rule** and with a mutant sweep (one rule taken out at a time; a test must fail for every one):
   - `allowance`: an agent may spend from your balance up to a cap, per permit or per day. You can stop it at any time: nothing it lands first makes your stop stale, and if someone else's first deposit, grant or revoke lands first and pushes your stop past its budget, you rebuild it and send it again. Money leaves only to your own address, except through capped spends. If you lose your key, your money still gets home.
-  - `match`: a sponsor's money goes to a group only if a sealed-count-proof goal deployment says the group's sealed savings reached the goal. Otherwise it goes back, and it always gets out by a deadline. The verdict is read by a cross-contract call, inside the same transaction that moves the money.
+  - `match`: a sponsor's money goes to a group only if a sealed-count-proof goal deployment says the group's sealed savings reached the goal. Otherwise it goes back, and there is a deadline after which it goes back (one way to hold it up is still open: `references/match.md`, Races). The verdict is read by a cross-contract call, inside the same transaction that moves the money.
 
 ## What it guarantees
 
@@ -32,8 +32,9 @@ Each line has an id and a short hash of its text. Tests name the ids they cover 
 
 - **No chain, no proofs.** The simulator checks a contract's logic and what it would write, not that a proof verifies or a network accepts it. The examples have never been deployed. The worked example, hall-cage, runs on Preprod with test NIGHT.
 - **Not an audit.** Nothing here is audited. Don't hold real money with these contracts.
+- **`match`: anybody can hold up a payout.** `fund(1)` from a stranger, landing first, makes a payout built before it fail; build it again. The sponsor gains when a `release` is held off until `backstopAt`. A breaker-box run found this on 24 December 2026; the contract hasn't been changed (`references/match.md`, Races).
 - **A contract can't see the code at an address it calls.** `match` trusts that the goal deployment is the real one, and that its first state is one a round could produce: a goal deployment planted as "done, met" makes `match` pay the beneficiary. Whoever funds it has to check that first (see `references/match.md`).
-- **Who can change a deployed contract is decided at deploy time, not in the contract** (I6's upgrade half). A Midnight contract has a maintenance authority that can remove and insert its circuits' verifier keys and replace itself; Midnight.js's `deployContract` installs a one-key authority unless you pass one, and with no authority at all a contract can never be changed. The examples are never deployed here, so this skill tests none of it: decide it before a deployment holds funds (`references/allowance.md`).
+- **Who can change a deployed contract is decided at deploy time, not in the contract** (I6's upgrade half). A Midnight contract has a maintenance authority that can remove and insert its circuits' verifier keys and replace itself; Midnight.js's `deployContract` always installs a one-key authority (its `signingKey` option only chooses the key), and with no authority at all a contract can never be changed. The examples are never deployed here, so this skill tests none of it: decide it before a deployment holds funds (`references/allowance.md`).
 - **The live chain's cost settings may differ** from the runtime's defaults the simulator uses.
 
 ## Quick start (about 5 minutes)

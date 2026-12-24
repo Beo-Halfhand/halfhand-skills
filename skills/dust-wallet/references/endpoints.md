@@ -69,7 +69,7 @@ Blockfrost [is shutting down](https://blog.blockfrost.io/blockfrost-is-shutting-
 | preview | https://faucet.preview.midnight.network/ (Midnight's own) or https://midnight-tmnight-preview.nethermind.dev/ |
 | preprod | https://faucet.preprod.midnight.network/ (Midnight's own) or https://midnight-tmnight-preprod.nethermind.dev/ |
 
-All four are listed on Midnight's "Networks and environments" page, and all four answered on 21 December 2026. They're web pages with no documented API, so plan on a person. Midnight's [funding guide](https://docs.midnight.network/guides/acquire-tokens) says each request gives 5,000 tNIGHT, asks you to complete a captcha, and is limited per address per day (`Reached maximum number of requests`). On 30 November 2026 we saw a human check on both Nethermind pages; we haven't looked again since, and we haven't yet funded a wallet from Midnight's own two: ours came from Nethermind's, so try that one first.
+All four are listed on Midnight's "Networks and environments" page, and all four answered on 21 December 2026. They're web pages with no documented API, so plan on a person. Midnight's [funding guide](https://docs.midnight.network/guides/acquire-tokens) says each request gives 5,000 tNIGHT, asks you to complete a captcha, and is limited per address per day (`Reached maximum number of requests`). On 30 November 2026 we saw a human check on both Nethermind pages; we haven't looked again since, and which of the pages works best for you we can't say.
 
 ## Keys in URLs
 
