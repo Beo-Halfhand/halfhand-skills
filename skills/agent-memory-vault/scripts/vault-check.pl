@@ -35,18 +35,19 @@ sub warn_ { push @warn, shown($_[0]) . ": $_[1]" }
 
 # --- secret-shaped values (the same families as the prepublish-leak-check skill) ---
 my $NAMED = qr/(?:SECRET|TOKEN(?!IZ)|PASSWORD|PASSWD|(?:API|PRIVATE|ACCESS)_?KEY|SEED|MNEMONIC)[A-Za-z0-9_]{0,64}["'*`]{0,8}/i;    # a name, maybe in quotes, bold or backticks
-my $SPACED = qr/(?:API|PRIVATE|ACCESS|SECRET)[ -]KEY["'*`]{0,8}/i;    # the same in plain words: only with a value that has a digit in it ("Secret key: OPENWEATHER_API_KEY" is a name, and fine)
+my $SPACED = qr/(?:API|PRIVATE|ACCESS|SECRET)[ -]KEYS?["'*`]{0,8}/i;    # the same in plain words: only with a value that has a digit in it ("Secret key: OPENWEATHER_API_KEY" is a name, and fine)
 @RULES = (
   ['private key',        qr/-----BEGIN [A-Z ]*PRIVATE KEY/],
-  ['api key',            qr/\b(?:sk-ant-[\w-]{10,}|sk-[A-Za-z0-9_-]{32,}|AIza[0-9A-Za-z_-]{35}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|AKIA[0-9A-Z]{16}|xai-[A-Za-z0-9]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,})/],
+  ['api key',            qr/\b(?:sk-ant-[\w-]{10,}|sk-[A-Za-z0-9_-]{32,}|AIza[0-9A-Za-z_-]{35}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|A[KS]IA[0-9A-Z]{16}|glpat-[A-Za-z0-9_-]{20,}|(?:hf|npm)_[A-Za-z0-9]{30,}|gsk_[A-Za-z0-9]{30,}|whsec_[A-Za-z0-9+\/=]{24,}|SG\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}|xai-[A-Za-z0-9]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,})/],
   ['network-prefixed project id', qr/\b(?:mainnet|preprod|preview|testnet)[A-Za-z0-9]{32}\b/],
   ['64-hex value',       qr/\b(?:0x)?[0-9a-f]{64}\b/i],
   ['secret assignment',  qr/$NAMED\s{0,20}[=:]["'*`\s]{0,24}[A-Za-z0-9+\/_.-]{12,}/i],
   ['secret assignment',  qr/$SPACED\s{0,20}[=:]["'*`\s]{0,24}(?=[A-Za-z0-9+\/_.-]{0,200}\d)[A-Za-z0-9+\/_.-]{12,}/i],
   ['secret assignment',  qr/$NAMED\s{0,20}=\s{0,20}["']?[^\s"'`<>{}\$]{12,}/i],
-  ['key in url',         qr/[?&](?:api[_-]?key|apikey|project_?id|access_token|auth|token|secret|key|sig|signature|password)=[^&\s"'<\$]{8,}/i],
-  ['password in url',    qr{//[^/\s:@'"]+:[^@\s/'"<\$]{6,}@}],
+  ['key in url',         qr/[?&](?:[a-z]{1,20}[_-]){0,3}(?:api[_-]?key|project_?id|auth|token|secret|key|sig|signature|password)=[^&\s"'<\$]{8,}/i],
+  ['password in url',    qr{//[^/\s:@'"]*:[^@\s/'"<\$]{6,}@}],
   ['bearer token',       qr/Bearer\s+[A-Za-z0-9._~+\/-]{20,}/],
+  ['bearer token',       qr/\bbearer:?\s+(?=[A-Za-z0-9._~+\/-]{0,200}\d)[A-Za-z0-9._~+\/-]{20,}/i],
   ['json web token',     qr/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/],
   ['seed phrase',        qr/(?:seed|mnemonic|recovery|secret)[\s_]{0,20}(?:phrase|words)?["'*`]{0,8}\s{0,20}[:=]["'*`\s]{0,24}(?:[a-z]{3,8}\s+){11,}[a-z]{3,8}/i],
   ['seed phrase',        qr/^\s*(?:\d+[.)]?\s*)?(?:[a-z]{3,8}\s+){11}(?:(?:[a-z]{3,8}\s+){3}){0,4}[a-z]{3,8}\s*$/],

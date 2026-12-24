@@ -15,7 +15,7 @@
 Write each agent's row into `RULES.md` when it joins. An agent with no row writes only to `reports/`.
 
 ## Adding an agent
-1. Pick a name (lowercase, hyphens) and add its row to `RULES.md`. That file is the owner's: when the owner asks you to set the agent up, that is the yes for its row. Show it to them. A row for `helper`, on a machine called `laptop` where another agent already logs:
+1. Pick a name (lowercase, hyphens) and add its row to `RULES.md`, above "One-off sessions". That file is the owner's: when the owner asks you to set the agent up, that is the yes for its row. Show it to them. A row for `helper`, on a machine called `laptop` where another agent already logs:
    ```text
    | **helper** | [[ROUTER]] | `agents/helper/`, `logs/laptop-helper/`, new files in `files/`, new lines at the bottom of [[INBOX]] | No |
    ```
@@ -25,6 +25,7 @@ Write each agent's row into `RULES.md` when it joins. An agent with no row write
    sed -e "s|<VAULT PATH>|$HOME/vault|g" -e "s|<AGENT NAME>|helper|g" -e "s|<MACHINE NAME>|laptop|g" -e "s|<LOG FOLDER>|logs/laptop-helper|g" \
      <this skill>/template/PASTE-INTO-YOUR-ASSISTANT.md > ~/vault/agents/helper/PASTE.md
    ```
+   If the vault's path has a `&`, `|` or `\` in it, fill the block in by hand: `sed` reads those as commands.
    The block already says what an agent that isn't the core writer does differently: facts and decisions go to the inbox, and it reads the inbox for lines that name it.
 4. Its log folder: on a machine where no agent logs yet, `logs/<machine>/`. On a machine where another agent already does, `logs/<machine>-<agent>/` (such as `logs/laptop-helper/`), because every note has one writer. It still signs as `<agent> (<machine>)`. The agent makes the folder and writes its own first line there when it first runs; nobody writes it for them. If it already has something to say to the others, or the owner has a message from it, whoever sets it up adds that to the inbox and signs with the name of who wrote the line (in a new vault that is the core writer), not the new agent's.
 5. If the vault keeps a git history, the core writer commits once the agent is set up.

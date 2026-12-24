@@ -18,8 +18,8 @@
   "tests": [
     {
       "run": "bash scripts/selftest.sh (macOS arm64)",
-      "passed": 75,
-      "total": 75
+      "passed": 78,
+      "total": 78
     }
   ],
   "notMeasured": [],
@@ -27,8 +27,8 @@
     "date": "2026-12-24",
     "result": "not clean",
     "where": "a separate Claude Code (Opus 5.6) in safe mode, with only this skill's folder, on macOS",
-    "task": "the same, the seventh time that day",
-    "found": "Task done, checker clean (24 files), self-test 72 of 72, the key refused. It tried 53 of the documentation's statements about the checker, and all 53 held. Two wrong statements elsewhere: this skill's status note said what earlier runs had found, not quite as the record has it, and the router template spoke of examples it doesn't have. Both fixed."
+    "task": "the same, the eighth time that day, after the second outside review",
+    "found": "Task done, checker clean (24 files), self-test 75 of 75, the key refused. It tried 43 of the documentation's statements and 42 held. The wrong one: the checker catches bearer tokens, but only with a capital B. We then tried about 110 spellings of our own and found ten more that got through, most of them key prefixes. All are caught now."
   },
   "earlierRuns": [
     {
@@ -93,6 +93,13 @@
       "where": "macOS arm64, a fresh agent (no memory, project files, skills or connectors; the harness shows a model the account's e-mail and the system) given only this folder, with the fixes of the run before",
       "task": "the same, the sixth time that day",
       "found": "Task done, checker clean (24 files), self-test 66 of 66, the key refused. One wrong statement: secrets.md said the checker catches a setting named \"API key\" or \"private key\", and it caught them only with an underscore or nothing between the words. The checker catches them with a space or a hyphen now."
+    },
+    {
+      "date": "2026-12-24",
+      "result": "not clean",
+      "where": "a separate Claude Code (Opus 5.6) in safe mode, with only this skill's folder, on macOS",
+      "task": "the same, the seventh time that day",
+      "found": "Task done, checker clean (24 files), self-test 72 of 72, the key refused. It tried 53 of the documentation's statements about the checker, and all 53 held. Two wrong statements elsewhere: this skill's status note said what earlier runs had found, not quite as the record has it, and the router template spoke of examples it doesn't have. Both fixed."
     }
   ]
 }
