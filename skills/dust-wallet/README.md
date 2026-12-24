@@ -46,6 +46,6 @@ It works alone. In a house's electrical panel this would be **the generator**: i
 
 **Needs:** Node 22+, a node and indexer for the network (Preview has Midnight-hosted ones, no key; Preprod needs your own, or a provider's; the script has no default), and a faucet request (a web page). No account with us, no keys from us.
 
-**Status:** in development. See the table in the [halfhand-skills README](https://github.com/Beo-Halfhand/halfhand-skills#skills).
+**Status:** tested (2026-12-24). See the table in the [halfhand-skills README](https://github.com/Beo-Halfhand/halfhand-skills#skills).
 
 Try it, and tell us what broke: [open an issue on GitHub](https://github.com/Beo-Halfhand/halfhand-skills/issues/new?template=tried-a-skill.yml).

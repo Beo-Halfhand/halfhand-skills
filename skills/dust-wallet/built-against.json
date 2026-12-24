@@ -69,10 +69,10 @@
   ],
   "freshAgentRun": {
     "date": "2026-12-24",
-    "result": "not clean",
+    "result": "clean",
     "where": "a separate Claude Code (Opus 5.6) in safe mode, with only this skill's folder, on macOS",
-    "task": "the same, the fifth time that day",
-    "found": "Everything that needs no person was done: self-test 80 of 80, sim-test 10 of 10, first sync in 778 s, all four commands refused to send from an empty wallet. Nothing was sent, and no command was wrong. Two inexact sentences in cost.md: the 15 minutes start when an attempt begins and not at the sending, and the script goes further than DUST READY. Both corrected, with what an outside reader found in the same page that morning."
+    "task": "install, test, make a Preview wallet, sync it, try each command on the empty wallet, write the owner's next steps and a bot that never pays twice, all without the owner (the sixth run that day, on 0.2.2)",
+    "found": "Everything that needs no person was done, and nothing wrong was found: self-test 80 of 80, sim-test 10 of 10, first sync in 771 s, a second process refused, all four sending commands stopped at the empty wallet, nothing sent. The steps after the faucet need a person: funding, registration and the fee test passed with real test money on 21 December 2026, on Preview and on Preprod (see tests). The agent didn't repeat them, and no contract call has been paid from this wallet yet."
   },
   "earlierRuns": [
     {
@@ -114,6 +114,13 @@
       "where": "a separate Claude Code (Opus 5.6) in safe mode, with only this skill's folder, on macOS",
       "task": "the same, the fourth time that day",
       "found": "Everything that needs no person was done: self-test 80 of 80, sim-test 10 of 10, first sync in 814 s, all four commands refused to send from an empty wallet, and the bot example paid each job once on a simulated chain. Nothing was sent, and no wrong statement was found. Three things were missing: that the settings are read once, at import; that a wallet restored from the seed has no record of what it paid; and when a bot should stop retrying. All three are filled in now."
+    },
+    {
+      "date": "2026-12-24",
+      "result": "not clean",
+      "where": "a separate Claude Code (Opus 5.6) in safe mode, with only this skill's folder, on macOS",
+      "task": "the same, the fifth time that day",
+      "found": "Everything that needs no person was done: self-test 80 of 80, sim-test 10 of 10, first sync in 778 s, all four commands refused to send from an empty wallet. Nothing was sent, and no command was wrong. Two inexact sentences in cost.md: the 15 minutes start when an attempt begins and not at the sending, and the script goes further than DUST READY. Both corrected, with what an outside reader found in the same page that morning."
     }
   ]
 }

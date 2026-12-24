@@ -33,7 +33,7 @@ init ─► address file ─► faucet (user) ─► first sync (slow) ─► tN
 | Step | Time |
 |---|---|
 | `init` / `address` | about 1 s (no network) |
-| First sync, Preview | 12 min 58 s to 15 min 6 s on 24 December 2026 (five wallets); 12 min on 21 December; 6 min 26 s on 30 November; 65 s on 13 November, a week after the chain was relaunched |
+| First sync, Preview | 12 min 51 s to 15 min 6 s on 24 December 2026 (six wallets); 12 min on 21 December; 6 min 26 s on 30 November; 65 s on 13 November, a week after the chain was relaunched |
 | First sync, Preprod | 16 min on 21 December 2026, on our own node and indexer, with `skipLedgerV8DustHistory` (below). Without it, on a hosted provider in November: 1 h 40 min for one wallet, about 3 h for another |
 | Later syncs from `state.json` | seconds to a few minutes, depending on how long since the last save |
 | Registration: build | 2 s or less. A first registration needs no proof |

@@ -3,8 +3,9 @@ name: dust-wallet
 license: Apache-2.0
 description: Set up a Midnight wallet that pays its own transaction fees in DUST, on the Ledger 9 stack (wallet SDK 2, ledger-v9), from a script or agent with no browser wallet and no sponsor. Covers the seed, the funding address, the tNIGHT faucet, the slow first sync, registering NIGHT for DUST once, waiting for spendable DUST, one small transaction that proves the wallet pays, and what a call costs. Use it when a Midnight script, agent or service must submit its own transactions on preview or preprod, when a transaction fails for lack of DUST ("not enough DUST", InsufficientDustForFeeError, "could not balance dust"), or when "register NIGHT for DUST", "fee wallet", "gas wallet" or "where do I get a Preprod indexer now that Blockfrost is closing" comes up. Refuses mainnet.
 metadata:
-  status: in development
-  status-note: "funded runs passed on Preview and Preprod; waits on a clean fresh-agent run of 0.2.2; no contract call has been paid from this wallet yet"
+  status: tested
+  status-date: "2026-12-24"
+  status-note: "funded runs passed on Preview and Preprod on 21 December 2026, with 0.2.0; no contract call has been paid from this wallet yet"
 ---
 
 # dust-wallet
@@ -115,7 +116,7 @@ The first sync reads the chain's event history, so it takes a while, and longer 
 | Network | Measured | Time |
 |---|---|---|
 | Preview | 21 December 2026, public endpoints | 12 min |
-| Preview | 24 December 2026, public endpoints, five wallets | 12 min 58 s to 15 min 6 s |
+| Preview | 24 December 2026, public endpoints, six wallets | 12 min 51 s to 15 min 6 s |
 | Preprod | 21 December 2026, our own node and indexer, empty wallet | 16 min (about 510,000 events) |
 
 Progress prints every 30 s. `shielded` and `unshielded` can be at their end within a few minutes while `dust` needs ten more: that isn't a hang. The first lines can include `API/INIT: Error: FATAL …` and `RPC-CORE` lines: harmless if `syncing` lines follow. What a first sync has read is saved every 3 minutes (`SYNC_SAVE_MIN`), so if it stops, run the same line and it goes on from the last save; a stop before the first save starts over. A laptop that sleeps prints socket errors on waking (`Wallet.Sync: [object ErrorEvent]`, `1006`) and then usually carries on by itself; if it stops with `no sync progress for 5 min`, run the same line again. (We tested this with a process paused for about 6 minutes, not with a closed lid.) `unshielded 0/0` just means the wallet has no NIGHT yet. Later syncs restore from `state.json` and take seconds to minutes. The script waits for "synced" twice on a fresh wallet, because the first "synced" can fire before the DUST side has caught up. A wallet that reads as unregistered after a too-early "synced" could register a second time.
@@ -243,4 +244,4 @@ Version **0.2.2**: 0.2.0's script, except that a refusal now shows the ledger's 
 
 ## Status
 
-**In development.** What it waits on is in the Status column of the [halfhand-skills README](https://github.com/Beo-Halfhand/halfhand-skills#skills).
+**Tested.** On 24 December 2026 a fresh agent did everything that needs no person from this folder alone (version 0.2.2, macOS, Preview): install, tests, wallet, first sync, and every refusal on the empty wallet. The part after the faucet was run with test money on 21 December, with 0.2.0: funding, registration and the fee test, on Preview and on Preprod. The runs that found something wrong are in `built-against.json` too. Not yet tried: paying a contract call, and a sync on Linux.
