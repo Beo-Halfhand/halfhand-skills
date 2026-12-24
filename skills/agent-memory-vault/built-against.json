@@ -27,8 +27,8 @@
     "date": "2026-12-24",
     "result": "not clean",
     "where": "a separate Claude Code (Opus 5.6) in safe mode, with only this skill's folder, on macOS",
-    "task": "the same, the twelfth time that day, after a third outside look at the checker",
-    "found": "Task done, checker clean (24 files), self-test 102 of 102, the key refused. One sentence was too broad: seed words in a bullet are missed only when nothing like 'seed phrase:' stands in front. Corrected."
+    "task": "the same, the thirteenth time that day",
+    "found": "Task done, checker clean (24 files), self-test 102 of 102, the key refused, no command wrong. The one wrong statement was SKILL.md's own Status line, which still spoke of the eleventh run. Corrected."
   },
   "earlierRuns": [
     {
@@ -128,6 +128,13 @@
       "where": "a separate Claude Code (Opus 5.6) in safe mode, with only this skill's folder, on macOS",
       "task": "make a vault for a made-up owner and her assistant, fill it with the facts, a decision, a lesson and a topic she gave, refuse to store a key she pasted, add a second assistant, and check the result (the eleventh run that day)",
       "found": "Task done, checker clean (24 files), self-test 80 of 80, the key refused and in neither the notes nor the history. No step it could not get past, and nothing wrong found in the documentation. What it guessed were facts only the owner knows. Not checked: the Debian/Ubuntu and Obsidian instructions."
+    },
+    {
+      "date": "2026-12-24",
+      "result": "not clean",
+      "where": "a separate Claude Code (Opus 5.6) in safe mode, with only this skill's folder, on macOS",
+      "task": "the same, the twelfth time that day, after a third outside look at the checker",
+      "found": "Task done, checker clean (24 files), self-test 102 of 102, the key refused. One sentence was too broad: seed words in a bullet are missed only when nothing like 'seed phrase:' stands in front. Corrected."
     }
   ]
 }

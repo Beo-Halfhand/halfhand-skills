@@ -2,9 +2,8 @@
 name: agent-memory-vault
 description: Set up a memory vault for AI assistants, a plain folder of markdown notes that the owner keeps and can move between tools. One router file every agent reads first (standing rules, a pointer table, what's in flight), day logs split by machine, a single-writer core file with an append-only inbox other agents sign, a decisions ledger, lessons, a key index that holds names and locations only (never values), and a files layout. Works with any assistant that can read and write files (paste-in instructions block included), opens in Obsidian (wikilinks and a map-of-content index) and reads fine on GitHub. Includes a one-command setup and a checker that fails on secrets, value-shaped key-index cells, unsigned inbox lines and broken wikilinks. Use it when someone wants their assistant to remember across sessions, tools or machines without a vendor's memory feature, wants several agents to share one memory safely, or asks how to keep secrets out of an assistant's notes.
 metadata:
-  status: tested
-  status-date: "2026-12-24"
-  status-note: "on macOS; a clean check never proves that a vault holds no secret"
+  status: in development
+  status-note: "waits on a clean run by a fresh agent on the current version"
 ---
 
 # agent-memory-vault
@@ -121,4 +120,4 @@ Tell the owner: where the vault is, the core writer's and machine's names, that 
 
 ## Status
 
-**Tested.** A fresh agent did this skill's task from this folder alone on 24 December 2026 (macOS, with perl) and found nothing wrong. The ten runs before it that day led to corrections; all of them are in `built-against.json`. The runs on Linux are from November and were not clean, and Windows hasn't been tried.
+**In development.** Fresh agents have done this skill's task from this folder alone; every run, with what it found, is in `built-against.json`. What it waits on is in the Status column of the [halfhand-skills README](https://github.com/Beo-Halfhand/halfhand-skills#skills). The runs on Linux are from November and were not clean, and Windows hasn't been tried.
