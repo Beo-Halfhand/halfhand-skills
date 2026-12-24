@@ -1,49 +1,51 @@
 name: check
-# Which jobs run is decided by tools/ci-plan.mjs (its header says how; `node tools/ci-plan.mjs` shows it for your branch).
-# The shared job runs every time. A skill's jobs run when a file changed since the branch left main is under that skill,
-# under a skill it uses, or under tools/ or .github/. A tag (v*), the nightly run and a manual run run every job.
-# The jobs run side by side, and the long mutant sweeps are split into parts (tools/sweep-shard.mjs). The last job, `check`,
-# is the one tools/land.sh and branch protection read: it passes only when plan and shared passed, every job the plan asked
-# for passed, and every other job was skipped (tools/ci-plan.mjs --verdict). It is `if: always()`, so in a cancelled run
-# it ends "cancelled" (seen 2026-12-20), never "skipped", which branch protection would count as passed.
-# tools/release.sh needs a run of every job on the commit it releases: a manual run of the branch gives one
-# (gh workflow run check.yml --ref <branch>).
+# The short jobs (shared, and every self-test and held-out test of the skills that is in CI) run every time, for every change. The long ones, the
+# mutant sweeps, run when they are due: tools/ci-plan.mjs says when, and its header holds the whole rule. In short: a sweep is
+# due unless its newest result, on this commit or an earlier one it is built on, is a pass at most 15 days old and nothing it
+# reads changed since. When that can't be told, it runs. The weekly run (on main) and a run by hand run every job: gh workflow run check.yml --ref <branch>.
+# The jobs run side by side, and the sweeps are split into parts (tools/sweep-shard.mjs). The last job, `check`, is the one
+# tools/land.sh and branch protection read: it passes only when plan, shared, every short job and every due sweep passed, and
+# every other sweep was skipped; it names those, with the reason (tools/ci-plan.mjs --verdict). It is `if: always()`, so in a
+# cancelled run it ends "cancelled" (seen 2026-12-20), never "skipped", which branch protection would count as passed.
 # A push to main doesn't run this: main moves only by tools/land.sh, to a commit already checked on its branch. (Run
 # 46548059116 re-ran it on main at 64a2ef1, already green on its branch, and a flaky sweep run there turned that commit red
-# for land.sh.) The nightly and tag runs do run on main's commits, after they landed; nothing lands those again.
+# for land.sh.) The weekly and tag runs do run on main's commits, after they landed; nothing lands those again.
 on:
   push:
     branches: ['**', '!main']
     tags: ['v*']
   pull_request:
   schedule:
-    - cron: '23 10 * * *'   # 10:23 UTC every day (02:23 Pacific), on main: every job
+    - cron: '23 10 * * 0'   # Sundays 10:23 UTC (02:23 Pacific), on main: every job. GitHub can start it hours late
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
   # one group per event and branch: a newer push to a branch cancels the older push run, never a manual run of that
-  # branch (tools/release.sh waits for one) nor the nightly run. A cancelled run's check job ends "cancelled", so a
-  # cancelled commit can't be landed. Tags, the nightly run and manual runs are never cancelled.
+  # branch (tools/release.sh waits for one) nor the weekly run. A cancelled run's check job ends "cancelled", so a
+  # cancelled commit can't be landed. Tags, the weekly run and manual runs are never
+  # cancelled once they run (of three manual runs of one branch at once, GitHub drops the one that waits in the middle).
   group: check-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/')) }}
 jobs:
   plan:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read   # to read which sweeps passed before, and on which commit
     outputs:
-      full: ${{ steps.plan.outputs.full }}
-      run: ${{ steps.plan.outputs.run }}
       jobs: ${{ steps.plan.outputs.jobs }}
+      why: ${{ steps.plan.outputs.why }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09   # v5.1.0, pinned by commit
         with: { fetch-depth: 0 }
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444   # v5.0.0, pinned by commit
         with: { node-version: 22 }
-      - name: which jobs this change needs (tools/ci-plan.mjs; the run's summary shows the list)
+      - name: which sweeps are due (tools/ci-plan.mjs; the run's summary shows the list)
         id: plan
         env:
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          GH_TOKEN: ${{ github.token }}
         run: node tools/ci-plan.mjs --github
 
   shared:
@@ -70,7 +72,7 @@ jobs:
         run: |
           set -o pipefail
           # a pull request: its commits; a push to a branch: everything it has that main doesn't (so a change can't be
-          # split over two pushes). A tag, the nightly run and a manual run check main..HEAD, which is empty on main.
+          # split over two pushes). A tag, the weekly run and a manual run check main..HEAD, which is empty on main.
           if [ "$GITHUB_REF" != "refs/heads/main" ] && [ -z "$PR_BASE" ]; then BASE=""; fi
           if [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then BASE="$(git merge-base origin/main HEAD)"; fi
           if git cat-file -e "$BASE:tools/commit-guard.mjs" 2>/dev/null; then
@@ -93,7 +95,7 @@ jobs:
           node tools/ci-plan.test.mjs
           node tools/sweep-shard.test.mjs
           node tools/changelog-section.test.mjs
-      - name: the CI plan matches the repo and this workflow (every skill listed, every use between skills listed, every job gated)
+      - name: the CI plan matches the repo and this workflow (every skill listed, every use between skills listed, every sweep gated)
         run: node tools/ci-plan.mjs --self-check
       - name: gitleaks 8.30.1, kept between runs (checked against its sha256 on every run)
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25   # v5.1.0, pinned by commit
@@ -113,8 +115,6 @@ jobs:
           ./gitleaks dir . --redact --no-banner
 
   light:
-    needs: plan
-    if: ${{ fromJSON(needs.plan.outputs.jobs)['light'] }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -128,54 +128,44 @@ jobs:
             skills/dust-wallet/scripts/package-lock.json
             skills/page-watch/scripts/package-lock.json
       - name: honest-agent-guards self-test (no model, no network)
-        if: ${{ fromJSON(needs.plan.outputs.run)['honest-agent-guards'] }}
         run: node skills/honest-agent-guards/scripts/selftest.mjs
       - name: fleet-dashboard self-test (fake fleet, no network)
-        if: ${{ fromJSON(needs.plan.outputs.run)['fleet-dashboard'] }}
         run: node skills/fleet-dashboard/scripts/selftest.mjs
+      - name: nightgate-anchor self-test (temporary folder, no network)
+        run: node skills/nightgate-anchor/scripts/selftest.mjs
       - name: safe-logs self-test (no network)
-        if: ${{ fromJSON(needs.plan.outputs.run)['safe-logs'] }}
         run: node skills/safe-logs/scripts/selftest.mjs
       - name: midnight-wallet-door self-test (pretend wallets, no network), and its mutants still match the code
-        if: ${{ fromJSON(needs.plan.outputs.run)['midnight-wallet-door'] }}
         run: |
           node skills/midnight-wallet-door/scripts/self-test.mjs
           node skills/midnight-wallet-door/scripts/mutants.mjs --check
       - name: mirrored-workspace self-test (private tmux server, temporary folders)
-        if: ${{ fromJSON(needs.plan.outputs.run)['mirrored-workspace'] }}
         run: |
           sudo apt-get install -y -qq tmux >/dev/null
           bash skills/mirrored-workspace/scripts/selftest.sh
       - name: agent-owner-controls self-test (temporary folders, no network)
-        if: ${{ fromJSON(needs.plan.outputs.run)['agent-owner-controls'] }}
         run: |
           node skills/agent-owner-controls/scripts/selftest.mjs
           node skills/agent-owner-controls/scripts/limits.selftest.mjs
       - name: fleet-experiment-kit self-test and gates (invented crew, no network)
-        if: ${{ fromJSON(needs.plan.outputs.run)['fleet-experiment-kit'] }}
         run: |
           node skills/fleet-experiment-kit/scripts/selftest.mjs
           node skills/fleet-experiment-kit/scripts/xk.mjs gates --gates skills/fleet-experiment-kit/scripts/examples/receipt-gate.mjs
       - name: agent-memory-vault self-test (temporary vault, no network)
-        if: ${{ fromJSON(needs.plan.outputs.run)['agent-memory-vault'] }}
         run: bash skills/agent-memory-vault/scripts/selftest.sh
       - name: prepublish-leak-check self-test (planted fakes in a temporary repo, no network)
-        if: ${{ fromJSON(needs.plan.outputs.run)['prepublish-leak-check'] }}
         run: node skills/prepublish-leak-check/scripts/selftest.mjs
       - name: dust-wallet self-test (offline; installs the locked tree with no install scripts)
-        if: ${{ fromJSON(needs.plan.outputs.run)['dust-wallet'] }}
         working-directory: skills/dust-wallet/scripts
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
           node dust-wallet.mjs self-test
       - name: headless Chromium for page-watch, kept between runs (keyed on page-watch's lockfile)
-        if: ${{ fromJSON(needs.plan.outputs.run)['page-watch'] }}
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25   # v5.1.0, pinned by commit
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('skills/page-watch/scripts/package-lock.json') }}
       - name: page-watch self-test (a small site served on 127.0.0.1; installs the locked tree and a headless Chromium)
-        if: ${{ fromJSON(needs.plan.outputs.run)['page-watch'] }}
         working-directory: skills/page-watch/scripts
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
@@ -183,8 +173,6 @@ jobs:
           node selftest.mjs
 
   city-driver-starter:
-    needs: plan
-    if: ${{ fromJSON(needs.plan.outputs.jobs)['city-driver-starter'] }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -196,8 +184,6 @@ jobs:
         run: node skills/city-driver-starter/scripts/selftest.mjs
 
   pig-chase-starter:
-    needs: plan
-    if: ${{ fromJSON(needs.plan.outputs.jobs)['pig-chase-starter'] }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -209,8 +195,6 @@ jobs:
         run: node skills/pig-chase-starter/scripts/selftest.mjs
 
   pup-patrol-starter:
-    needs: plan
-    if: ${{ fromJSON(needs.plan.outputs.jobs)['pup-patrol-starter'] }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -222,8 +206,6 @@ jobs:
         run: node skills/pup-patrol-starter/scripts/selftest.mjs
 
   ground-fault:
-    needs: plan
-    if: ${{ fromJSON(needs.plan.outputs.jobs)['ground-fault'] }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -251,12 +233,12 @@ jobs:
         with: { fetch-depth: 0 }
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444   # v5.0.0, pinned by commit
         with: { node-version: 22 }
+      - name: delete what this sweep doesn't read, so a wrong list fails here (words, root docs, other skills)
+        run: node tools/ci-plan.mjs --strip ground-fault-sweep
       - name: ground-fault mutant sweep, one part of ${{ strategy.job-total }} (no network)
         run: node skills/ground-fault/scripts/mutants.mjs --shard "$(( ${{ strategy.job-index }} + 1 ))/${{ strategy.job-total }}"
 
   capped-cage:
-    needs: plan
-    if: ${{ fromJSON(needs.plan.outputs.jobs)['capped-cage'] }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -303,6 +285,8 @@ jobs:
         with: { fetch-depth: 0 }
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444   # v5.0.0, pinned by commit
         with: { node-version: 22, cache: npm, cache-dependency-path: skills/capped-cage/scripts/harness/package-lock.json }
+      - name: delete what this sweep doesn't read, so a wrong list fails here (words, root docs, other skills)
+        run: node tools/ci-plan.mjs --strip capped-cage-allowance
       - name: Compact downloads, kept between runs (keyed on tools/ci-compact.sh, which holds the versions and sums)
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25   # v5.1.0, pinned by commit
         with:
@@ -326,8 +310,6 @@ jobs:
           node "$GITHUB_WORKSPACE/tools/sweep-shard.mjs" --script sweep:allowance --shard ${{ strategy.job-index }} --of ${{ strategy.job-total }}
 
   sealed-count-proof:
-    needs: plan
-    if: ${{ fromJSON(needs.plan.outputs.jobs)['sealed-count-proof'] }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -369,6 +351,8 @@ jobs:
         with: { fetch-depth: 0 }
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444   # v5.0.0, pinned by commit
         with: { node-version: 22, cache: npm, cache-dependency-path: skills/sealed-count-proof/scripts/kit/package-lock.json }
+      - name: delete what this sweep doesn't read, so a wrong list fails here (words, root docs, other skills)
+        run: node tools/ci-plan.mjs --strip sealed-count-proof-goal
       - name: Compact downloads, kept between runs (keyed on tools/ci-compact.sh, which holds the versions and sums)
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25   # v5.1.0, pinned by commit
         with:
@@ -395,7 +379,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09   # v5.1.0, pinned by commit
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444   # v5.0.0, pinned by commit
         with: { node-version: 22 }
-      - name: every job the plan asked for passed, and no other job ran (tools/ci-plan.mjs --verdict)
+      - name: every job that was due passed; names the ones that were not run, and why (tools/ci-plan.mjs --verdict)
         env:
           NEEDS: ${{ toJSON(needs) }}
         run: node tools/ci-plan.mjs --verdict
@@ -412,7 +396,7 @@ jobs:
         with: { fetch-depth: 0, persist-credentials: false }   # the write token stays out of .git/config; gh reads GH_TOKEN
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444   # v5.0.0, pinned by commit
         with: { node-version: 22 }
-      - name: publish the GitHub release from this version's CHANGELOG section (only after every job passed on the tag)
+      - name: publish the GitHub release from this version's CHANGELOG section (only after every job that was due passed on the tag)
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash

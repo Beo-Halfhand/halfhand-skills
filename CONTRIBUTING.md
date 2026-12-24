@@ -29,7 +29,7 @@ It must end `quick-check: clean`. It runs `node tools/check.mjs`, the requiremen
 - changes anything under a skill's `held-out/` folder, or moves a file into or out of one. Held-out tests are written by a reviewer who did not build the skill, and the people building it never edit them;
 - deletes a test file, moves one to a path that isn't a test, or turns one into something else, such as a link. A test file is a `selftest`, `.test.` or `.spec.` file, anything under `test/`, `tests/`, `spec/` or `held-out/`, and any file the CI workflow runs (`node <file>`, `bash <file>`, as dust-wallet's `dust-wallet.mjs self-test`);
 - changes an existing test file in any way, added lines included: a test can be switched off by only adding lines (a comment opened around the checks, `failed = 0` before the exit, a helper redefined). A **new** test file needs no review;
-- changes a gate: the guard itself, its test, the land gate, the release script, a CI workflow, `tools/check.mjs`, `tools/requirements.mjs`, `tools/freshness.mjs`, `tools/ci-plan.mjs` (which CI jobs run, and whether they passed), `tools/sweep-shard.mjs` (how the mutant sweeps are split), or the leak scanner and its rules; or adds a gitleaks config or ignore file.
+- changes a gate: the guard itself, its test, the land gate, the release script, a CI workflow, `tools/check.mjs`, `tools/requirements.mjs`, `tools/freshness.mjs`, `tools/ci-plan.mjs` (which CI jobs are due, and whether they passed), `tools/sweep-shard.mjs` (how the mutant sweeps are split), or the leak scanner and its rules; or adds a gitleaks config or ignore file.
 
 A merge that takes a file exactly as its other parent changed it (main merged into a branch) is not asked again: that change was checked on its own commit. A merge that brings back an older copy is a change like any other.
 
@@ -57,16 +57,16 @@ A promise can wrap onto indented lines; they are part of its text and its hash. 
 
 ## What CI runs
 
-`.github/workflows/check.yml` runs on every push to a branch other than main, on pull requests, on tags `v*`, every night (10:23 UTC, on main) and by hand (Actions → check → Run workflow). Its jobs run side by side:
+`.github/workflows/check.yml` runs on every push to a branch other than main, on pull requests, on tags `v*`, once a week (Sundays 10:23 UTC, on main) and by hand (Actions → check → Run workflow). Its jobs run side by side:
 
-- **plan** decides which jobs the change needs (`tools/ci-plan.mjs`; run `node tools/ci-plan.mjs` in your branch to see the same list). A change is everything that differs between the commit and its merge-base with main, so the commit that lands had every job its whole change needs.
-- **shared** runs every time: `tools/check.mjs` and its self-test, the requirement ids, the commit guard, the tools' self-tests, the plan's self-check and gitleaks.
-- each skill's own jobs (self-test, held-out tests, mutant sweeps) run when a file under that skill changed, or under a skill it uses (`SKILLS` in `tools/ci-plan.mjs`; the plan's self-check fails when code in one skill points into another skill that isn't listed). Anything under `tools/` or `.github/`, and any file the plan doesn't know, runs every job. Root docs (`README.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `LICENSE`, `NOTICE`, `.gitignore`) and `.claude-plugin/` run the shared job only.
+- **the short jobs** run every time, for every change: **shared** (`tools/check.mjs` and its self-test, the requirement ids, the commit guard, the tools' self-tests, the plan's self-check and gitleaks) and every self-test and held-out test of the skills that is in CI (breaker-box and fit-check have none there).
+- **the long jobs**, three mutant sweeps (ground-fault's, capped-cage's `allowance`, sealed-count-proof's `goal`), run when they are due. **plan** decides that (`tools/ci-plan.mjs`; run `node tools/ci-plan.mjs` in your branch to see the same list). A sweep is due unless its newest result, on this commit or one it is built on, is a pass at most 15 days old, and nothing it reads changed since. What counts is when the parts of the sweep ran: a pass is as old as its oldest part, a failure as new as its newest failed part, and a failure stands while it is being run again. It reads everything in its skill and in the skills that one uses, but their words (`README.md`, `SKILL.md`, `CHANGELOG.md`, any `.md` under `references/`, `built-against.json`); everything under `tools/` and `.github/` (not the issue forms); and any file the plan doesn't know. When git or GitHub can't answer, the sweep is due.
+- before a sweep starts, CI deletes from its checkout every file the plan says it doesn't read. So a sweep that needs one of those files fails, and the list has to be put right.
 - the long mutant sweeps run in parts (`tools/sweep-shard.mjs`, and ground-fault's own `mutants.mjs --shard i/n`: part *i* of *n* takes every *n*th mutant, so the parts together are the whole list).
-- **check**, last, passes only when plan and shared passed, every job the plan asked for passed and every other job was skipped. It's the job `tools/land.sh` and branch protection read. It is `if: always()`, so in a cancelled run it ends "cancelled", never "skipped" (branch protection would count "skipped" as passed).
+- **check**, last, passes only when plan, every short job and every due sweep passed, and every other sweep was skipped. It names each sweep that was not run, with the reason: not run is never counted as passed. It's the job `tools/land.sh` and branch protection read. It is `if: always()`, so in a cancelled run it ends "cancelled", never "skipped" (branch protection would count "skipped" as passed).
 - **release**, on a tag only, after **check** passed on that tag: publishes the GitHub release from that version's CHANGELOG section (`tools/changelog-section.mjs`).
 
-A tag, the nightly run and a run by hand run every job. A newer push to the same branch cancels the older push run (not a run by hand). The plan's self-check also holds the list of uses to the code: a reference from one skill's files into another skill's folder, as a path segment, must be a listed use. GitHub turns off the nightly run of a public repo after 60 days without a commit. Downloads are kept between runs (the Compact tool and compiler, gitleaks, npm's cache, page-watch's Chromium, the proving parameters), each keyed on the file that names its version; the Compact files and gitleaks are checked against their sha256 on every run, kept or not.
+The weekly run and a run by hand run every job. A tag is treated like a push: a sweep that passed on that same commit isn't run twice. A sweep that fails in the weekly run is due on every branch that has that commit of main, until it passes; a release has to be on top of main. A newer push to the same branch cancels the older push run (never a run by hand that has started). The plan's self-check also holds the list of uses to the code: a reference from one skill's files into another skill's folder, as a path segment, must be a listed use. GitHub turns off the weekly run of a public repo after 60 days without a commit; from the 16th day without a pass every sweep is due again. Downloads are kept between runs (the Compact tool and compiler, gitleaks, npm's cache, page-watch's Chromium, the proving parameters), each keyed on the file that names its version; the Compact files and gitleaks are checked against their sha256 on every run, kept or not.
 
 ## Landing on main
 
@@ -84,21 +84,20 @@ It looks the CI result up by the commit's sha and needs both: every latest `chec
 
 ## Releasing
 
-A release branch carries the version in `.claude-plugin/plugin.json` and its section in `CHANGELOG.md` (`## X.Y.Z (YYYY-MM-DD)`). A push runs only the jobs its change needs, so a release also needs a run of **every** job on the same commit. Start one when you push (it runs beside the push run):
+A release branch carries the version in `.claude-plugin/plugin.json` and its section in `CHANGELOG.md` (`## X.Y.Z (YYYY-MM-DD)`). Push it, and wait for its run:
 
 ```sh
 git push -u origin <branch>
-gh workflow run check.yml --ref <branch>                 # every job, on the branch's commit
 ```
 
-Once both are green and every commit the guard flags has its `Reviewed-by-spec:` line:
+Once that is green and every commit the guard flags has its `Reviewed-by-spec:` line:
 
 ```sh
 git fetch origin
 bash <(git show origin/main:tools/release.sh) <branch> <version>
 ```
 
-It checks everything first and changes nothing: the version is new and newer than every tag, the branch is pushed and on top of main, plugin.json and the CHANGELOG agree with the version, a run of every CI job passed on that exact commit and the latest run there passed, main's guard is clean, and `land.sh --dry-run` passes. Then it prints each step with its shas, and the release notes, and waits for `yes`. After `yes` it lands that exact commit with main's `land.sh` (`LAND_EXPECT_SHA`), tags `v<version>` and pushes the tag, deletes the branch (only while it still points at that commit), and fast-forwards your local main, reading each one back. CI then runs every job on the tag, and its release job publishes the release when they pass. Run it again with the same arguments to finish a release that stopped halfway.
+It checks everything first and changes nothing: the version is new and newer than every tag, the branch is pushed and on top of main, plugin.json and the CHANGELOG agree with the version, the latest run on that exact commit passed, every job that was due passed (asked of main's own copy of `tools/ci-plan.mjs`, so a branch can't call its own sweeps not due; a branch that takes a job out of CI lands by itself first), main's guard is clean, and `land.sh --dry-run` passes. Then it prints each step with its shas, each job that was not run and why, and the release notes, and waits for `yes`. After `yes` it lands that exact commit with main's `land.sh` (`LAND_EXPECT_SHA`), tags `v<version>` and pushes the tag, deletes the branch (only while it still points at that commit), and fast-forwards your local main, reading each one back. CI then runs on the tag, and its release job publishes the release when it passes. To run every job whatever changed: `gh workflow run check.yml --ref <branch>`. Run it again with the same arguments to finish a release that stopped halfway.
 
 
 ## Skill status

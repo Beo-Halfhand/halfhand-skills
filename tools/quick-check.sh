@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # tools/quick-check.sh: the check to run before you push a branch. Seconds, not hours: the repo checks and gitleaks here,
-# and every self-test, held-out test and mutant sweep in CI, on the jobs the change needs (tools/ci-plan.mjs).
+# and every self-test, held-out test and mutant sweep in CI, the sweeps when they are due (tools/ci-plan.mjs).
 #
 #   bash tools/quick-check.sh            in the branch's checkout, after the commits (and their review lines) are made
 #
 # It runs: tools/check.mjs; tools/requirements.mjs; tools/ci-plan.mjs --self-check; main's tools/commit-guard.mjs over
 # everything the branch has that origin/main doesn't (as CI and land.sh do); gitleaks over history and tree; and, when
 # tools/ or .github/ changed, the tools' own self-tests (not check-selftest, about 2 minutes: CI runs it every time).
-# Then it says which CI jobs the push will run, the version in plugin.json, and the commit addresses. It changes nothing.
+# Then it says which sweeps the push will run (it asks GitHub what passed before), the version in plugin.json, and the commit addresses. It changes nothing.
 # Exit 0 clean, 1 something failed (each line says what).
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"; cd "$ROOT" || exit 1
@@ -46,7 +46,7 @@ if git diff --name-only "$BASE" HEAD | grep -qE '^(tools|\.github)/'; then
 fi
 
 echo "----- what CI will run for this branch -----"
-node tools/ci-plan.mjs --range "$BASE..HEAD" | sed 's/^/      /'
+node tools/ci-plan.mjs | sed 's/^/      /'
 echo "----- facts for the sheet -----"
 echo "      HEAD $(git rev-parse --short HEAD), $(git rev-list --count "$BASE..HEAD") commit(s) on origin/main $(git rev-parse --short origin/main)"
 echo "      plugin.json version: $(node -p 'require("./.claude-plugin/plugin.json").version')"

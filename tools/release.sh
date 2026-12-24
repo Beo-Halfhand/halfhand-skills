@@ -15,9 +15,12 @@
 #   - main's tools/commit-guard.mjs is clean over origin/main..branch: every commit that needs a spec-only review has its
 #     "Reviewed-by-spec:" line
 #   - main's tools/land.sh --dry-run passes: CI passed on that exact commit, and main's guard passed
-#   - a run of EVERY CI job passed on that exact commit (no job skipped), and the latest run there passed. A branch push
-#     runs only the jobs its change needs; a manual run runs them all: gh workflow run check.yml --ref <branch>. The
-#     refusal prints the two lines to start one and wait for it. This holds on a second run too, after main has moved
+#   - every CI job that was due passed: the latest run on that exact commit passed, and main's tools/ci-plan.mjs --proof
+#     finds that every short job passed on that commit, and that every sweep passed there or isn't due (it passed on an
+#     earlier commit and nothing it reads changed since). The plan names each job that was not run, and why: not run is
+#     never counted as passed. If one is missing, the refusal prints the two lines that start a run of every job and wait
+#     for it. This holds on a second run too, after main has moved. A branch that takes a job out of CI, or renames one,
+#     never has the job main asks for: land it by itself with tools/land.sh first; then main's plan is the new one
 # Then it prints every step it will take, with the shas, and the release notes, and waits for you to type yes. Anything
 # else, or no terminal, stops it with nothing changed. After yes, it checks that main and the branch haven't moved, then:
 #   1. lands the branch with main's tools/land.sh (fast-forward only; land.sh checks CI and the guard again) and reads
@@ -27,8 +30,9 @@
 #      worktree has it checked out (then it says so and keeps it)
 #   4. fast-forwards your local main: in the worktree that has main checked out, else the ref main
 # Steps 1 and 3 name the exact commit: land.sh lands only that one (LAND_EXPECT_SHA), and the remote branch is deleted only
-# while it still points there (--force-with-lease). The tag push starts CI's full run on the tag. When that run passes, its release job publishes the GitHub release with the
-# same CHANGELOG section; a red run publishes nothing. The last lines say how to watch both.
+# while it still points there (--force-with-lease). The tag push starts CI on the tag: every short
+# job, and any sweep that is due (one that passed on this commit isn't run twice). When that run passes, its release job
+# publishes the GitHub release with the same CHANGELOG section; a red run publishes nothing. The last lines say how to watch both.
 #
 # Halfway: each step is read back before the next. If one fails it stops there and says what's done and what isn't.
 # Again: run it again with the same arguments to finish. A branch already on main isn't landed twice, and a tag already on
@@ -69,7 +73,7 @@ git merge-base --is-ancestor "$MAIN" "$SHA" || refuse "$BRANCH is not on top of 
 LANDED=0; [ "$SHA" = "$MAIN" ] && LANDED=1
 N="$(git rev-list --count "$MAIN..$SHA")"
 
-for f in land.sh commit-guard.mjs changelog-section.mjs; do
+for f in land.sh commit-guard.mjs changelog-section.mjs ci-plan.mjs; do
   git show "$MAIN:tools/$f" > "$TMP/$f" 2>/dev/null || refuse "main ($(short "$MAIN")) has no tools/$f"
 done
 
@@ -98,7 +102,7 @@ git show "$SHA:.claude-plugin/plugin.json" > "$TMP/plugin.json" 2>/dev/null || r
 git show "$SHA:CHANGELOG.md" 2>/dev/null | node "$TMP/changelog-section.mjs" "$VERSION" --file - --plugin "$TMP/plugin.json" > "$TMP/notes.md" 2> "$TMP/notes.err" \
   || refuse "$(cat "$TMP/notes.err")"
 
-# a run of every CI job on this exact commit, and the latest run there green
+# the latest run on this exact commit green, and every job that was due passed
 if [ -z "${LAND_REPO:-}" ]; then
   LAND_REPO="$(git remote get-url "$REMOTE" 2>/dev/null | sed -E 's#^(https://github\.com/|git@github\.com:|ssh://git@github\.com/)##; s#\.git$##')"
 fi
@@ -111,7 +115,7 @@ IDS="$(WF_JSON="$WF_JSON" SHA="$SHA" WORKFLOW="$WORKFLOW" node -e '
   const mine = wf.filter((r) => r.head_sha === SHA && r.path === WORKFLOW).sort((a, b) => (b.run_number - a.run_number) || (b.run_attempt - a.run_attempt));
   if (!mine.length) { console.log("none"); process.exit(); }
   if (!(mine[0].status === "completed" && mine[0].conclusion === "success")) { console.log(`latest:${mine[0].status === "completed" ? mine[0].conclusion : mine[0].status}`); process.exit(); }
-  console.log(mine.filter((r) => r.status === "completed" && r.conclusion === "success").map((r) => r.id).join(" "));
+  console.log("ok");
 ')" || refuse "could not read GitHub's reply (is node installed?)"
 case "$IDS" in
   bad) refuse "GitHub's reply about the runs of $(short "$SHA") didn't read" ;;
@@ -119,20 +123,17 @@ case "$IDS" in
   latest:queued|latest:in_progress|latest:waiting|latest:pending|latest:requested) refuse "the latest CI run on $(short "$SHA") is still running (${IDS#latest:}): wait for it, then run this again" ;;
   latest:*) refuse "the latest CI run on $(short "$SHA") is ${IDS#latest:}: fix it, or re-run it, first" ;;
 esac
-FULL=""
-for id in $IDS; do
-  JOBS_JSON="$("$GH" api "repos/$LAND_REPO/actions/runs/$id/jobs?per_page=100" 2>/dev/null)" || refuse "could not ask GitHub for the jobs of run $id"
-  V="$(JOBS_JSON="$JOBS_JSON" node -e '
-    let j; try { j = JSON.parse(process.env.JOBS_JSON).jobs; } catch { console.log("bad"); process.exit(); }
-    if (!Array.isArray(j) || !j.length) { console.log("bad"); process.exit(); }
-    const rest = j.filter((x) => x.name !== "release");
-    console.log(rest.some((x) => x.name === "check") && rest.every((x) => x.status === "completed" && x.conclusion === "success") ? "full" : "partial");
-  ')"
-  [ "$V" = full ] && { FULL="$id"; break; }
-done
-[ -n "$FULL" ] || refuse "no run of EVERY CI job has passed on $(short "$SHA"): a branch push runs only the jobs its change needs. Start a full run, wait for it, then run this again:
+# main's copy of the plan, never the branch's: a branch could change what it calls due, or leave a job out
+CI_SAYS="every job that was due passed on $(short "$SHA")"
+PROOF="$(CI_PLAN_GH="$GH" GITHUB_REPOSITORY="$LAND_REPO" node "$TMP/ci-plan.mjs" --proof "$SHA" --repo "$PWD" 2>&1)" || true
+NOTRUN="$(printf '%s\n' "$PROOF" | grep '^not run ' || true)"
+if [ "$(printf '%s\n' "$PROOF" | tail -1)" != 'ci-plan proof: every job that was due passed' ]; then
+  printf '%s\n' "$PROOF"
+  refuse "a CI job that $(short "$SHA") needs has not passed (MISSING, above). Start a run of every job, wait for it, then run this again:
   gh workflow run check.yml -R $LAND_REPO --ref $BRANCH
-  gh run watch \$(gh run list -R $LAND_REPO --workflow check.yml --branch $BRANCH --event workflow_dispatch -L 1 --json databaseId --jq '.[0].databaseId') --exit-status"
+  gh run watch \$(gh run list -R $LAND_REPO --workflow check.yml --branch $BRANCH --event workflow_dispatch -L 1 --json databaseId --jq '.[0].databaseId') --exit-status
+  (a job this branch takes out of CI or renames: land that change by itself first, with tools/land.sh)"
+fi
 
 # main's guard: the spec-only review lines
 if [ "$LANDED" = 0 ]; then
@@ -153,7 +154,8 @@ WT_MAIN="$(git worktree list --porcelain | awk '$1=="worktree"{w=substr($0,10)} 
 # ---- the plan ----
 echo "release.sh: $TAG from $BRANCH"
 [ -z "$SETTINGS" ] || echo "  NOTE      test settings in use: $SETTINGS(they change how CI and your answer are read)"
-echo "  CI        every job passed on $(short "$SHA") (run $FULL), and the latest run there passed"
+echo "  CI        $CI_SAYS, and the latest run there passed"
+[ -z "$NOTRUN" ] || printf '%s\n' "$NOTRUN" | sed 's/^/            /'
 echo "  now       $REMOTE/main $(short "$MAIN"); $BRANCH $(short "$SHA") ($N commit(s) not on main); $GUARD"
 if [ "$LANDED" = 0 ]; then
   echo "  1. land   fast-forward $REMOTE/main $(short "$MAIN") → $(short "$SHA") with main's tools/land.sh ($(printf '%s' "$LOUT" | sed -E 's/^dry run: would fast-forward [^(]*\((.*)\)$/\1/'))"
@@ -167,7 +169,7 @@ elif git rev-parse --verify --quiet "refs/heads/$BRANCH" >/dev/null; then echo "
 else echo "  3. delete $BRANCH on $REMOTE (there is no local $BRANCH)"; fi
 if [ -n "$WT_MAIN" ]; then echo "  4. update main in $WT_MAIN (git merge --ff-only $REMOTE/main)"
 else echo "  4. update the local ref main (git fetch $REMOTE main:main)"; fi
-echo "  then      CI runs the full suite on $TAG; when it passes, its release job publishes \"halfhand-skills $VERSION\" with these notes"
+echo "  then      CI runs on $TAG: every short job, and any sweep that is due; when it passes, its release job publishes \"halfhand-skills $VERSION\" with these notes"
 echo "----- release notes: CHANGELOG.md, $VERSION ($(wc -l < "$TMP/notes.md" | tr -d ' ') lines) -----"
 cat "$TMP/notes.md"
 echo "----- end of notes -----"
@@ -221,5 +223,5 @@ fi
 
 URL="$(git remote get-url "$REMOTE" 2>/dev/null | sed -E 's#^(https://github\.com/|git@github\.com:|ssh://git@github\.com/)##; s#\.git$##')"
 echo "released: $TAG at $(short "$SHA"), main moved, $BRANCH deleted."
-echo "  CI's full run on the tag:  gh run list -R $URL --workflow check.yml --branch $TAG -L 1"
+echo "  CI's run on the tag:  gh run list -R $URL --workflow check.yml --branch $TAG -L 1"
 echo "  the GitHub release (it appears when that run passes):  gh release view $TAG -R $URL"
