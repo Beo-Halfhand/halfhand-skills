@@ -311,6 +311,9 @@ const throws = (f, word) => { try { f(); return false; } catch (e) { return !wor
   const rb = await run(['register', '--dir', E]);
   check('register exits 1 and names a bar written after go-live', rb.code === 1 && rb.out.includes('written after the change went live'));
   check('--help prints the usage', (await run(['--help'])).out.includes('xk.mjs gates'));
+  const link = path.join(tmp('xk-link-'), 'kit'); fs.symlinkSync(HERE, link);
+  const linked = await new Promise((res) => execFile(process.execPath, [path.join(link, 'xk.mjs'), '--help'], (err, out) => res({ code: err ? err.code : 0, out })));
+  check('started through a linked folder, xk runs all the same', linked.code === 0 && linked.out.includes('xk.mjs gates'), JSON.stringify(linked).slice(0, 80));
   check('no --dir is an error, exit 2', (await run(['review'])).code === 2);
   const empty = tmp('xk-empty-');
   check('collect with no open fleet-dashboard row says so', (await run(['collect', '--dir', E])).out.includes('nothing to collect'));

@@ -50,8 +50,8 @@ the agent reported 5 in the last 24 h, the world confirmed 3; only the 3 are sco
 ```sh
 node --version                                  # 20 or newer
 node <this skill>/scripts/xk.mjs --demo          # an invented harbour crew, five experiments, then the gates
-node <this skill>/scripts/selftest.mjs           # expect: selftest: 130 ok, 0 failed (about 5 seconds) with fleet-dashboard beside this folder;
-                                                 # 128 ok and one `skip` line without it. The line to read is `0 failed`.
+node <this skill>/scripts/selftest.mjs           # expect: selftest: 131 ok, 0 failed (about 5 seconds) with fleet-dashboard beside this folder;
+                                                 # 129 ok and one `skip` line without it. The line to read is `0 failed`.
                                                  # Copied this folder by hand? Copy skills/fleet-dashboard from the same
                                                  # download of the halfhand-skills repo to sit beside it
 ```

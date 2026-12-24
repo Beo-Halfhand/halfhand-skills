@@ -158,4 +158,6 @@ async function main() {
   die(`unknown command "${cmd}" (try --help)`);
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) main().catch((e) => die(`xk: ${e.message}`));
+// real paths: started through a linked folder (macOS /var and /tmp are links), xk still runs
+const startedDirectly = () => { try { return import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href; } catch { return false; } };
+if (process.argv[1] && startedDirectly()) main().catch((e) => die(`xk: ${e.message}`));
