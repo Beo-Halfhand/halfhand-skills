@@ -148,6 +148,6 @@ for my $f (grep { m{^logs/} } @files) {
 print "warn  $_\n" for @warn;
 print "FAIL  $_\n" for @fail;
 my $n = scalar @files;
-if (@fail) { print "vault-check: " . scalar(@fail) . " problem(s) in $n files\n"; exit 1 }
+if (@fail) { print "vault-check: " . scalar(@fail) . " problem(s) in $n files" . ($binary ? ", $binary binary, not read" : "") . "\n"; exit 1 }
 print "vault-check: clean ($n files" . ($binary ? ", $binary binary, not read" : "") . (@warn ? ", " . scalar(@warn) . " warning(s)" : "") . ")\n";
 exit 0;

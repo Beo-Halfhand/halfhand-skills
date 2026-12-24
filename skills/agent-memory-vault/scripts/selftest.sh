@@ -118,6 +118,7 @@ new; printf 'https://x.example/?service_%s=%s\n' key "$FAKE_VAL" >>"$tmp/v/CORE.
 new; : >"$tmp/v/topics/$FAKE_GH.md"; expect_fail "a key as the name of a file" "the name of the file looks like a secret"
 new; printf 'a\000b' >"$tmp/v/files/images/photo.bin"
 if check && grep -qF "(24 files, 1 binary, not read)" "$tmp/check.out"; then pass "a binary file is counted as not read"; else flop "the last line doesn't say that a binary file was not read"; fi
+printf '%s\n' "$FAKE_HEX" >>"$tmp/v/CORE.md"; expect_fail "the same when there is a problem" "1 problem(s) in 24 files, 1 binary, not read"
 new; printf '{"tok%s": "sentencepiece-model"}\n' enizer >"$tmp/v/files/data/model.json"
 if check; then pass "a tokenizer's name is no token"; else flop "flagged a tokenizer"; cat "$tmp/check.out"; fi
 new; { printf 'a stray zero byte \000 here\n'; printf 'the other wallet: %s\n' "$FAKE_HEX"; } >>"$tmp/v/topics/example-project.md"

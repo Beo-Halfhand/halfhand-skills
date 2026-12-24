@@ -18,8 +18,8 @@
   "tests": [
     {
       "run": "bash scripts/selftest.sh (macOS arm64)",
-      "passed": 78,
-      "total": 78
+      "passed": 79,
+      "total": 79
     }
   ],
   "notMeasured": [],
@@ -27,8 +27,8 @@
     "date": "2026-12-24",
     "result": "not clean",
     "where": "a separate Claude Code (Opus 5.6) in safe mode, with only this skill's folder, on macOS",
-    "task": "the same, the eighth time that day, after the second outside review",
-    "found": "Task done, checker clean (24 files), self-test 75 of 75, the key refused. It tried 43 of the documentation's statements and 42 held. The wrong one: the checker catches bearer tokens, but only with a capital B. We then tried about 110 spellings of our own and found ten more that got through, most of them key prefixes. All are caught now."
+    "task": "the same, the ninth time that day",
+    "found": "Task done, checker clean (24 files), self-test 78 of 78, the key refused, 59 cases of its own on the checker. Two small wrong statements: the checker does read a PDF or an image that has no zero byte in it, and its last line named unread binary files only when nothing else was wrong. Both fixed."
   },
   "earlierRuns": [
     {
@@ -100,6 +100,13 @@
       "where": "a separate Claude Code (Opus 5.6) in safe mode, with only this skill's folder, on macOS",
       "task": "the same, the seventh time that day",
       "found": "Task done, checker clean (24 files), self-test 72 of 72, the key refused. It tried 53 of the documentation's statements about the checker, and all 53 held. Two wrong statements elsewhere: this skill's status note said what earlier runs had found, not quite as the record has it, and the router template spoke of examples it doesn't have. Both fixed."
+    },
+    {
+      "date": "2026-12-24",
+      "result": "not clean",
+      "where": "a separate Claude Code (Opus 5.6) in safe mode, with only this skill's folder, on macOS",
+      "task": "the same, the eighth time that day, after the second outside review",
+      "found": "Task done, checker clean (24 files), self-test 75 of 75, the key refused. It tried 43 of the documentation's statements and 42 held. The wrong one: the checker catches bearer tokens, but only with a capital B. We then tried about 110 spellings of our own and found ten more that got through, most of them key prefixes. All are caught now."
     }
   ]
 }
