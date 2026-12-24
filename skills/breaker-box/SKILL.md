@@ -3,7 +3,7 @@ name: breaker-box
 description: Plan the checks for a Midnight (Compact) contract that keeps something hidden, run them in order, and say honestly whether anything still stops a deploy to a test network. Five yes or no questions pick the tools (ground-fault, sealed-count-proof, capped-cage, prepublish-leak-check), one sheet holds each result with a fingerprint of the files it belongs to, and a result for an older file never counts. Use when someone asks "are we ready to deploy", "which checks does my contract need", or wants to just check a contract they already have. A guide only, with no script. Not a security audit, and never a yes for mainnet.
 metadata:
   status: in development
-  status-note: "check E ran on a contract that holds money on 2026-12-24; waits on a clean run with the guide as corrected after it"
+  status-note: "three runs on a contract that holds money on 2026-12-24, each found wrong sentences (now corrected); waits on a clean one"
 ---
 
 # breaker-box
@@ -166,4 +166,4 @@ The sheet, the ready line from step 6 (or the "Checked" line, if you only checke
 
 ## Status
 
-**In development.** On 23 December 2026 two fresh agents took a real contract through every step that fits it, with the compiler: [what they found](examples/real-run.md). That contract holds no money. On 24 December a fresh agent took one that does, capped-cage's `match` example, through every step with check E: it wasn't ready, and the run found a way for a stranger to hold up its payouts ([Races](../capped-cage/references/match.md#races)). No contract has reached "Ready" with this guide yet. All runs are in `built-against.json`.
+**In development.** On 23 December 2026 two fresh agents took a real contract through every step that fits it, with the compiler: [what they found](examples/real-run.md). That contract holds no money. On 24 December three fresh agents took one that does, capped-cage's `match` example, through every step with check E. All three said it isn't ready: a stranger can hold up its payouts ([Races](../capped-cage/references/match.md#races)). Each also found wrong sentences here or in the skills next to this one. They are corrected, all but a comment in that contract. No contract has reached "Ready" with this guide yet. All runs are in `built-against.json`.
