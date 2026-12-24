@@ -57,3 +57,16 @@ Each fact at most once.
 | `amount` | `holders` (`"all"` or a number) | That many holders' single amounts are made public on purpose |
 
 `when` is `every_change`, `round_end` (needs `rounds`) or `once` (at the close of the whole contract, not of a round).
+
+## When the design has something the file has no key for
+
+Say it in `notes`, tell the owner, and check it by hand. The ones that come up:
+
+| The design says | What the file can do | What stays yours |
+|---|---|---|
+| Something you can't tell, and nobody is there to ask | Fill in the reading that gives away more, then run the other one too | Write the question down with both results. Don't accept anything on it |
+| A holder can take back only in the same round | No key. GF-L12 stays a finding | It is a reason the owner can accept it with, if the contract enforces both: `min_per_round` counts the holders who still have something in when the round closes, and a closed round never changes |
+| One holder can add more than once in a round | `amounts.max` is one add. Every add is taken as another actor's | The contract has to count holders, not calls, towards `min_per_round`. If it caps what one holder adds in a round, run it with that as `amounts.max` too |
+| A goal or cap reached over several rounds, with removes (GF-N08) | One round is checked. Run it once more without `remove`: that checks adds over any number of rounds | If the total is public at every round's end and the answer counts closed rounds only, anyone can already work the answer out, so it adds nothing. Otherwise list what each answer says about the change since the last total, and who could have made it |
+| Rounds that never reach `min_per_round` | No key | Decide if their amounts count towards the total, goal or cap. If they do, the answer says something about those few |
+| How many rounds there are, or who signed up | No key | Is the list of who signed up public? Next to "everyone paid: no" it can point at somebody |

@@ -79,7 +79,7 @@ If it throws, call it again later with the same id. `buildCall` is yours: it ret
 **`submitOnce` alone doesn't stop a double payment.** It refuses a new transaction only while the earlier one may still land. Once that one has landed, the next one goes out. So a loop that catches an error, builds the call again and calls `submitOnce` can pay twice: the first reply was lost, but the transaction landed. An earlier version of this page said such a loop was safe; that was wrong. This skill's own `dust --send` and `fee-test --send` look up what already landed first, so they are not affected.
 
 - **Take the job id from the job itself** (an order number), never from the time or a random number.
-- **Keep `sent.json` and `pending.json`.** They are the memory of what was paid. The check covers this wallet folder only, and the folder depends on where the bot is started: set `DUST_WALLET_DIR` to a full path.
+- **Keep `sent.json` and `pending.json`.** They are the memory of what was paid. The check covers this wallet folder only, and the folder depends on where the bot is started: set `DUST_WALLET_DIR` to a full path, on a line of its own in `.env`, so the bot and the commands use the same folder.
 - **Pay through this one function only.** Two calls at the same moment inside one bot are not stopped by the wallet's lock; the queue above does that.
 - **After about ten attempts in one process** Node can print `MaxListenersExceededWarning`: each opening of the wallet adds its own exit handlers. It doesn't affect payments.
 - **Where a second call would do harm, read the contract's own state first,** or have the contract refuse the second one.

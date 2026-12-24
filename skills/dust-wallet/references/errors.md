@@ -1,6 +1,6 @@
 # Errors and what to do
 
-The lines below are what the script prints after `FAILED:`, or on its own line for the notices (masked). Set `DEBUG=1` for more of the error object, still masked. The node's numbers can change between releases; [Node error codes](https://docs.midnight.network/nodes/error-codes) has the current list.
+The lines below are what the script prints after `FAILED:` (exit code 1, for every one of them, a dry run on an empty wallet included; so a bot must read the line, not only the code), or on its own line for the notices (masked). Set `DEBUG=1` for more of the error object, still masked. The node's numbers can change between releases; [Node error codes](https://docs.midnight.network/nodes/error-codes) has the current list.
 
 | Message | Cause | Do |
 |---|---|---|
@@ -18,12 +18,15 @@ The lines below are what the script prints after `FAILED:`, or on its own line f
 | `not set: MIDNIGHT_NODE_WS, …` | No endpoints in the environment | Create `.env` (SKILL.md step 3) and run with `node --env-file=.env` |
 | `MIDNIGHT_NETWORK is not set: set it to preview or preprod` | No network line in `.env` (there is no default). Every command stops here, `init` included, before writing anything. If your endpoint hosts name a network, the message says which | Add `MIDNIGHT_NETWORK=preview` or `MIDNIGHT_NETWORK=preprod` to match your endpoints |
 | `refusing: MIDNIGHT_NETWORK must be preview or preprod` | mainnet, or a typo | This tool is for test networks only. Fix the value |
+| `refusing: the … endpoint names mainnet` | One of the URLs is mainnet's | This tool is for test networks only. Use a test network's URL |
 | `refusing: the node host names preview but MIDNIGHT_NETWORK is preprod` | Endpoints from a different network. `init` and `address` check this too, for any endpoints that are set | Use the endpoints that match the network |
 | `node: wrong scheme https:`, `indexer: not a URL` | `node` is `MIDNIGHT_NODE_WS`, `indexer` is `MIDNIGHT_INDEXER`, `indexerWS` is `MIDNIGHT_INDEXER_WS`. The address starts with the wrong scheme, or with none | `wss://` for the node and the indexer websocket, `https://` for the indexer (`ws://` and `http://` for your own machine) |
 | `no seed for this wallet: run init first` | No wallet of that name here: never made, a mistyped name, or another folder. Settings such as `DUST_FEE_OVERHEAD` are checked only after this | If you did make one, **don't run `init` again**: that makes a second, empty wallet. Check the name, the folder you are in and `DUST_WALLET_DIR` |
 | `seed file mode is 644; run chmod 600 on it first` | The seed is readable by others | `chmod 600 .dust-wallet/<name>/seed`, and ask whether it was copied anywhere |
 | `wallet is in use by process N: one process per wallet` | Another process has the wallet open (or `is just opening this wallet`) | Wait for it to finish. After a power cut the number can belong to an unrelated program: if `ps -p N` shows it isn't this script, delete the file `lock`, nothing else. A lock left by a killed process is taken over by the next run once that pid is gone |
 | `state.json was synced from another indexer`, or `values inserted non-linearly into dust generation tree` | A saved state only fits the indexer that made it | Move `state.json` away and run `balance`: a new first sync. The seed isn't touched |
+| `seed file is not 64 hex characters` | The file was edited, cut short, or isn't a seed of this tool | Put the backup back. Don't run `init` for a new one: it won't overwrite it, and a new seed is another wallet |
+| `wallet name: 1-32 letters, digits, - or _, not starting with -` | The name on the command line | Use another name |
 | `the saved state belongs to a different seed` | `state.json` was copied from another wallet | Move `state.json` away and sync again |
 | `DUST_FEE_OVERHEAD must be …` | Not a number of DUST above 0 and at most 10 | Fix the value, or leave it out (0.3) |
 | `unknown option --…` | A typo. `dust` takes `--send`; `fee-test` takes `--send` and `--again`; the others take none | Fix it |
@@ -32,6 +35,8 @@ The lines below are what the script prints after `FAILED:`, or on its own line f
 | `a fee test already landed: nothing sent`, `ALREADY PROVEN` | Not an error: one that succeeded is on record, with the date. A fee test that landed as failed doesn't count, so the next `--send` sends | `--send --again` if you want another one, for example after the test network was restarted |
 | `this wallet was made for preview and MIDNIGHT_NETWORK is preprod` (or the other way round) | One wallet folder belongs to one network | `init` a new name for the other network, and fund that one |
 | `no tNIGHT yet: fund the address …` | Faucet not used yet, or not synced yet | Fund it, wait a few minutes, `balance` |
+| `the fee test needs 1 tNIGHT: fund the address first` | The same, for `fee-test` | The same |
+| `no spendable DUST yet: run dust <name> --send first, or wait a few minutes` | The NIGHT isn't registered yet, or was a moment ago | `balance` shows how many coins are registered. Unregistered: `dust <name> --send`. Registered: wait a few minutes |
 | `not enough DUST generated for the fee yet; waiting up to N s` | Normal on a first registration | Nothing; it waits and retries by itself |
 | `InsufficientDustForFeeError` with an estimate that isn't `Reachable` | The coins can never generate enough for the fee (too little NIGHT) | Get more tNIGHT from the faucet, then `dust --send` again |
 | `Insufficient Funds: could not balance dust` (the SDK, in your own code) | The wallet's DUST doesn't cover the fee, or it isn't registered | `balance`, then `dust --send` if coins are unregistered, or wait for DUST |
@@ -43,6 +48,9 @@ The lines below are what the script prints after `FAILED:`, or on its own line f
 | `node refused: … Custom error: 196` (`DustDoubleSpend`) | The DUST was already spent by another transaction, often a second process or an old state | `balance`, then build it again |
 | `node: already in the pool, so the first send worked` (`1013`) | Not an error: it counts as sent, and the script goes on to look for its block | Nothing |
 | `outcome unknown for <id>: it may still land` | The reply was lost, or was one that doesn't say the transaction was turned away (`-32603` from a gateway, `1012` temporarily banned), and the indexer didn't show it within 90 s | **Don't resend.** Run `balance` in a few minutes: it looks the transaction up and says whether it landed |
+| `the registration landed as FAILURE, block N` (or another word that isn't `SUCCESS`) | It is on the chain, but not all of it worked | Run `balance`, then `dust` (dry run): it shows what is still unregistered. `--send` again only if it lists coins |
+| `the transaction landed as FAILURE` (or another word that isn't `SUCCESS`) | The fee test is on the chain and failed; its fee may be spent | Run `balance`. The next `fee-test --send` sends a new one |
+| `outcome unknown for <id>: not on the indexer after 4 min` | It was sent, and the indexer hasn't shown it | **Don't resend.** Run `balance` in a few minutes |
 | `an earlier <kind> may still land: nothing sent` | `pending.json` names a transaction that isn't on the indexer yet and whose time isn't up | Run `balance`. After the time it prints, sending is possible again |
 | `an earlier registration landed in block N, and this wallet hasn't seen it yet: nothing sent` | The wallet still lists a coin that registration already used, so it is behind the chain. A new coin doesn't cause this | Run it again in a minute |
 | `could not encode the transaction (nothing sent): …` | The node didn't answer over https, so nothing was built or sent | Check the node endpoint, then run it again |

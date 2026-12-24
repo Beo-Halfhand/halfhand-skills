@@ -18,7 +18,7 @@ metadata:
 | `init <name>` | no | Makes a 32-byte seed (mode 600, never overwritten) and writes the funding address to a file |
 | `address <name>` | no | Writes the funding address again |
 | `balance <name>` | yes | Syncs (the first time from genesis), saves state (600), prints tNIGHT, DUST and how many NIGHT coins are registered |
-| `dust <name>` | yes | **Dry run**: syncs and shows what registration would do and cost. Sends nothing |
+| `dust <name>` | yes | **Dry run**: syncs and shows what registration would do and cost. Sends nothing. On an empty wallet it ends with `FAILED: no tNIGHT yet`, as it should |
 | `dust <name> --send` | yes | Registers the unregistered NIGHT (one transaction, sent once), then waits for spendable DUST |
 | `fee-test <name>` | yes | **Dry run** of the smallest useful transaction: 1 tNIGHT to the wallet's own address. Shows the fee. Sends nothing |
 | `fee-test <name> --send` | yes | Sends it once, and prints the DUST it spent. Run again, it sends nothing and shows the first (`--send --again` sends another) |
@@ -92,6 +92,12 @@ cat .dust-wallet/fees/address          # mn_addr_preview1… (mn_addr_preprod1�
 
 **Back up `.dust-wallet/fees/seed` now**, offline, without printing it. In a container, put `.dust-wallet/` on a volume: removing the container otherwise removes the wallet.
 
+To see that no file you made holds the seed, let `grep` compare without showing it. It prints file names only, and the one it should print is the seed file itself:
+
+```sh
+grep -rlif .dust-wallet/fees/seed . --exclude-dir=node_modules    # expect one line, ending in .dust-wallet/fees/seed
+```
+
 Then the faucet, which needs a **person**: a web page where you paste the address and press a button (URLs in [references/endpoints.md](references/endpoints.md#faucets)). Midnight's funding guide says each request gives 5,000 tNIGHT, asks you to complete a captcha, and has a daily limit per address. Give the user the address and the page, ask them, and wait. Don't hunt for an undocumented faucet API, and never try to get around the check.
 
 ### 5. First sync
@@ -105,6 +111,7 @@ The first sync reads the chain's event history, so it takes a while, and longer 
 | Network | Measured | Time |
 |---|---|---|
 | Preview | 21 December 2026, public endpoints | 12 min |
+| Preview | 24 December 2026, public endpoints | 14 min 26 s |
 | Preprod | 21 December 2026, our own node and indexer, empty wallet | 16 min (about 510,000 events) |
 
 Progress prints every 30 s. What a first sync has read is saved every 3 minutes (`SYNC_SAVE_MIN`), so if it stops, run the same line and it goes on from the last save; a stop before the first save starts over. A laptop that sleeps prints socket errors on waking (`Wallet.Sync: [object ErrorEvent]`, `1006`) and then usually carries on by itself; if it stops with `no sync progress for 5 min`, run the same line again. (We tested this with a process paused for about 6 minutes, not with a closed lid.) The first lines of a first sync can include `API/INIT: Error: FATAL …` and `RPC-CORE` lines: harmless if `syncing` lines follow. `unshielded 0/0` just means the wallet has no NIGHT yet. Later syncs restore from `state.json` and take seconds to minutes. The script waits for "synced" twice on a fresh wallet, because the first "synced" can fire before the DUST side has caught up. A wallet that reads as unregistered after a too-early "synced" could register a second time.
@@ -171,7 +178,7 @@ Tell the user:
 
 ## Troubleshooting
 
-The ones that cost the most time. The full list: [references/errors.md](references/errors.md).
+The ones that cost the most time. More: [references/errors.md](references/errors.md).
 
 | Message or sign | Do |
 |---|---|
