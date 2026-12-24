@@ -9,7 +9,7 @@ Teaches an AI agent to set up a memory vault: a folder of markdown notes the own
 | `template/PASTE-INTO-YOUR-ASSISTANT.md` | The instructions block for any assistant |
 | `scripts/new-vault.sh` | One-command setup: copies the template, fills names and date, makes today's day log, prints the paste block |
 | `scripts/vault-check.pl` | Fails on secrets, forbidden files, value-shaped key-index cells, unsigned inbox lines, broken wikilinks, a router over 8 KB. Prints `file:line: rule`, never the match |
-| `scripts/selftest.sh` | Makes a vault in a temporary folder and plants each problem once (32 checks; 30 without git) |
+| `scripts/selftest.sh` | Makes a vault in a temporary folder and plants each problem once (35 checks; 33 without git) |
 | `references/layout.md` | Why each piece exists |
 | `references/sharing.md` | Several agents and machines on one vault |
 | `references/secrets.md` | Keeping secrets out, and what to do when one gets in |

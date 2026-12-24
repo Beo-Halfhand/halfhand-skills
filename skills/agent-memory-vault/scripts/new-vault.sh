@@ -7,7 +7,7 @@
 #   --agent     the core writer's name (default: assistant)
 #   --machine   a short name for this machine (default: main). Pick one that says
 #               nothing about where it is or who owns it: laptop, desktop, server.
-#   --git       also run `git init` in the vault (local history; never push it anywhere public)
+#   --git       also run `git init` in the vault (local history, no commit yet; never push it anywhere public)
 #
 # Prints the "paste this into your assistant" block, filled in, at the end.
 set -euo pipefail
@@ -49,7 +49,7 @@ done
 
 abs="$(cd "$dest" && pwd)"
 # The vault's own copy of the paste-in instructions, filled in like the printed block.
-sed -e "s|<VAULT PATH>|$abs|g" -e "s|<AGENT NAME>|$agent|g" -e "s|<MACHINE NAME>|$machine|g" "$dest/PASTE-INTO-YOUR-ASSISTANT.md" >"$dest/PASTE-INTO-YOUR-ASSISTANT.md.tmp" && mv "$dest/PASTE-INTO-YOUR-ASSISTANT.md.tmp" "$dest/PASTE-INTO-YOUR-ASSISTANT.md"
+sed -e "s|<VAULT PATH>|$abs|g" -e "s|<AGENT NAME>|$agent|g" -e "s|<MACHINE NAME>|$machine|g" -e "s|<LOG FOLDER>|logs/$machine|g" "$dest/PASTE-INTO-YOUR-ASSISTANT.md" >"$dest/PASTE-INTO-YOUR-ASSISTANT.md.tmp" && mv "$dest/PASTE-INTO-YOUR-ASSISTANT.md.tmp" "$dest/PASTE-INTO-YOUR-ASSISTANT.md"
 
 # Today's day log for this machine.
 mkdir -p "$dest/logs/$machine"
@@ -61,7 +61,7 @@ cat > "$dest/logs/$machine/$today.md" <<EOF
 EOF
 
 if [ "$use_git" = 1 ]; then
-  git -C "$dest" init -q && echo "git: initialised (local only; no remote added)"
+  git -C "$dest" init -q && echo "git: initialised (local only; no remote added, nothing committed yet)"
 fi
 
 cat <<EOF
@@ -77,5 +77,5 @@ Next:
 EOF
 # The block from PASTE-INTO-YOUR-ASSISTANT.md, filled in.
 awk '/^```text$/{on=1;next} /^```$/{on=0} on' "$template/PASTE-INTO-YOUR-ASSISTANT.md" |
-  sed -e "s|<VAULT PATH>|$abs|g" -e "s|<AGENT NAME>|$agent|g" -e "s|<MACHINE NAME>|$machine|g"
+  sed -e "s|<VAULT PATH>|$abs|g" -e "s|<AGENT NAME>|$agent|g" -e "s|<MACHINE NAME>|$machine|g" -e "s|<LOG FOLDER>|logs/$machine|g"
 echo "----------------------------------------------------"

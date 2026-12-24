@@ -47,6 +47,9 @@ grep -qF "Your name in it is helper" "$tmp/v/PASTE-INTO-YOUR-ASSISTANT.md" && ! 
 if check; then pass "fresh vault is clean"; else flop "fresh vault not clean"; cat "$tmp/check.out"; fi
 size=$(wc -c <"$tmp/v/ROUTER.md" | tr -d " "); [ "$size" -lt 8192 ] && pass "router under 8 KB ($size bytes)" || flop "router is $size bytes"
 
+! grep -qE '<[A-Z][A-Z ]+>' "$tmp/v/PASTE-INTO-YOUR-ASSISTANT.md" "$tmp/new.out" && pass "no <VALUE> left to fill in, in the vault's copy or on screen" || flop "a <VALUE> was left in the paste block"
+grep -qF "/v/logs/laptop/<YYYY-MM-DD>.md" "$tmp/new.out" && pass "the paste block names the day log's folder" || flop "the paste block has the wrong log folder"
+
 # 2. setup refuses a non-empty folder
 mkdir -p "$tmp/full" && echo x >"$tmp/full/note.md"
 if bash "$here/new-vault.sh" "$tmp/full" >/dev/null 2>&1; then flop "wrote into a non-empty folder"; else pass "refuses a non-empty folder"; fi
@@ -90,6 +93,10 @@ new; echo "- the owner moved to UTC+1 -- helper (laptop) | 2026-02-01" >>"$tmp/v
 if check; then pass "a signature typed with -- passes"; else flop "-- signature flagged"; cat "$tmp/check.out"; fi
 new; rm "$tmp/v/topics/example-project.md"; sed -i.bak 's/example-project/kitchen-remodel/g' "$tmp/v/CORE.md" "$tmp/v/ROUTER.md"; rm -f "$tmp/v/"*.bak; printf '# Kitchen remodel\n' >"$tmp/v/topics/kitchen-remodel.md"
 if check; then pass "step 3 as written (replace the example topic, fix CORE and ROUTER) checks clean"; else flop "step 3 leaves broken links"; cat "$tmp/check.out"; fi
+
+# a second agent on the same machine, as references/sharing.md sets it up
+new; mkdir -p "$tmp/v/agents/rye" "$tmp/v/logs/laptop-rye"; printf '# rye\n' >"$tmp/v/agents/rye/PASTE.md"; printf -- '- started. — rye (laptop) | 2026-02-01\n' >"$tmp/v/logs/laptop-rye/2026-02-01.md"
+if check; then pass "a second agent's own folder and log folder check clean"; else flop "a second agent's folders flagged"; cat "$tmp/check.out"; fi
 
 # 7. structure
 new; rm "$tmp/v/KEY-INDEX.md"

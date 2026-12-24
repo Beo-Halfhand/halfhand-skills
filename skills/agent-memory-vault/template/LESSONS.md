@@ -10,5 +10,6 @@ _Mistakes turned into rules, newest first. One line each: what went wrong, the r
 
 Format:
 `- YYYY-MM-DD · what went wrong → the rule now · (caught by)`
+The date is the day it went wrong. If nobody knows, the day you wrote it down, with "noted" after it.
 
 - _Example: 2026-01-10 · said a job was done from memory; it had failed overnight → read the job's own log before saying "done" · (owner)_

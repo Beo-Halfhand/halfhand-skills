@@ -11,6 +11,7 @@ Rule: one line per decision, newest day first. "Applied in" lists every note cha
 
 Format:
 `- HH:MM · topic · **the decision** · why · Applied in: [[note]], [[note]]`
+Don't know the time or the reason? Write "time not given" or "why not given", and ask. No note said the old answer? "Applied in: none needed".
 
 ## {{DATE}}
 - 00:00 · vault · **Use this vault as the shared memory for every assistant** · memory the owner keeps and can move between tools · Applied in: [[ROUTER]], [[RULES]]

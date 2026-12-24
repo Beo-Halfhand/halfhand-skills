@@ -48,11 +48,11 @@ bash <this skill>/scripts/new-vault.sh ~/vault --agent assistant --machine lapto
 
 - `--agent`: the core writer's name (the assistant that owns `CORE.md`). Lowercase, hyphens.
 - `--machine`: a short name for this machine. Pick a role (`laptop`, `desktop`, `server`), not the computer's network name: the vault may be read on other machines and the name shows up in every log line.
-- `--git`: also start a local git repo for history (needs git; it stops before writing anything if git is missing). Never add a public remote.
+- `--git`: also start a local git repo for history (needs git; it stops before writing anything if git is missing). It makes no commit: after step 3 run `git -C ~/vault add -A && git -C ~/vault commit -m "Vault set up"`, and from then on the core writer commits at every wrap-up. Never add a public remote.
 
 It refuses a folder that isn't empty, fills the template, makes today's day log, and prints the instructions block filled in with the path and names (the vault's own `PASTE-INTO-YOUR-ASSISTANT.md` is filled in too).
 
-**No shell?** Copy `template/` to where the vault should live, replace `{{AGENT}}`, `{{MACHINE}}` and `{{DATE}}` in the notes by hand, fill the `<...>` values in `PASTE-INTO-YOUR-ASSISTANT.md`, and create today's day log as `logs/<machine>/YYYY-MM-DD.md`.
+**No shell?** Copy `template/` to where the vault should live, replace `{{AGENT}}`, `{{MACHINE}}` and `{{DATE}}` in the notes by hand, fill the `<...>` values in `PASTE-INTO-YOUR-ASSISTANT.md` (it says what each one is), and create today's day log as `logs/<machine>/YYYY-MM-DD.md`.
 
 ### 2. Tell the assistant about it
 
@@ -61,11 +61,13 @@ Paste the block from [`template/PASTE-INTO-YOUR-ASSISTANT.md`](template/PASTE-IN
 ### 3. Fill in CORE and the first topic home
 Ask the assistant to interview the owner for `CORE.md` (who, how they like to work, people, projects), then replace `topics/example-project.md` with a real topic and change the two places that point at it (`CORE.md` "Projects" and the `ROUTER.md` "Now" table) to the new name, and add the new topic's line under `HOME.md` "Topic homes". Step 5 catches a missed `CORE.md` link ("wikilink to a note that does not exist"). The `ROUTER.md` row is a path in backticks, which the checker does not read, so check it yourself: `grep -rn example-project <vault>` should then find only the topics README and the sample line in `HOME.md`. Keep the router's "Now" table pointing at each home.
 
+Nobody there to ask? Write down what you were told, leave out what you weren't, and put your questions where they will be seen: a topic's under its "Open questions", the rest in today's day log, with one row in the router's "In flight" that points at them.
+
 ### 4. Add a second agent (optional)
 See [references/sharing.md](references/sharing.md). In short:
-1. Add a row for it in `RULES.md`: its name, its folder `agents/<name>/`, and "appends to INBOX".
-2. Give it the same paste block with its own name. It is **not** the core writer.
-3. It reads `ROUTER.md` like everyone else, writes its own day log and folder, and puts anything for `CORE.md` in `INBOX.md` as a signed line.
+1. Add a row for it in `RULES.md`: its name, its folder `agents/<name>/`, and "appends to INBOX". `RULES.md` is the owner's file; when the owner asked for this agent, that is the yes for its row. Show it to them.
+2. Give it the same paste block, filled in with its own name and its own log folder: `logs/<machine>-<agent>/` when another agent already logs on that machine. Keep a copy in `agents/<name>/PASTE.md`. It is **not** the core writer, and the block says what that changes.
+3. It reads `ROUTER.md` and `INBOX.md` like everyone else, writes its own day log and folder, and puts any fact, decision or fix for a note it doesn't own in `INBOX.md` as a signed line.
 
 ### 5. Check it
 
@@ -73,9 +75,9 @@ See [references/sharing.md](references/sharing.md). In short:
 perl <this skill>/scripts/vault-check.pl ~/vault
 ```
 
-Prints `file:line: rule`, never the matching text. Exit 0 clean, 1 problems, 2 it could not run (perl's core modules missing). It fails on secret-shaped values anywhere (keys, tokens, private keys, keys inside URLs, seed-phrase lines), files that must never be in a vault (`.env`, key and wallet files), a KEY-INDEX cell that looks like a value, an unsigned inbox line, a missing front-door file, a router over 8 KB, a misnamed day log, and a `[[wikilink]]` to no note. It warns on notes over 50 KB and leftover placeholders. Run it before sharing, backing up or syncing the vault somewhere new, and on a schedule if you like.
+Prints `FAIL  file:line: rule` (no line number when it's about a whole file), never the matching text. Exit 0 clean, 1 problems, 2 it could not run (perl's core modules missing). It fails on secret-shaped values in any file (the common kinds of keys and tokens, private keys, keys inside URLs, seed-phrase lines; a key in a shape it doesn't know gets past it everywhere but in `KEY-INDEX.md`, see [references/secrets.md](references/secrets.md)), files that must never be in a vault (`.env`, key and wallet files), a KEY-INDEX cell that looks like a value, an unsigned inbox line, a missing front-door file, a router over 8 KB, a misnamed day log, and a `[[wikilink]]` to no note. It warns on notes over 50 KB and leftover placeholders. Run it before sharing, backing up or syncing the vault somewhere new, and on a schedule if you like.
 
-`bash <this skill>/scripts/selftest.sh` makes a vault in a temporary folder and plants each problem once (32 checks; 30 when git isn't installed, and it says which it skipped). Expect `selftest: N ok, 0 failed`.
+`bash <this skill>/scripts/selftest.sh` makes a vault in a temporary folder and plants each problem once (35 checks; 33 when git isn't installed, and it says which it skipped). Expect `selftest: N ok, 0 failed`.
 
 ## How several agents share one vault safely
 
@@ -83,16 +85,16 @@ The rule that does the work: **every file has exactly one writer.** In a synced 
 
 | Who | Reads | Writes |
 |---|---|---|
-| Core writer | everything | top-level notes, `topics/`, its own day logs; files `INBOX.md` entries |
+| Core writer | everything | top-level notes except `RULES.md`, `topics/`, its own day logs; files `INBOX.md` entries |
 | Another agent | everything | `agents/<name>/`, its own day logs, new files in `files/`, new signed lines at the bottom of `INBOX.md` |
 | One-off session (a coding run) | what its prompt says | `reports/` only |
 | Owner | everything | anything; owns `RULES.md` |
 
-- **Day logs split by machine** (`logs/laptop/`, `logs/desktop/`), so two machines never write the same file at once.
+- **Day logs split by machine** (`logs/laptop/`, `logs/desktop/`), so two machines never write the same file at once. Two agents on one machine: the second gets `logs/<machine>-<agent>/`.
 - **The inbox is append-only.** Nobody edits a line that's there, including their own; a correction is a new line. The core writer moves filed lines, whole, to `logs/inbox-archive/YYYY-MM.md`.
 - **Sign everything:** `— <agent> (<machine>) | YYYY-MM-DD` (an em dash; `--` is accepted too, for keyboards without one). A note with no signature has no owner to ask.
 - **A fact lives once.** The router and HOME point; they never copy. A decision updates every note that said the old thing, in the same turn.
-- **Git, if used, commits from one machine only**, so a commit never races the sync.
+- **Git, if used: only the core writer commits, from one machine**, so a commit never races the sync.
 
 ## Rules that keep secrets out
 1. **Never a value in the vault.** Not a key, token, password, seed phrase, recovery code or session cookie, not partly, not "for a minute". Sync services, backups and search indexes keep copies.

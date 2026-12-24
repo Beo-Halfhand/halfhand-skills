@@ -11,8 +11,8 @@ _Every session reads this file first, then opens only what the task needs. It st
 ## Step 0: every session
 1. Read this file to the end.
 2. Read [[CORE]] (standing facts about the owner) and [[LESSONS]] (mistakes already made once).
-3. Read today's day log for the machine you are on: `logs/<machine>/YYYY-MM-DD.md`. If today's is empty, read yesterday's.
-4. If you are the core writer, read [[INBOX]] and file what's waiting.
+3. Read today's day log for the machine you are on: `logs/<machine>/YYYY-MM-DD.md` (yours, if [[RULES]] gives you a log folder of your own). If today's is empty, read yesterday's.
+4. Read [[INBOX]]. The core writer files what's waiting; anyone else looks for lines that name them.
 
 ## Standing rules
 _Each rule names where it came from: who set it and when. Add yours the same way; delete the examples you don't want._
@@ -51,7 +51,7 @@ _What is happening now. Remove a row when the job is done (the day log keeps the
 | _Example: set up this vault_ | {{AGENT}} | {{DATE}} | _fill in CORE and the first topic home_ |
 
 ## Day log and wrap-up
-- One file per machine per day: `logs/<machine>/YYYY-MM-DD.md`. Newest line at the bottom, each line signed. Log decisions, sends and finished jobs as they happen, not only at the end.
-- **Wrap-up** (when the owner says "wrap it up"): (1) bring every topic home you touched today up to date; (2) check [[DECISIONS]] has every decision from today; (3) close the day log with any mistakes worth not repeating, and add a line to [[LESSONS]] for each one the owner caught; (4) update "In flight" above.
+- One file per machine per day: `logs/<machine>/YYYY-MM-DD.md` (a second agent on the same machine: `logs/<machine>-<agent>/`). Newest line at the bottom, each line signed. Log decisions, sends and finished jobs as they happen, not only at the end.
+- **Wrap-up** (when the owner says "wrap it up"): (1) bring every topic home you touched today up to date; (2) check [[DECISIONS]] has every decision from today; (3) close the day log with any mistakes worth not repeating, and add a line to [[LESSONS]] for each one the owner caught; (4) update "In flight" above; (5) if the vault keeps a git history, the core writer commits it.
 
 — {{AGENT}} ({{MACHINE}}) | {{DATE}}

@@ -6,14 +6,14 @@ updated: {{DATE}}
 # Vault rules
 #vault
 
-_**The owner (the human) owns this file.** Agents may propose changes; the owner makes them. These rules are what let several agents and several machines share one folder without overwriting each other._
+_**The owner (the human) owns this file.** Agents may propose changes; the owner makes them, or tells an agent to make one (asking for a second assistant is asking for its row). These rules are what let several agents and several machines share one folder without overwriting each other._
 
 ## Who lives here
 
 | Writer | Front door | Writes | Writes [[CORE]]? |
 |---|---|---|---|
-| **{{AGENT}}** (the core writer) | [[ROUTER]] | everything at the top level, `topics/`, its own day logs | **Yes, the only one** |
-| **Any other agent** (another assistant, another tool) | [[ROUTER]] | its own folder `agents/<name>/`, its own day logs, new files in `files/`, new lines at the bottom of [[INBOX]] | No: it appends to [[INBOX]] |
+| **{{AGENT}}** (the core writer) | [[ROUTER]] | everything at the top level but this file, `topics/`, its own day logs | **Yes, the only one** |
+| **Any other agent** with a row of its own here (another assistant, another tool) | [[ROUTER]] | its own folder `agents/<name>/`, its own day logs, new files in `files/`, new lines at the bottom of [[INBOX]] | No: it appends to [[INBOX]] |
 | **One-off sessions** (a coding tool run, a script) | the prompt it was given | `reports/` only | No |
 | **The owner** | anywhere | anything; owns this file | Yes, by hand |
 
@@ -25,7 +25,7 @@ Add one row per agent when you add one. An agent with no row writes nowhere exce
 3. **Nobody edits another agent's router, folder or day log.** To ask another agent for something, use [[INBOX]].
 4. **A fact lives in exactly one note.** [[ROUTER]] and [[HOME]] point; they never copy. When a decision changes a fact, every note that states the old answer is fixed in the same turn and the decision goes into [[DECISIONS]].
 5. **Sign what you write:** `— <agent> (<machine>) | YYYY-MM-DD` on log lines, inbox entries and reports.
-6. **Split by machine.** Any file that two machines might write at the same time gets one copy per machine: day logs live in `logs/<machine>/`. Pick a short machine name (`laptop`, `desktop`, `server`) that says nothing about where the machine is or who owns it.
+6. **Split by machine.** Any file that two machines might write at the same time gets one copy per machine: day logs live in `logs/<machine>/`. A second agent on the same machine gets its own folder too, `logs/<machine>-<agent>/`. Pick a short machine name (`laptop`, `desktop`, `server`) that says nothing about where the machine is or who owns it.
 
 ## Layout
 
@@ -39,7 +39,7 @@ DECISIONS.md   every decision, newest first
 LESSONS.md     mistakes turned into rules
 KEY-INDEX.md   every secret's name and where it is stored, never the value
 topics/        topic homes: what is true now about one subject
-logs/<machine>/YYYY-MM-DD.md   day logs: what happened
+logs/<machine>/YYYY-MM-DD.md   day logs: what happened (logs/<machine>-<agent>/ for a second agent there)
 agents/<name>/ other agents' own notes
 reports/       finished reports from one-off sessions
 files/         attachments: documents, images, data, code, archive, _unsorted
@@ -61,7 +61,7 @@ files/         attachments: documents, images, data, code, archive, _unsorted
 
 ## Sync and git
 - Sync the folder with any file sync you trust, or keep it in a private git repo. **Never** put it in a public repo or behind a "anyone with the link" share.
-- With git: commit from one machine only, so a commit never races the sync on another machine. The `.gitignore` keeps secret-shaped files and binaries out of history.
+- With git: only {{AGENT}} commits, from one machine, at every wrap-up, so a commit never races the sync on another machine. The `.gitignore` keeps secret-shaped files and binaries out of history.
 - Before any copy of the vault leaves your machines (a share, a backup service, a support ticket), run `scripts/vault-check.pl` from the agent-memory-vault skill on it.
 
 — set up by {{AGENT}} ({{MACHINE}}) | {{DATE}} · owner to sign: ____

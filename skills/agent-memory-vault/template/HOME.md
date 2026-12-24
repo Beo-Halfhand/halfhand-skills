@@ -10,6 +10,7 @@ _Map of content: every note and folder, one line each. Agents start at [[ROUTER]
 
 ## Front door and rules
 - [Router](ROUTER.md): read first every session. Standing rules, where each topic lives, what's in flight.
+- [Instructions block](PASTE-INTO-YOUR-ASSISTANT.md): what to paste into an assistant so it uses this vault.
 - [Rules](RULES.md): who writes where, layout, size, what never goes here. The owner's file.
 
 ## Ledgers
