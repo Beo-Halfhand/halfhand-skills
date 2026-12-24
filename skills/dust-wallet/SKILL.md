@@ -90,7 +90,7 @@ node --env-file=.env dust-wallet.mjs init fees   # "fees" is the wallet's name; 
 cat .dust-wallet/fees/address          # mn_addr_preview1… (mn_addr_preprod1… on Preprod); fine to share: it's where tNIGHT goes
 ```
 
-**Back up `.dust-wallet/fees/seed` now**, offline, without printing it: `cp .dust-wallet/fees/seed <offline disk>/fees.seed && cmp .dust-wallet/fees/seed <offline disk>/fees.seed && echo SAME`. The disk is the owner's, so this step is too. In a container, put `.dust-wallet/` on a volume: removing the container otherwise removes the wallet.
+**Back up `.dust-wallet/fees/seed` now**, offline, without printing it: `cp .dust-wallet/fees/seed <offline disk>/fees.seed && cmp .dust-wallet/fees/seed <offline disk>/fees.seed && echo SAME`. The disk is the owner's, so this step is too. The seed brings back the money, not the record of what a bot already paid: that is in `sent.json` ([references/cost.md](references/cost.md#paying-a-contract-call-from-this-wallet)). In a container, put `.dust-wallet/` on a volume: removing the container otherwise removes the wallet.
 
 To see that no other file in this folder holds the seed as text, let `grep` compare without showing it. It prints file names only, and the one it should print is the seed file itself. No line at all means the check didn't work, not that all is well (`command` matters here: some AI tools put their own `grep` in the shell, one that skips what `.gitignore` names):
 
@@ -113,12 +113,18 @@ The first sync reads the chain's event history, so it takes a while, and longer 
 | Network | Measured | Time |
 |---|---|---|
 | Preview | 21 December 2026, public endpoints | 12 min |
-| Preview | 24 December 2026, public endpoints, three wallets | 13 min 40 s, 14 min 26 s and 15 min 6 s |
+| Preview | 24 December 2026, public endpoints, four wallets | 13 min 34 s to 15 min 6 s |
 | Preprod | 21 December 2026, our own node and indexer, empty wallet | 16 min (about 510,000 events) |
 
 Progress prints every 30 s. `shielded` and `unshielded` can be at their end within a few minutes while `dust` needs ten more: that isn't a hang. The first lines can include `API/INIT: Error: FATAL …` and `RPC-CORE` lines: harmless if `syncing` lines follow. What a first sync has read is saved every 3 minutes (`SYNC_SAVE_MIN`), so if it stops, run the same line and it goes on from the last save; a stop before the first save starts over. A laptop that sleeps prints socket errors on waking (`Wallet.Sync: [object ErrorEvent]`, `1006`) and then usually carries on by itself; if it stops with `no sync progress for 5 min`, run the same line again. (We tested this with a process paused for about 6 minutes, not with a closed lid.) `unshielded 0/0` just means the wallet has no NIGHT yet. Later syncs restore from `state.json` and take seconds to minutes. The script waits for "synced" twice on a fresh wallet, because the first "synced" can fire before the DUST side has caught up. A wallet that reads as unregistered after a too-early "synced" could register a second time.
 
 Run it in the background or a terminal multiplexer if your agent's commands time out (`nohup` doesn't help: the script stops cleanly when its terminal closes; in a container, `docker exec -d` runs it without one). These times are from a Mac; a sync on Linux hasn't been measured. On Preview a first sync used about 1 GB of memory (one reading on a Mac, not a peak). Don't start a second process on the same wallet: the lock refuses it.
+
+The last line has this shape (here an empty wallet):
+
+```
+synced · protocol 2001100 · tNIGHT 0 · DUST 0.000 (about 0 calls at 0.8 DUST) · NIGHT coins 0, registered for DUST 0 · state saved (600)
+```
 
 When it prints a tNIGHT balance above 0, the funding has landed. If it still reads 0, wait a few minutes and run `balance` again.
 
@@ -144,7 +150,7 @@ node --env-file=.env dust-wallet.mjs dust fees --send
 
 ### 7. Wait for spendable DUST
 
-`dust --send` waits up to 30 minutes (`DUST_WAIT_MIN`) for DUST to show, then prints `DUST READY` with the balance. DUST counts from when the NIGHT coin was created, not from the registration, so a coin that has sat for a while has DUST at once. On Preview, a 5,000 tNIGHT coin a minute old read 2.6 DUST right after its registration landed, and grew by about 0.041 DUST a second after that, towards a cap of 5 DUST per NIGHT.
+`dust --send` waits up to 30 minutes (`DUST_WAIT_MIN`) for DUST to show, then prints `DUST READY ·` and the balance in the same shape, now with `registered for DUST 1`. DUST counts from when the NIGHT coin was created, not from the registration, so a coin that has sat for a while has DUST at once. On Preview, a 5,000 tNIGHT coin a minute old read 2.6 DUST right after its registration landed, and grew by about 0.041 DUST a second after that, towards a cap of 5 DUST per NIGHT.
 
 ### 8. Prove it pays, once
 
@@ -153,7 +159,7 @@ node --env-file=.env dust-wallet.mjs fee-test fees          # dry run: the fee, 
 node --env-file=.env dust-wallet.mjs fee-test fees --send   # one transaction, then: FEE PAID
 ```
 
-It sends 1 tNIGHT to the wallet's own address and prints the DUST spent and the fee the ledger required: on 21 December 2026 that was 0.98 DUST spent for 0.55 required, on Preview and on Preprod (the price moves; it prints yours). Your tNIGHT stays the same. The NIGHT coin it uses starts generating DUST again from zero, so it sends one per wallet. The change comes back as a second NIGHT coin, already registered. Allow a minute after the sync, and up to 13 when the network is slow: don't cut it off before.
+The last line is `FEE PAID ·` and the balance, with `NIGHT coins 2, registered for DUST 2` after a single faucet drop. It sends 1 tNIGHT to the wallet's own address and prints the DUST spent and the fee the ledger required: on 21 December 2026 that was 0.98 DUST spent for 0.55 required, on Preview and on Preprod (the price moves; it prints yours). Your tNIGHT stays the same. The NIGHT coin it uses starts generating DUST again from zero, so it sends one per wallet. The change comes back as a second NIGHT coin, already registered. Allow a minute after the sync, and up to 13 when the network is slow: don't cut it off before.
 
 ### 9. Pay for calls
 

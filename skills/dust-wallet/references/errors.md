@@ -48,7 +48,7 @@ The node's numbers can change between releases; [Node error codes](https://docs.
 | `not enough DUST generated for the fee yet; waiting up to N s` | Normal on a first registration | Nothing; it waits and retries by itself |
 | `InsufficientDustForFeeError` with an estimate that isn't `Reachable` (the name and the estimate show with `DEBUG=1`) | The coins can never generate enough for the fee (too little NIGHT) | Get more tNIGHT from the faucet, then `dust --send` again |
 | `Insufficient Funds: could not balance dust` (the SDK, in your own code) | The wallet's DUST doesn't cover the fee, or it isn't registered | `balance`, then `dust --send` if coins are unregistered, or wait for DUST |
-| `Reached maximum number of requests`, `rate_limit_error` (the faucet page) | The faucet's daily limit for that address | Try again tomorrow |
+| `Reached maximum number of requests`, `rate_limit_error` (the faucet page) | The faucet's daily limit for that address | Try again at the time the message gives, or the next day |
 | `node refused: … Refused before the pool: nothing spent.` | The node rejected the transaction outright. The number after `Custom error:` is the ledger's reason | Look the number up in Midnight's node error codes. Run `balance`, then the dry run of the same command before trying again |
 | `node refused: … Custom error: 170` (`InvalidDustSpendProof`) | The fee payment was built before the wallet had applied every DUST event, for example right after a restore. Not a sign of too little DUST | Run it again after the next block; it's a new transaction, not a resend |
 | `node refused: … Custom error: 171` (`OutOfDustValidityWindow`), on a registration | This machine's clock runs ahead of the chain | Synchronize the clock, then run it again |

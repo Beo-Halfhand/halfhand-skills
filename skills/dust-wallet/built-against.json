@@ -71,8 +71,8 @@
     "date": "2026-12-24",
     "result": "not clean",
     "where": "a separate Claude Code (Opus 5.6) in safe mode, with only this skill's folder, on macOS",
-    "task": "the same, the third time that day, on 0.2.2: install, test, make a Preview wallet, sync it, try each command on the empty wallet, write the owner's next steps and a bot that never pays twice",
-    "found": "Everything that needs no person was done: self-test 80 of 80, sim-test 10 of 10, first sync in 906 s, all four commands refused to send from an empty wallet, and the bot example paid once in every case it should on a simulated chain. Nothing was sent. One wrong statement: the README dated both tests to 21 December, and the 80 are from the 24th. Six small gaps (what the faucet page answers, the wallet folder for a bot, an explorer) are filled in now."
+    "task": "the same, the fourth time that day",
+    "found": "Everything that needs no person was done: self-test 80 of 80, sim-test 10 of 10, first sync in 814 s, all four commands refused to send from an empty wallet, and the bot example paid each job once on a simulated chain. Nothing was sent, and no wrong statement was found. Three things were missing: that the settings are read once, at import; that a wallet restored from the seed has no record of what it paid; and when a bot should stop retrying. All three are filled in now."
   },
   "earlierRuns": [
     {
@@ -100,6 +100,13 @@
       "where": "macOS arm64, a fresh agent (no memory, project files, skills or connectors; the harness shows a model the account's e-mail and the system) given only this folder (0.2.2, before its last change to the script), on Preview's public endpoints",
       "task": "the same, once more that day, and how the bot retries without paying twice",
       "found": "Task done: self-test 79, sim-test 10, a first sync of 820 s, every sending command refused the empty wallet, nothing sent. It ran cost.md's retry example against a simulated chain: one payment with a fixed job id in all six cases it tried, two with a new id or with a plain retry loop. One statement claimed too much: the status note said a fresh agent got the wallet ready in a Linux container, and that run had stopped before making one. Also missing: a command for the seed's backup, a word on tools that may not open the seed file, and that the example's wallet name has to be changed. All fixed. Memory during that sync: about 1 GB at the highest of a few readings, not a true peak."
+    },
+    {
+      "date": "2026-12-24",
+      "result": "not clean",
+      "where": "a separate Claude Code (Opus 5.6) in safe mode, with only this skill's folder, on macOS",
+      "task": "the same, the third time that day, on 0.2.2: install, test, make a Preview wallet, sync it, try each command on the empty wallet, write the owner's next steps and a bot that never pays twice",
+      "found": "Everything that needs no person was done: self-test 80 of 80, sim-test 10 of 10, first sync in 906 s, all four commands refused to send from an empty wallet, and the bot example paid once in every case it should on a simulated chain. Nothing was sent. One wrong statement: the README dated both tests to 21 December, and the 80 are from the 24th. Six small gaps (what the faucet page answers, the wallet folder for a bot, an explorer) are filled in now."
     }
   ]
 }
