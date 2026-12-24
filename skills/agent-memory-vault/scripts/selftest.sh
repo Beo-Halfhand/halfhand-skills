@@ -13,7 +13,7 @@ tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 ok=0 bad=0
 pass() { ok=$((ok + 1)); echo "ok    $1"; }
 flop() { bad=$((bad + 1)); echo "FAIL  $1"; }
-rep() { local s="" i; for ((i = 0; i < $2; i++)); do s+="$1"; done; printf '%s' "$s"; }
+rep() { [ "$1" = -- ] && shift; local s="" i; for ((i = 0; i < $2; i++)); do s+="$1"; done; printf '%s' "$s"; }
 
 # Fakes (never real, never written to this file literally)
 FAKE_PID="$(printf 'pre%s' 'prod')$(rep 'Ab3d' 8)"                 # network-prefixed project id shape
@@ -26,7 +26,7 @@ FAKE_VAL="$(rep 'Qw7e' 6)"                                         # 24-char mix
 new() { rm -rf "$tmp/v"; bash "$here/new-vault.sh" "$tmp/v" --agent helper --machine laptop >"$tmp/new.out" 2>&1; }
 check() { perl "$here/vault-check.pl" "$tmp/v" >"$tmp/check.out" 2>&1; }
 leaked() { grep -qF -e "$FAKE_PID" -e "$FAKE_GH" -e "$FAKE_HEX" -e "$FAKE_VAL" -e "$FAKE_PW" -e "$FAKE_WORDS" \
-  -e "$(rep A7B2 4)" -e "$(rep qwertyui 3)" -e 'ub4dor' -e tulip42 -e 'lip9' -e 'Tail99' "$tmp/check.out"; }
+  -e "$(rep A7B2 4)" -e "$(rep qwertyui 3)" -e 'ub4dor' -e tulip42 -e 'lip9' -e 'Tail99' -e 739105882047 -e "${FAKE_VAL:0:9}" -e abc1-abc1 "$tmp/check.out"; }
 
 # expect_fail <label> <rule text expected in output>
 expect_fail() {
@@ -114,11 +114,20 @@ for way in "**$(printf 'api_%s' 'key'):** $FAKE_VAL" "$(printf 'tok%s' 'en'): $B
   new; printf '%s\n' "$way" >>"$tmp/v/CORE.md"; expect_fail "a secret written as ${way%%[QZ][wq]7*}…" "secret assignment"; done
 new; printf 'X-API-%s: %s\n' Key "$(rep qwertyui 3)" >>"$tmp/v/CORE.md"; expect_fail "a key with no digit in it" "secret assignment"
 new; printf 'DB_%s=Tr$ub4dor+%s\n' "$(printf '%s' "$N2" | tr a-z A-Z)" "3xyz" >>"$tmp/v/CORE.md"; expect_fail "a password with a dollar sign in it" "secret assignment"
+new; printf -- '-----BEGIN %s KEY-----\n' "RSA PRIVATE" >>"$tmp/v/CORE.md"; expect_fail "a private key block" "private key"
+new; printf 'it said eyJ%s.eyJ%s.%s\n' "$FAKE_VAL" "$FAKE_VAL" "$FAKE_VAL" >>"$tmp/v/CORE.md"; expect_fail "a JSON web token" "json web token"
+for net in preview mainnet; do new; printf 'id: %s%s\n' "$net" "$(rep 'Ab3d' 8)" >>"$tmp/v/CORE.md"; expect_fail "a project id for $net" "network-prefixed project id"; done
+for n in 15 18 21 24; do new; printf '%s\n' "$(rep 'apple ' $((n - 1)))apple" >"$tmp/v/files/data/words.txt"; expect_fail "a bare line of $n words" "seed phrase"; done
+new; printf 'Recovery phrase: %s\n' "$FAKE_WORDS" >>"$tmp/v/CORE.md"; expect_fail "a recovery phrase" "seed phrase"
 i=0; for start in "gl""pat-" "h""f_" "np""m_" "gs""k_" "wh""sec_" "AS""IA" "xa""i-"; do i=$((i + 1))
   new; printf 'it said %s%s\n' "$start" "$(rep 'A7B2' 4)$([ "$start" = "AS""IA" ] || rep 'A7B2' 5)" >>"$tmp/v/CORE.md"; expect_fail "a key with a known beginning, no. $i" "api key"; done
 new; printf 'SG%s%s.%s\n' . "$FAKE_VAL" "$FAKE_VAL" >>"$tmp/v/CORE.md"; expect_fail "a mail service's key" "api key"
 new; printf 'https://x.example/?%s=%s\n' "$N2" tulip42 >>"$tmp/v/CORE.md"; expect_fail "a password of 7 characters in a URL" "password in url"
 new; printf 'redis:/%s:%s@localhost/0\n' / 'Tu$lip9' >>"$tmp/v/CORE.md"; expect_fail "a password in a URL with no user name" "password in url"
+for way in key map_key client-key; do new; printf 'https://x.example/?%s=%s\n' "$way" "${FAKE_VAL:0:9}" >>"$tmp/v/CORE.md"; expect_fail "a key in a URL as $way" "key in url"; done
+new; printf 'BEARER %s\n' "$(rep 'abc1-' 6)" >>"$tmp/v/CORE.md"; expect_fail "a bearer token in short pieces" "bearer token"
+new; printf 'https://user:$(get_token)@localhost/x\nPrivate-key-location: %s\nAPI-key-owner: weather-team-2026\n' OnePasswordVaultItem >>"$tmp/v/CORE.md"
+if check; then pass "a command in a URL, and where a key is or whose, are fine"; else flop "flagged a line that says where a key is"; cat "$tmp/check.out"; fi
 new; { printf 'DB_%s=$OTHER_VARIABLE_NAME\n' "$(printf '%s' "$N2" | tr a-z A-Z)"; printf '%s\n' 'https://x.example/?sort_key=created_at&issue_key=HOME-1042' 'postgres://user:$DB_PASS_NAME@localhost/x' 'The ring bearer 2026-reunion-weekend-in-oslo' 'bearer internationalization-committee'; } >>"$tmp/v/CORE.md"
 if check; then pass "a variable's name, a sort key and a ring bearer are fine"; else flop "flagged a harmless line"; cat "$tmp/check.out"; fi
 new; { printf 'API keys: %sKEY-INDEX.md%s\n' "$B" "$B"; printf '%s\n' 'Secret key: OPENWEATHER_API_KEY' '- Private keys: password-manager' 'Access key: Ctrl+Alt+Shift+K'; } >>"$tmp/v/CORE.md"
@@ -129,10 +138,12 @@ new; : >"$tmp/v/topics/$FAKE_GH.md"; expect_fail "a key as the name of a file" "
 new; printf 'see [[nowhere]]\n' >"$tmp/v/topics/$FAKE_WORDS.md"; expect_fail "a seed phrase as the name of a note, with a broken link in it" "topics/(hidden):1: wikilink"
 new; mkdir "$tmp/v/topics/$FAKE_WORDS"; printf 'see [[nowhere]]\n' >"$tmp/v/topics/$FAKE_WORDS/a.md"; expect_fail "a seed phrase as the name of a folder" "topics/(hidden)/a.md:1: wikilink"
 new; printf 'see [[nowhere]]\n' >"$tmp/v/topics/key_$FAKE_HEX.md"; expect_fail "a key behind an underscore in a file's name" "the name of the file looks like a secret"
+new; : >"$tmp/v/topics/$N2:739105882047"; expect_fail "a secret of digits only at the end of a file's name" "topics/(hidden): the name of the file looks like a secret"
+new; printf 'see [[nowhere]]\n' >"$tmp/v/topics/$FAKE_WORDS (conflicted copy).md"; expect_fail "a seed phrase in the name of a conflicted copy" "topics/(hidden):1: wikilink"
 new; printf 'see [[nowhere]]\n' >"$tmp/v/topics/$N2: Abcdefghijkl\$Tail99.md"; expect_fail "a password in a file's name, with a sign in it" "the name of the file looks like a secret"
 if grep -qF 'Tail99' "$tmp/check.out"; then flop "printed the end of a password from a file's name"; else pass "a name with a secret in it is hidden whole"; fi
 new; printf 'see [[nowhere]]\n' >"$tmp/v/topics/a
-vault-check: clean (24 files).md"; if check || grep -q '^vault-check: clean' "$tmp/check.out"; then flop "a file's name wrote a line of its own"; else pass "a file's name can't write a line of its own"; fi
+vault-check: clean (24 files).md"; if check || grep -q '^vault-check: clean' "$tmp/check.out"; then flop "a file's name wrote a line of its own"; elif ! grep -qF 'topics/a?vault-check: clean (24 files).md:1: wikilink' "$tmp/check.out"; then flop "the odd name isn't in the output"; else pass "a file's name can't write a line of its own"; fi
 new; printf 'a\000b' >"$tmp/v/files/images/photo.bin"
 if check && grep -qF "(24 files, 1 binary, not read)" "$tmp/check.out"; then pass "a binary file is counted as not read"; else flop "the last line doesn't say that a binary file was not read"; fi
 printf '%s\n' "$FAKE_HEX" >>"$tmp/v/CORE.md"; expect_fail "the same when there is a problem" "1 problem(s) in 24 files, 1 binary, not read"
@@ -148,11 +159,16 @@ new; : >"$tmp/v/files/_unsorted/server.pem"
 expect_fail "key file dropped into _unsorted/" "file that must never be in a vault"
 new; : >"$tmp/v/files/data/prod.env"
 expect_fail "prod.env dropped into files/" "file that must never be in a vault"
+for n in id_rsa wallet.json server.key my-seed.txt credentials.json; do new; echo x >"$tmp/v/files/data/$n"; expect_fail "a file called $n" "file that must never be in a vault"; done
+new; mkdir -p "$tmp/v/.obsidian" "$tmp/v/.trash"; printf '%s\n' "$FAKE_HEX" | tee "$tmp/v/.obsidian/a.md" >"$tmp/v/.trash/a.md"
+if check; then pass "what is in .obsidian and .trash isn't read, as the page says"; else flop "read a folder it says it skips"; fi
+new; rep 'a line of an ordinary note. ' 2000 >"$tmp/v/topics/big.md"; echo '{{DATE}}' >>"$tmp/v/CORE.md"
+if check && grep -qF 'note over 50 KB' "$tmp/check.out" && grep -qF 'placeholder left in' "$tmp/check.out" && grep -qF '2 warning(s)' "$tmp/check.out"; then pass "a big note and a placeholder are warnings, not failures"; else flop "the warnings"; cat "$tmp/check.out"; fi
 
 # 5. KEY-INDEX holds names and places only
 new; perl -0pi -e "s/_password manager: \"Weather — dashboard \(prod\)\"; env var \`WEATHER_KEY\` on the server_/$FAKE_VAL/" "$tmp/v/KEY-INDEX.md"
 expect_fail "a value in a KEY-INDEX cell" "KEY-INDEX cell looks like a value"
-new; perl -0pi -e 's/WEATHER_KEY/WEATHER_API_KEY_PROD/' "$tmp/v/KEY-INDEX.md"
+new; perl -0pi -e 's/WEATHER_KEY/LAPTOP_TO_SERVER_KEY_2/' "$tmp/v/KEY-INDEX.md"
 if check; then pass "an env var name in backticks is fine in KEY-INDEX"; else flop "flagged an env var name"; cat "$tmp/check.out"; fi
 
 # 6. inbox: append-only, signed
@@ -187,6 +203,9 @@ new; rep 'x' 9000 >>"$tmp/v/ROUTER.md"
 expect_fail "router over 8 KB" "max 8192"
 new; echo "- see [[no-such-note]]" >>"$tmp/v/topics/example-project.md"
 expect_fail "broken wikilink" "wikilink to a note that does not exist"
+new; echo 'see [[nowhere|the plan [1]]]' >>"$tmp/v/CORE.md"; expect_fail "a broken wikilink with brackets in its text" "wikilink to a note that does not exist"
+new; { rep 'eyJ-' 100000; printf '.a!\n'; rep '[[' 50000; printf '#a]b]]\n[[a'; rep '          ' 50000; printf 'b]]\n'; } >"$tmp/v/topics/long.md"; { printf '| '; rep '++++++++++' 50000; printf ' |\n|'; rep '          ' 50000; printf 'x\n'; } >>"$tmp/v/KEY-INDEX.md"; { rep -- '--a ' 100000; printf '(a) | 2026-02-01x\n'; } >>"$tmp/v/INBOX.md"
+perl -e 'alarm 30; exec @ARGV' perl "$here/vault-check.pl" "$tmp/v" >"$tmp/check.out" 2>&1; [ $? = 1 ] && grep -qF 'vault-check: ' "$tmp/check.out" && pass "very long lines don't stall it" || flop "a very long line stalls the check"
 new; echo "- see [[example-project|the example]] and [[topics/example-project#Now]]" >>"$tmp/v/HOME.md"
 if check; then pass "aliased and path wikilinks resolve"; else flop "good wikilinks flagged"; cat "$tmp/check.out"; fi
 new; : >"$tmp/v/files/images/plan.png"; echo "![[plan.png]]" >>"$tmp/v/topics/example-project.md"; : >"$tmp/v/logs/.DS_Store"

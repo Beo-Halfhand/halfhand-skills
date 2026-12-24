@@ -2,9 +2,8 @@
 name: agent-memory-vault
 description: Set up a memory vault for AI assistants, a plain folder of markdown notes that the owner keeps and can move between tools. One router file every agent reads first (standing rules, a pointer table, what's in flight), day logs split by machine, a single-writer core file with an append-only inbox other agents sign, a decisions ledger, lessons, a key index that holds names and locations only (never values), and a files layout. Works with any assistant that can read and write files (paste-in instructions block included), opens in Obsidian (wikilinks and a map-of-content index) and reads fine on GitHub. Includes a one-command setup and a checker that fails on secrets, value-shaped key-index cells, unsigned inbox lines and broken wikilinks. Use it when someone wants their assistant to remember across sessions, tools or machines without a vendor's memory feature, wants several agents to share one memory safely, or asks how to keep secrets out of an assistant's notes.
 metadata:
-  status: tested
-  status-date: "2026-12-24"
-  status-note: "on macOS; a clean check never proves that a vault holds no secret"
+  status: in development
+  status-note: "waits on a clean run by a fresh agent on the current version"
 ---
 
 # agent-memory-vault
@@ -78,7 +77,7 @@ perl <this skill>/scripts/vault-check.pl ~/vault
 
 Prints `FAIL  file:line: rule` for a problem and `warn  …` for a warning (no line number when it's about a whole file), then one line with the result; never the matching text (a file or folder whose name looks like a secret is shown as `(hidden)`). Exit 0 clean (warnings too), 1 problems, 2 it could not run (no such folder, one it can't open or that is empty, or perl's core modules missing). It fails on secret-shaped values in any text file (the common kinds of keys and tokens, private keys, keys inside URLs, the usual forms of a seed phrase), files with the usual names of secrets (`.env`, key, seed and wallet files), a KEY-INDEX cell that looks like a value, an unsigned inbox line, an inbox without its "## Entries" heading, a missing front-door file, a router over 8 KB, a misnamed day log, a `[[wikilink]]` to no note or file (one in backticks or a code block is an example, not a link), and a file or folder it can't open or that isn't a plain file (a pipe, say). It doesn't check plain links such as the ones in `HOME.md`. It warns on notes over 50 KB outside an archive, leftover placeholders, and a link to a folder, because it doesn't look behind one. **It is a net, not a wall:** a key in a shape it doesn't know passes, and so does a short password (in the tables of `KEY-INDEX.md` it does catch most runs of 20 or more letters and digits mixed, unless they stand in backticks). Some harmless things are flagged too, such as a transaction's public hash, and it doesn't read binary files (most images and PDFs), or anything in a `.git`, `.obsidian`, `.trash` or `node_modules` folder inside the vault. The vault's own path may be a link. [references/secrets.md](references/secrets.md) has examples of both. Run it before sharing, backing up or syncing the vault somewhere new, and on a schedule if you like.
 
-`bash <this skill>/scripts/selftest.sh` makes a vault in the system's temporary folder, deletes it at the end, and plants the main problems one at a time (102 checks on a Mac; without git, as root or on Linux it skips some, and says which). Expect `selftest: N ok, 0 failed`.
+`bash <this skill>/scripts/selftest.sh` makes a vault in the system's temporary folder, deletes it at the end, and plants the main problems one at a time (127 checks on a Mac; without git, as root or on Linux it skips some, and says which). Expect `selftest: N ok, 0 failed`.
 
 ## How several agents share one vault safely
 
@@ -121,4 +120,4 @@ Tell the owner: where the vault is, the core writer's and machine's names, that 
 
 ## Status
 
-**Tested.** On 24 December 2026 a fresh agent did this skill's task from this folder alone (macOS, with perl) and found nothing wrong. Every run before it, with what it found, is in `built-against.json`. The runs on Linux are from November and were not clean, and Windows hasn't been tried.
+**In development.** Fresh agents have done this skill's task from this folder alone; every run, with what it found, is in `built-against.json`. What it waits on is in the Status column of the [halfhand-skills README](https://github.com/Beo-Halfhand/halfhand-skills#skills). The runs on Linux are from November and were not clean, and Windows hasn't been tried.
