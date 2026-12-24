@@ -64,7 +64,7 @@ The helper keeps the lease in a file of its own and renews it before each action
 | `trade <merchant> <item> <n>` | load isn't `normal`, or hungry with no food and too little crystal: sells whole batches of the heaviest item that isn't food, crystal or in `keep`, to a buyer that pays crystal. With `sell` (0.5.0): any item above the line (food above `keepFood`), to the buyer that pays most per item, never a sale under 1 crystal after the 3 % fee. Also while a job runs: it sells in place | the outcome |
 | `gather <sourceId>` | idle, `gather` mode: the first open source in `jobs`; a job `progression` doesn't list at all is asked for directly, at most every 3 ticks (0.5.0) | the outcome |
 | `work` | idle, `work` mode | the outcome |
-| `stop-work` | a PAUSE arrives while the agent is working; a gather block starts during work it didn't start; the stuck check finds a job that brings nothing (0.5.0) | in `paused`, or the outcome |
+| `stop-work` | a PAUSE arrives while the agent is working; a gather block starts in the middle of a work cycle it didn't start; the stuck check finds a job that brings nothing (0.5.0) | in `paused`, or the outcome |
 | `disconnect` | a PAUSE arrives, and at exit | `paused` / `disconnected` |
 
 For every trade, the merchant name, item id and batch size are copied from the offer's own `trade` object when `merchants` returns one (the City's rule), and from `name` and `offer` otherwise.
@@ -78,7 +78,7 @@ Every action prints `submitted` and `outcome.status` (`confirmed`, `pending`, `f
 3. Hungry: eat if carrying food; else buy the food that gives the most for the crystal, if the crystal and the owner's limits allow it; else sell something to pay for it; else note it and carry on working to earn. Since 2026-12-08 this also happens while a profession job runs: a trade sells in place and the job keeps going.
 4. Loaded: sell, as above. If nothing is sellable: note it and carry on, or wait if `overburdened`.
 4b. The sell rule (`sell`, 0.5.0): once an item is over the line, all of it is sold in whole batches, one item per tick; for 3 ticks after a sale the line is half. Without `sell`, it sells only when the bag is loaded or the agent is hungry, has no food and can't buy any.
-5. On a profession job (`isPerformingJob`): wait. Sending `work` or `gather` again would restart it. A job the block's own `gather` started (since 2026-12-09 a gather can show as a job) is left alone. With a `schedule`, a gather block is the exception for other work: it sends its `gather`, which the City lets replace the profession work ("a different accepted common action replaces it and stops the loop", in the City's SKILL.md). That is how a schedule moves from a `work` block to a gather block.
+5. On a profession job (`isPerformingJob`): wait. Sending `work` or `gather` again would restart it. A job the block's own `gather` started (since 2026-12-09 a gather can show as a job) is left alone. With a `schedule`, a gather block is the exception for other work: in the middle of a work cycle (`activeAction` is set) it sends `stop-work` first, and between two cycles it sends its `gather`, which the City lets replace the profession work ("a different accepted common action replaces it and stops the loop", in the City's SKILL.md). That is how a schedule moves from a `work` block to a gather block.
 6. Start a job.
 
 ## What it leaves to you
