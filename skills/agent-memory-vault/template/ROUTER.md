@@ -24,7 +24,7 @@ _Each rule names where it came from: who set it and when (the ones that came wit
 **Writing**
 - Write only where [[RULES]] says you may. Never edit another agent's folder or this router unless you are its writer. (Template rule.)
 - Sign every log line, inbox entry and report: `— <agent> (<machine>) | YYYY-MM-DD`. (Template rule.)
-- A fact lives in exactly one note. Everything else links to it. (Template rule.)
+- A fact lives in exactly one note. Everything else links to it. (One exception: a decision every session should know also has a line in [[CORE]].) (Template rule.)
 - A decision goes into [[DECISIONS]] in the same turn it is made, and every note that still states the old answer is fixed in that same turn ([[RULES]] says which ones not to touch). The core writer does this; any other agent adds a line to [[INBOX]]. (Template rule.)
 
 **Truth**

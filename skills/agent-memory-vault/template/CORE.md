@@ -14,6 +14,7 @@ _Write what an assistant needs to be useful, nothing more. Each fact once. Date 
 - Name to use: _how the owner wants to be addressed_
 - Time zone: _e.g. UTC-5_
 - Languages: _e.g. English, Spanish_
+- Work or business: _what it is, in one line_
 
 ## How the owner works
 - _Example: wants the short answer first, details after._

@@ -132,7 +132,7 @@ for my $f (@files) {
     if ($line =~ /^\s*```/) { $in_fence = !$in_fence; next }
     warn_($where, 'template placeholder left in') if $line =~ /\{\{[A-Z]+\}\}|<(?:VAULT PATH|AGENT NAME|MACHINE NAME|LOG FOLDER)>/;
     next if $in_fence;
-    (my $text = $line) =~ s/`[^`]*`//g;    # inline code is not a link and not an entry
+    (my $text = $line) =~ s/`[^`]*`//g;    # a link in inline code is an example
 
     # wikilinks
     while ($text =~ /\[\[([^\[\]|#]+)(?:#[^\[\]|]*)?(?:\|[^\[\]]*)?\]\]/g) {

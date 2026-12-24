@@ -15,8 +15,8 @@
     "date": "2026-12-24",
     "result": "not clean",
     "where": "a separate Claude Code (Opus 5.6) in safe mode, with this repo's skills and Compact 0.37.0, on macOS",
-    "task": "the same, the second time that day, with the guide as corrected after the first run and 20 minutes for the sweep",
-    "found": "Every row of the sheet was worked through, check E included: not ready, and no command failed. It found again that a stranger's fund(1) can hold up every payout of match, and 9 changes that the two contracts' tests miss; goal's own 127 mutants were not run. Five wrong statements, all in the skills the guide sends you to (a comment in a capped-cage test, one in the sweep script, two in prepublish-leak-check, one in sealed-count-proof), and four gaps in the guide. All corrected."
+    "task": "the same, the third time that day, with 20 minutes for the sweep",
+    "found": "Every row was worked through, no command failed, and the answer was again not ready: fund(1) can hold up every payout of match (ten times in a row, for each of the three). 13 of its own 88 changes went unnoticed; 180 mutants of goal didn't run. Four wrong statements: which contracts the kits compile with keys, a count in the leak check's last line, a compatibility line that had aged (all corrected), and a comment in match.compact about lapseAt, which is still there because no contract changes in this release."
   },
   "other": {
     "the tools": "at the same commit: Ground Fault 0.2.0 (0.1.1 in the runs up to 23 December), Sealed Count 0.1.0, Capped Cage 0.1.0",
@@ -67,6 +67,13 @@
       "where": "a separate Claude Code (Opus 5.6) in safe mode, with this repo's skills and Compact 0.37.0, on macOS",
       "task": "take capped-cage's own example that holds money (match.compact, with the goal contract it calls) through every step, check E included. The five answers came from whoever ran the test, and nobody accepted a finding",
       "found": "Not ready, and rightly so. It found that a stranger's fund(1) can hold up every payout, and ten limits no test watches (three in match, seven in goal). 54 and 77 tests passed. The sweep ran in full for match; for goal, 107 of the 127 shipped mutants didn't run. One wrong statement in this guide (the time a mutant takes), five in capped-cage's pages and files. Open questions about the guide: which state wins when two fit, an auditor who can only stay silent, a sweep in parts, a blocked payout; answered in the guide since."
+    },
+    {
+      "date": "2026-12-24",
+      "result": "not clean",
+      "where": "a separate Claude Code (Opus 5.6) in safe mode, with this repo's skills and Compact 0.37.0, on macOS",
+      "task": "the same, the second time that day, with the guide as corrected after the first run and 20 minutes for the sweep",
+      "found": "Every row of the sheet was worked through, check E included: not ready, and no command failed. It found again that a stranger's fund(1) can hold up every payout of match, and 9 changes that the two contracts' tests miss; goal's own 127 mutants were not run. Five wrong statements, all in the skills the guide sends you to (a comment in a capped-cage test, one in the sweep script, two in prepublish-leak-check, one in sealed-count-proof), and four gaps in the guide. All corrected."
     }
   ]
 }

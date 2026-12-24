@@ -32,8 +32,8 @@ done
 case "$dest" in *$'\n'*) echo "new-vault: no line breaks in the path, please" >&2; exit 2 ;; esac
 
 name_ok() { printf '%s' "$1" | grep -Eq '^[a-z0-9][a-z0-9-]{0,31}$'; }
-name_ok "$agent" || { echo "new-vault: --agent must be lowercase letters, digits and hyphens (got '$agent')" >&2; exit 2; }
-name_ok "$machine" || { echo "new-vault: --machine must be lowercase letters, digits and hyphens (got '$machine')" >&2; exit 2; }
+name_ok "$agent" || { echo "new-vault: --agent must be lowercase letters, digits and hyphens, at most 32, and not start with a hyphen (got '$agent')" >&2; exit 2; }
+name_ok "$machine" || { echo "new-vault: --machine must be lowercase letters, digits and hyphens, at most 32, and not start with a hyphen (got '$machine')" >&2; exit 2; }
 
 if [ -e "$dest" ] && [ -n "$(ls -A "$dest" 2>/dev/null)" ]; then
   echo "new-vault: $dest is not empty. Refusing to write into it." >&2; exit 1

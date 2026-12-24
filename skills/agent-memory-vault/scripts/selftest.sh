@@ -4,7 +4,7 @@
 #
 #   bash selftest.sh        expect: "selftest: N ok, 0 failed"
 #
-# Every fake secret is built here at run time from repeated filler, so this file
+# The fake secrets are built here at run time, from repeated filler or from made-up parts, so this file
 # itself holds nothing a secret scanner should flag.
 set -uo pipefail
 
@@ -25,7 +25,8 @@ FAKE_VAL="$(rep 'Qw7e' 6)"                                         # 24-char mix
 
 new() { rm -rf "$tmp/v"; bash "$here/new-vault.sh" "$tmp/v" --agent helper --machine laptop >"$tmp/new.out" 2>&1; }
 check() { perl "$here/vault-check.pl" "$tmp/v" >"$tmp/check.out" 2>&1; }
-leaked() { grep -qF -e "$FAKE_PID" -e "$FAKE_GH" -e "$FAKE_HEX" -e "$FAKE_VAL" -e "$FAKE_PW" -e "$FAKE_WORDS" "$tmp/check.out"; }
+leaked() { grep -qF -e "$FAKE_PID" -e "$FAKE_GH" -e "$FAKE_HEX" -e "$FAKE_VAL" -e "$FAKE_PW" -e "$FAKE_WORDS" \
+  -e "$(rep A7B2 4)" -e "$(rep qwertyui 3)" -e 'ub4dor' -e tulip42 -e 'lip9' -e 'Tail99' "$tmp/check.out"; }
 
 # expect_fail <label> <rule text expected in output>
 expect_fail() {
