@@ -1,6 +1,6 @@
 # ground-fault skill
 
-> **In development.** ground-fault 0.2.0 works out every floor and ceiling in one model, checked against a brute force that plays small designs out, and calls an exact amount a LEAK when it is likely. Read [What it can't do](#what-it-cant-do) and [Known limits](#known-limits) before you trust a clean result.
+> **Tested.** ground-fault 0.2.0 works out every floor and ceiling in one model, checked against a brute force that plays small designs out, and calls an exact amount a LEAK when it is likely. Read [What it can't do](#what-it-cant-do) and [Known limits](#known-limits) before you trust a clean result.
 
 **Any quantity, any unit.** Money, rice, cases off a truck, chips in a pot, items on a shelf. Before you build a Midnight (Compact) contract that keeps amounts hidden and publishes only some facts about them, ground-fault reads the design and tells you, in plain words, what anyone reading the chain can still work out: from each public fact alone, and from all of them together.
 
@@ -22,7 +22,7 @@ It catches the leaks that compile, pass their tests and look private. A total pu
 
 **Needs:** Node 20 or newer. Nothing else: no install, no network, no keys, no chain.
 
-**Status:** in development. See the table in the [halfhand-skills README](https://github.com/Beo-Halfhand/halfhand-skills#skills).
+**Status:** tested (2026-12-24). See the table in the [halfhand-skills README](https://github.com/Beo-Halfhand/halfhand-skills#skills).
 
 ## Quick start (5 minutes)
 
