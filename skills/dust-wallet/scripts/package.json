@@ -1,6 +1,6 @@
 {
   "name": "dust-wallet",
-  "version": "0.2.0",
+  "version": "0.2.2",
   "private": true,
   "type": "module",
   "description": "A self-funded Midnight wallet that pays its own fees in DUST (Ledger 9, wallet SDK 2). Preview, or Preprod with your own node and indexer.",

@@ -57,7 +57,7 @@ let queue = Promise.resolve();   // one at a time: the lock stops another proces
 export const payAttempt = (jobId, buildCall) => { const mine = queue.then(() => attempt(jobId, buildCall)); queue = mine.catch(() => {}); return mine; };
 
 async function attempt(jobId, buildCall) {
-  const c = config(), f = filesOf('fees'), release = lock(f), kind = `call:${jobId}`;
+  const c = config(), f = filesOf('fees') /* your wallet's name */, release = lock(f), kind = `call:${jobId}`;
   let w;
   try {
     w = await openWallet(f, c);                               // syncs, and looks up an earlier transaction

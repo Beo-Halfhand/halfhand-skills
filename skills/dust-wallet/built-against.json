@@ -20,9 +20,9 @@
   "other": {},
   "tests": [
     {
-      "run": "0.2.2, 24 December 2026, macOS arm64: node dust-wallet.mjs self-test (offline). Two new checks: the ledger's code beside a refusal is shown, as text and as an object. Everything below ran with 0.2.0's script; only that message has changed",
-      "passed": 79,
-      "total": 79
+      "run": "0.2.2, 24 December 2026, macOS arm64: node dust-wallet.mjs self-test (offline). Three new checks: the ledger's code beside a refusal is shown, as text and as an object, and never makes the refusal count as sent. Everything below ran with 0.2.0's script; only that message has changed",
+      "passed": 80,
+      "total": 80
     },
     {
       "run": "node dust-wallet.mjs self-test (offline), after npm ci --ignore-scripts of the locked tree; Node 26.14.0 and 22.24.0",
@@ -70,11 +70,18 @@
   "freshAgentRun": {
     "date": "2026-12-24",
     "result": "not clean",
-    "where": "macOS arm64, a fresh agent (no memory, project files, skills or connectors; the harness shows a model the account's e-mail and the system) given only this folder (0.2.1), on Preview's public endpoints",
-    "task": "take a fee wallet for a bot as far as it goes without a person: install, both offline tests, a wallet, a first sync, all four sending commands on the empty wallet, what to hand to the owner",
-    "found": "Task done: self-test 77 and sim-test 10, a first sync of 866 s, every sending command refused the empty wallet, nothing sent. The one thing left is a person's: the faucet page. One wrong statement: errors.md was called the full list and lacked four messages. Also missing: how to check that no file holds the seed without showing it, where to set DUST_WALLET_DIR, the exit code. All added."
+    "where": "macOS arm64, a fresh agent (no memory, project files, skills or connectors; the harness shows a model the account's e-mail and the system) given only this folder (0.2.2, before its last change to the script), on Preview's public endpoints",
+    "task": "the same, once more that day, and how the bot retries without paying twice",
+    "found": "Task done: self-test 79, sim-test 10, a first sync of 820 s, every sending command refused the empty wallet, nothing sent. It ran cost.md's retry example against a simulated chain: one payment with a fixed job id in all six cases it tried, two with a new id or with a plain retry loop. One statement claimed too much: the status note said a fresh agent got the wallet ready in a Linux container, and that run had stopped before making one. Also missing: a command for the seed's backup, a word on tools that may not open the seed file, and that the example's wallet name has to be changed. All fixed."
   },
   "earlierRuns": [
+    {
+      "date": "2026-12-24",
+      "result": "not clean",
+      "where": "macOS arm64, a fresh agent (no memory, project files, skills or connectors; the harness shows a model the account's e-mail and the system) given only this folder (0.2.1), on Preview's public endpoints",
+      "task": "take a fee wallet for a bot as far as it goes without a person: install, both offline tests, a wallet, a first sync, all four sending commands on the empty wallet, what to hand to the owner",
+      "found": "Task done: self-test 77 and sim-test 10, a first sync of 866 s, every sending command refused the empty wallet, nothing sent. The one thing left is a person's: the faucet page. One wrong statement: errors.md was called the full list and lacked four messages. Also missing: how to check that no file holds the seed without showing it, where to set DUST_WALLET_DIR, the exit code. All added."
+    },
     {
       "date": "2026-12-21",
       "result": "ready up to init; one wrong statement in the docs",

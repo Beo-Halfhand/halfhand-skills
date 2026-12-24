@@ -9,13 +9,13 @@ From this folder, into a copy (the skill's own folder stays clean):
 ```sh
 cp -R scripts ~/dust-wallet && cd ~/dust-wallet    # a folder that doesn't exist yet
 npm ci --ignore-scripts               # the locked tree, no install scripts
-node dust-wallet.mjs self-test        # self-test: 79 ok, 0 failed (offline; it runs before npm ci too)
+node dust-wallet.mjs self-test        # self-test: 80 ok, 0 failed (offline; it runs before npm ci too)
 node sim-test.mjs                     # sim-test: 10 ok, 0 failed (10 to 20 seconds: both sending commands, on an in-memory ledger)
 ```
 
 `init` and `address` need no network either. Everything else about a real wallet needs a node and indexer address for Preview or Preprod and a faucet request: SKILL.md, steps 2 to 8. It refuses mainnet.
 
-**Runs on:** wallet SDK 2.0.1, ledger-v9 1.0.2, `@polkadot/api` 16.5.6, ws 8.23.4, measured 2026-12-21 on Node 26.14.0, macOS arm64: the locked install, both tests above, and a funded run on Preview and on Preprod (our own node and indexer): faucet, first sync (12 and 16 min), registering NIGHT, spendable DUST, and one small transaction the wallet paid for itself. The install and both tests also passed in a clean Linux container (Debian 12, arm64, Node 22.23.5). Its record: [`built-against.json`](built-against.json).
+**Runs on:** wallet SDK 2.0.1, ledger-v9 1.0.2, `@polkadot/api` 16.5.6, ws 8.23.4, measured 2026-12-21 on Node 26.14.0, macOS arm64: the locked install, both tests above, and a funded run on Preview and on Preprod (our own node and indexer): faucet, first sync (12 and 16 min), registering NIGHT, spendable DUST, and one small transaction the wallet paid for itself. The install and both tests of 0.2.0 also passed in a clean Linux container (Debian 12, arm64, Node 22.23.5). Its record: [`built-against.json`](built-against.json).
 
 | File | For |
 |---|---|

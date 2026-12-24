@@ -338,7 +338,7 @@ async function waitLanded(c, id, ms) { const end = Date.now() + ms; for (;;) { c
 // or 1012 (temporarily banned), which a pool also answers for a transaction it has just seen into a block.
 const NOT_TAKEN = new Set([1001, 1002, 1010, 1011, 1014, 1015, 1016, -32700, -32600, -32601, -32602, -32005]);
 // The ledger's own code comes beside the message, in `data`: "Custom error: 170", or { palletIndex, error: 170 } from newer nodes.
-const refusalText = ({ code, message, data }) => `node refused: ${code} ${message}${typeof data === 'string' ? `: ${data.slice(0, 200)}` : Number.isInteger(data?.error) ? `: Custom error: ${data.error}` : ''}`;
+const refusalText = ({ code, message, data }) => `node refused: ${code} ${message}${typeof data === 'string' ? `: ${mask(data).slice(0, 200)}` : Number.isInteger(data?.error) ? `: Custom error: ${data.error}` : ''}`;
 function sendRaw(c, extrinsicHex, timeoutMs = 30_000) {
   return new Promise((resolve, reject) => {
     const ws = new globalThis.WebSocket(c.node); let done = false;
@@ -347,7 +347,7 @@ function sendRaw(c, extrinsicHex, timeoutMs = 30_000) {
     const timer = setTimeout(() => lost(`no reply in ${timeoutMs / 1000}s`), timeoutMs);
     ws.onopen = () => ws.send(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'author_submitExtrinsic', params: [extrinsicHex] }));
     ws.onmessage = (ev) => { let m; try { m = JSON.parse(ev.data); } catch { return; } if (m?.id !== 1) return;
-      if (m.error) settle(reject, Object.assign(new Error(refusalText(m.error)), { refused: NOT_TAKEN.has(m.error.code) }));
+      if (m.error) settle(reject, Object.assign(new Error(refusalText(m.error)), { refused: NOT_TAKEN.has(m.error.code), said: `${m.error.code} ${m.error.message}` }));
       else settle(resolve, String(m.result)); };
     ws.onerror = () => lost('websocket error during submit');
     ws.onclose = (ev) => lost(`socket closed before the reply (${ev?.code ?? '?'})`);
@@ -381,7 +381,7 @@ export async function sendNoted(w, tx, { id, kind, until, spent, coins }, send, 
   log(`submitting ${id.slice(0, 16)}… once`);
   try { await send(); return id; }
   catch (e) {
-    if (/\b1013\b|already imported/i.test(String(e.message))) { log('node: already in the pool, so the first send worked'); return id; }
+    if (/\b1013\b|already imported/i.test(e.said ?? String(e.message))) { log('node: already in the pool, so the first send worked'); return id; }
     if (!e.refused) { // no answer, or one we don't know: it may be on its way
       log(`${e.message}. NOT resending; asking the indexer for 90 s`);
       if (await landed()) return id;
@@ -584,6 +584,7 @@ async function selfTest() {
   await ta('send: a lost reply, then found on chain: fine, and no coin is freed', async () => { const x = await noted(lostReply, async () => ({ height: 5 })); if (x.id !== 'cd' || x.sends !== 1 || x.reverts) throw new Error(JSON.stringify(x)); });
   for (const [how, data] of [['as text', 'Custom error: 170'], ['as an object', { palletIndex: 5, error: 170 }]])
     await ta(`send: the ledger's code beside a refusal is shown (${how})`, async () => { const x = await noted(() => socket({ error: { code: 1010, message: 'Invalid Transaction', data } })); if (x.after || x.reverts !== 1 || !/node refused: 1010 Invalid Transaction: Custom error: 170\. Refused before the pool: nothing spent/.test(x.m)) throw new Error(JSON.stringify(x)); });
+  await ta('send: what stands beside a refusal is only shown, it never makes the refusal count as sent', async () => { for (const data of ['already imported', 'Custom error: 1013']) { const x = await noted(() => socket({ error: { code: 1010, message: 'Invalid Transaction', data } })); if (x.id || x.after || x.reverts !== 1 || !/nothing spent/.test(x.m)) throw new Error(JSON.stringify(x)); } });
   await ta('send: a clear refusal takes the note away and frees the coins', async () => { const x = await noted(() => socket({ error: { code: 1010, message: 'Invalid Transaction: Custom error: 170' } })); if (wire !== 1 || x.sends !== 1 || x.after || x.reverts !== 1 || !/nothing spent/.test(x.m)) throw new Error(JSON.stringify(x)); });
   await ta('send: a socket that closes, errors or stays silent after the bytes left counts as may-still-land, not as refused', async () => { for (const how of ['close', 'error', 'silent']) { const x = await noted(() => socket(how)); if (wire !== 1 || x.sends !== 1 || !x.after || x.reverts || !/outcome unknown/.test(x.m)) throw new Error(`${how}: ${JSON.stringify(x)}`); } });
   await ta('send: "already in the pool" counts as sent', async () => { const x = await noted(() => socket({ error: { code: 1013, message: 'Transaction Already Imported' } })); if (wire !== 1 || x.id !== 'cd' || !x.after || x.reverts) throw new Error(JSON.stringify(x)); });

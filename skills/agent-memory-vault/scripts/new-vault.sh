@@ -11,6 +11,7 @@
 #
 # Prints the "paste this into your assistant" block, filled in, at the end.
 set -euo pipefail
+unset CDPATH
 
 here="$(cd "$(dirname "$0")" && pwd)"
 template="$here/../template"
@@ -28,6 +29,8 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$dest" ] || { sed -n '2,12p' "$0" >&2; exit 2; }
 
+case "$dest" in *$'\n'*) echo "new-vault: no line breaks in the path, please" >&2; exit 2 ;; esac
+
 name_ok() { printf '%s' "$1" | grep -Eq '^[a-z0-9][a-z0-9-]{0,31}$'; }
 name_ok "$agent" || { echo "new-vault: --agent must be lowercase letters, digits and hyphens (got '$agent')" >&2; exit 2; }
 name_ok "$machine" || { echo "new-vault: --machine must be lowercase letters, digits and hyphens (got '$machine')" >&2; exit 2; }
@@ -43,7 +46,7 @@ cp -R "$template"/. "$dest"/
 today="$(date +%Y-%m-%d)"
 
 # Fill the placeholders in every note.
-find "$dest" -type f -name '*.md' | while IFS= read -r f; do
+find "$dest/" -type f -name '*.md' | while IFS= read -r f; do
   sed -e "s/{{AGENT}}/$agent/g" -e "s/{{MACHINE}}/$machine/g" -e "s/{{DATE}}/$today/g" "$f" > "$f.tmp" && mv "$f.tmp" "$f"
 done
 
@@ -72,7 +75,7 @@ Vault ready: $abs
 Next:
   1. Paste the block below into your assistant's instructions.
   2. Fill in CORE.md (or ask your assistant to interview you for it).
-  3. Check it any time:  perl "$here/vault-check.pl" "$abs"
+  3. Check it any time:  perl $(printf '%q %q' "$here/vault-check.pl" "$abs")
 
 ----- paste into your assistant's instructions -----
 EOF
