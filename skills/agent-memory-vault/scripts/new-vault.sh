@@ -21,12 +21,12 @@ while [ $# -gt 0 ]; do
     --agent) agent="${2:?--agent needs a name}"; shift 2 ;;
     --machine) machine="${2:?--machine needs a name}"; shift 2 ;;
     --git) use_git=1; shift ;;
-    -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
     -*) echo "new-vault: unknown option $1" >&2; exit 2 ;;
     *) [ -z "$dest" ] || { echo "new-vault: one folder only" >&2; exit 2; }; dest="$1"; shift ;;
   esac
 done
-[ -n "$dest" ] || { sed -n '2,13p' "$0" >&2; exit 2; }
+[ -n "$dest" ] || { sed -n '2,12p' "$0" >&2; exit 2; }
 
 name_ok() { printf '%s' "$1" | grep -Eq '^[a-z0-9][a-z0-9-]{0,31}$'; }
 name_ok "$agent" || { echo "new-vault: --agent must be lowercase letters, digits and hyphens (got '$agent')" >&2; exit 2; }
@@ -48,8 +48,9 @@ find "$dest" -type f -name '*.md' | while IFS= read -r f; do
 done
 
 abs="$(cd "$dest" && pwd)"
+abs_sed="$(printf '%s' "$abs" | sed 's/[&|\\]/\\&/g')"    # a path may hold & or |
 # The vault's own copy of the paste-in instructions, filled in like the printed block.
-sed -e "s|<VAULT PATH>|$abs|g" -e "s|<AGENT NAME>|$agent|g" -e "s|<MACHINE NAME>|$machine|g" -e "s|<LOG FOLDER>|logs/$machine|g" "$dest/PASTE-INTO-YOUR-ASSISTANT.md" >"$dest/PASTE-INTO-YOUR-ASSISTANT.md.tmp" && mv "$dest/PASTE-INTO-YOUR-ASSISTANT.md.tmp" "$dest/PASTE-INTO-YOUR-ASSISTANT.md"
+sed -e "s|<VAULT PATH>|$abs_sed|g" -e "s|<AGENT NAME>|$agent|g" -e "s|<MACHINE NAME>|$machine|g" -e "s|<LOG FOLDER>|logs/$machine|g" "$dest/PASTE-INTO-YOUR-ASSISTANT.md" >"$dest/PASTE-INTO-YOUR-ASSISTANT.md.tmp" && mv "$dest/PASTE-INTO-YOUR-ASSISTANT.md.tmp" "$dest/PASTE-INTO-YOUR-ASSISTANT.md"
 
 # Today's day log for this machine.
 mkdir -p "$dest/logs/$machine"
@@ -71,11 +72,11 @@ Vault ready: $abs
 Next:
   1. Paste the block below into your assistant's instructions.
   2. Fill in CORE.md (or ask your assistant to interview you for it).
-  3. Check it any time:  perl $here/vault-check.pl "$abs"
+  3. Check it any time:  perl "$here/vault-check.pl" "$abs"
 
 ----- paste into your assistant's instructions -----
 EOF
 # The block from PASTE-INTO-YOUR-ASSISTANT.md, filled in.
 awk '/^```text$/{on=1;next} /^```$/{on=0} on' "$template/PASTE-INTO-YOUR-ASSISTANT.md" |
-  sed -e "s|<VAULT PATH>|$abs|g" -e "s|<AGENT NAME>|$agent|g" -e "s|<MACHINE NAME>|$machine|g" -e "s|<LOG FOLDER>|logs/$machine|g"
+  sed -e "s|<VAULT PATH>|$abs_sed|g" -e "s|<AGENT NAME>|$agent|g" -e "s|<MACHINE NAME>|$machine|g" -e "s|<LOG FOLDER>|logs/$machine|g"
 echo "----------------------------------------------------"

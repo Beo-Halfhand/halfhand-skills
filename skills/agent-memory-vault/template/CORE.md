@@ -6,7 +6,7 @@ updated: {{DATE}}
 # Core
 #vault
 
-_Standing facts about the owner that every agent needs. **One writer: {{AGENT}}.** Every other agent adds a signed line to [[INBOX]] instead of editing this file._
+_Standing facts about the owner that every agent needs. **One writer: {{AGENT}}.** Every other agent with a row in [[RULES]] adds a signed line to [[INBOX]] instead of editing this file._
 
 _Write what an assistant needs to be useful, nothing more. Each fact once. Date a fact that can go stale._
 

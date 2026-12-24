@@ -1,6 +1,6 @@
 # Files
 
-Attachments, by type. Any agent may **add** a file; nobody edits a file someone else added.
+Attachments, by type. Any agent with a row in [[RULES]] may **add** a file; nobody edits a file someone else added.
 
 | Folder | For |
 |---|---|

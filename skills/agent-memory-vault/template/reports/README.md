@@ -13,4 +13,6 @@ updated: YYYY-MM-DD
 ---
 ```
 
-Names of keys only, never values. A report that changes what is true says so at the top, with the topic home it touches; the core writer updates that home. A one-off session writes nowhere but here.
+End it with your signature: `— <agent> (<machine>) | YYYY-MM-DD`.
+
+Names of keys only, never values. A report that changes what is true says so at the top, with the topic home it touches; that topic's writer (the core writer, unless [[RULES]] names another) updates that home. A one-off session writes nowhere but here.

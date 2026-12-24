@@ -5,24 +5,27 @@
 #
 # Fails (exit 1) on:
 #   - a secret-shaped value in any text file (keys, tokens, private keys, seed-phrase lines, keys in URLs)
-#   - a file that must never be in a vault (.env, key files, wallet and seed files)
+#   - a file whose name says it must never be in a vault (.env, key files, wallet and seed files)
+#   - a file or folder it can't open (it was not checked)
 #   - a value-shaped cell in KEY-INDEX.md (it holds names and locations only)
-#   - an unsigned line under "## Entries" in INBOX.md
+#   - any unsigned line under "## Entries" in INBOX.md
 #   - a missing front-door file, or a ROUTER.md over 8 KB
 #   - a day log not named logs/<machine>/YYYY-MM-DD.md
 #   - a [[wikilink]] that points at no note
-# Warns (exit 0) on: notes over 50 KB, template placeholders left in.
+# Warns (exit 0) on: notes over 50 KB (not in an archive), template placeholders left in,
+# a link to a folder (it doesn't look behind those).
 #
 # Prints file:line and the rule name. Never prints the matching text.
 use strict;
 use warnings;
-BEGIN { eval { require File::Find; 1 } or do { print STDERR "vault-check: perl's core modules are missing (File::Find). On Debian/Ubuntu, as root: apt-get update && apt-get install -y perl (put sudo in front if you are not root)\n"; exit 2 } }
+BEGIN { eval { require File::Find; require Cwd; 1 } or do { print STDERR "vault-check: perl's core modules are missing (File::Find). On Debian/Ubuntu, as root: apt-get update && apt-get install -y perl (put sudo in front if you are not root)\n"; exit 2 } }
 use File::Find;
 use File::Spec;
 
 my $root = shift @ARGV or do { print STDERR "usage: perl vault-check.pl <vault folder>\n"; exit 2 };
 -d $root or do { print STDERR "vault-check: $root is not a folder\n"; exit 2 };
-$root =~ s{/+$}{};
+$root = Cwd::abs_path($root) // $root;    # the vault may be a link to a synced folder: check the real one
+-r $root && -x _ or do { print STDERR "vault-check: $root can't be read\n"; exit 2 };
 
 my (@fail, @warn);
 sub fail { push @fail, "$_[0]: $_[1]" }
@@ -33,26 +36,32 @@ my @RULES = (
   ['private key',        qr/-----BEGIN [A-Z ]*PRIVATE KEY/],
   ['api key',            qr/\b(?:sk-ant-[\w-]{10,}|sk-[A-Za-z0-9_-]{32,}|AIza[0-9A-Za-z_-]{35}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|AKIA[0-9A-Z]{16}|xai-[A-Za-z0-9]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,})/],
   ['network-prefixed project id', qr/\b(?:mainnet|preprod|preview|testnet)[A-Za-z0-9]{32}\b/],
-  ['secret assignment',  qr/\b[A-Za-z0-9_]*(?:SECRET|TOKEN|PASSWORD|PASSWD|API_?KEY|SEED|MNEMONIC|PRIVATE_KEY)[A-Za-z0-9_]*\s*[=:]\s*["']?[A-Za-z0-9+\/_.-]{12,}/i],
+  ['secret assignment',  qr/\b[A-Za-z0-9_]*(?:SECRET|TOKEN|PASSWORD|PASSWD|API_?KEY|SEED|MNEMONIC|PRIVATE_KEY)[A-Za-z0-9_]*["']?\s*[=:]\s*["']?[A-Za-z0-9+\/_.-]{12,}/i],
   ['key in url',         qr/[?&](?:api[_-]?key|apikey|project_?id|access_token|auth|token|secret|key|sig|signature|password)=[^&\s"'<\$]{8,}/i],
   ['password in url',    qr{//[^/\s:@'"]+:[^@\s/'"<\$]{6,}@}],
   ['bearer token',       qr/Bearer\s+[A-Za-z0-9._~+\/-]{20,}/],
   ['json web token',     qr/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/],
-  ['64-hex value',       qr/\b[0-9a-f]{64}\b/i],
+  ['64-hex value',       qr/\b(?:0x)?[0-9a-f]{64}\b/i],
   ['seed phrase',        qr/(?:seed|mnemonic|recovery|secret)\s*(?:phrase|words)?\s*[:=]\s*(?:[a-z]{3,8}\s+){11,}[a-z]{3,8}/i],
   ['seed phrase',        qr/^\s*(?:\d+[.)]?\s*)?(?:[a-z]{3,8}\s+){11}(?:(?:[a-z]{3,8}\s+){3}){0,4}[a-z]{3,8}\s*$/],
 );
-my $FORBIDDEN = qr{(?:^|/)(?:\.env[^/]*|[^/]*\.(?:pem|key|p12|pfx)|id_(?:rsa|ed25519|ecdsa)[^/]*|[^/]*(?:seed|mnemonic)[^/]*\.(?:txt|json|hex)|seed|mnemonic|[^/]*wallet[^/]*\.json|[^/]*credentials[^/]*\.(?:json|txt|csv))$}i;
+my $FORBIDDEN = qr{(?:^|/)(?:\.env[^/]*|[^/]*\.(?:env|pem|key|p12|pfx|jks)|id_(?:rsa|ed25519|ecdsa)[^/]*|[^/]*(?:seed|mnemonic)[^/]*\.(?:txt|json|hex)|seed|mnemonic|[^/]*wallet[^/]*\.(?:json|dat)|[^/]*credentials[^/]*\.(?:json|txt|csv))$}i;
 
 # --- collect files ---
 my (@files, %notes);
 find({ no_chdir => 1, wanted => sub {
   my $p = $File::Find::name;
-  if (-d $p) { $File::Find::prune = 1 if $p =~ m{/(?:\.git|\.obsidian|\.trash|node_modules)$}; return; }
   my $rel = File::Spec->abs2rel($p, $root);
+  if (-d $p) {
+    if ($p =~ m{/(?:\.git|\.obsidian|\.trash|node_modules)$}) { $File::Find::prune = 1 }
+    elsif (-l $p) { warn_($rel, 'link to a folder: what is behind it was not checked') }
+    elsif (!(-r $p && -x _)) { $File::Find::prune = 1; fail($rel, 'folder that could not be opened: not checked') }
+    return;
+  }
   push @files, $rel;
 } }, $root);
 @files = sort @files;
+for my $f (@files) { my ($base) = $f =~ m{([^/]+)$}; $notes{lc $f} = 1; $notes{lc $base} = 1 }    # ![[picture.png]] names the file
 for my $f (grep { /\.md$/ } @files) {
   (my $noext = $f) =~ s/\.md$//;
   my ($base) = $noext =~ m{([^/]+)$};
@@ -73,10 +82,11 @@ for my $f (@files) {
   fail($f, 'file that must never be in a vault') if $f =~ $FORBIDDEN && $f !~ m{(?:^|/)\.gitignore$};
   my $path = "$root/$f";
   my $size = -s $path;
-  open(my $fh, '<:raw', $path) or next;
+  open(my $fh, '<:raw', $path) or do { fail($f, 'file that could not be opened: not checked'); next };
   local $/; my $buf = <$fh>; close $fh;
+  $buf =~ s/\0//g if defined $buf && $buf =~ /^(?:\xFF\xFE|\xFE\xFF)/;    # UTF-16 text
   next if !defined $buf || index($buf, "\0") >= 0;    # binary
-  warn_($f, 'note over 50 KB: split it or move the older part into archive/') if $f =~ /\.md$/ && $size > 50 * 1024;
+  warn_($f, 'note over 50 KB: split it or move the older part into archive/') if $f =~ /\.md$/ && $size > 50 * 1024 && $f !~ m{(?:^|/)(?:inbox-)?archive/};
 
   my @lines = split /\n/, $buf, -1;
   my $in_fence = 0; my $in_entries = 0; my $is_inbox = ($f eq 'INBOX.md'); my $is_keys = ($f eq 'KEY-INDEX.md');
@@ -85,7 +95,7 @@ for my $f (@files) {
     for my $r (@RULES) { if ($line =~ $r->[1]) { fail($where, $r->[0]); last } }
     next unless $f =~ /\.md$/;
     if ($line =~ /^\s*```/) { $in_fence = !$in_fence; next }
-    warn_($where, 'template placeholder left in') if $line =~ /\{\{[A-Z]+\}\}/;
+    warn_($where, 'template placeholder left in') if $line =~ /\{\{[A-Z]+\}\}|<(?:VAULT PATH|AGENT NAME|MACHINE NAME|LOG FOLDER)>/;
     next if $in_fence;
     (my $text = $line) =~ s/`[^`]*`//g;    # inline code is not a link and not an entry
 
@@ -98,7 +108,7 @@ for my $f (@files) {
     if ($is_inbox) {
       if ($line =~ /^##\s+Entries\s*$/) { $in_entries = 1; next }
       if ($line =~ /^##\s/) { $in_entries = 0; next }
-      if ($in_entries && $line =~ /^\s*-\s+\S/ && $line !~ /(?:—|--)\s*[^\s()][^()]*\([^()]+\)\s*\|\s*\d{4}-\d{2}-\d{2}\s*$/) {
+      if ($in_entries && $line =~ /\S/ && $line !~ /(?:—|--)\s*[^\s()][^()]*\([^()]+\)\s*\|\s*\d{4}-\d{2}-\d{2}\s*$/) {
         fail($where, 'inbox entry not signed "— <agent> (<machine>) | YYYY-MM-DD"');
       }
     }
@@ -106,7 +116,7 @@ for my $f (@files) {
     if ($is_keys && $line =~ /^\s*\|/ && $line !~ /^\s*\|[\s:|-]+\|?\s*$/) {
       for my $cell (split /\|/, $line) {
         $cell =~ s/`[^`]*`//g;    # `ENV_VAR_NAME` is a name, fine
-        if ($cell =~ /(?<![\w\/.-])(?=[A-Za-z0-9+\/_=-]*\d)(?=[A-Za-z0-9+\/_=-]*[A-Za-z])[A-Za-z0-9+\/_=-]{20,}(?![\w\/.-])/) {
+        if ($cell =~ /(?<![\w\/.-])(?=[A-Za-z0-9+\/_=-]*\d)(?=[A-Za-z0-9+\/_=-]*[A-Za-z])[A-Za-z0-9+\/_=-]{20,}(?![\w\/-]|\.\w)/) {
           fail($where, 'KEY-INDEX cell looks like a value, not a name or a place'); last;
         }
       }
@@ -116,7 +126,7 @@ for my $f (@files) {
 
 # --- day logs ---
 for my $f (grep { m{^logs/} } @files) {
-  next if $f =~ m{^logs/README\.md$} || $f =~ m{^logs/inbox-archive/\d{4}-\d{2}\.md$} || $f =~ m{/archive/} || $f =~ m{/\.gitkeep$};
+  next if $f =~ m{^logs/README\.md$} || $f =~ m{^logs/inbox-archive/\d{4}-\d{2}\.md$} || $f =~ m{/archive/} || $f =~ m{/\.(?:gitkeep|DS_Store)$};
   fail($f, 'day log must be logs/<machine>/YYYY-MM-DD.md') unless $f =~ m{^logs/[a-z0-9][a-z0-9-]*/\d{4}-\d{2}-\d{2}\.md$};
 }
 

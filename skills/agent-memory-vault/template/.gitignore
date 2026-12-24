@@ -1,20 +1,23 @@
 # Secret-shaped files never enter history (they shouldn't be in the vault at all).
 .env*
+*.env
 *.pem
 *.key
 *.p12
 *.pfx
+*.jks
 id_rsa*
 id_ed25519*
 id_ecdsa*
 *seed*
 *mnemonic*
 *wallet*.json
+*wallet*.dat
 *credentials*
 *secret*
-# The four name patterns above also skip notes such as topics/seed-catalog.md. To keep one in git, add a line
+# The patterns for seed, mnemonic, credentials and secret also skip notes such as topics/seed-catalog.md. To keep one in git, add a line
 # like  !topics/seed-catalog.md  below (the checker still scans every note for secrets).
-# Binaries stay out of git (they still sync with the folder).
+# The common pictures, PDFs, zips and videos stay out of git (they still sync with the folder).
 *.png
 *.jpg
 *.jpeg

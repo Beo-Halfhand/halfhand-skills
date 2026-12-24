@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# selftest.sh: make a vault in a temporary folder, check it is clean, then plant one
-# problem at a time and check vault-check.pl catches each one without printing the value.
+# selftest.sh: make a vault in a temporary folder, check it is clean, then plant the
+# main problems one at a time and check vault-check.pl catches each one without printing the value.
 #
 #   bash selftest.sh        expect: "selftest: N ok, 0 failed"
 #
@@ -56,6 +56,8 @@ if bash "$here/new-vault.sh" "$tmp/full" >/dev/null 2>&1; then flop "wrote into 
 [ "$(cat "$tmp/full/note.md")" = x ] && pass "left the existing note alone" || flop "changed the existing note"
 if bash "$here/new-vault.sh" "$tmp/x" --machine "My Laptop" >/dev/null 2>&1; then flop "accepted a machine name with spaces"; else pass "rejects a machine name with spaces"; fi
 
+bash "$here/new-vault.sh" "$tmp/a&b|c d" >"$tmp/amp.out" 2>&1; [ "$(grep -cF "/a&b|c d/ROUTER.md" "$tmp/amp.out")" = 1 ] && grep -qF "/a&b|c d/ROUTER.md" "$tmp/a&b|c d/PASTE-INTO-YOUR-ASSISTANT.md" && pass "a path with & and | in it is filled in whole" || flop "a path with & or | came out wrong"
+
 # 3. secrets anywhere in the vault
 new; echo "- project id for the dashboard: $FAKE_PID" >>"$tmp/v/topics/example-project.md"
 expect_fail "project id pasted into a topic" "network-prefixed project id"
@@ -65,6 +67,24 @@ new; printf '%s\n' "- deploy token $FAKE_GH" >>"$tmp/v/reports/README.md"
 expect_fail "access token in a report" "api key"
 new; printf 'test wallet private key: %s\n' "$FAKE_HEX" >>"$tmp/v/CORE.md"
 expect_fail "64-hex private key in CORE" "64-hex value"
+new; printf 'the other wallet: 0x%s\n' "$FAKE_HEX" >>"$tmp/v/CORE.md"
+expect_fail "the same with 0x in front" "64-hex value"
+new; printf '{"%s": "%s"}\n' "$(printf 'api_%s' 'key')" "$FAKE_VAL" >"$tmp/v/files/data/export.json"
+expect_fail "a key in a JSON export" "secret assignment"
+new; { printf '\377\376'; printf 'the other wallet: %s\n' "$FAKE_HEX" | sed 's/./&@/g' | tr '@' '\000'; } >"$tmp/v/files/data/utf16.txt"
+expect_fail "a key in a UTF-16 text file" "64-hex value"
+
+# the vault behind a link (a synced folder often is one), and what the checker can't open
+new; printf 'test wallet private key: %s\n' "$FAKE_HEX" >>"$tmp/v/CORE.md"; ln -s "$tmp/v" "$tmp/link"
+for way in "$tmp/link" "$tmp/link/"; do perl "$here/vault-check.pl" "$way" >"$tmp/check.out" 2>&1; [ $? = 1 ] && grep -qF "CORE.md" "$tmp/check.out" && ! leaked && pass "a secret is found when the vault's path is a link (${way#"$tmp/"})" || flop "the vault behind a link was not checked"; done; rm "$tmp/link"
+new; mkdir "$tmp/other"; ln -s "$tmp/other" "$tmp/v/files/elsewhere"
+if check && grep -qF "files/elsewhere: link to a folder" "$tmp/check.out"; then pass "says that it didn't look behind a link to a folder"; else flop "a link to a folder passed without a word"; fi
+if [ "$(id -u)" = 0 ]; then echo "skip  files that can't be opened (root opens everything)"; else
+new; echo x >"$tmp/v/files/data/closed.txt"; chmod 000 "$tmp/v/files/data/closed.txt"
+expect_fail "a file it can't open" "could not be opened"
+new; mkdir "$tmp/v/files/closed"; chmod 000 "$tmp/v/files/closed"
+expect_fail "a folder it can't open" "could not be opened"; chmod 700 "$tmp/v/files/closed"
+fi
 new; printf 'seed phrase: %s\n' "$FAKE_WORDS" >>"$tmp/v/topics/example-project.md"
 expect_fail "seed phrase in a note" "seed phrase"
 new; printf '%s\n' "$FAKE_WORDS" >>"$tmp/v/files/code/notes.txt"
@@ -77,6 +97,8 @@ new; : >"$tmp/v/files/data/.env.local"
 expect_fail ".env file dropped into files/" "file that must never be in a vault"
 new; : >"$tmp/v/files/_unsorted/server.pem"
 expect_fail "key file dropped into _unsorted/" "file that must never be in a vault"
+new; : >"$tmp/v/files/data/prod.env"
+expect_fail "prod.env dropped into files/" "file that must never be in a vault"
 
 # 5. KEY-INDEX holds names and places only
 new; perl -0pi -e "s/_password manager: \"Weather — dashboard \(prod\)\"; env var \`WEATHER_KEY\` on the server_/$FAKE_VAL/" "$tmp/v/KEY-INDEX.md"
@@ -87,6 +109,8 @@ if check; then pass "an env var name in backticks is fine in KEY-INDEX"; else fl
 # 6. inbox: append-only, signed
 new; echo "- the owner moved to a new time zone" >>"$tmp/v/INBOX.md"
 expect_fail "unsigned inbox entry" "inbox entry not signed"
+new; echo "the owner moved to a new time zone" >>"$tmp/v/INBOX.md"
+expect_fail "unsigned inbox line without a dash in front" "inbox entry not signed"
 new; echo "- the owner moved to UTC+1 — helper (laptop) | 2026-02-01" >>"$tmp/v/INBOX.md"
 if check; then pass "signed inbox entry passes"; else flop "signed entry flagged"; cat "$tmp/check.out"; fi
 new; echo "- the owner moved to UTC+1 -- helper (laptop) | 2026-02-01" >>"$tmp/v/INBOX.md"
@@ -112,6 +136,8 @@ new; echo "- see [[no-such-note]]" >>"$tmp/v/topics/example-project.md"
 expect_fail "broken wikilink" "wikilink to a note that does not exist"
 new; echo "- see [[example-project|the example]] and [[topics/example-project#Now]]" >>"$tmp/v/HOME.md"
 if check; then pass "aliased and path wikilinks resolve"; else flop "good wikilinks flagged"; cat "$tmp/check.out"; fi
+new; : >"$tmp/v/files/images/plan.png"; echo "![[plan.png]]" >>"$tmp/v/topics/example-project.md"; : >"$tmp/v/logs/.DS_Store"
+if check; then pass "a picture in a note and Finder's .DS_Store are fine"; else flop "flagged a picture or .DS_Store"; cat "$tmp/check.out"; fi
 new; mkdir -p "$tmp/v/logs/laptop" && : >"$tmp/v/logs/laptop/today notes.md"
 expect_fail "badly named day log" "day log must be"
 

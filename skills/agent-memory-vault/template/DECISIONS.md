@@ -7,7 +7,7 @@ updated: {{DATE}}
 # Decisions
 #vault
 
-Rule: one line per decision, newest day first. "Applied in" lists every note changed to match. **A decision isn't logged until those notes are fixed.** A decision that replaces an older one says so ("replaces 01-10").
+Rule: one line per decision under the day's heading (`## YYYY-MM-DD`), newest day first, and within a day the newest at the top. "Applied in" lists every note changed to match. **A decision isn't logged until those notes are fixed** (not day logs and reports; for a note with another writer, add a line to [[INBOX]]). A decision that replaces an older one says so ("replaces 01-10").
 
 Format:
 `- HH:MM · topic · **the decision** · why · Applied in: [[note]], [[note]]`

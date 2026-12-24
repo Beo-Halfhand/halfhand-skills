@@ -18,8 +18,8 @@
   "tests": [
     {
       "run": "bash scripts/selftest.sh",
-      "passed": 35,
-      "total": 35
+      "passed": 49,
+      "total": 49
     }
   ],
   "notMeasured": [],
