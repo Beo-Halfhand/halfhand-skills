@@ -47,7 +47,7 @@ console.log(`fee ${(Number(fee) / 1e15).toFixed(4)} DUST`);
 
 ## Paying a contract call from this wallet
 
-The script stops at "DUST READY". To pay for your own contract calls, import from it (importing the file doesn't run the command line) and let the facade add the DUST payment to your call's transaction. **Give every call a fixed job id, and look the job up before you build it**:
+The script stops at "DUST READY". To pay for your own contract calls, import from it (importing the file doesn't run the command line; it does mask what your whole program prints, and once a wallet has been locked, Ctrl-C and SIGTERM end your program) and let the facade add the DUST payment to your call's transaction. **Give every call a fixed job id, and look the job up before you build it**:
 
 ```js
 import { config, filesOf, lock, openWallet, sentOf, submitOnce } from './dust-wallet.mjs';
@@ -92,5 +92,5 @@ From Midnight's DUST docs (ledger parameters at the time of writing; each networ
 
 - Each registered NIGHT coin backs a DUST balance that grows in a straight line, at `generationDecayRate` (8,267 SPECK per STAR per second), up to a cap of `nightDustRatio` (5 DUST per NIGHT). Time to cap is the same for any amount: about one week.
 - Example: a faucet drop of 5,000 tNIGHT generates about 0.041 DUST a second (about 3,570 DUST a day, roughly 4,500 calls a day at 0.8 DUST), up to a cap of 25,000 DUST.
-- **Spending the NIGHT starts decay**, at the same rate, even a transfer to yourself or one that returns change. The NIGHT that comes back gets a fresh DUST balance starting from zero. `fee-test --send` does exactly that to one coin, so it sends one per wallet; `--again` sends another. Otherwise don't move a fee wallet's NIGHT around; if you must, run `dust --send` afterwards for any new coins.
+- **Spending the NIGHT starts decay**, at the same rate, even a transfer to yourself or one that returns change. The NIGHT that comes back gets a fresh DUST balance starting from zero. `fee-test --send` does exactly that to one coin, so it sends one per wallet; `--send --again` sends another. Otherwise don't move a fee wallet's NIGHT around; if you must, run `dust --send` afterwards for any new coins.
 - Read the live parameters from the network rather than trusting these numbers: see [Managing DUST for transaction fees](https://docs.midnight.network/guides/manage-dust) in the Midnight docs.

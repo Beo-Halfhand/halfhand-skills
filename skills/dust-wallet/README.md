@@ -9,7 +9,7 @@ From this folder, into a copy (the skill's own folder stays clean):
 ```sh
 cp -R scripts ~/dust-wallet && cd ~/dust-wallet    # a folder that doesn't exist yet
 npm ci --ignore-scripts               # the locked tree, no install scripts
-node dust-wallet.mjs self-test        # self-test: 77 ok, 0 failed (offline; it runs before npm ci too)
+node dust-wallet.mjs self-test        # self-test: 79 ok, 0 failed (offline; it runs before npm ci too)
 node sim-test.mjs                     # sim-test: 10 ok, 0 failed (10 to 20 seconds: both sending commands, on an in-memory ledger)
 ```
 

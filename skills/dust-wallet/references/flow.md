@@ -67,8 +67,8 @@ Every 3 minutes (`SYNC_SAVE_MIN`) a first sync saves what it has, marked as unfi
 
 1. Builds a transfer of 1 tNIGHT from the wallet to its own address and prints the fee the wallet will declare. The dry run stops here and frees the coin.
 2. Adds the DUST payment, signs, proves the DUST spend (seconds, in-process) and sends once, with the same `pending.json` guard.
-3. Prints the block, the DUST spent and the fee the ledger required, waits until the wallet has seen its own transaction, saves, and prints `FEE PAID`.
-4. Run again with `--send`, it sends nothing: it shows the one in `sent.json` and prints `ALREADY PROVEN`. `--send --again` sends another.
+3. Prints the block, the DUST spent and the fee the ledger required, waits up to 6 minutes for the wallet to see its own transaction, saves, and prints `FEE PAID` either way (if it hasn't seen it by then, the balance on that line is still the old one).
+4. Run again with `--send`, it sends nothing: it shows the last one in `sent.json` that succeeded and prints `ALREADY PROVEN`. `--send --again` sends another, unless the same run has just found your last one on the chain.
 
 ## Files
 
