@@ -2,6 +2,12 @@
 
 What changed in each release of the `halfhand` plugin and its skills. Versions follow the plugin version in `.claude-plugin/plugin.json`. Releases are tagged from `v0.7.0` on.
 
+## 0.20.1 (2026-12-24)
+
+### Fixed
+
+- **pig-chase-starter: its docs contradicted each other about finishing a race.** SKILL.md said the runner "does not finish a race", and one line of the README said the same, left over from before 0.3.0. It finishes: with the default settings it finished all 11 recorded races we replayed today, and every practice run of our own agents with a released version (0.3.0 and later). It has not run in an official race. Only text changed; the code is still 0.3.4.
+
 ## 0.20.0 (2026-12-23)
 
 **midnight-wallet-door 0.5.1 is released.** On 23 December 2026 a person took 0.5.0 through a real 1AM (6.4.37) and a real Lace (2.5.3), on Preview and Preprod: a no, a yes, a switch and a lock in each. "In development" comes off. Nothing in how the door talks to a wallet has changed since that run.
