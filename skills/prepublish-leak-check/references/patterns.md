@@ -32,6 +32,27 @@ Turned on by `--strict`, `LEAK_STRICT=1`, a branch named `release/…`, `release
 
 The test-fake marker: a comment `leak-check: fake` at the very end of a line, in a test file only (a `test/`, `tests/`, `__tests__/`, `spec/` or `fixtures/` folder, or a `selftest`, `.test.` or `.spec.` file). The line's other rules are skipped; `private key` and `api key` still run. A phrase over several lines is skipped only if every one of its lines is marked. Every marked line is printed, also from files that exist only in history. GitLab's `CI_COMMIT_REF_NAME`, `CI_COMMIT_TAG` and `CI_MERGE_REQUEST_TARGET_BRANCH_NAME` turn strict on like GitHub's.
 
+## A built folder (`--served`)
+
+On top of the rules above, in [built-site.md](built-site.md):
+
+| Finding | Means |
+|---|---|
+| any rule with `(encoded)` | the line matches once its codes are read: `&#64;`, `%40`, `\u002F`, `\/`, a word right after a written `\n`, a soft hyphen in the middle of a word |
+| `file.js.map > src/x.js:12: …` | the hit is in a source that the map carries, at that line |
+| `seed phrase (any layout)` | 12, 15, 18, 21 or 24 words of the BIP39 English list in a row, in any layout, whose checksum fits. Strict mode, for a repo, asks for no checksum: it flags any 12 such words. The two never run together (`--served` takes no `--strict`, and a release branch changes nothing for it) |
+| `private term N (accents aside)` | your term, written with or without its accents |
+| `… in the path of a source` | the path of a source inside a map holds it. The path is not printed; `source 3` is the third one in the map |
+| `private term N in a file or folder name` | the name itself holds one of your terms (so this line shows it: it is the file's name) |
+| `backup or system file` | `.bak`, `.orig`, `.old`, `.save`, `.swp`, a name ending in `~`, `.DS_Store`, `Thumbs.db`, a folder ending in `.bak`, `.old` or `.orig` |
+| `version-control folder` | `.git`, `.svn` or `.hg` would be served |
+| `link that leads out of the served folder` | what it points to would be uploaded or served, and was not read |
+| `could not be unpacked` | a `.gz`, `.br` or `.svgz` that isn't one, or holds more than 64 MB |
+| `source map that could not be read` | it says it is a map, but is damaged or cut off |
+| `folder that could not be read` | no permission: what is in it was not checked |
+
+The test-fake marker counts for nothing there.
+
 ## Files that must never ship
 
 Whatever is inside them: `.env` and `.env.*`, `.dev.vars`, `*.plist`, `*.pem`, `*.key`, `*.p12`, files named `seed` or `*.seed`, any `*seed*`, `*mnemonic*` or `*wallet*` file ending in `.txt`, `.json` or `.hex`, and SSH private keys (`id_rsa`, `id_ed25519`, `id_ecdsa`). Ship an `example.env` with placeholders instead (it doesn't match).

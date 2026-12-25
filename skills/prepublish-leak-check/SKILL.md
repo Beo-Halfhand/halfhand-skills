@@ -1,6 +1,6 @@
 ---
 name: prepublish-leak-check
-description: Check anything for secrets and setup details before it leaves the machine, whether a git push, a repo going public, a post, a pasted log or a screenshot. It finds API keys, private keys, tokens in URLs, seeds, home paths, private hostnames and IPs, scheduler labels, personal emails and real names in commit metadata, in the files and in git history. Use it for "is this safe to push/post", "scan for secrets", "redact this log", before flipping a repo public, or to add a leak gate to CI. Runs a small Node scanner plus gitleaks.
+description: Check anything for secrets and setup details before it leaves the machine, whether a git push, a repo going public, a post, a pasted log or a screenshot. It finds API keys, private keys, tokens in URLs, seeds, home paths, private hostnames and IPs, scheduler labels, personal emails and real names in commit metadata, in the files and in git history. Use it for "is this safe to push/post", "scan for secrets", "redact this log", before flipping a repo public, before deploying a site's build output, or to add a leak gate to CI. Runs a small Node scanner plus gitleaks.
 metadata:
   status: released
   status-date: "2026-11-30"
@@ -27,6 +27,7 @@ The rules are listed with what they catch and miss in [references/patterns.md](r
 - Before pasting a log, an error, a config snippet or terminal output anywhere: an issue, a chat, a forum, a model.
 - Before posting about something you built.
 - When making a public copy of a private tool.
+- Before a site goes live, on the folder its build made: a clean repo can still build a page that isn't.
 
 ## Steps
 
@@ -62,17 +63,17 @@ mkdir -p ~/.local/bin && mv gitleaks ~/.local/bin/
 
 Then put `~/.local/bin` on your `PATH` for good if it isn't (a Debian login shell has it already), so `gitleaks version` above finds it.
 
-The scanner is `scripts/leak-check.mjs` in this skill's folder. It has no dependencies outside its folder: it reads its key and seed shapes from `scripts/redact.mjs` beside it (a byte-identical copy of safe-logs' rule list). Run it from where it is, or copy both files together somewhere **outside** the folder you're checking. Below, `<skill>` means this skill's folder. Run the self-test once: `node <skill>/scripts/selftest.mjs` plants fakes in a temporary repo. The line to read is `0 failed`. The ok count depends on where it runs: 152 in the repo on macOS, 151 on Linux (one check needs macOS's case-insensitive disk), and one fewer again when the folder is copied out without safe-logs beside it (one check compares its rule list with safe-logs').
+The scanner is `scripts/leak-check.mjs` in this skill's folder. It has no dependencies outside its folder: it reads its key and seed shapes from `scripts/redact.mjs` beside it (a byte-identical copy of safe-logs' rule list). Run it from where it is, or copy these three together somewhere **outside** the folder you're checking: `leak-check.mjs`, `redact.mjs` and `bip39-english.mjs` (the word list for seed phrases). Below, `<skill>` means this skill's folder. Run the self-test once: `node <skill>/scripts/selftest.mjs` plants fakes in a temporary repo, so it needs `git` (so do the repo checks below; `--served` alone doesn't). The line to read is `0 failed`. The ok count depends on where it runs: 245 in the repo on macOS, 244 on Linux (one check needs macOS's case-insensitive disk), and one fewer again when the folder is copied out without safe-logs beside it (one check compares its rule list with safe-logs').
 
 ### 2. Write your private terms file (once)
 
-The generic rules can't know your name, your hostnames or your project codenames. Put them in a file **outside every repo**, one case-insensitive regex per line, **no blank lines** (an empty line matches everything):
+The generic rules can't know your name, your hostnames or your project codenames. Put them in a file **outside every repo**, one case-insensitive regex per line:
 
 ```sh
 touch ~/.leakterms && chmod 600 ~/.leakterms
 ```
 
-What to put in it, and how to check it loads: [references/leakterms.md](references/leakterms.md).
+An empty file looks for nothing. Write a name so that every spelling is found, `first[^a-z]*last` and the last name alone, not just `first last`: a file name says `first-last`. What to put in it, and how to check it loads: [references/leakterms.md](references/leakterms.md).
 
 ### 3. Run all three checks
 
@@ -84,13 +85,18 @@ gitleaks git . --redact --no-banner; echo "exit=$?"     # every commit
 gitleaks dir . --redact --no-banner; echo "exit=$?"     # files as they are now, committed or not
 ```
 
+In a folder that is no git repo, `gitleaks git` prints an error and still exits 0: its answer there means nothing. Once you copy the scanner into your repo for CI, run that copy, not this folder's: a second copy's own rules count as findings.
+
 `leak-check.mjs` without `--history` checks the files git would publish (tracked, plus untracked files that aren't ignored), text in any encoding (a file holding a NUL byte is read too; UTF-16 is decoded); images, fonts, archives and compiled files are not read, and the summary counts them. With `--history` it also checks every line ever added on any branch, merges included (a conflict fix counts), whatever `.gitattributes` says, and every file name ever committed. A key deleted in the last commit is still in the repo. A tracked file you changed or deleted but haven't committed is read as committed too (`HEAD:<file>`), since that is what a push sends. Not read: commit and tag messages. If git can't show the history (a missing object, an old git, a repo it refuses), the run stops with exit 2 rather than pass; on a shallow clone `--history` warns that it sees only part of it. A bad line in your terms file stops it too, named by its line number, never its text.
 
-**A built site or bundle: `--served`.** A site's build output (`dist/`, `public/` after a build step) is usually git-ignored, so git lists none of it. Point the check at it with `--served`: every file in the folder is read, whatever git says, with no commit or history checks (those belong to the repo run). Without `--served`, a folder git ignores stops the run (exit 2: "git publishes none of the N file(s)…") instead of reading as clean with 0 files; so does a subfolder git mostly ignores (`dist/*` with one file kept). Put it last in the build that makes the folder, so a hit stops the deploy:
+**A built site or bundle: `--served`.** A site's build output (`dist/`, `public/` after a build step) is usually git-ignored, so git lists none of it. Point the check at it with `--served`: every file in the folder is read, whatever git says, with no commit or history checks (those belong to the repo run). A build also hides text that your source shows: it writes characters as codes, puts your whole source into a source map, and leaves a compressed copy next to a file. `--served` opens all three. It also stops on leftovers (backups, a `.git` folder, links that lead out of the folder) and on your private terms in file names. Without `--served`, a folder git ignores stops the run (exit 2: "git publishes none of the N file(s)…") instead of reading as clean with 0 files; so does a subfolder git mostly ignores (`dist/*` with one file kept). Put it last in the build that makes the folder, so a hit stops the deploy:
 
 ```sh
-LEAK_TERMS=~/.leakterms node <skill>/scripts/leak-check.mjs dist --served; echo "exit=$?"
+LEAK_TERMS=~/.leakterms node <skill>/scripts/leak-check.mjs dist --served --min-files 20; echo "exit=$?"
+gitleaks dir dist --redact --no-banner; echo "exit=$?"     # its rules know more services
 ```
+
+Set `--min-files` a little under what your build normally makes (count them once: `find dist -type f | wc -l`): a build that broke halfway then stops (exit 2) instead of passing as clean. Empty files don't count. A site shows some things on purpose, such as its contact address: name those, as exact text, in an allow file (`--allow <file>`). What it opens, the allow file, and what it can't see: [references/built-site.md](references/built-site.md).
 
 Comments are where build notes leave names and folder paths: strip them from what you ship (a minifier does) and keep them in the repo. `--served` then checks what is left, including text a visitor sees.
 
@@ -103,7 +109,7 @@ Comments are where build notes leave names and folder paths: strip them from wha
 
 A test file that plants fakes on purpose can end a line with the comment `// leak-check: fake` (or `# leak-check: fake`, `<!-- leak-check: fake -->`). It counts only in a test file (a `test/`, `tests/`, `__tests__/`, `spec/` or `fixtures/` folder, or a `selftest`, `.test.` or `.spec.` file), never hides a private key or an API key, and every marked line is listed in the output. Use it for test fakes only, one line at a time.
 
-A real run always ends with a `leak-check:` summary line. Exit 0 is clean, 1 is findings, 2 is a usage error. No summary line means the script didn't run (a wrong path also exits 1), so check for it.
+A real run always ends with a `leak-check:` summary line. Exit 0 is clean, 1 is findings, 2 means it could not check (a wrong option, a bad terms or allow file, a history or a build it can't trust). No summary line means the script didn't run (a wrong path also exits 1), so check for it.
 
 In a git repo, files git **ignores** are skipped, the same way they'd be skipped by a push. That's right for a push but wrong for a zip or a paste. Not a git repo, or packaging the folder some other way? Run it on a copy without `.git` (`mkdir -p /tmp/out && cp -R <folder>/. /tmp/out/ && rm -rf /tmp/out/.git`; or `rsync -a --exclude .git <folder>/ /tmp/out/` where you have rsync): then it walks every file, ignored ones included, and `gitleaks dir` does the same.
 
@@ -113,7 +119,7 @@ Each line is `where: rule`. Open the line and decide. A count tells you nothing:
 
 | It's a real secret or setup detail | It's harmless |
 |---|---|
-| Remove it. Read it from the environment instead, with a neutral default. If it was ever committed, go to step 6 | Change the text so it no longer matches (a placeholder like `<your key>`, a shorter example), so the next run is clean. Don't add an allow-list entry for a whole file |
+| Remove it. Read it from the environment instead, with a neutral default. If it was ever committed, go to step 6 | Change the text so it no longer matches (a placeholder like `<your key>`, a shorter example), so the next run is clean. Don't add an allow-list entry for a whole file (one exception, for a built site's published hashes: [the allow file](references/built-site.md#what-you-publish-on-purpose-the-allow-file)) |
 
 ### 5. Check the bits a scanner can't
 
@@ -124,8 +130,8 @@ Each line is `where: rule`. Open the line and decide. A count tells you nothing:
 
 ### 6. If something real leaked
 
-1. **Rotate it first.** Make a new key, switch to it, revoke the old one. Removing the text does not un-leak it: history, forks, caches, sync-service version history and search engines may hold the old value.
-2. Then remove it from the files and, if the repo isn't public yet, rewrite history (or publish a fresh snapshot with a clean history instead).
+1. **Rotate it first.** Make a new key, switch to it, revoke the old one. A recovery phrase can't be revoked: make a new wallet and move everything it holds. Removing the text does not un-leak it: history, forks, caches, sync-service version history and search engines may hold the old value.
+2. Then remove it from the files and, if the repo isn't public yet, rewrite history (or publish a fresh snapshot with a clean history instead). On a site: fix the source, build again, upload, and empty the cache in front of it.
 3. Run all three checks again.
 
 ### 7. Make it automatic
@@ -135,7 +141,7 @@ Add the same checks to CI so a push can't skip them: [references/ci.md](referenc
 ## Safety rules
 
 1. **Never print a secret to check it.** Check that a variable is set, not what it holds: [references/redact.md](references/redact.md) has a name-only printer. Never paste a key into a chat or a model to ask whether it's valid.
-2. **Never weaken the check to get a pass.** No deleting a rule, no skipping a folder, no "allow" for a whole file, and no `leak-check: fake` marker on anything that isn't a planted test fake. Change the matching text, or remove it.
+2. **Never weaken the check to get a pass.** No deleting a rule, no skipping a folder, no "allow" for a whole file (except the published hashes of a built site), and no `leak-check: fake` marker on anything that isn't a planted test fake. Change the matching text, or remove it.
 3. **Keep `~/.leakterms` out of every repo.** It's a list of exactly what you don't want published. `leak-check.mjs` warns if the file is inside the folder it's checking.
 4. **A clean run isn't permission.** It means these patterns didn't match. Read the diff of what you're publishing anyway.
 5. **Redaction isn't rotation.** Anything that was ever written in plain text somewhere you don't control needs a new value.

@@ -7,6 +7,10 @@
 //   node leak-check.mjs [folder] --strict   release mode: history too, seed phrases in any layout
 //   node leak-check.mjs <folder> --served   a built folder as it will be served (dist/, a bundle): every file in it, git ignored
 //                                           or not, and no git checks. Use it on the output of a site's build, not its repo.
+//                                           Also there: text written in codes (&#64;, %40, \u002F), source maps, .gz and .br copies,
+//                                           names of files and folders, backups, a .git folder, links that lead out of the folder
+//     --min-files <n>                       with --served: fewer files than this is a broken build (exit 2), never clean
+//     --allow <file>                        with --served: what you publish on purpose, as exact text (readAllow below)
 //   LEAK_TERMS=<file> node leak-check.mjs   add your own terms: one case-insensitive regex per line, file kept OUTSIDE the folder
 //
 // Strict mode also turns on by itself on a release branch (release/…, release-…, release_…, releases/…, rel/…) or at
@@ -22,6 +26,8 @@ import { execFileSync, spawn } from 'node:child_process';
 import readline from 'node:readline';
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
+import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { SHAPES, shapeRe, seedLike, BEGIN_KEY } from './redact.mjs';
 import { BIP39 } from './bip39-english.mjs';
@@ -64,11 +70,11 @@ const secretAssignment = { test: (line) => [...line.matchAll(ASSIGN)].some((m) =
 // JSON or YAML list. Prose almost never holds 12 list words in a row. Returns the line each phrase starts on.
 // Words of one or two letters (an HTML tag name, a key like "w:") neither count nor break a run; tags and \n escapes
 // are taken out first. Returns [{ from, to }]: the first and last line of each phrase.
-export function seedStream(text) {
+export function seedStream(text, isPhrase = (run) => run.length >= 12 && seedLike(run.join(' '))) {
   const t = String(text).replace(/<\/?[A-Za-z][^<>\n]{0,40}>/g, ' ').replace(/\\[nrt]/g, ' ');
   const spans = [], re = /[A-Za-z]+/g;
   let run = [], from = 0, to = 0, line = 1, last = 0, m;
-  const end = () => { if (run.length >= 12 && seedLike(run.join(' '))) spans.push({ from, to }); run = []; };
+  const end = () => { if (isPhrase(run)) spans.push({ from, to }); run = []; };
   while ((m = re.exec(t))) {
     for (let k = last; k < m.index; k++) if (t.charCodeAt(k) === 10) line++;
     last = m.index;
@@ -169,6 +175,184 @@ function unquote(p) {
   return Buffer.from(bytes).toString('utf8');
 }
 
+// ---------- a built folder, as it is served (--served)
+// A build doesn't only copy text. It writes characters as codes, keeps the whole source inside a source map, puts a compressed
+// copy next to a file, and carries along whatever lay in the folder. A visitor's browser, or a curious visitor, undoes all of that.
+// Seed phrases in any layout, in a served folder. A page is full of words that are on the BIP39 list too ("content", "width",
+// "device", "initial"), and a wallet's bundle holds the whole list, so here 12 to 24 words in a row must also pass the checksum
+// every BIP39 phrase carries: a real one always does, 15 of 16 chance runs don't. (Electrum's own phrases have another checksum:
+// those are found only when they stand in one line, by the "seed phrase" rule.) HTML tags are looked at apart from the text.
+const WORD_AT = new Map([...BIP39].map((w, i) => [w, i.toString(2).padStart(11, '0')]));
+const checksumFits = (words) => {
+  const bits = words.map((w) => WORD_AT.get(w)).join(''), cut = words.length * 11 - words.length / 3;
+  const sum = createHash('sha256').update(Buffer.from(bits.slice(0, cut).match(/.{8}/g).map((x) => parseInt(x, 2)))).digest()[0].toString(2).padStart(8, '0');
+  return sum.startsWith(bits.slice(cut));
+};
+const realPhrase = (run) => {
+  for (const n of [12, 15, 18, 21, 24]) for (let i = 0; i + n <= run.length; i++) { const w = run.slice(i, i + n); if (seedLike(w.join(' ')) && !w.every((x, k) => !k || x > w[k - 1]) && checksumFits(w)) return true; }   // words in alphabetical order are a piece of the list itself
+  return false;
+};
+// Built data often names each word: {"word":"…"}, "Word 1: …". Such a label can be on the list itself, so it is taken out: once
+// by its colon, and once as the word that comes back every time.
+const LABEL = /["']?[A-Za-z_$][\w$-]{0,30}["']?(?:\s+#?\d{1,2})?\s*[:=]/g;
+const phraseIn = (run) => {
+  if (realPhrase(run)) return true;
+  if (run.length < 22) return false;
+  const n = new Map(); for (const w of run) n.set(w, (n.get(w) ?? 0) + 1);
+  const rest = run.filter((w) => n.get(w) < 11);
+  return rest.length >= 12 && rest.length < run.length && realPhrase(rest);
+};
+const phraseLines = (text) => { const out = seedStream(text, phraseIn).map((x) => x.from); if (!out.length) { const t = text.replace(LABEL, (m) => m.replace(/[^\n]/g, ' ')); if (t !== text) out.push(...seedStream(t, phraseIn).map((x) => x.from)); } return out; };
+const TAG = /<\/?[A-Za-z][\w:-]*(?:\s+[\w:@.-]+(?:\s*=\s*(?:"[^"<]*"|'[^'<]*'|[^\s"'<>=]+))?)*\s*\/?>/g;
+/** The lines (1, 2, …) where a phrase starts, in a page's text or inside one attribute of a tag. */
+function servedPhrases(text) {
+  const at = phraseLines(text.replace(TAG, (m) => m.replace(/[^\n]/g, ' ')));
+  for (const m of text.matchAll(TAG)) for (const v of m[0].matchAll(/"[^"]{40,}"|'[^']{40,}'/g)) if (phraseLines(v[0]).length) at.push(text.slice(0, m.index + v.index).split('\n').length);
+  return at;
+}
+const INVISIBLE = /\p{Cf}/gu, ENTITY = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', ensp: ' ', emsp: ' ', thinsp: ' ', commat: '@', sol: '/', bsol: '\\', colon: ':', period: '.', comma: ',', lowbar: '_', equals: '=', num: '#', percnt: '%', plus: '+', dash: '-', hyphen: '-', shy: '', zwj: '', zwnj: '', tab: ' ', newline: ' ' };
+const char = (m, c) => (c > 0x10ffff || c === 10 || c === 13 ? m : String.fromCodePoint(c));
+/** One line as a reader gets it: HTML character codes, \u, \x and CSS escapes, escaped quotes, slashes and line ends, %-codes; invisible characters dropped. */
+export function decoded(line) {
+  return line
+    .replace(/&#x0*([0-9a-f]{1,6});?/gi, (m, h) => char(m, parseInt(h, 16))).replace(/&#0*(\d{1,7});?/g, (m, d) => char(m, Number(d)))
+    .replace(/&([a-z]{2,7});/gi, (m, n) => ENTITY[n.toLowerCase()] ?? m)
+    .replace(/\\u\{0*([0-9a-f]{1,6})\}|\\u([0-9a-f]{4})|\\x([0-9a-f]{2})/gi, (m, b, u, x) => char(m, parseInt(b ?? u ?? x, 16)))
+    .replace(/\\0{0,4}([2-7][0-9a-f])(?![0-9a-f]) ?/gi, (m, h) => char(m, parseInt(h, 16)))   // CSS: \40 is @
+    .replace(/\\[nrtbf]/g, ' ').replace(/\\(["'/])/g, '$1')                                    // a line end written in a string separates words
+    .replace(/(?:%[0-9a-f]{2})+/gi, (m) => { try { return decodeURIComponent(m).replace(/[\r\n]/g, ' '); } catch { return m; } })
+    .replace(INVISIBLE, '').replace(/[\u00a0\u2000-\u200a\u202f]/g, ' ');
+}
+// A very long line (a bundle, a packed blob) is looked at in pieces that overlap, cut where a word ends: some rules take a
+// thousand times longer on a line a thousand times as long squared, and one small .gz can hold such a line.
+const PIECE = 4096, OVER = 512, CUT = /[\s"'`,;<>(){}|]/;
+export function pieces(line) {
+  if (line.length <= PIECE * 2) return [line];
+  const out = []; let s = 0;
+  for (;;) {
+    let e = Math.min(s + PIECE, line.length);
+    if (e < line.length) { let k = e; while (k > e - 1024 && !CUT.test(line[k])) k--; if (k > e - 1024) e = k + 1; }
+    out.push(line.slice(s, e)); if (e >= line.length) return out;
+    let k = e - OVER; while (k > e - 1536 && !CUT.test(line[k - 1])) k--; s = k > e - 1536 ? k : e - OVER;
+  }
+}
+/** A line without its accents: é → e, ł → l. A name in your terms file is found however the page spells it. */
+export const bare = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').replace(/[łŁøØđĐıßæÆœŒ]/g, (c) => ({ ł: 'l', Ł: 'L', ø: 'o', Ø: 'O', đ: 'd', Đ: 'D', ı: 'i', ß: 'ss', æ: 'ae', Æ: 'AE', œ: 'oe', Œ: 'OE' })[c]);
+export const BACKUP = /(?:^|\/)(?:[^/]*\.(?:bak\d*(?:[-._][^/]*)?|(?:orig|old|save)\d*(?:[-._]\d[^/]*)?|sw[a-p])|[^/]*~|\.DS_Store|Thumbs\.db)$|\.(?:bak|orig|old)\//i;
+const VCS = /^\.(?:git|svn|hg)$/;
+const SERVED_BINARY = /\.(?:zst|prover|verifier|bzkir|docx|xlsx|pptx|odt|ods|odp|epub|apk|ipa|sqlite|db)$/i;   // + zstd, offices' zipped files, and the key and circuit files a Midnight page serves; only when the content is binary too
+const PACKED = /\.(?:gz|br|svgz)$/i, UNPACK_MAX = 1 << 26;
+
+/** Everything in a served folder: files (dot-folders and node_modules too), links that lead out of it, version-control folders. */
+export function walkServed(root) {
+  const files = [], links = [], vcs = [], names = [], shut = [], top = fs.realpathSync(root);
+  const inside = (p) => { try { const t = fs.realpathSync(path.join(root, p)); return t === top || t.startsWith(top + path.sep); } catch { return false; } };
+  const walk = (d) => { let list; try { list = fs.readdirSync(path.join(root, d), { withFileTypes: true }); } catch { shut.push(d); return; } for (const e of list) {
+    const p = d ? `${d}/${e.name}` : e.name;
+    if (VCS.test(e.name)) vcs.push(p);
+    else if (e.isSymbolicLink()) {   // one that stays inside is served under its own name, so it is checked under that name
+      if (!inside(p)) links.push(p); else if (fs.statSync(path.join(root, p)).isFile()) files.push(p); else names.push(`${p}/`);
+    }
+    else if (e.isDirectory()) walk(p); else if (e.isFile()) files.push(p);
+  } };
+  walk('');
+  return { files, links, vcs, names, shut };
+}
+
+// The allow file: a JSON list of what a site shows on purpose, such as its contact address. One entry:
+//   { "file": "contact.html", "rule": "email", "strings": ["hello@…"], "why": "our public address" }
+// "file" is one file, or a folder ending in "/". A line passes only if the rule stops matching once those exact strings are cut
+// out, each where it stands alone. "strings": "any" is for "64-hex value" only (a data file full of transaction hashes). Keys,
+// seed phrases, passwords, tokens and your private terms can't be allowed. The entry names a rule, never a pattern.
+const ALLOWABLE = ['email', '64-hex value', 'home path', 'home-built path', 'synced folder', 'sibling .env path', 'private network', 'machine name', 'scheduler label'];
+export function readAllow(file) {
+  const no = (m) => { throw Object.assign(new Error(`the allow file ${m}`), { usage: true }); };
+  let list; try { list = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { no(e.code ? `could not be read (${e.code})` : 'is not JSON'); }
+  if (!Array.isArray(list)) no('must be a list: [{ "file", "rule", "strings", "why" }]');
+  return list.map((a, i) => {
+    const w = `entry ${i + 1}`;
+    if (!a || typeof a !== 'object') no(`${w}: must be an object`);
+    for (const k of Object.keys(a)) if (!['file', 'rule', 'strings', 'why'].includes(k)) no(`${w}: unknown field "${k}"`);
+    for (const k of ['file', 'why']) if (typeof a[k] !== 'string' || !a[k].trim()) no(`${w}: "${k}" is missing`);
+    if (!ALLOWABLE.includes(a.rule)) no(`${w}: "rule" must be one of: ${ALLOWABLE.join(', ')}. Nothing else can be allowed`);
+    if (a.strings === 'any' ? a.rule !== '64-hex value' : !(Array.isArray(a.strings) && a.strings.length && a.strings.every((x) => typeof x === 'string' && x.length >= 5))) no(`${w}: "strings" must list the exact text, 5 characters or more each ("any" is for "64-hex value" only)`);
+    return { ...a, n: i + 1, at: new Set() };
+  });
+}
+// "Alone": nothing before or after it that would make it a longer address. For a path or a host, a longer path is another one too.
+const cutAlone = (rule) => (line, s) => line.replace(new RegExp(`(?<![A-Za-z0-9._%+-])${s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9_%+-]|\\.[A-Za-z0-9]${rule === 'email' ? '' : '|[/\\\\]'}${rule === 'home-built path' ? '|["\'`]?\\s*[,+]\\s*["\'`]' : ''})`, 'g'), ' ');
+const allows = (allow, rel, rule, re, line, at) => allow.some((a) => {
+  if (a.rule !== rule || !(a.file === rel || (a.file.endsWith('/') && rel.startsWith(a.file)))) return false;
+  if (a.strings !== 'any' && re.test(a.strings.reduce(cutAlone(rule), line))) return false;
+  a.at.add(at); return true;
+});
+
+/** The sources a source map carries: [{ name, text }], or null when this isn't one. */
+function mapSources(text) {
+  let m; try { m = JSON.parse(text.replace(/^\uFEFF/, '').replace(/^\)\]\}'[^\n]*\n/, '')); } catch { return null; }
+  const maps = Array.isArray(m?.sections) ? m.sections.map((x) => x?.map) : [m];
+  if (!maps.some((x) => Array.isArray(x?.sources))) return null;
+  return maps.flatMap((x) => (Array.isArray(x?.sourcesContent) ? x.sourcesContent : []).map((t, i) => ({ name: String(x.sources?.[i] ?? `source ${i + 1}`), text: t }))).filter((x) => typeof x.text === 'string');
+}
+const INLINE_MAP = /sourceMappingURL=data:application\/json([^,\s]*),([^\s"'*]+)/g;
+const inlineMap = (kind, body) => { try { return mapSources(/;base64/i.test(kind) ? Buffer.from(body, 'base64').toString('utf8') : decodeURIComponent(body)); } catch { return null; } };
+const LIKE_A_MAP = /"mappings"\s*:/;
+
+/** The check on a built folder. The test-fake marker counts for nothing here: what is served is never a test file. */
+export function checkServed(root, { terms = [], allow = [], minFiles = 1, skip = [], termsFile = null } = {}) {
+  const { files, links, vcs, names, shut } = walkServed(root), rules = [...RULES, ...terms], hits = [];
+  const bareTerms = terms.map(([n, re]) => { try { return [n, new RegExp(bare(re.source), 'i')]; } catch { return [n, re]; } });
+  const stats = { marked: [], markedHistory: [], since: '', shallow: false, termsInside: '', binary: 0, noCommits: false, allowed: 0 }, passed = new Set();
+  const stop = (m) => { throw Object.assign(new Error(m), { usage: true }); };
+  if (termsFile && !terms.length) stop('your LEAK_TERMS file has no terms in it, so your names would not be looked for');
+  const full = files.filter((f) => { try { return fs.statSync(path.join(root, f)).size > 0; } catch { return true; } }).length, none = files.length - full;
+  if (full < minFiles && files.length + links.length + vcs.length) stop(`${files.length} file(s) in this folder${none ? `, ${none} of them empty` : ''}, fewer than the ${minFiles} expected: the build looks broken, so nothing was passed`);
+  for (const l of links) hits.push({ where: l, rule: 'link that leads out of the served folder (what it points to was not read)' });
+  for (const v of vcs) hits.push({ where: v, rule: 'version-control folder (it holds every old version of your files)' });
+  for (const d of shut) hits.push({ where: `${d}/`, rule: 'folder that could not be read, so it was not checked' });
+  const nameHits = (f) => { for (const [k, [n, re]] of terms.entries()) if (re.test(f) || re.test(decoded(f)) || bareTerms[k][1].test(bare(decoded(f)))) hits.push({ where: f, rule: `${n} in a file or folder name` }); };
+  for (const n of names) nameHits(n);
+  const id = (f) => { try { const st = fs.statSync(f); return `${st.dev}:${st.ino}`; } catch { return null; } }, tf = termsFile ? id(termsFile) : null;
+  const scan = (rel, where, text) => {
+    const lines = text.split('\n');
+    lines.forEach((line, i) => {
+      const plain = decoded(line), at = `${where}:${i + 1}`, raw = pieces(line), read = plain === line ? null : pieces(plain);
+      const look = (rule, re, list, tag) => {
+        const hit = list.filter((p) => re.test(p)); if (!hit.length) return false;
+        if (hit.every((p) => allows(allow, rel, rule, re, p, at))) { passed.add(`${at} ${rule}`); return false; }
+        hits.push({ where: at, rule: rule + tag }); return true;
+      };
+      for (const [rule, re] of rules) if (!look(rule, re, raw, '') && read) look(rule, re, read, ' (encoded)');
+      const odd = /[^\x00-\x7f]/.test(plain), b = odd ? pieces(bare(plain)) : read ?? raw, has = (re, list) => list?.some((p) => re.test(p));
+      terms.forEach(([n, re], k) => { if ((odd || bareTerms[k][1].source !== re.source) && !has(re, raw) && !has(re, read) && has(bareTerms[k][1], b)) hits.push({ where: at, rule: `${n} (accents aside)` }); });
+    });
+    for (const n of servedPhrases(lines.map(decoded).join('\n'))) hits.push({ where: `${where}:${n}`, rule: 'seed phrase (any layout)' });
+  };
+  const sources = (rel, where, list) => { list.forEach((x, i) => {   // a source's own path can hold a home folder or a name: then it is a finding, and is not printed
+    const own = rules.find(([, re]) => re.test(x.name) || re.test(decoded(x.name))) ?? terms.find((t, k) => bareTerms[k][1].test(bare(decoded(x.name))));
+    if (own) hits.push({ where: `${where} > source ${i + 1}`, rule: `${own[0]} in the path of a source` });
+    scan(rel, `${where} > ${own ? `source ${i + 1}` : x.name.replace(/[^\x20-\x7e]/g, '?').slice(0, 200)}`, x.text);
+  }); };
+  for (const f of files) {
+    if (FORBIDDEN.test(f)) hits.push({ where: f, rule: 'file type that must not be published' });
+    if (BACKUP.test(f)) hits.push({ where: f, rule: 'backup or system file (an old copy, or a list of file names)' });
+    nameHits(f);
+    if (tf && id(path.join(root, f)) === tf) stats.termsInside = f;
+    if (skip.includes(f)) continue;
+    const packed = PACKED.test(f), inner = f.replace(PACKED, '');
+    if (BINARY.test(inner)) { stats.binary++; continue; }
+    let buf; try { buf = fs.readFileSync(path.join(root, f)); if (packed) buf = (/\.br$/i.test(f) ? zlib.brotliDecompressSync : zlib.gunzipSync)(buf, { maxOutputLength: UNPACK_MAX }); } catch (e) { hits.push({ where: f, rule: `could not be ${packed ? 'unpacked' : 'read'} (${e.code ?? 'damaged'}), so it was not checked` }); continue; }
+    if (SERVED_BINARY.test(inner) && buf.includes(0)) { stats.binary++; continue; }
+    const text = readText(buf), carried = LIKE_A_MAP.test(text) || /\.map$/i.test(inner) ? mapSources(text) : null;
+    if (!carried && /\.map$/i.test(inner) && LIKE_A_MAP.test(text)) hits.push({ where: f, rule: 'source map that could not be read, so what it carries was not checked' });
+    scan(f, f, text);
+    if (carried) sources(f, f, carried);
+    for (const m of text.matchAll(INLINE_MAP)) { const got = inlineMap(m[1], m[2]); if (got) sources(f, `${f} (source map inside)`, got); else hits.push({ where: f, rule: 'source map inside that could not be read, so it was not checked' }); }
+  }
+  stats.allowed = passed.size;
+  return { files: files.length, hits, stats };
+}
+
 /** Every file on disk under root (not .git; node_modules too unless skipModules). */
 export function walkFiles(root, { skipModules = true } = {}) {
   const isFile = (f) => { try { return fs.statSync(path.join(root, f)).isFile(); } catch { return false; } };   // not a folder, submodule or broken link
@@ -181,10 +365,8 @@ export function walkFiles(root, { skipModules = true } = {}) {
   return out.filter(isFile);
 }
 
-/** Files to scan: what git would publish, or every file when the folder is not a git checkout. Files only.
- *  served: every file in the folder whatever git says (a build output is usually git-ignored, and git would list none). */
-export function filesIn(root, { served = false } = {}) {
-  if (served) return walkFiles(root, { skipModules: false });
+/** Files to scan: what git would publish, or every file when the folder is not a git checkout. Files only. */
+export function filesIn(root) {
   const isFile = (f) => { try { return fs.statSync(path.join(root, f)).isFile(); } catch { return false; } };   // not a folder, submodule or broken link
   let listed;
   try { listed = gitIn(root)('ls-files', '-z', '-co', '--exclude-standard').split('\0').filter(Boolean).filter(isFile); }
@@ -236,11 +418,12 @@ function gitLines(root, args, onLine) {
 }
 
 /** The whole check on one folder. skip: files not to scan (e.g. this script). termsFile: its dev and inode, so a link to it inside the folder is found. */
-export async function check(root, { history = false, strict = false, terms = [], skip = [], termsFile = null, served = false } = {}) {
+export async function check(root, { history = false, strict = false, terms = [], skip = [], termsFile = null, served = false, allow = [], minFiles = 1 } = {}) {
+  if (served) return checkServed(root, { terms, allow, minFiles, skip, termsFile });   // what is served is the files; commits and history belong to the repo check
   const stats = { marked: [], markedHistory: [], since: '', shallow: false, termsInside: '', binary: 0, noCommits: false };
   const rules = [...RULES, ...terms];
   const hits = [];
-  const files = filesIn(root, { served });
+  const files = filesIn(root);
   const tf = termsFile ? (() => { try { const st = fs.statSync(termsFile); return `${st.dev}:${st.ino}`; } catch { return null; } })() : null;
   const scanFile = (where, text) => {
     hits.push(...scanText(text, where, rules, stats));
@@ -258,7 +441,6 @@ export async function check(root, { history = false, strict = false, terms = [],
     scanFile(f, readText(buf));
   }
   let git = null;
-  if (served) return { files: files.length, hits, stats };   // what is served is the files; commits and history belong to the repo check
   try { git = gitIn(root); git('rev-parse', '--git-dir'); } catch {
     git = null;
     if ((history || strict) && fs.existsSync(path.join(root, '.git'))) throw Object.assign(new Error('git could not read this repository (ownership, safe.directory or a damaged .git?), so its history was not checked'), { usage: true });
@@ -324,26 +506,35 @@ export async function check(root, { history = false, strict = false, terms = [],
 }
 
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const args = process.argv.slice(2);
+  const usage = (m) => { console.log(`${m ? `${m}\n` : ''}usage: leak-check.mjs [folder] [--history] [--strict] | leak-check.mjs <built folder> --served [--min-files <n>] [--allow <file>]`); process.exit(2); };
+  const args = process.argv.slice(2).flatMap((a) => { const m = /^(--min-files|--allow)=(.*)$/.exec(a); return m ? [m[1], m[2]] : [a]; }), opt = {};
+  for (const k of ['--min-files', '--allow']) { const i = args.indexOf(k); if (i < 0) continue; const v = args[i + 1]; if (!v || v.startsWith('--')) usage(`${k} needs a value`); opt[k] = v; args.splice(i, 2); if (args.includes(k)) usage(`${k} is there twice`); }
   const history = args.includes('--history'), served = args.includes('--served');
   const pos = args.filter((a) => !a.startsWith('--'));
-  if (args.some((a) => a.startsWith('--') && !['--history', '--strict', '--served'].includes(a)) || pos.length > 1) { console.log('usage: leak-check.mjs [folder] [--history] [--strict] | leak-check.mjs <built folder> --served'); process.exit(2); }
+  if (args.some((a) => a.startsWith('--') && !['--history', '--strict', '--served'].includes(a)) || pos.length > 1) usage();
+  if (!served && Object.keys(opt).length) usage(`${Object.keys(opt).join(' and ')} go with --served only`);
+  if (opt['--min-files'] && !/^[1-9]\d*$/.test(opt['--min-files'])) usage('--min-files needs a whole number above 0');
   if (served && (history || args.includes('--strict') || !pos.length)) { console.log('usage: --served takes a folder and no --history or --strict (a built folder has no history of its own)'); process.exit(2); }
   const root = path.resolve(pos[0] ?? '.');
   if (!fs.existsSync(root)) { console.log(`no folder ${pos[0]}`); process.exit(2); }
+  if (served && !fs.statSync(root).isDirectory()) { console.log(`${pos[0]} is a file: --served takes the folder a build made`); process.exit(2); }
   const why = served ? '' : strictReason(root, { flag: args.includes('--strict') });
   if (why) console.log(`strict mode (${why}): history, seed phrases in any layout`);
   let terms; try { terms = termsFrom(process.env.LEAK_TERMS); } catch (e) { console.log(`error: ${e.message}`); process.exit(2); }
+  let allow = []; try { if (opt['--allow']) allow = readAllow(opt['--allow']); } catch (e) { if (!e.usage) throw e; console.log(`error: ${e.message}`); process.exit(2); }
   const real = (p) => { try { return fs.realpathSync.native(p); } catch { return path.resolve(p); } };
   const fold = (p) => (process.platform === 'darwin' || process.platform === 'win32' ? p.toLowerCase() : p);   // case-blind file systems
   if (process.env.LEAK_TERMS && fold(real(process.env.LEAK_TERMS)).startsWith(fold(real(root)) + path.sep)) {
+    if (served) { console.log('error: your LEAK_TERMS file is inside the folder that is served, so it would be published. Move it out'); process.exit(2); }
     if (why) { console.log('error: your LEAK_TERMS file is inside the folder you are checking; strict mode stops here. Move it out'); process.exit(2); }
     console.log('warning: your LEAK_TERMS file is inside the folder you are checking; move it out');
   }
+  if (opt['--allow'] && fold(real(opt['--allow'])).startsWith(fold(real(root)) + path.sep)) { console.log('error: the allow file is inside the folder that is served, so it would be published. Move it out'); process.exit(2); }
   // this script and its word list hold rule text and BIP39 words by design
   const own = [fileURLToPath(import.meta.url), fileURLToPath(new URL('./bip39-english.mjs', import.meta.url))].map((f) => path.relative(root, f)).filter((f) => !f.startsWith('..'));
-  let res; try { res = await check(root, { history, strict: !!why, terms, skip: own, termsFile: process.env.LEAK_TERMS || null, served }); } catch (e) { if (!e.usage) throw e; console.log(`error: ${e.message}`); process.exit(2); }
+  let res; try { res = await check(root, { history, strict: !!why, terms, skip: own, termsFile: process.env.LEAK_TERMS || null, served, allow, minFiles: Number(opt['--min-files'] ?? 1) }); } catch (e) { if (!e.usage) throw e; console.log(`error: ${e.message}`); process.exit(2); }
   const { files, hits, stats } = res;
+  if (served && stats.termsInside) { console.log(`error: your LEAK_TERMS file is also in the folder that is served (as ${stats.termsInside}, a link to it), so it would be published. Move it out`); process.exit(2); }
   if (stats.termsInside) { console.log(`${why ? 'error' : 'warning'}: your LEAK_TERMS file is also in the folder you are checking (as ${stats.termsInside}, a link to it)${why ? '; strict mode stops here' : ''}. Move it out`); if (why) process.exit(2); }
   if (why && stats.shallow) { console.log('error: this is a shallow clone, so strict mode can\'t read the history. Fetch it all (git fetch --unshallow, or fetch-depth: 0 in CI) and run again'); process.exit(2); }
   if (history && stats.shallow) console.log('warning: this is a shallow clone, so --history sees only the commits it has; fetch it all (git fetch --unshallow, or fetch-depth: 0 in CI) for the whole history');
@@ -352,7 +543,8 @@ if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import
   const seen = new Set();
   for (const h of hits) { const k = `${h.where}: ${h.rule}`; if (!seen.has(k)) { seen.add(k); console.log(k); } }
   const hist = history ? ' + history' : why ? ` + history${stats.since ? ` since ${stats.since}` : ''}` : '';
-  if (served && !files) { console.log('error: the folder holds no files, so nothing was checked'); process.exit(2); }
-  console.log(`\nleak-check: ${seen.size ? `${seen.size} finding(s)` : 'clean'} · ${files} file(s)${served ? ' served' : ''}${hist}${why ? ' · strict' : ''}${terms.length ? ` · ${terms.length} private term(s)` : ''}${stats.marked.length ? ` · ${stats.marked.length} line(s) marked as test fakes` : ''}${mh.length ? ` · ${new Set(mh.map((m) => m.split(' ')[1])).size} commit(s) added marked lines` : ''}${stats.binary ? ` · ${stats.binary} image, font or archive file(s) not read` : ''}`);
+  for (const a of allow) console.log(a.at.size ? `allowed: ${a.file}: ${a.rule}, on ${a.at.size} line(s) (${a.why})` : `allow entry ${a.n} (${a.file}: ${a.rule}) matched nothing: take it out, or check its text`);
+  if (served && !files && !seen.size) { console.log('error: the folder holds no files, so nothing was checked'); process.exit(2); }
+  console.log(`\nleak-check: ${seen.size ? `${seen.size} finding(s)` : 'clean'} · ${files} file(s)${served ? ' served' : ''}${hist}${why ? ' · strict' : ''}${terms.length ? ` · ${terms.length} private term(s)` : served ? ' · no private terms given, so your names were not looked for' : ''}${stats.marked.length ? ` · ${stats.marked.length} line(s) marked as test fakes` : ''}${mh.length ? ` · ${new Set(mh.map((m) => m.split(' ')[1])).size} commit(s) added marked lines` : ''}${stats.binary ? ` · ${stats.binary} image, font or archive file(s) not read` : ''}${stats.allowed ? ` · ${stats.allowed} allowed by you` : ''}`);
   process.exit(seen.size ? 1 : 0);
 }

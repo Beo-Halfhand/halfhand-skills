@@ -7,7 +7,8 @@ The generic rules can't know what's private to *you*. Keep a list in a file outs
 One case-insensitive regex per line. Typical entries (placeholders here; put your real values in your file):
 
 ```text
-your-real-first-name\s+your-real-last-name
+your-real-first-name[^a-z]*your-real-last-name
+your-real-last-name
 your-handle-elsewhere
 your-hostname(\.local)?
 your-second-machine
@@ -20,18 +21,27 @@ your-city
 
 Good candidates: your real name and its variants, other handles, every hostname you own, internal service and agent names, project codenames, your scheduler label prefix, an employer or city you don't want tied to the public identity, and identifiers like wallet addresses or account ids that belong to your private setup.
 
+## A name has many spellings
+
+`first\s+last` finds "First Last" and misses `first-last.jpg`, `first_last`, `FirstLast` and "Last, First". So:
+
+- between two parts, write `[^a-z]*`: nothing, a space, a hyphen, a dot or a code all fit;
+- give the last name a line of its own if it is rare enough. If it is also an ordinary word, use `\bname\b`;
+- **accents:** with `--served` a term is found with and without them, whichever way you or the page wrote it (such a hit says `(accents aside)`). In a repo check it isn't: write both, `dole[zž]al`.
+
+Then test it with the spelling your files use, not only the plain one: a photo's file name, the credit line on your about page.
+
 ## Rules for the file
 
-- **No blank lines.** An empty regex matches every line, and the check drowns.
+- Blank lines are skipped. A file with no terms at all looks for nothing: a repo check then says nothing about private terms in its last line, and `--served` stops with exit 2.
 - **Escape dots** (`\.`) and other regex characters you mean literally.
 - `chmod 600` it, and keep it out of every repo and synced folder you publish from. It's a list of exactly what you don't want published.
-- The terms are reported as `private term N` (the line number in your file), so the output never shows them either.
+- The terms are reported as `private term N` (the Nth line that isn't blank), so the output never shows them either.
 
 ## Check it loads
 
 ```sh
 grep -c . ~/.leakterms                                    # non-empty lines
-grep -c '^$' ~/.leakterms                                 # must print 0 (grep then exits 1; that's fine)
 mkdir -p /tmp/lt-probe && echo "test your-hostname here" > /tmp/lt-probe/probe.txt   # use one of your real terms
 LEAK_TERMS=~/.leakterms node <skill>/scripts/leak-check.mjs /tmp/lt-probe
 ```

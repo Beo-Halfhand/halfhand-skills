@@ -2,7 +2,7 @@
 
 ## GitHub Actions
 
-Put `leak-check.mjs`, `redact.mjs` (its rule list, shared with safe-logs) and `bip39-english.mjs` (strict mode's word list) side by side in your repo, for example in `tools/`. The copy that runs doesn't check itself or its word list. Keep one copy in the repo: a second one is checked like any other file, and its own rules match in it. Then:
+Put `leak-check.mjs`, `redact.mjs` (its rule list, shared with safe-logs) and `bip39-english.mjs` (the word list for seed phrases) side by side in your repo, for example in `tools/`. The copy that runs doesn't check itself or its word list. Keep one copy in the repo: a second one is checked like any other file, and its own rules match in it. Then:
 
 ```yaml
 name: leak-check
@@ -34,6 +34,22 @@ A push of a version tag, a push to a `release/…` branch, or a pull request int
 Pin the gitleaks version and its checksum, and the actions by commit, as above, so a new release or a moved tag can't change your gate without you noticing. When you move to a new gitleaks, take the sha256 for `linux_x64.tar.gz` from that release's `checksums.txt`. The halfhand-skills repo runs the same rules in its own CI (its `tools/check.mjs` imports them and adds skill linting); it does not run strict mode.
 
 Your private terms file doesn't belong in CI: CI logs and repo secrets are the wrong place for a list of what you're hiding. Run the private-terms pass locally, before you push.
+
+## A site's deploy
+
+Run it on the folder the build made, as the last step before the upload, on the machine that deploys (your private terms file is there and shouldn't be in CI). Put the three files in `tools/` as above, and make it part of the deploy itself, so nobody can forget it:
+
+```json
+{
+  "scripts": {
+    "build": "<your build>",
+    "check:dist": "test -s dist/index.html && LEAK_TERMS=$HOME/.leakterms node tools/leak-check.mjs dist --served --min-files 20 --allow $HOME/.leak-allow.json",
+    "deploy": "npm run build && npm run check:dist && <your upload>"
+  }
+}
+```
+
+`&&` is what stops the deploy: exit 1 is a finding, exit 2 means it could not check. `20` stands for a number a little under what your build makes. `test -s` names a page that must be there and not be empty; add one for each page you can't do without. The check counts files, it doesn't know which ones matter or whether a page is whole. Leave `--allow` out if you have nothing to allow. More: [built-site.md](built-site.md).
 
 ## A pre-push hook
 
