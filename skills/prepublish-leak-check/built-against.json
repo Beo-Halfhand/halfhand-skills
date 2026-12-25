@@ -3,7 +3,7 @@
   "skill": "prepublish-leak-check",
   "version": null,
   "measured": "2026-12-25",
-  "platform": "macOS arm64 (Darwin 27.3); also Debian 12 in node:22-bookworm (Node 22.23.5, git 2.39.5) as a normal user, 262/262 on 2026-12-25: one check needs a case-insensitive disk (a root user also skips the unreadable-file checks, 260)",
+  "platform": "macOS arm64 (Darwin 27.3); also Debian 12 in node:22-bookworm (Node 22.23.5, git 2.39.5) as a normal user, 266/266 on 2026-12-25: one check needs a case-insensitive disk (a root user also skips the unreadable-file checks, 264)",
   "runtime": {
     "node": "26.15.1"
   },
@@ -19,8 +19,8 @@
   "tests": [
     {
       "run": "node scripts/selftest.mjs",
-      "passed": 263,
-      "total": 263
+      "passed": 267,
+      "total": 267
     }
   ],
   "notMeasured": [],
@@ -53,5 +53,28 @@
     "where": "Debian 12 container (node:22-slim), Node 22.23.4, npm 10.9.9, a fresh agent given only this folder (skills it names as needed copied from a download of the repo, as its docs say); the docs exactly as released",
     "task": "check a small made-up project before it goes public and say what to fix",
     "found": "Clean: the gitleaks block run exactly as written (checksum OK, 8.30.1), self-test 136 as documented, terms file, all three checks on a fresh mirror clone, every planted item found (gitleaks missed the key), strict mode, the fix proven on a copy, the pre-push hook blocking a home path. Note: the copied-out counts could be spelled out."
-  }
+  },
+  "laterRuns": [
+    {
+      "date": "2026-12-25",
+      "result": "not clean",
+      "where": "Debian 12 container (node:22-slim), Node 22, a fresh agent given only this folder and a made-up site",
+      "task": "check a made-up shop's built site before it goes online, say what was found, clean it up, and make the deploy stop on a bad build",
+      "found": "First run with --served. Finished all four, every planted secret found but one spelling of a name. Missing: how to list the spellings of a name; empty pages and an empty terms file passed; where the allow file goes; git in the list of what is needed. All fixed."
+    },
+    {
+      "date": "2026-12-25",
+      "result": "not clean",
+      "where": "Debian 12 container (node:22-slim), Node 22, a fresh agent given only this folder and a made-up site",
+      "task": "check a made-up shop's built site before it goes online, say what was found, clean it up, and make the deploy stop on a bad build",
+      "found": "Second run, after those fixes. Finished all four, no step it could not get past. Missing: the build folder has to be emptied before a build; a page that is cut off passes; a first name alone needs its own line. All added."
+    },
+    {
+      "date": "2026-12-25",
+      "result": "not clean",
+      "where": "Debian 12 container (node:22-slim), Node 22, a fresh agent given only this folder and a made-up site",
+      "task": "check a made-up shop's built site before it goes online, say what was found, clean it up, and make the deploy stop on a bad build",
+      "found": "Third run, after those fixes. Finished all four. Wrong: in a subfolder of a repo on a machine without git, and in a folder that is no repo, the check said it had read the history. Missing: a check for a data file that is cut off. Both fixed, the first with a test."
+    }
+  ]
 }

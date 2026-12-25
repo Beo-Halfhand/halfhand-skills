@@ -4,6 +4,7 @@ description: Set up a scheduled check of a site's public pages that reports what
 metadata:
   status: released
   status-date: "2026-11-30"
+  status-note: "fresh runs of the new version finished on 2026-12-25 but found gaps, now closed; waits on a clean one"
 ---
 
 # page-watch
@@ -91,7 +92,7 @@ Max age: about three of the job's intervals plus how long a run takes. A job eve
 node watch.mjs --now --print                 # full run, report printed too
 node watch.mjs --now --only /status          # just the pages whose URL contains /status
 node watch.mjs --now --no-links --no-cards   # quicker while you set up
-node watch.mjs --now --only daily-           # a runway alone: needs no browser
+node watch.mjs --now --only daily-           # a runway alone (by a piece of its address, not its name): needs no browser
 ```
 
 A run with `--only`, `--no-links` or `--no-cards` (or `--no-fit` when fit is on) is a **partial run**: it writes `partial.md` and leaves `latest.md`, the daily file and the "since" times alone, so setting up never resets your real report.
@@ -120,4 +121,4 @@ Errors and what to do: [references/errors.md](references/errors.md).
 
 ## Status
 
-**Released.** A fresh agent did this skill's task from this folder alone on 30 November 2026 (Debian 12, Node 22, in a `node:22-slim` container) and found nothing wrong or missing in these steps; its record is in `built-against.json`.
+**Released.** A fresh agent did this skill's task from this folder alone on 30 November 2026 and found nothing wrong or missing. That was 0.2.0. Fresh agents have tried this one since; what they found is fixed, and is in `built-against.json`.

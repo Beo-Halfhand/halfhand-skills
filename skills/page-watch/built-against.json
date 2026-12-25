@@ -57,5 +57,28 @@
     "where": "Debian 12 container (node:22-slim), Node 22.23.4, npm 10.9.9, a fresh agent given only this folder (skills it names as needed copied from a download of the repo, as its docs say); the docs exactly as released",
     "task": "set up a check of two public pages and get one report",
     "found": "Clean: install-deps as root, self-test 61 and 36 offline, --check-config, a partial and a full run (all fresh, 2 pages, 51 links), the cron entries installed and their command run. Notes: the cron section could give its install and check commands; the all-fresh line mentions live pages and services when there are none."
-  }
+  },
+  "laterRuns": [
+    {
+      "date": "2026-12-25",
+      "result": "not clean",
+      "where": "Debian 12 container (node:22-slim), Node 22, a fresh agent given only this folder and a made-up site",
+      "task": "set it up for a small site with a front page that refreshes itself and a daily riddle, say what is wrong and fix it, run it at 06:00 Berlin time from a server on UTC, turn it off",
+      "found": "First run of 0.3.0. Finished all four. Missing: a stopped card that fresh.js had hidden was not reported; no word on who hears about a problem; no recipe for another time zone than the server's; no way to turn it off. All added."
+    },
+    {
+      "date": "2026-12-25",
+      "result": "not clean",
+      "where": "Debian 12 container (node:22-slim), Node 22, a fresh agent given only this folder and a made-up site",
+      "task": "set it up for a small site with a front page that refreshes itself and a daily riddle, say what is wrong and fix it, run it at 06:00 Berlin time from a server on UTC, turn it off",
+      "found": "Second run, after those fixes. Finished all four, no step it could not get past. Wrong: the message sent when the config is broken could carry the last good report. Missing: the retry's hour in the time zone recipe. Both fixed."
+    },
+    {
+      "date": "2026-12-25",
+      "result": "not clean",
+      "where": "Debian 12 container (node:22-slim), Node 22, a fresh agent given only this folder and a made-up site",
+      "task": "set it up for a small site with a front page that refreshes itself and a daily riddle, say what is wrong and fix it, run it at 06:00 Berlin time from a server on UTC, turn it off",
+      "found": "Third run, after those fixes. Finished all four, nothing missing. Wrong: the Status paragraph still spoke of the run of 0.2.0 as if it were of these steps. Fixed."
+    }
+  ]
 }

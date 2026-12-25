@@ -32,7 +32,7 @@ Optional, for visitors:
 
 ## 3. fresh.js fills in `data-updated`
 
-[`scripts/fresh.js`](../scripts/fresh.js) (about 60 lines, no dependencies) fetches `/data-status.json`, takes the **oldest** `checkedAt` among the page's sources, and sets `<meta name="data-updated" content="...">`. It also fills the visitor line and banner, in the visitor's own time zone. If the file can't be read or a source is missing, `data-updated` is left empty and the line says freshness is unknown.
+[`scripts/fresh.js`](../scripts/fresh.js) (about 70 lines, no dependencies) fetches `/data-status.json`, takes the **oldest** `checkedAt` among the page's sources, and sets `<meta name="data-updated" content="...">`. It also fills the visitor line and banner, in the visitor's own time zone. If the file can't be read or a source is missing, `data-updated` is left empty and the line says freshness is unknown.
 
 Set `window.FRESH_STATUS_URL` before the script if your heartbeat lives elsewhere (another path, or a JSON your API serves).
 

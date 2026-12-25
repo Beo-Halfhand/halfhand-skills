@@ -161,9 +161,11 @@ const ago = (ms) => { const m = Math.round(ms / 60000); return m < 90 ? `${m} mi
 /** A scheduler's times are the machine's own. Said by --check-config when the report counts its days in another zone. */
 export function zoneNote(timeZone, dayStarts, own = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', now = Date.now()) {
   const clock = (t, z) => new Intl.DateTimeFormat('en-GB', { timeZone: z, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(t));
-  if (clock(now, timeZone) === clock(now, own)) { now += 182 * 864e5; if (clock(now, timeZone) === clock(now, own)) return []; }   // the same now, and not in half a year: summer time
-  let t = now - (now % 60e3); for (let k = 0; k < 1440 && clock(t, timeZone) !== dayStarts; k++) t += 60e3;
-  return [`note: a new day starts at ${dayStarts} in ${timeZone}, which is ${clock(t, own)} on this machine (${own}). Give your scheduler a first time at or after that, or the morning run waits for the second one`];
+  const halves = [now, now + 182 * 864e5];   // today and in half a year: summer time moves the hour
+  if (halves.every((h) => clock(h, timeZone) === clock(h, own))) return [];
+  const start = (h) => { let t = h - (h % 60e3); for (let k = 0; k < 1440 && clock(t, timeZone) !== dayStarts; k++) t += 60e3; return clock(t, own); };
+  const mins = (c) => c.slice(0, 2) * 60 + +c.slice(3), at = [...new Set(halves.map(start))].sort((a, b) => ((mins(b) - mins(a) + 1440) % 1440 < 720 ? -1 : 1));
+  return [`note: a new day starts at ${dayStarts} in ${timeZone}, which is ${at.join(' or ')} on this machine (${own})${at.length > 1 ? ', depending on the time of year' : ''}. Give your scheduler a first time at or after ${at.length > 1 ? 'the later one' : 'that'}, or the morning run waits for the second one`];
 }
 
 // ---------- the run

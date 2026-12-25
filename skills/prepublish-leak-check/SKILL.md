@@ -4,6 +4,7 @@ description: Check anything for secrets and setup details before it leaves the m
 metadata:
   status: released
   status-date: "2026-11-30"
+  status-note: "fresh runs of the new version finished on 2026-12-25 but found gaps, now closed; waits on a clean one"
 ---
 
 # prepublish-leak-check
@@ -63,7 +64,7 @@ mkdir -p ~/.local/bin && mv gitleaks ~/.local/bin/
 
 Then put `~/.local/bin` on your `PATH` for good if it isn't (a Debian login shell has it already), so `gitleaks version` above finds it.
 
-The scanner is `scripts/leak-check.mjs` in this skill's folder. It has no dependencies outside its folder: it reads its key and seed shapes from `scripts/redact.mjs` beside it (a byte-identical copy of safe-logs' rule list). Run it from where it is, or copy these three together somewhere **outside** the folder you're checking: `leak-check.mjs`, `redact.mjs` and `bip39-english.mjs` (the word list for seed phrases). Below, `<skill>` means this skill's folder. Run the self-test once: `node <skill>/scripts/selftest.mjs` plants fakes in a temporary repo, so it needs `git` (so do the repo checks below; `--served` alone doesn't). The line to read is `0 failed`. The ok count depends on where it runs: 263 in the repo on macOS, 262 on Linux (one check needs macOS's case-insensitive disk), and one fewer again when the folder is copied out without safe-logs beside it (one check compares its rule list with safe-logs').
+The scanner is `scripts/leak-check.mjs` in this skill's folder. It has no dependencies outside its folder: it reads its key and seed shapes from `scripts/redact.mjs` beside it (a byte-identical copy of safe-logs' rule list). Run it from where it is, or copy these three together somewhere **outside** the folder you're checking: `leak-check.mjs`, `redact.mjs` and `bip39-english.mjs` (the word list for seed phrases). Below, `<skill>` means this skill's folder. Run the self-test once: `node <skill>/scripts/selftest.mjs` plants fakes in a temporary repo, so it needs `git` (so do the repo checks below; `--served` alone doesn't). The line to read is `0 failed`. The ok count depends on where it runs: 267 in the repo on macOS, 266 on Linux (one check needs macOS's case-insensitive disk), and one fewer again when the folder is copied out without safe-logs beside it (one check compares its rule list with safe-logs').
 
 ### 2. Write your private terms file (once)
 
@@ -87,7 +88,7 @@ gitleaks dir . --redact --no-banner; echo "exit=$?"     # files as they are now,
 
 In a folder that is no git repo, `gitleaks git` prints an error and still exits 0: its answer there means nothing. Once you copy the scanner into your repo for CI, run that copy, not this folder's: a second copy's own rules count as findings.
 
-`leak-check.mjs` without `--history` checks the files git would publish (tracked, plus untracked files that aren't ignored), text in any encoding (a file holding a NUL byte is read too; UTF-16 is decoded); images, fonts, archives and compiled files are not read, and the summary counts them. With `--history` it also checks every line ever added on any branch, merges included (a conflict fix counts), whatever `.gitattributes` says, and every file name ever committed. A key deleted in the last commit is still in the repo. A tracked file you changed or deleted but haven't committed is read as committed too (`HEAD:<file>`), since that is what a push sends. Not read: commit and tag messages. If git can't show the history (a missing object, an old git, a repo it refuses), the run stops with exit 2 rather than pass; on a shallow clone `--history` warns that it sees only part of it. A bad line in your terms file stops it too, named by its line number, never its text.
+`leak-check.mjs` without `--history` checks the files git would publish (tracked, plus untracked files that aren't ignored), text in any encoding (a file holding a NUL byte is read too; UTF-16 is decoded); images, fonts, archives and compiled files are not read, and the summary counts them. With `--history` it also checks every line ever added on any branch, merges included (a conflict fix counts), whatever `.gitattributes` says, and every file name ever committed. A key deleted in the last commit is still in the repo. A tracked file you changed or deleted but haven't committed is read as committed too (`HEAD:<file>`), since that is what a push sends. Not read: commit and tag messages. If git can't show the history (no git on this machine, a missing object, an old git, a repo it refuses), the run stops with exit 2 rather than pass; in a folder that is no git repository the last line says there was no history to read; on a shallow clone `--history` warns that it sees only part of it. A bad line in your terms file stops it too, named by its line number, never its text.
 
 **A built site or bundle: `--served`.** A site's build output (`dist/`, `public/` after a build step) is usually git-ignored, so git lists none of it. Point the check at it with `--served`: every file in the folder is read, whatever git says, with no commit or history checks (those belong to the repo run). A build also hides text that your source shows: it writes characters as codes, puts your whole source into a source map, and leaves a compressed copy next to a file. `--served` opens all three. It also stops on leftovers (backups, a `.git` folder, links that lead out of the folder) and on your private terms in file names. Without `--served`, a folder git ignores stops the run (exit 2: "git publishes none of the N file(s)…") instead of reading as clean with 0 files; so does a subfolder git mostly ignores (`dist/*` with one file kept). Put it last in the build that makes the folder, so a hit stops the deploy:
 
@@ -96,7 +97,7 @@ LEAK_TERMS=~/.leakterms node <skill>/scripts/leak-check.mjs dist --served --min-
 gitleaks dir dist --redact --no-banner; echo "exit=$?"     # its rules know more services
 ```
 
-Set `--min-files` a little under what your build normally makes (count them once: `find dist -type f | wc -l`): a build that broke halfway then stops (exit 2) instead of passing as clean. Empty files don't count. For that the folder must be emptied before each build, or the last build's files fill the gap. Pages that are there but cut off need one more line: [references/ci.md](references/ci.md#a-sites-deploy). A site shows some things on purpose, such as its contact address: name those, as exact text, in an allow file (`--allow <file>`). What it opens, the allow file, and what it can't see: [references/built-site.md](references/built-site.md).
+Set `--min-files` to what your build makes (count them once: `find dist -type f | wc -l`), or a little under if that changes from day to day: a build that broke halfway then stops (exit 2) instead of passing as clean. Empty files don't count. For that the folder must be emptied before each build, or the last build's files fill the gap. Pages that are there but cut off need one more line: [references/ci.md](references/ci.md#a-sites-deploy). A site shows some things on purpose, such as its contact address: name those, as exact text, in an allow file (`--allow <file>`). What it opens, the allow file, and what it can't see: [references/built-site.md](references/built-site.md).
 
 Comments are where build notes leave names and folder paths: strip them from what you ship (a minifier does) and keep them in the repo. `--served` then checks what is left, including text a visitor sees.
 
@@ -107,7 +108,7 @@ Comments are where build notes leave names and folder paths: strip them from wha
 - a shallow clone stops the run (exit 2): the history isn't there to read. In CI, check out with `fetch-depth: 0`;
 - a `LEAK_TERMS` file inside the folder stops the run (exit 2) instead of a warning.
 
-A test file that plants fakes on purpose can end a line with the comment `// leak-check: fake` (or `# leak-check: fake`, `<!-- leak-check: fake -->`). It counts only in a test file (a `test/`, `tests/`, `__tests__/`, `spec/` or `fixtures/` folder, or a `selftest`, `.test.` or `.spec.` file), never hides a private key or an API key, and every marked line is listed in the output. Use it for test fakes only, one line at a time.
+A test file that plants fakes on purpose can end a line with the comment `// leak-check: fake` (or `# leak-check: fake`, `<!-- leak-check: fake -->`). It counts only in a test file (a `test/`, `tests/`, `__tests__/`, `spec/` or `fixtures/` folder, or a `selftest`, `.test.` or `.spec.` file), never hides a private key or an API key (it does hide a name, an email or a phrase), and every marked line is listed in the output. Use it for test fakes only, one line at a time.
 
 A real run always ends with a `leak-check:` summary line. Exit 0 is clean, 1 is findings, 2 means it could not check (a wrong option, a bad terms or allow file, a history or a build it can't trust). No summary line means the script didn't run (a wrong path also exits 1), so check for it.
 
@@ -158,4 +159,4 @@ Tested on Node 26 and gitleaks 8.30.1, macOS arm64; and on Node 22 and gitleaks 
 
 ## Status
 
-**Released.** A fresh agent did this skill's task from this folder alone on 30 November 2026 (Debian 12, Node 22, in a `node:22-slim` container) and found nothing wrong or missing in these steps; its record is in `built-against.json`.
+**Released.** A fresh agent did this skill's task from this folder alone on 30 November 2026 and found nothing wrong or missing. That was the version before `--served`. Fresh agents have tried this one since; what they found is fixed, and is in `built-against.json`.

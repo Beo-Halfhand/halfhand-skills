@@ -8,7 +8,7 @@ Run `--auto` twice a day, some hours apart: the daily run, and its retry. Both s
 | today's full run is done | only the self-check |
 | the last run FAILED, or its report can't be read | the full run |
 
-"Today" starts at `report.dayStarts` in `report.timeZone`, which is the machine's own zone if you leave it out. cron, launchd and systemd go by the machine's clock too, so leave it out and the two agree. If you do set another zone, `--check-config` says what time the day starts on this machine. Set it a little before the first slot, for example `"05:00"` for a run at 05:40. Then a run you do by hand the evening before, or at 3 in the morning, never takes the place of the morning's. If you leave it out, a day starts at midnight.
+"Today" starts at `report.dayStarts` in `report.timeZone`, which is the machine's own zone if you leave it out. cron, launchd and systemd go by the machine's clock too, so leave it out and the two agree. If you do set another zone, `--check-config` says what time the day starts on this machine. Set it a little before the first slot, for example `"05:00"` for a run at 05:40. (With a scheduler in another zone it has to be the exact hour: see Berlin below.) Then a run you do by hand the evening before, or at 3 in the morning, never takes the place of the morning's. If you leave it out, a day starts at midnight.
 
 A run that found problems is finished: the second slot doesn't look at them again. "FAILED" means the check itself broke.
 
@@ -46,7 +46,7 @@ Replace `/path/to/page-watch` with the folder you installed into, and the times 
 
 Put them in with `crontab -e`; `crontab -l` shows what is there. To turn it off, take the two lines out again.
 
-cron uses the machine's time zone. For 06:00 in Berlin on a server that runs on UTC, list both hours it can be, `0 4,5 * * *`, and set `report.timeZone` to `"Europe/Berlin"` and `dayStarts` to `"06:00"`: in winter the 04:00 one falls before the day starts and only checks, in summer it does the run and the other one only checks. The retry works the same way: 13:00 in Berlin is `0 11,12 * * *`. In winter a failed morning is then tried again at 12:00 already, which does no harm. On macOS, cron needs Full Disk Access to write into some folders; launchd doesn't.
+cron uses the machine's time zone. For 06:00 in Berlin on a server that runs on UTC, list both hours it can be, `0 4,5 * * *`, and set `report.timeZone` to `"Europe/Berlin"` and `dayStarts` to `"06:00"`: in winter the 04:00 one falls before the day starts and only checks, in summer it does the run and the other one only checks, or tries again if the first one failed. The retry works the same way: 13:00 in Berlin is `0 11,12 * * *`. In winter a failed morning is then tried again at 12:00 already, which does no harm. On macOS, cron needs Full Disk Access to write into some folders; launchd doesn't.
 
 ## launchd (macOS)
 

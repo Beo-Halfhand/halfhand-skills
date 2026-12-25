@@ -297,15 +297,18 @@ function mapSources(text) {
   if (!maps.some((x) => Array.isArray(x?.sources))) return null;
   return maps.flatMap((x) => (Array.isArray(x?.sourcesContent) ? x.sourcesContent : []).map((t, i) => ({ name: String(x.sources?.[i] ?? `source ${i + 1}`), text: t }))).filter((x) => typeof x.text === 'string');
 }
-const INLINE_MAP = /sourceMappingURL=data:application\/json[^,\s]*?(?:;base64,([A-Za-z0-9+/=]+)|,((?:%7B|\{)(?:(?!\*\/)[^\s"])+))/gi;   // not one that code puts together: `…;base64,${x}`
-const inlineMap = (b64, codes) => { try { return mapSources(b64 ? Buffer.from(b64, 'base64').toString('utf8') : decodeURIComponent(codes)); } catch { return null; } };
+const INLINE_MAP = /sourceMappingURL=data:application\/json[^,\s]{0,100}?(?:;base64,([A-Za-z0-9+/=]+)|,((?:%7B|\{)(?:(?!\*\/)[^\s"])+))/gi;   // not one that code puts together: `…;base64,${x}`
+const inlineMap = (b64, codes) => {
+  const read = (c) => { try { return mapSources(b64 ? Buffer.from(b64, 'base64').toString('utf8') : decodeURIComponent(c)); } catch { return null; } };
+  return read(codes) ?? (b64 ? null : read(codes.replace(/^([^]*(?:%7D|\})).*$/i, '$1')));   // the code after a map in a string: up to its last bracket
+};
 const LIKE_A_MAP = /"mappings"\s*:/;
 
 /** The check on a built folder. The test-fake marker counts for nothing here: what is served is never a test file. */
 export function checkServed(root, { terms = [], allow = [], minFiles = 1, skip = [], termsFile = null } = {}) {
   const { files, links, vcs, names, shut } = walkServed(root), rules = [...RULES, ...terms], hits = [];
   const bareTerms = terms.map(([n, re]) => { try { return [n, new RegExp(bare(re.source), 'i')]; } catch { return [n, re]; } });
-  const stats = { marked: [], markedHistory: [], since: '', shallow: false, termsInside: '', binary: 0, noCommits: false, allowed: 0 }, passed = new Set();
+  const stats = { marked: [], markedHistory: [], since: '', shallow: false, termsInside: '', binary: 0, unread: [], noCommits: false, allowed: 0 }, passed = new Set();
   const stop = (m) => { throw Object.assign(new Error(m), { usage: true }); };
   if (termsFile && !terms.length) stop('your LEAK_TERMS file has no terms in it, so your names would not be looked for');
   const full = files.filter((f) => { try { return fs.statSync(path.join(root, f)).size > 0; } catch { return true; } }).length, none = files.length - full;
@@ -344,9 +347,9 @@ export function checkServed(root, { terms = [], allow = [], minFiles = 1, skip =
     if (tf && id(path.join(root, f)) === tf) stats.termsInside = f;
     if (skip.includes(f)) continue;
     const packed = PACKED.test(f), inner = f.replace(PACKED, '');
-    if (BINARY.test(inner)) { stats.binary++; continue; }
+    if (BINARY.test(inner)) { stats.binary++; stats.unread.push(f); continue; }
     let buf; try { buf = fs.readFileSync(path.join(root, f)); if (packed) buf = (/\.br$/i.test(f) ? zlib.brotliDecompressSync : zlib.gunzipSync)(buf, { maxOutputLength: UNPACK_MAX }); } catch (e) { hits.push({ where: f, rule: `could not be ${packed ? 'unpacked' : 'read'} (${e.code ?? 'damaged'}), so it was not checked` }); continue; }
-    if (SERVED_BINARY.test(inner) && buf.includes(0)) { stats.binary++; continue; }
+    if (SERVED_BINARY.test(inner) && buf.includes(0)) { stats.binary++; stats.unread.push(f); continue; }
     const text = readText(buf), carried = LIKE_A_MAP.test(text) || /\.map$/i.test(inner) ? mapSources(text) : null;
     if (!carried && /\.map$/i.test(inner) && LIKE_A_MAP.test(text)) hits.push({ where: f, rule: 'source map that could not be read, so what it carries was not checked' });
     scan(f, f, text);
@@ -447,7 +450,9 @@ export async function check(root, { history = false, strict = false, terms = [],
   let git = null;
   try { git = gitIn(root); git('rev-parse', '--git-dir'); } catch {
     git = null;
-    if ((history || strict) && fs.existsSync(path.join(root, '.git'))) throw Object.assign(new Error('git could not read this repository (ownership, safe.directory or a damaged .git?), so its history was not checked'), { usage: true });
+    let up = path.resolve(root), inRepo = false; for (;;) { if (fs.existsSync(path.join(up, '.git'))) { inRepo = true; break; } const p = path.dirname(up); if (p === up) break; up = p; }   // a folder inside a repo has its history too
+    stats.noRepo = true;
+    if ((history || strict) && inRepo) throw Object.assign(new Error('git could not read this repository (ownership, safe.directory or a damaged .git?), so its history was not checked'), { usage: true });
   }
   if (git) {
     try { git('rev-parse', '--verify', '--quiet', 'HEAD'); } catch { stats.noCommits = true; }
@@ -546,8 +551,9 @@ if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import
   for (const m of [...stats.marked, ...mh]) console.log(`${m}: marked as a test fake, not checked (keys are checked anyway)`);
   const seen = new Set();
   for (const h of hits) { const k = `${h.where}: ${h.rule}`; if (!seen.has(k)) { seen.add(k); console.log(k); } }
-  const hist = history ? ' + history' : why ? ` + history${stats.since ? ` since ${stats.since}` : ''}` : '';
+  const hist = stats.noRepo && (history || why) ? ' · this is no git repository, so there was no history to read' : history ? ' + history' : why ? ` + history${stats.since ? ` since ${stats.since}` : ''}` : '';
   for (const a of allow) console.log(a.at.size ? `allowed: ${a.file}: ${a.rule}, on ${a.at.size} line(s) (${a.why})` : `allow entry ${a.n} (${a.file}: ${a.rule}) matched nothing: take it out, or check its text`);
+  if (stats.unread?.length) console.log(`not read, look at them yourself: ${stats.unread.slice(0, 12).map((f) => f.replace(/[\x00-\x1f]/g, '?')).join(', ')}${stats.unread.length > 12 ? ` and ${stats.unread.length - 12} more` : ''}`);
   if (served && !files && !seen.size) { console.log('error: the folder holds no files, so nothing was checked'); process.exit(2); }
   console.log(`\nleak-check: ${seen.size ? `${seen.size} finding(s)` : 'clean'} · ${files} file(s)${served ? ' served' : ''}${hist}${why ? ' · strict' : ''}${terms.length ? ` · ${terms.length} private term(s)` : served ? ' · no private terms given, so your names were not looked for' : ''}${stats.marked.length ? ` · ${stats.marked.length} line(s) marked as test fakes` : ''}${mh.length ? ` · ${new Set(mh.map((m) => m.split(' ')[1])).size} commit(s) added marked lines` : ''}${stats.binary ? ` · ${stats.binary} image, font or archive file(s) not read` : ''}${stats.allowed ? ` · ${stats.allowed} allowed by you` : ''}`);
   process.exit(seen.size ? 1 : 0);
