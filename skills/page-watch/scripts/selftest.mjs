@@ -376,7 +376,7 @@ if (!offline) {
     }, old).catch((e) => ({ error: e.message }));
     await b.close();
     check('fresh.js: an old part stays hidden when the page rewrites its style; a copy with new data shows', odd.rewritten === true && odd.copy === true, JSON.stringify(odd));
-    check('fresh.js: a time in the future is no age; a part inside a part keeps its own, with no endless loop', odd.future === 'age unknown' && /^updated just now,updated \d+ min ago$/.test(odd.nested) && odd.writes > 0 && odd.writes < 6, JSON.stringify(odd));
+    check('fresh.js: a time in the future is no age; a part inside a part keeps its own, with no endless loop', odd.future === 'age unknown' && /^updated just now,updated \d+ min ago$/.test(odd.nested) && odd.writes === 1, JSON.stringify(odd));
     check('fresh.js does not set itself off: a handful of changes, not a loop', n > 0 && n < 10, `${n} ${changes ?? ''}`);
   } catch (e) { check('fresh.js on a page left open', false, String(e.message).split('\n')[0]); }
   server.close();

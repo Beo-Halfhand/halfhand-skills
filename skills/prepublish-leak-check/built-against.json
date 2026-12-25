@@ -3,7 +3,7 @@
   "skill": "prepublish-leak-check",
   "version": null,
   "measured": "2026-12-25",
-  "platform": "macOS arm64 (Darwin 27.3); also Debian 12 in node:22-bookworm (Node 22.23.5, git 2.39.5) as a normal user, 244/244 on 2026-12-25: one check needs a case-insensitive disk (a root user also skips the unreadable-file check, 242)",
+  "platform": "macOS arm64 (Darwin 27.3); also Debian 12 in node:22-bookworm (Node 22.23.5, git 2.39.5) as a normal user, 246/246 on 2026-12-25: one check needs a case-insensitive disk (a root user also skips the unreadable-file checks, 244)",
   "runtime": {
     "node": "26.15.1"
   },
@@ -19,8 +19,8 @@
   "tests": [
     {
       "run": "node scripts/selftest.mjs",
-      "passed": 245,
-      "total": 245
+      "passed": 247,
+      "total": 247
     }
   ],
   "notMeasured": [],

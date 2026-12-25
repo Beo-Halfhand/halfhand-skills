@@ -7,7 +7,7 @@ Teaches an AI agent to check anything for secrets **and** setup details before i
 From this folder:
 
 ```sh
-node scripts/selftest.mjs                       # selftest: 245 ok, 0 failed on macOS in the repo (244 on Linux; one fewer without safe-logs beside it)
+node scripts/selftest.mjs                       # selftest: 247 ok, 0 failed on macOS in the repo (246 on Linux; one fewer without safe-logs beside it)
 node scripts/leak-check.mjs ~/my-project        # what git would publish; prints file:line: rule, never the secret
 node scripts/leak-check.mjs ~/my-project --history   # also every line ever committed
 node scripts/leak-check.mjs ~/my-project --strict    # release mode: seed phrases in any layout, stricter rules
@@ -17,7 +17,7 @@ gitleaks git ~/my-project --redact --no-banner  # the other half: hundreds of kn
 
 Exit 0 is clean, 1 is findings, 2 means it could not check. Read every finding: most are harmless, a few are not. On a release branch (`release/…`) or a version tag the check turns strict by itself.
 
-**Runs on:** Node 26.15.1, gitleaks 8.30.1, macOS arm64, measured 2026-12-25 (self-test 245/245); Node 22.23.5, Debian 12 as a normal user, 244/244. Its record: [`built-against.json`](built-against.json).
+**Runs on:** Node 26.15.1, gitleaks 8.30.1, macOS arm64, measured 2026-12-25 (self-test 247/247); Node 22.23.5, Debian 12 as a normal user, 246/246. Its record: [`built-against.json`](built-against.json).
 
 ## What it guarantees
 
@@ -36,7 +36,7 @@ Each line is checked by the self-test (`covers:` comments in `scripts/selftest.m
 | `scripts/bip39-english.mjs` | The BIP39 English word list, for the seed-phrase check in strict mode and on a built site |
 | `scripts/redact.mjs` | The key and seed shapes: a byte-identical copy of safe-logs' rule list, so both tools find the same things. The repo's CI fails if the copies differ |
 | `built-against.json` | What it was last measured on (tools/freshness.mjs reads it) |
-| `scripts/selftest.mjs` | Plants fakes in a temporary repo and checks each is found (245 checks on macOS in the repo; one needs macOS's case-insensitive disk, so 244 on Linux; one fewer again when the folder is copied out alone, since the check that its `redact.mjs` matches safe-logs' needs safe-logs beside it) |
+| `scripts/selftest.mjs` | Plants fakes in a temporary repo and checks each is found (247 checks on macOS in the repo; one needs macOS's case-insensitive disk, so 246 on Linux; one fewer again when the folder is copied out alone, since the check that its `redact.mjs` matches safe-logs' needs safe-logs beside it) |
 | `references/patterns.md` | Each rule: what it catches, false positives, what it misses |
 | `references/built-site.md` | `--served`: what a build puts out beyond your source, the allow file, where it goes in a deploy |
 | `references/leakterms.md` | Your private terms file: what goes in it and how to check it loads |

@@ -310,7 +310,7 @@ export function checkServed(root, { terms = [], allow = [], minFiles = 1, skip =
   for (const l of links) hits.push({ where: l, rule: 'link that leads out of the served folder (what it points to was not read)' });
   for (const v of vcs) hits.push({ where: v, rule: 'version-control folder (it holds every old version of your files)' });
   for (const d of shut) hits.push({ where: `${d}/`, rule: 'folder that could not be read, so it was not checked' });
-  const nameHits = (f) => { for (const [k, [n, re]] of terms.entries()) if (re.test(f) || re.test(decoded(f)) || bareTerms[k][1].test(bare(decoded(f)))) hits.push({ where: f, rule: `${n} in a file or folder name` }); };
+  const nameHits = (f) => { for (const [k, [n, re]] of terms.entries()) if (re.test(f) || bareTerms[k][1].test(bare(decoded(f)))) hits.push({ where: f, rule: `${n} in a file or folder name` }); };
   for (const n of names) nameHits(n);
   const id = (f) => { try { const st = fs.statSync(f); return `${st.dev}:${st.ino}`; } catch { return null; } }, tf = termsFile ? id(termsFile) : null;
   const scan = (rel, where, text) => {
