@@ -16,6 +16,8 @@ trap cleanup EXIT
 export MW_HOME="$tmp/mwhome" XDG_CONFIG_HOME="$tmp/config" MW_TMUX_SOCKET="$sock"
 unset MW_MASK_EXTRA MW_MASK_GENERIC MW_LOG_MAX_MB MW_SNAP_SKIP
 mw="$here/mw"
+# Log names carry the day, and this test looks for them by day. In its own time zone it is about noon, so no midnight passes while it runs
+export TZ="NOON$((10#$(date -u +%H) - 12))"
 ok=0 bad=0 skip=0
 pass() { ok=$((ok + 1)); echo "ok    $1"; }
 flop() { bad=$((bad + 1)); echo "FAIL  $1"; }
