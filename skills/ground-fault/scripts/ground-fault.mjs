@@ -2,19 +2,23 @@
 // ground-fault: reads a contract design and says, in plain words, what anyone reading the chain can work out from
 // what it makes public, alone and in combination. Any quantity, any unit.
 //
-//   node ground-fault.mjs <design.json | SPEC.md> [--format text|json|spec] [--shield <midnight-shield.json>]
+//   node ground-fault.mjs <design.json | SPEC.md> [--format text|json|spec]
+//                         [--shield <midnight-shield.json> --contract <file.compact | folder> ...]
 //
 // A design is a settings file (format "disclosure-kit/0", see references/settings.md) or a midnight-examples SPEC
 // card. --shield compares a settings file with midnight-shield's disclosure map of the real contract
-// (`midnight-shield <dir> --print disclosures --format json`, which you run yourself).
+// (`midnight-shield <dir> --print disclosures --format json`, which you run yourself), and --contract reads the code
+// itself: is every sealed amount's opening secret, and did midnight-shield see every disclose()? The map can't say.
 // Exit 0: nothing found that the design hasn't accepted. 1: findings not accepted. 2: the input can't be read.
 // Offline: reads the files named, writes only to stdout and stderr, starts no process, opens no connection.
 import fs from 'node:fs';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Span } from './span.mjs';
 import { boundsModel, boundsFindings, turnLeak, shape, LIKELY, percent, qty } from './bounds.mjs';
+import { readContract } from './seals.mjs';
 
-export const VERSION = '0.2.0';
+export const VERSION = '0.2.1';
 export const FORMAT = 'disclosure-kit/0';
 export const COUNTER_STEP_MAX = 65535;
 export const EXACT = 2 ** 50;   // the largest holders.max × amounts.max, goal or cap: sums stay whole numbers below 2^53
@@ -42,10 +46,11 @@ const FACT_KEYS = {
   in_range: ['when', 'bounds_set', 'asks', 'low', 'high'], everyone_paid: ['when', 'per_slot'],
 };
 export const CODES = ['GF-L00', 'GF-L01', 'GF-L02', 'GF-L03', 'GF-L04', 'GF-L05', 'GF-L06', 'GF-L07', 'GF-L08',
-  'GF-L09', 'GF-L10', 'GF-L11', 'GF-L12', 'GF-L13', 'GF-L14', 'GF-L15', 'GF-L16', 'GF-L17', 'GF-L18', 'GF-D01', 'GF-D02', 'GF-D03', 'GF-N01', 'GF-N02', 'GF-N03', 'GF-N04', 'GF-N05', 'GF-N06', 'GF-N07', 'GF-N08', 'GF-N09', 'GF-N10', 'GF-N11', 'GF-N12', 'GF-S01', 'GF-S02', 'GF-S03'];
-export const ABOUT = new Set(['GF-L04', 'GF-L13', 'GF-S01', 'GF-S02', 'GF-S03', 'GF-D03']);
+  'GF-L09', 'GF-L10', 'GF-L11', 'GF-L12', 'GF-L13', 'GF-L14', 'GF-L15', 'GF-L16', 'GF-L17', 'GF-L18', 'GF-L19', 'GF-D01', 'GF-D02', 'GF-D03', 'GF-N01', 'GF-N02', 'GF-N03', 'GF-N04', 'GF-N05', 'GF-N06', 'GF-N07', 'GF-N08', 'GF-N09', 'GF-N10', 'GF-N12', 'GF-N13', 'GF-S01', 'GF-S02', 'GF-S03', 'GF-S04'];
+export const ABOUT = new Set(['GF-L04', 'GF-L13', 'GF-S01', 'GF-S02', 'GF-S03', 'GF-S04', 'GF-D03']);
 export const VARIANTS = { 'GF-L04': ['after', 'asks', 'change', 'round'], 'GF-L05': ['after', 'asks', 'change', 'round', 'bound'],
-  'GF-L09': ['who', 'last', 'floor'], 'GF-L10': ['named', 'linked', 'payer'], 'GF-L13': ['floor', 'ceiling', 'member_floor', 'member_ceiling', 'chain', 'member_chain', 'sum', 'member_sum', 'round', 'member_round'], 'GF-L17': ['all', 'member'], 'GF-L18': ['run', 'after_total', 'known_rounds', 'two_answers'] };
+  'GF-L09': ['who', 'last', 'floor'], 'GF-L10': ['named', 'linked', 'payer'], 'GF-L13': ['floor', 'ceiling', 'member_floor', 'member_ceiling', 'chain', 'member_chain', 'sum', 'member_sum', 'round', 'member_round'], 'GF-L17': ['all', 'member'], 'GF-L18': ['run', 'after_total', 'known_rounds', 'two_answers', 'range'],
+  'GF-S04': ['code', 'opening', 'value'] };
 
 const isObj = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
 const isInt = (x, min) => Number.isSafeInteger(x) && x >= min;
@@ -363,7 +368,13 @@ function ruleFindings(s, sm = s) {
   if (open && fact(s, 'in_range') && fact(s, 'everyone_paid')) out.push(F('GF-N09', 'note', 'In-range answers and "everyone paid" are each checked on their own, not together.',
     'A holder\'s range and a round\'s "paid" can together leave one value (a range whose low end is 1, beside a "no"); ground-fault does not join them.',
     'Check the pair by hand, or publish only one of them.'));
-  const range = fact(s, 'in_range');
+  const range = fact(s, 'in_range'), sums = [total && 'the total', goal && 'the goal\'s answer', cap && 'the cap\'s answer'].filter(Boolean);
+  if (open && range && sums.length) out.push(F('GF-L18', 'limit', `Each holder's in-range answer and ${sums.join(' and ')} are not counted together, so a LEAK can be missing here.`,
+    'The answers say on which side of the bounds each hidden amount is, and that leaves fewer ways to make up the same sum. The figures given for the sum alone are then too low.',
+    'Publish one or the other, or work out by hand how often the two together leave one value.', { variant: 'range' }));
+  if (s.ids === 'per_action' && s.rounds) out.push(F('GF-N13', 'note', 'With "ids": "per_action" nothing on the chain shows that two actions in a round come from two people.',
+    `Every figure here counts at least ${s.rounds.min_per_round} different holders a round. One person acting ${s.rounds.min_per_round} times fills a round just as well, and then the round hides nothing.`,
+    'Make the contract allow one action per person per round (a marker made from their secret and the round number), or use "per_round".'));
   const M1 = s.amounts.max === 1;
   if (range) {
     // What one answer says about that holder's amount. With the bounds: a yes that leaves one value (low = high), a no
@@ -489,33 +500,123 @@ const hidden = (d) => HIDES.has(d.protection) || (d.protection === 'hash' && !fr
 // midnight-shield's MS004: the commitment's opening is a constant, on the ledger, short, or used twice, so anyone can try
 // every amount. It shows on an entry only when it is on the same line.
 const weakSeal = (d) => d.protection === 'commit' && Array.isArray(d.findings) && d.findings.includes('MS004');
-const loneSeal = (d) => d.protection === 'commit' && (d.sources || []).length === 1;   // what a fixed opening leaves
+// What the map can't say, it can't be asked: a commitment with a fixed opening made in a helper carries no MS004, code
+// that wasn't read leaves no trace, and one label can stand for several values. So a pass needs the code too (--contract,
+// seals.mjs), and whatever neither can settle is GF-S04: a finding, never a pass.
+const S04 = (variant, about, what, why, fix) => F('GF-S04', 'limit', what, why, fix, { variant, about });
+const norm = (f) => String(f || '?').replace(/\\/g, '/').replace(/^\.\//, '');
+const some = (list, n) => `${list.slice(0, n).join('; ')}${list.length > n ? `; and ${list.length - n} more` : ''}`;
+// Reads the code given with --contract and lays it next to the map.
+function readCode(map, files) {
+  const found = [], limit = (about, what, why, fix) => found.push(S04('code', about, what, why, fix));
+  if (!files) {
+    limit('the contract\'s code', 'The contract\'s code wasn\'t given, so nobody checked whether a sealed amount can be opened by anyone, or whether midnight-shield read all of it.',
+      'midnight-shield\'s map has no mark on a commitment whose opening is fixed when a helper makes it, and code it can\'t read is left out without a word.',
+      'Add --contract with the contract\'s folder (or each .compact file, imported ones too).');
+    return { found, code: null };
+  }
+  const code = readContract(files), names = [...files.keys()].map(norm);
+  if (!names.length) limit('no .compact file', '--contract holds no .compact file, so the contract\'s code wasn\'t checked.', 'Only .compact files are read.', 'Give the folder that holds the contract, or its files.');
+  for (const g of code.gaps) {
+    if (g.kind === 'missing') limit(`${g.file}: import ${g.name}`, `The contract uses a file that wasn't given: "${g.name}" (${g.file}:${g.line}).`, 'What it publishes and how it seals weren\'t checked.', 'Give it to midnight-shield and to --contract too.');
+    else if (g.kind === 'strange') limit(`${g.file}: ${g.name}()`, `The contract calls "${g.name}", a function this version doesn't know and no file given declares (${g.file}:${g.line}).`, 'It could seal or publish something in a way that isn\'t checked.', 'Give the file that declares it. If it is new in the standard library, read what it does with a private value.');
+    else limit(`${g.file}: not read`, `${g.file} couldn't be read from line ${g.line} on, so none of it was checked (${g.why}).`, 'The reader is strict: code it can\'t place is never taken for good.', 'Check that the file compiles. If it does, this is a gap in ground-fault: read its commitments and disclose() calls yourself.');
+  }
+  // Which file of the code is which file of the map: the same path, or the only one that ends the same way.
+  const mapFiles = [...new Set(map.disclosures.map((d) => norm(d.file)))], inCode = new Map(), taken = new Map();
+  for (const m of mapFiles) {
+    const near = names.includes(m) ? [m] : names.filter((n) => n.endsWith(`/${m}`) || m.endsWith(`/${n}`));
+    if (near.length === 1 && !taken.has(near[0])) { inCode.set(m, near[0]); taken.set(near[0], m); }
+    else limit(`${m}: in the map only`, near.length ? `The map's file "${m}" can't be matched with one file of the code.` : `The map lists "${m}", and that file wasn't given with --contract.`, 'Its openings weren\'t checked.', near.length ? 'Give midnight-shield and --contract the same folder, so both name the files the same way.' : 'Give it with --contract too.');
+  }
+  const lines = new Map([...files].map(([n, t]) => [norm(n), String(t).replace(/^\uFEFF/, '').split('\n')]));
+  const entries = new Map(), onLine = new Map();   // the map's entries by place in the code
+  for (const d of map.disclosures) {
+    const f = inCode.get(norm(d.file)), l = d.loc && d.loc.line;
+    if (!f) continue;
+    onLine.set(`${f}:${l}`, [...(onLine.get(`${f}:${l}`) || []), d]);
+    if (d.via === 'disclose') entries.set(`${f}:${l}:${d.loc && d.loc.col}`, d);
+  }
+  // A map made from an older text of the contract says nothing about this one.
+  const old = new Map();
+  for (const [at, list] of onLine) {
+    const f = at.slice(0, at.lastIndexOf(':')), l = Number(at.slice(at.lastIndexOf(':') + 1)), real = (lines.get(f)[l - 1] || '').trim();
+    if (list.some((d) => typeof d.snippet === 'string' && d.snippet.trim() !== real && !(d.snippet.trim().length >= 80 && real.startsWith(d.snippet.trim().replace(/(\.\.\.|\u2026)$/, ''))))) old.set(f, [...(old.get(f) || []), l]);
+  }
+  for (const [f, l] of old) limit(`${f}: another text`, `The map was made from another text of ${f}: line ${some(l, 4)} ${l.length > 1 ? 'aren\'t' : 'isn\'t'} the same.`, 'The map then says nothing about this code.', 'Run midnight-shield again on the files as they are now.');
+  const unseen = new Map(), whole = new Map(), hashes = [];
+  for (const d of code.discloses) {
+    if (entries.has(`${d.file}:${d.line}:${d.col}`) || COMMIT_FUNCTIONS.has(d.inHash)) continue;   // sealed at once: seals.mjs judges it
+    if (d.inHash && onLine.has(`${d.file}:${d.line}`)) {   // midnight-shield has no entry for it: at best one for the write, and none when the field is listed
+      if (!d.known && !d.sealed) hashes.push({ file: d.file, circuit: d.circuit, loc: { line: d.line, col: d.col }, via: 'disclose', protection: 'hash', sources: d.src, snippet: lines.get(d.file)[d.line - 1] });
+      continue;
+    }
+    if (!taken.has(d.file)) { whole.set(d.file, (whole.get(d.file) || 0) + 1); continue; }
+    const k = `${d.file}: ${d.circuit}`; unseen.set(k, [...(unseen.get(k) || []), d]);
+  }
+  for (const [f, n] of whole) limit(`${f}: not in the map`, `midnight-shield's map has nothing about ${f}, and that file has ${n} disclose() call${n > 1 ? 's' : ''}, so what it publishes wasn't checked.`,
+    'midnight-shield wasn\'t given that file, or couldn\'t read it: it leaves out what it can\'t read without a word.', 'Run midnight-shield on the same folder you give to --contract. If the file still isn\'t there, look at each disclose() in it yourself. A file of another contract doesn\'t belong in the folder.');
+  for (const [k, l] of unseen) limit(`${k}, ${l.length} disclose() not in the map`, `midnight-shield's map leaves out ${l.length} disclose() call${l.length > 1 ? 's' : ''} in ${k.split(': ').pop()}, so what ${l.length > 1 ? 'they publish' : 'it publishes'} wasn't checked: ${some(l.map((d) => `${d.file}:${d.line} \`${d.text}\``), 4)}.`,
+    'It couldn\'t read that code, wasn\'t given the file, or the map is older than the code.', 'Give midnight-shield every file and run it again. If it still leaves the call out, look at what is published there yourself.');
+  return { found, code, hashes, place: (d) => { const f = inCode.get(norm(d.file)) || (files.has(d.file) ? d.file : undefined); return f && `${f}:${d.loc && d.loc.line}`; } };
+}
+const COMMIT_FUNCTIONS = new Set(['persistentCommit', 'transientCommit']);
+// The openings: one finding per opening and circuit.
+function sealFindings(code, names) {
+  // A file goes by its name, or by its path when two of them share the name.
+  const out = [], groups = new Map(), last = (f) => f.split('/').pop(), show = (f) => (names.filter((n) => last(n) === last(f)).length > 1 ? f : last(f));
+  for (const x of code.seals) if (x.verdict !== 'good') { const about = `${show(x.file)}: opening ${x.opening.replace(/"/g, "'")} in ${x.circuit}`, k = `${x.verdict}|${about}`; const g = groups.get(k) || { about, list: [], ...x }; g.list.push(x); groups.set(k, g); }
+  for (const { about: name, verdict, list, circuit } of groups.values()) {
+    const about = `${name}${list.length > 1 ? ` (${list.length} ways)` : ''}`, why = `${some([...new Set(list.map((x) => `${x.file}:${x.line}${x.via.length ? `, called from ${x.via[0]}` : ''}: ${x.why}`))], 6)}.`;
+    if (verdict === 'weak') out.push(F('GF-S03', 'leak', `Anyone can open a commitment the contract makes in ${circuit} and read what is sealed in it: "${about}".`, why,
+      'Take the opening from a witness that returns 32 fresh random bytes, and use it for one value only.', { about }));
+    else out.push(S04('opening', about, `It isn't certain that a commitment made in ${circuit} hides anything: "${about}".`, why,
+      'Take the opening straight from a witness (32 random bytes, used once), so it can be followed. If you have checked by hand that nobody else can know it, accept GF-S04 (opening) about this name with what you checked.'));
+  }
+  return out;
+}
 // A value that went through disclose() has one entry in the map, at the disclose() itself, and it names no field: the
 // write that follows is left out (midnight-shield 0.6.1). In a contract that compiles that is every private value that
 // goes public in the clear, so these entries are read by input and circuit. Files from the real tool: scripts/shield/.
-function disclosedFindings(entries) {
+function disclosedFindings(entries, { code, place }) {
   const open = new Map(), setup = new Set(), unseen = [], reached = new Map();
   const spot = (d) => `${d.file || '?'}:${d.loc && d.loc.line ? d.loc.line : '?'}`, at = (d) => `${spot(d)}:${d.loc && d.loc.col}`;
-  const some = (list, n) => `${list.slice(0, n).join('; ')}${list.length > n ? `; and ${list.length - n} more` : ''}`;
   const circuitOf = (d) => (typeof d.circuit === 'string' && d.circuit ? d.circuit : '?');
   // A file goes by its name, or by its path when two in the map share the name.
+  // What the code says about the disclose() an entry points at, and about the commitments on its line.
+  const called = new Map((code ? code.discloses : []).map((d) => [`${d.file}:${d.line}:${d.col}`, d])), sealsAt = new Map();
+  for (const x of code ? code.seals : []) sealsAt.set(`${x.file}:${x.line}`, [...(sealsAt.get(`${x.file}:${x.line}`) || []), x]);
+  const inCode = (d) => (code && place(d) ? called.get(`${place(d)}:${d.loc && d.loc.col}`) : undefined);
   const base = (d) => String(d.file || '?').split(/[\\/]/).pop(), paths = new Map();
   for (const d of entries) paths.set(base(d), (paths.get(base(d)) || new Set()).add(d.file));
   for (const d of entries) reached.set(at(d), (reached.get(at(d)) || new Set()).add(circuitOf(d)));
-  for (const d of entries) {
+  for (let d of entries) {
+    const c = inCode(d);
+    // The map calls a value from a small function, a loop or a struct taken apart "public", with no input. The code
+    // names the input, so it is reported like any other. "raw": what is published is that input, or can be.
+    if (hidden(d) && !weakSeal(d) && c && !c.known && !c.sealed && c.src.length) d = { ...d, protection: 'raw', sources: c.src, secretBits: c.yesNo ? 1 : undefined };
     const circuit = circuitOf(d), from = [...(d.sources || [])].sort().join(' + ') || 'a private value';
     // Behind a call into an imported file every disclose() is joined into one entry that keeps the first one's label, so
     // "commit", "hash" or one bit can stand for an amount in the clear. The code it points at is the call, not a disclose().
-    const col = d.loc && d.loc.col, code = typeof d.snippet === 'string' ? d.snippet : null;
-    const joined = d.via === 'disclose' && code !== null && !(Number.isInteger(col) && col > 0 ? /^disclose\b/.test(code.slice(col - 1)) : /\bdisclose\b/.test(code));
+    const col = d.loc && d.loc.col, row = typeof d.snippet === 'string' ? d.snippet : null;
+    const joined = d.via === 'disclose' && row !== null && !(Number.isInteger(col) && col > 0 ? /^disclose\b/.test(row.slice(col - 1)) : /\bdisclose\b/.test(row));
     if (hidden(d) && !weakSeal(d)) {
-      const why = joined ? ', everything an imported helper publishes' : loneSeal(d) ? ', a commitment to one private input: is its opening random?' : '';
-      if (d.protection !== 'commit' || why) unseen.push(`circuit ${circuit} (${spot(d)}${why})`);
+      if (!code || !place(d)) continue;   // the code wasn't given: GF-S04 (code) says so for all of it
+      // A commitment that is written without a disclose() has no other private part, or it wouldn't compile, and its
+      // opening is judged from the code. A disclose() is fine when all it can hold is public data or commitments.
+      if (d.via !== 'disclose' ? d.protection !== 'commit' || sealsAt.has(place(d)) || fromInput(d) : c && (c.known || c.sealed) && !c.own) continue;
+      if (c && c.known && c.own) continue;   // the caller's own key: said below
+      if (joined) continue;   // a call into an imported file: each disclose() in it has an entry of its own, or readCode says which file is missing
+      unseen.push({ circuit, spot: spot(d), text: c ? c.text : String(d.snippet || '').trim().slice(0, 80) });
       continue;
     }
+    // A weak commitment the code reader names itself is said once, with the reason.
+    if (weakSeal(d) && (sealsAt.get(place && place(d)) || []).some((x) => x.verdict === 'weak')) continue;
     // On a line that several circuits run (a helper's), one entry stands for every call a circuit makes, with the first
     // one's label: a yes/no there can be an amount in the next call.
-    const kind = joined ? 'imported helper' : weakSeal(d) ? 'weak commitment' : reached.get(at(d)).size > 1 ? 'in a helper' : d.protection === 'hash' ? 'hash' : d.secretBits === 1 ? 'yes/no' : Number.isInteger(d.secretBits) ? `${d.secretBits}-bit` : '';
+    let kind = joined ? 'imported helper' : weakSeal(d) ? 'weak commitment' : reached.get(at(d)).size > 1 || (c && c.ways > 1 && !c.yesNo && d.secretBits === 1) ? 'in a helper' : d.protection === 'hash' ? 'hash' : d.secretBits === 1 ? 'yes/no' : Number.isInteger(d.secretBits) ? `${d.secretBits}-bit` : '';
+    // The opening of a commitment, published as it is: the seal is then no seal.
+    if ((!kind || /-bit$/.test(kind)) && code && (d.sources || []).some((x) => code.openings.includes(x))) kind = 'an opening';
     const name = `${from}${kind && ` (${kind})`}`;
     if (circuit === 'constructor') { setup.add(from); continue; }
     // One finding for one input in one file, however many circuits publish it. Its name lists them all.
@@ -535,6 +636,7 @@ function disclosedFindings(entries) {
     const [what, fix] = kind === 'imported helper' ? ['everything an imported helper does with a call\'s own input, as it is or in part', `Read the imported file, or give it to midnight-shield too, which then lists each part. If all of it is meant to be public, ${accept}.`]
       : kind === 'in a helper' ? ['a call\'s own input on a line several circuits run, as it is, as a hash or in part', `Look at what each of these circuits passes to that line. If all of it is meant to be public, ${accept}.`]
       : kind === 'weak commitment' ? ['a commitment to a call\'s own input whose opening isn\'t secret, so it can be guessed', 'Give the commitment a fresh random opening of 32 bytes from a witness, used once (midnight-shield\'s MS004 says what is wrong with this one).']
+        : kind === 'an opening' ? ['the opening of a sealed amount, so anyone can open that commitment', `Don't publish it: keep it with the holder. If the amount is meant to be public from then on, ${accept}.`]
         : kind === 'hash' ? ['a hash of a call\'s own input, which can be guessed', `Publish a commitment with a fresh random opening instead. If a random secret of 32 bytes or more is hashed with it (an owner's key, a nullifier), or it is a Merkle root of such values, ${accept}.`]
           : kind === 'yes/no' ? ['a yes/no taken from a call\'s own input', `If it is the answer to a fact in the public list (a goal, a cap, "everyone paid"), ${accept}. If it is someone's own yes or no, publish a commitment instead.`]
             : ['a call\'s own input in the clear', `If it is an amount, publish a commitment with a fresh random opening instead. If it is meant to be public (a slot number, a time, the total at the close, a value that is already a commitment), ${accept}.`];
@@ -543,14 +645,19 @@ function disclosedFindings(entries) {
   }
   if (setup.size) out.push(F('GF-N10', 'note', `Anyone can read what the contract is set up with: ${[...setup].join(', ')}.`,
     'midnight-shield: the constructor discloses it.', 'Nothing to set for a goal, a deadline or an owner. An amount that must stay hidden can\'t go in this way.'));
-  if (unseen.length) out.push(F('GF-N11', 'note', `midnight-shield can't say what is published in ${unseen.length} place${unseen.length === 1 ? '' : 's'}, so that wasn't checked: ${some(unseen, 4)}.`,
-    'It names no private input there (the caller\'s own key, a value from an import it couldn\'t read, or public data), or its label can stand for something else.', 'Look at those lines yourself, and give midnight-shield the imported files too.'));
+  const byCircuit = new Map();
+  for (const u of unseen) byCircuit.set(u.circuit, [...(byCircuit.get(u.circuit) || []), u]);
+  for (const [circuit, l] of byCircuit) out.push(S04('value', `${circuit}: ${some(l.map((u) => u.text.replace(/"/g, "'")), 6)}`, `It isn't certain what ${circuit} publishes in ${l.length} place${l.length > 1 ? 's' : ''}: ${some(l.map((u) => `${u.spot} \`${u.text}\``), 4)}.`,
+    'midnight-shield names no private input there, or a label that stands for more than one value, and the code can\'t be followed to one either.', 'Look at what is published there. If all of it is meant to be public, accept GF-S04 (value) about this name with that reason.'));
   return out;
 }
-export function shieldFindings(s, map) {
+// contract: the Compact files, a Map of name -> text (or an object). Without it there is always a GF-S04.
+export function shieldFindings(s, map, contract) {
   if (!isObj(map) || map.tool !== 'midnight-shield' || !Array.isArray(map.disclosures)) bad('--shield: expected the JSON from `midnight-shield <dir> --print disclosures --format json` ({ "tool": "midnight-shield", "disclosures": [...] })');
   const fields = s.ledger_fields || {};
   const lookup = (k) => (Object.hasOwn(fields, k) ? fields[k] : undefined);   // never an inherited key like "constructor"
+  if (contract !== undefined && !(contract instanceof Map) && !isObj(contract)) bad('--contract: expected the Compact files');
+  const files = contract === undefined ? null : contract instanceof Map ? contract : new Map(Object.entries(contract));
   const out = [], disclosed = [];
   const where = (d) => `${d.file || '?'}:${d.loc && d.loc.line ? d.loc.line : '?'}`;
   for (let d of map.disclosures) {
@@ -562,7 +669,7 @@ export function shieldFindings(s, map) {
     if (d.via !== 'ledger write' || typeof d.target !== 'string' || !d.target) { disclosed.push(d); continue; }
     // A commitment needs no disclose(), so it is a write that names its field; one that hides nothing is reported all the
     // same (GF-65). "constant" or "public" with a private input is what is left of several writes joined into one entry.
-    if (weakSeal(d) || loneSeal(d) || (['constant', 'public'].includes(d.protection) && fromInput(d))) disclosed.push(d);
+    if (weakSeal(d) || d.protection === 'commit' || (['constant', 'public'].includes(d.protection) && fromInput(d))) disclosed.push(d);
     if (weakSeal(d)) continue;
     // midnight-shield names a write through a ledger operation "field.method()" (riceTotal.increment()); the field
     // is the part before the first dot or bracket.
@@ -583,12 +690,17 @@ export function shieldFindings(s, map) {
       `midnight-shield: circuit ${d.circuit} writes ${(d.sources || []).join(', ')} to it (${where(d)}). If that circuit runs on every change, each change is public.`,
       'Write the field only in the circuit that closes the round, or set "when": "every_change" and read GF-L01.', { about: d.target }));
   }
-  if (!map.disclosures.length) out.push(F('GF-N11', 'note', 'midnight-shield\'s map is empty, so nothing of the contract was compared.',
-    'A contract that writes anything has entries, and a part midnight-shield can\'t read is left out of the map without a word.', 'Check the path you gave it, run it once without --print, and fix what it reports as MS000 or MS033.'));
-  else out.push(F('GF-N12', 'note', `--shield covers only the files midnight-shield listed something for: ${[...new Set(map.disclosures.map((d) => String(d.file || '?')))].slice(0, 12).join(', ')}.`,
-    'A file the contract imports or includes can publish something without an entry here, and so can code midnight-shield couldn\'t read.',
-    'Give midnight-shield every .compact file the contract imports or includes. Run it once without --print too, and fix what it lists as MS000 or MS033 (code it couldn\'t read) and MS004 (a commitment that hides nothing): this file doesn\'t carry all of those.'));
-  return [...out, ...disclosedFindings(disclosed)];
+  const read = readCode(map, files);
+  out.push(...read.found);
+  if (read.code) out.push(...sealFindings(read.code, [...files.keys()].map(norm)));
+  if (read.code && read.code.ownKey.length + read.code.discloses.filter((d) => d.own).length && s.ids !== 'named') {
+    const at = [...new Set([...read.code.ownKey, ...read.code.discloses.filter((d) => d.own)].map((x) => `${x.circuit} (${x.file}:${x.line})`))], who = [...new Set(at.map((x) => x.split(' (')[0]))];
+    out.push(S04('value', `the caller's own key in ${who.join(', ')}`, `The contract publishes something made from the caller's own key, and the settings say "ids": "${s.ids}".`,
+      `${some(at, 6)}. ownPublicKey() is the same in every contract, so whoever knows a person's key knows what that person did here, also through a hash of it.`, 'Set "ids": "named" and read GF-L10, or use a pseudonym made from a secret. If it is only ever the organiser\'s key, accept it with that reason.'));
+  }
+  if (files) out.push(F('GF-N12', 'note', '--shield takes two things on trust: that each witness that gives an opening returns 32 fresh random bytes every time, and that this code is the code that is deployed.',
+    `Neither can be seen in the contract. The code was read in: ${some([...files.keys()].map(norm), 12)}.`, 'Look at the witness code, and compile the same files you deploy. Run midnight-shield once without --print too: it looks for other faults.'));
+  return [...out, ...disclosedFindings([...disclosed, ...(read.hashes || [])], read)];
 }
 
 // ── SPEC cards (midnight-examples format) ──────────────────────────────────────
@@ -639,11 +751,14 @@ const COLUMNS = {
   Circuits: { say: '| Circuit | Caller | Args | Effect | Asserts |', own: /\bcircuit/i, at: [/\bcircuit|\bfunction|\bname|\bmethod|\bentry/i, null, ARGS] },
   'Public ledger fields': { say: '| Field | Type | Written by | Why public |', own: /\bfield/i, at: [/\bfield|\bname|\bledger|\bstate|\bvariable/i, /\btype|\bkind/i, BY] },
 };
+// GitHub reads a row with or without its outer pipes, and "\|" as a pipe inside a cell (GF-39).
+const cellsOf = (l) => l.trim().replace(/^\|/, '').replace(/(^|[^\\])\|$/, '$1').split(/(?<!\\)\|/).map((c) => c.replace(/\\\|/g, '|').trim());
+const PIPE = /(?<!\\)\|/, RULE = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/;
 function table(lines, where) {
   const rows = [];
   let block = [], first = true, header = null;   // one table: lines in a row that start with "|"; header: the first table's
   const flush = () => {
-    const cells = block.map((l) => l.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim()));
+    const cells = block.map((l) => cellsOf(l));
     const blank = (r) => r.every((c) => c === '');
     const rule = (r) => !blank(r) && r.every((c) => /^:?-+:?$/.test(c) || c === '');   // |---|, |:-|-:|; one dash cell at least
     // The section's first table starts with a header row and a rule row right under it (or with its rule row alone).
@@ -669,7 +784,13 @@ function table(lines, where) {
     block = [];
     first = false;
   };
-  for (const l of lines || []) if (/^\s*\|/.test(l)) block.push(l); else if (block.length) flush();
+  const all = lines || [];
+  let near = false;   // still in the paragraph a table is in: there, any line with a pipe is a row
+  all.forEach((l, i) => {
+    if (/^\s*\|/.test(l) || (PIPE.test(l) && (near || (RULE.test(all[i + 1] || '') && PIPE.test(all[i + 1]))))) { block.push(l); near = true; return; }
+    if (!l.trim()) near = false;
+    if (block.length) flush();
+  });
   if (block.length) flush();
   return rows;
 }
@@ -678,8 +799,34 @@ const names = (cell) => {   // backticked names; a cell without backticks is spl
   return (ticks.length ? ticks : String(cell).replace(/\*/g, '').split(/[,;/]/)).map((x) => x.replace(/\(.*$/, '').trim().split(/\s+/)[0].replace(/[:.,;!?]+$/, '')).filter(Boolean);
 };
 const strip = (x) => String(x).replace(/`/g, '').trim();
-// An argument typed as a number, a vector of them, or either inside a Maybe (A1, round 9: `amount: Maybe<Uint<64>>`).
-const NUMERIC = /:\s*(?:Maybe\s*<\s*)?(?:Uint\s*<|Field\b|Vector\s*<[^>]*\b(?:Uint\s*<|Field\b))/;
+// A number anywhere in the arguments' types, also in a tuple, a Maybe or a list, and with the type in backticks of its own
+// ("`amount` (`Uint<64>`)"); a coin brings its value along. A Merkle path has numbers in it that aren't amounts.
+const NUMBER = /\bUint\s*<|\bField\b/, COIN = /ShieldedCoinInfo/;
+const NUMERIC = { test: (args) => { const a = args.replace(/MerkleTreePath\s*<[^>]*>*/g, ''); return NUMBER.test(a) || COIN.test(a); } };
+// Every number among the arguments has a name that says it is no amount ("closeAt: Uint<64>"). One without a name doesn't.
+const noAmountArgs = (args) => {
+  const named = [...args.matchAll(/([A-Za-z_]\w*)\s*[:(]\s*(?:Maybe\s*<\s*|Vector\s*<\s*\d+\s*,\s*)*(?:Uint\s*<|Field\b)/g)].map((m) => m[1]);
+  return !COIN.test(args) && named.length === (args.match(/\bUint\s*<|\bField\b/g) || []).length && named.every(saysNoAmount);
+};
+// What a public field of this type holds: a map's values, a list's, set's or tree's entries.
+function heldType(type) {
+  let t = type.replace(/,\s*sealed\b.*$/i, '').trim();
+  for (let n = 0; n < 8; n++) {
+    const m = /^(Map|List|Set|Vector|MerkleTree|HistoricMerkleTree|Maybe)\s*</.exec(t);
+    if (!m) break;
+    let d = 0, from = m[0].length, end = t.length;
+    for (let i = from; i < t.length; i++) { const c = t[i]; if ('<[('.includes(c)) d++; else if ('>])'.includes(c)) { if (!d--) { end = i; break; } } else if (c === ',' && !d) from = i + 1; }
+    t = t.slice(from, end).trim();
+  }
+  return t;
+}
+// Types that hold no number of the design's: anything else with a capital letter is one of the card's own (a struct or an enum).
+const PLAIN_TYPES = new Set(['Bytes', 'Boolean', 'Opaque', 'ContractAddress', 'ZswapCoinPublicKey', 'UserAddress', 'MerkleTreeDigest', 'JubjubPoint', 'Either', 'Maybe', 'Vector', 'List', 'Set', 'Map', 'MerkleTree', 'HistoricMerkleTree']);
+// Words that say what a number is when it isn't an amount, as a whole word of a name (closeAt, castCount, nextId). A word of
+// AMOUNTISH beside it takes that back (totalCount, coinCount).
+const BENIGN = new Set(('at by until when time times date dates day days hour hours deadline start starts started end ends ended ending close closes closed opens opened expiry expires expiration '
+  + 'height round rounds epoch phase stage step version id ids index idx seq sequence nonce count counts counter counted turnout votes voters yes no abstain enrolled joined '
+  + 'state status answer answers goal target cap limit max min threshold quorum slot slots seat seats place places').split(' '));
 // Circuit names are split into words (camelCase, snake_case, digits) and a name counts as an add or a remove when one
 // of its words starts with one of these, so "addFunds" and "withdraw_all" match but "transferOwnership" doesn't.
 const ADD_WORDS = ['add', 'deposit', 'contribute', 'tip', 'mint', 'increment', 'credit', 'fund', 'pay', 'give', 'donate', 'stock', 'receive', 'put', 'buy'];
@@ -689,6 +836,12 @@ const kind = (w) => (REMOVE_WORDS.some((x) => w.startsWith(x)) ? 'remove' : ADD_
 const isKind = (k) => (name) => words(name).some((w) => kind(w) === k);
 const ADD = { test: isKind('add') }, REMOVE = { test: isKind('remove') };
 const TOTALISH = /total|sum|pool|balance|supply|raised|volume|pot|stock|reserve|tally/i;
+const AMOUNTISH = /total|sum\b|pool|balance|supply|raised|volume|pot\b|stock|reserve|tally|amount|value|price|paid|pay|cost|fee|fund|money|coin|token|treasur|earn|spent|debt|credit|stake|bid|salar|wage|weigh|much/i;
+const saysNoAmount = (name) => !AMOUNTISH.test(name) && words(name).some((w) => BENIGN.has(w));
+// "Why public" can say it too, when it starts with what the number is: "which round is the latest", "when changes stop".
+const whyNoAmount = (why) => !AMOUNTISH.test(why) && /^(?:the )?(?:when|which|how many|number of|round number|deadline|time|date|turnout|end of|start of)\b/i.test(why);
+// An effect that moves a counter by one: "increments `yes`", "adds 1 to round". "increments total by the amount" isn't one.
+const oneStep = (effect) => /\b(?:increments?|counts?)\b(?!.*\bby\b(?!\s+(?:1|one)\b))|\b(?:adds?|by)\s+(?:1|one)\b|\+\s?1\b/i.test(effect) && !/amount|value|coin|how much/i.test(effect);
 
 export function cardFindings(md) {
   const sec = sections(md);
@@ -731,42 +884,61 @@ export function cardFindings(md) {
   };
   const out = [];
   for (const r of table(fieldsT, "Public ledger fields")) {
-    const field = strip(r[0]), type = strip(r[1] ?? ''), writers = writersOf(r[2] ?? '');
+    const field = strip(r[0]), type = strip(r[1] ?? ''), writers = writersOf(r[2] ?? ''), why = strip(r[3] ?? '');
+    const called = writers.filter((w) => circuits.has(w) && !/^constructor$/i.test(w));
     const withArgs = writers.filter((w) => circuits.has(w) && NUMERIC.test(circuits.get(w).args));   // a number goes in
-    const coinWriters = writers.filter((w) => circuits.has(w) && /ShieldedCoinInfo/.test(circuits.get(w).args));
-    if (/ShieldedCoinInfo/.test(type) && coinWriters.length) { out.push(F('GF-L07', 'leak', `Anyone can read the value of each coin stored in "${field}".`,
-      `${field} holds whole coins (value included), written by ${coinWriters.join(', ')}; a coin the contract spends later is kept whole on the ledger.`,
-      'Keep a commitment to the coin instead and reopen it from a witness, if the amounts must stay hidden.', { fields: [field] })); continue; }
+    const held = heldType(type), each = names(r[0]), quietName = each.length > 0 && each.every(saysNoAmount);
+    if (COIN.test(type) && called.length) { out.push(F('GF-L07', 'leak', `Anyone can read the value of each coin stored in "${field}".`,
+      `${field} holds whole coins (value included), written by ${called.join(', ')}; a coin the contract spends later is kept whole on the ledger.`,
+      'Keep a commitment to the coin instead and reopen it from a witness, if the amounts must stay hidden.', { fields: each })); continue; }
+    // What the card doesn't say is never a pass (GF-L19): a number can come from a witness, a struct or a coin as well.
+    const unsaid = (what, whyText) => out.push(F('GF-L19', 'limit', `The card doesn't say what goes into "${field}", so this can't be called clean: ${what}.`, whyText,
+      `If it is an amount, or a sum of them, store a commitment instead. If it isn't, name \`${each[0] || field}\` under Accepted leaks and say what it is. A settings file checks it exactly.`, { fields: each.length ? each : [field] }));
     // A Field holds an amount as it is, or a commitment (transientCommit gives a Field); a card's type can't say which.
     const fieldOf = (kind) => F('GF-L07', 'leak', `Anyone can read each Field in "${field}", and the card doesn't say whether it is an amount or a commitment to one.`,
       `${field} is a public ${kind} of Fields, written by ${withArgs.join(', ')}, which take number arguments. An amount stored as it is can be read; a commitment (transientCommit gives a Field) can't be.`,
-      `If it is a commitment, say so under Accepted leaks and name \`${field}\`, or store a Bytes<32> one (persistentCommit). If it is an amount, store a commitment instead.`, { fields: [field] });
-    if (/^(?:(?:List|Set)\s*<|Vector\s*<\s*\d+\s*,)\s*(?:Maybe\s*<\s*)?(?:Uint\s*<|Field\b)/.test(type) && withArgs.length) {   // T1: Vector<n, Uint<..>> too; L6 (round 10): of Maybe<Uint<..>>
+      `If it is a commitment, say so under Accepted leaks and name \`${each[0] || field}\`, or store a Bytes<32> one (persistentCommit). If it is an amount, store a commitment instead.`, { fields: each });
+    if (/^(?:List|Set|Vector|MerkleTree|HistoricMerkleTree)\s*</.test(type) && NUMBER.test(held) && withArgs.length) {   // T1: Vector<n, Uint<..>> too; L6 (round 10): of Maybe<Uint<..>>
       if (!/\bUint\s*</.test(type)) { out.push(fieldOf(type.split('<')[0].trim())); continue; }
       out.push(F('GF-L07', 'leak', `Anyone can read each number added to "${field}".`,
         `${field} is a public ${type.split('<')[0]} of numbers written by ${withArgs.join(', ')}, which take number arguments; every entry is public.`,
-        'Store commitments instead, if the numbers are amounts.', { fields: [field] }));
+        'Store commitments instead, if the numbers are amounts.', { fields: each }));
       continue;
     }
-    if (/\bCounter\b/.test(type) && !withArgs.length && writers.some((w) => circuits.has(w))) {
-      out.push(F('GF-N06', 'note', `The card doesn't say how much "${field}" moves per call.`,
-        `${field} is a Counter written by ${writers.join(', ')}, which take no number argument. If it moves by one, that is a public count; if by an amount from a witness or a struct argument, each amount is public (GF-L07).`,
-        'Describe the design in a settings file to check it exactly.'));
+    if (/\bCounter\b/.test(held)) {
+      const steps = called.length > 0 && called.every((w) => oneStep(circuits.get(w).effect));
+      if (!called.length) continue;
+      if (withArgs.length && !(steps && saysNoAmount(each[0] || field))) out.push(F('GF-L07', 'leak', `Anyone can read each amount added to or taken from "${field}".`,
+        `${field} is a Counter written by ${withArgs.join(', ')}, which take arguments; Counter amounts are public ledger-operation arguments.`,
+        'If the argument is an amount, keep amounts as commitments and publish a total only at round end.', { fields: each }));
+      else if (quietName || (steps && !AMOUNTISH.test(field))) out.push(F('GF-N06', 'note', `"${field}" is a public count, by the card's own words.`,
+        `${field} is a Counter written by ${called.join(', ')}. If it moves by an amount after all, each amount is public (GF-L07).`, 'Describe the design in a settings file to check it exactly.'));
+      else unsaid(`it is a Counter written by ${called.join(', ')}, and the Effect column doesn't say it moves by one`, 'If it moves by one, that is a public count; if by an amount from a witness, a coin or a struct, each amount is public (GF-L07).');
       continue;
     }
-    if (!withArgs.length) continue;
-    if (/\bCounter\b/.test(type)) out.push(F('GF-L07', 'leak', `Anyone can read each amount added to or taken from "${field}".`,
-      `${field} is a Counter written by ${withArgs.join(', ')}, which take arguments; Counter amounts are public ledger-operation arguments.`,
-      'If the argument is an amount, keep amounts as commitments and publish a total only at round end.', { fields: [field] }));
-    else if (/^Map\s*</.test(type) && /\bField\b/.test(type.split(',').slice(1).join(',')) && !/\bUint\s*</.test(type.split(',').slice(1).join(','))) out.push(fieldOf('map'));
+    if (!called.length) continue;   // set once by the constructor: the setup, which is public anyway
+    if (!NUMBER.test(held)) {
+      const own = (held.replace(/"[^"]*"/g, '').match(/[A-Za-z_]\w*/g) || []).filter((w) => !PLAIN_TYPES.has(w) && /^[A-Z]/.test(w));
+      if (!own.length && held) continue;   // hashes, keys, yes/no
+      if (quietName || (why.split(/\s+/).length > 1 && !AMOUNTISH.test(why) && withArgs.every((w) => noAmountArgs(circuits.get(w).args)))) out.push(F('GF-N07', 'note', `"${field}" holds ${own.length ? `${own.join(', ')}, a type of the card's own` : 'a type the card leaves out'}; ground-fault takes the card's word that no amount is in it${why ? ` ("${why.slice(0, 80)}")` : ''}.`,
+        'Every ledger field is public, with everything in it.', 'Look at what the type holds. An amount in it is public.'));
+      else unsaid(own.length ? `its type, ${own.join(', ')}, can hold amounts` : 'it has no type', `Every ledger field is public, with everything in it, and ${withArgs.length ? 'a number argument goes in' : 'the "Why public" column doesn\'t say what this one holds'}.`);
+      continue;
+    }
+    if (!withArgs.length || !(/^Map\s*</.test(type) || (TOTALISH.test(field) && /^(?:Maybe\s*<\s*)?(?:Uint\s*<|Field\b)/.test(type)))) {
+      if (quietName || whyNoAmount(why)) out.push(F('GF-N07', 'note', `"${field}" is a public number and no amount, by the card's own words${withArgs.length ? `; it is written from a number argument (${withArgs.join(', ')})` : ''}.`,
+        'Every ledger field is public. A card can\'t be checked against the code.', 'If it is an amount after all, store a commitment instead; to check exactly, describe the design in a settings file.'));
+      else unsaid(`it is a public number written by ${called.join(', ')}`, `${withArgs.length ? 'A number argument goes in.' : 'No number argument goes in, but an amount can come from a witness, a struct or a coin just as well.'} If it moves with each call, anyone can work out each call's amount.`);
+      continue;
+    }
+    if (quietName) { out.push(F('GF-N07', 'note', `"${field}" is a public number and no amount, by the card's own words; it is written from a number argument (${withArgs.join(', ')}).`,
+      'Every ledger field is public. A card can\'t be checked against the code.', 'If it is an amount after all, store a commitment instead; to check exactly, describe the design in a settings file.')); continue; }
+    if (/^Map\s*</.test(type) && /\bField\b/.test(type.split(',').slice(1).join(',')) && !/\bUint\s*</.test(type.split(',').slice(1).join(','))) out.push(fieldOf('map'));
     else if (/^Map\s*</.test(type) && /\bUint\s*<|\bField\b/.test(type.split(',').slice(1).join(','))) out.push(F('GF-L07', 'leak', `Anyone can read the amount stored under each key of "${field}".`,
-      `${field} is a public map with number values, written by ${withArgs.join(', ')}.`, 'Store commitments as the values, or drop the map.', { fields: [field] }));
+      `${field} is a public map with number values, written by ${withArgs.join(', ')}.`, 'Store commitments as the values, or drop the map.', { fields: each }));
     else if (TOTALISH.test(field) && /^(?:Maybe\s*<\s*)?(?:Uint\s*<|Field\b)/.test(type)) out.push(F('GF-L01', 'leak', `If "${field}" is updated on every call, anyone can work out each call's change.`,
       `${field} looks like a running total and is written by ${withArgs.join(', ')}, which take arguments; each change is the difference of two readings.`,
-      'Update it only when a round closes, over at least 3 actors.', { fields: [field] }));
-    else if (/^(?:Uint\s*<|Field\b)/.test(type)) out.push(F('GF-N07', 'note', `"${field}" is a number written from a number argument (${withArgs.join(', ')}); if that argument is an amount, it is public.`,
-      'Every ledger field is public. A card doesn\'t say whether the argument is an amount or, say, a deadline.',
-      'If it is an amount, store a commitment instead; to check exactly, describe the design in a settings file.'));
+      'Update it only when a round closes, over at least 3 actors.', { fields: each }));
   }
   const adds = [...circuits.keys()].filter((c) => ADD.test(c)), removes = [...circuits.keys()].filter((c) => REMOVE.test(c) && !ADD.test(c));
   if (adds.length && removes.length) out.push(F('GF-L06', 'narrows', `Anyone can tell an add (${adds.join(', ')}) from a remove (${removes.join(', ')}), and when each happened.`,
@@ -777,8 +949,12 @@ export function cardFindings(md) {
   return { findings: out, name: (/^#\s+(.+)$/m.exec(md) || [])[1] || 'SPEC card', unit: 'units' };
 }
 
+// A part of the contract nobody looked at stays unchecked when it is accepted; an opening or a value looked at by hand doesn't.
+const unchecked = (f) => f.code === 'GF-S04' && (f.variant === 'code' || !f.accepted);
+
 // ── run ─────────────────────────────────────────────────────────────────────────
-export function check(input, { shield } = {}) {
+export function check(input, { shield, contract } = {}) {
+  if (contract !== undefined && shield === undefined) bad('--contract goes with --shield: the map and the code are read side by side');
   let findings, name, unit, model = null, s = null;
   if (typeof input === 'string') ({ findings, name, unit } = cardFindings(input));
   else {
@@ -795,7 +971,7 @@ export function check(input, { shield } = {}) {
       model = { ...model, describe: `${model.describe}; and closing after the smallest round` };   // keeps the note above
     }
     findings = [...linearFindings(sm, model, results), ...ruleFindings(s, sm)];
-    if (shield !== undefined) findings.push(...shieldFindings(s, shield));
+    if (shield !== undefined) findings.push(...shieldFindings(s, shield, contract));
     ({ name, unit } = s);
     const used = new Set();
     for (const f of findings) {
@@ -810,7 +986,7 @@ export function check(input, { shield } = {}) {
   if (shield !== undefined && s === null) bad('--shield needs a settings file, not a SPEC card');
   findings.sort((a, b) => ORDER[a.severity] - ORDER[b.severity] || a.code.localeCompare(b.code));
   const failing = findings.filter((f) => FAILS.has(f.severity) && !f.accepted);
-  return { tool: 'ground-fault', version: VERSION, name, unit, model: model && model.describe, findings, failing: failing.length, not_counted: findings.some((f) => f.code === 'GF-L18'), shield_unchecked: findings.some((f) => f.code === 'GF-N11'), exit: failing.length ? 1 : 0 };
+  return { tool: 'ground-fault', version: VERSION, name, unit, model: model && model.describe, findings, failing: failing.length, not_counted: findings.some((f) => f.code === 'GF-L18'), shield_unchecked: findings.some(unchecked), exit: failing.length ? 1 : 0 };
 }
 
 // Text from a design file is printed, never obeyed; terminal control characters are dropped so a name can't
@@ -830,7 +1006,7 @@ export function formatText(r) {
   if (notes.length) { lines.push(`Notes (${notes.length}):`, ''); notes.forEach(block); }
   // What was not counted is said in the last line too, accepted or not: it is the line people read (GF-L18).
   const partly = r.findings.some((f) => f.code === 'GF-L18') ? ' NOT A FULL CHECK: not everything could be counted, so a LEAK can be missing here (GF-L18).' : '';
-  const unseen = r.findings.some((f) => f.code === 'GF-N11') ? ' Part of the contract was not checked by --shield (GF-N11).' : r.findings.some((f) => f.code === 'GF-N12') ? ' --shield covers only the files you gave midnight-shield, not what those import: GF-N12.' : '';
+  const unseen = r.findings.some(unchecked) ? ' NOT A FULL CHECK: part of the contract could not be checked, so a LEAK can be missing here (GF-S04).' : '';
   lines.push(`${r.failing ? `Result: ${r.failing} finding${r.failing === 1 ? '' : 's'} not accepted.` : 'Result: nothing found that the design hasn\'t accepted.'}${partly}${unseen}`);
   return lines.join('\n');
 }
@@ -864,20 +1040,50 @@ export function repeatedKey(text) {
   return null;
 }
 
+const USAGE = 'usage: ground-fault <design.json | SPEC.md> [--format text|json|spec] [--shield <midnight-shield.json> --contract <file.compact | folder> [--contract ...]]';
+const MAX_FILES = 2000, MAX_BYTES = 32 * 1024 * 1024;   // of Compact code: a whole home folder given by mistake stops here
+/** The .compact files at these paths (a folder: everything in it but node_modules and dot folders), by path from the folder they share. */
+export function compactFiles(paths) {
+  const all = new Set(), seen = new Set();
+  const fail = (p, e) => bad(`--contract: can't read ${p}: ${e.code || e.message}`);
+  const walk = (p, top) => {
+    let st; try { st = fs.statSync(p); } catch (e) { if (top) fail(p, e); return; }   // a dead link inside a folder is no file
+    if (!st.isDirectory()) { if (/\.compact$/i.test(p)) all.add(path.resolve(p)); else if (top) bad(`--contract: ${p} is not a .compact file or a folder`); if (all.size > MAX_FILES) bad(`--contract: more than ${MAX_FILES} .compact files; give the contract's own folder`); return; }
+    const real = fs.realpathSync(p); if (seen.has(real)) return; seen.add(real);
+    if (seen.size > 20 * MAX_FILES) bad('--contract: too many folders; give the contract\'s own folder');
+    let list; try { list = fs.readdirSync(p); } catch (e) { fail(p, e); }
+    for (const n of list.sort()) if (n !== 'node_modules' && !n.startsWith('.')) walk(path.join(p, n), false);
+  };
+  for (const p of paths) walk(p, true);
+  const list = [...all], dirs = list.map((f) => path.dirname(f).split(path.sep));
+  let n = 0; while (dirs.length && dirs.every((d) => d.length > n && d[n] === dirs[0][n])) n++;
+  let bytes = 0; const out = new Map();
+  for (const f of list) {
+    let t; try { t = fs.readFileSync(f, 'utf8'); } catch (e) { fail(f, e); }
+    if ((bytes += t.length) > MAX_BYTES) bad('--contract: more than 32 MB of code; give the contract\'s own folder');
+    out.set(f.split(path.sep).slice(n).join('/'), t);
+  }
+  return out;
+}
+
 function main(argv) {
   const args = [...argv];
   let format = 'text', shieldPath, file;
+  const contract = [];
   while (args.length) {
     const a = args.shift();
     if (a === '--format') { format = args.shift(); if (!['text', 'json', 'spec'].includes(format)) bad('--format: text, json or spec'); }
-    else if (a === '--shield') { shieldPath = args.shift(); if (!shieldPath) bad('--shield: give the path to midnight-shield\'s JSON'); }
+    else if (a === '--shield') {
+      if (shieldPath !== undefined) bad('--shield: give one map. Run midnight-shield once on a folder that holds every file, so nothing is compared and then dropped');
+      shieldPath = args.shift(); if (!shieldPath) bad('--shield: give the path to midnight-shield\'s JSON');
+    } else if (a === '--contract') { const p = args.shift(); if (!p) bad('--contract: give a .compact file or a folder'); contract.push(p); }
     else if (a === '--version') { process.stdout.write(`${VERSION}\n`); return 0; }
-    else if (a === '-h' || a === '--help') { process.stdout.write('usage: ground-fault <design.json | SPEC.md> [--format text|json|spec] [--shield <midnight-shield.json>]\n'); return 0; }
+    else if (a === '-h' || a === '--help') { process.stdout.write(`${USAGE}\n`); return 0; }
     else if (a.startsWith('-')) bad(`unknown option ${a}`);
     else if (file) bad('give one design file');
     else file = a;
   }
-  if (!file) bad('usage: ground-fault <design.json | SPEC.md> [--format text|json|spec] [--shield <midnight-shield.json>]');
+  if (!file) bad(USAGE);
   const read = (p) => { try { return fs.readFileSync(p, 'utf8').replace(/^\uFEFF/, ''); } catch (e) { bad(`can't read ${p}: ${e.code || e.message}`); } };
   const parse = (p) => { try { return JSON.parse(read(p)); } catch (e) { if (e instanceof InputError) throw e; bad(`${p} is not valid JSON: ${e.message}`); } };
   const isCard = /\.md$/i.test(file);
@@ -885,7 +1091,7 @@ function main(argv) {
   const twice = isCard ? null : repeatedKey(read(file));
   if (twice !== null) bad(`${file}: the key "${twice}" is written twice in one object; the second would replace the first without a word`);
   if (!isCard && !isObj(design)) bad(`${file}: the settings file must hold one JSON object`);
-  const r = check(design, { shield: shieldPath === undefined ? undefined : parse(shieldPath) });
+  const r = check(design, { shield: shieldPath === undefined ? undefined : parse(shieldPath), contract: contract.length ? compactFiles(contract) : undefined });
   process.stdout.write(`${format === 'json' ? JSON.stringify(r, null, 2) : format === 'spec' ? formatSpec(r) : formatText(r)}\n`);
   if (format === 'spec' && r.failing) process.stderr.write(`ground-fault: ${r.failing} finding${r.failing === 1 ? '' : 's'} not accepted, so not listed. Run without --format spec to see them.\n`);
   return r.exit;
