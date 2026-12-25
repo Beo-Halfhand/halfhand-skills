@@ -2,6 +2,22 @@
 
 What changed in each release of the `halfhand` plugin and its skills. Versions follow the plugin version in `.claude-plugin/plugin.json`. Releases are tagged from `v0.7.0` on.
 
+## 0.20.2 (2026-12-24)
+
+How this repo tests itself. No skill changes.
+
+### Changed
+
+- **The long tests run when they are due.** Three mutant sweeps take most of CI's time; ground-fault's alone takes about an hour in 16 parts. A sweep now runs unless its newest result, on this commit or one it is built on, is a pass at most 15 days old and nothing it reads changed since. When git or GitHub can't answer, it runs. Before, every release ran every sweep at least twice, also for a change of a few words.
+- **Every self-test and held-out test that CI has runs on every push,** whatever changed. Before, only the changed skills' did, and nightgate-anchor's never ran there.
+- **A sweep that was not run is never counted as passed.** The last CI job and `tools/release.sh` name each one, with the reason and the run in which it last passed.
+- **The full suite runs once a week** (Sundays), and by hand. It ran every night. A sweep that fails there has to pass again before the next release.
+
+### Added
+
+- `node tools/ci-plan.mjs` says which sweeps are due for your branch and why. `--proof <sha>` says what a commit still needs before it can be released.
+- Before a sweep starts, CI deletes every file the plan says it doesn't read, so a sweep that needs one of them fails on the spot.
+
 ## 0.20.1 (2026-12-24)
 
 ### Fixed
