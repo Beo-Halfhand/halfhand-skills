@@ -138,6 +138,29 @@ const wj = workflowJobs(wfText);
 t('the workflow reader finds every job, its if, its needs and its parts', LONG.every((j) => wj[j]?.needs.join() === 'plan') && SHORT.every((j) => wj[j]?.if === null) && LONG.map((j) => wj[j].parts).join() === '2,16,10' && wj.light.parts === 1 && wj.check.needs.length === JOBS.length + 2 && wj.check.if === '${{ always() }}');
 t('the real workflow passes the self-check', selfCheck(REPO).length === 0, selfCheck(REPO).join(' | '));
 
+// ---- the release job: it runs when `check` passed, whatever sweeps were skipped, and at no other time ----
+// GitHub's rule (docs, "Using jobs in a workflow": a skip applies to all jobs in the chain after it; "Status check functions"):
+// an `if:` with no status function in it gets success() added, and that asks every job further up, not only the ones in `needs:`.
+// Here that rule is played on the workflow's own `if:` and `needs:` lines, and `check` ends as its own verdict says.
+const above = (id, seen = new Set()) => { for (const n of wj[id].needs) if (!seen.has(n)) { seen.add(n); above(n, seen); } return [...seen]; };
+const releases = (n, { ref = 'refs/tags/v1.2.3', cancelled = false, check = null, iff = wj.release.if } = {}) => {
+  const res = { ...n, check: { result: check ?? (cancelled ? 'cancelled' : verdict(n).ok ? 'success' : 'failure') } };
+  const good = !cancelled && above('release').every((j) => res[j]?.result === 'success'), bad = above('release').some((j) => res[j]?.result === 'failure');
+  const expr = iff.replace(/^\$\{\{|\}\}$/g, ''), own = /\b(?:success|failure|always|cancelled)\(\)/.test(expr);
+  const says = new Function('github', 'needs', 'startsWith', 'success', 'failure', 'always', 'cancelled', `return Boolean(${expr})`);
+  return says({ ref }, Object.fromEntries(wj.release.needs.map((j) => [j, res[j]])), (a, b) => a.startsWith(b), () => good, () => bad, () => true, () => cancelled) && (own || good);
+};
+const none = plan({ files: [] }).jobs, OLD = "${{ startsWith(github.ref, 'refs/tags/v') }}";
+t('release: every job ran and passed → the page is made', releases(needs(all)));
+t('release: no sweep was due, all three skipped → the page is made', releases(needs(none)));
+t('release: one sweep was due and passed, the others skipped → the page is made', releases(needs(gf)));
+t('release: the condition of v0.20.2 made a page only when every sweep ran (run 69: the page never came)', releases(needs(all), { iff: OLD }) && !releases(needs(none), { iff: OLD }) && !releases(needs(gf), { iff: OLD }));
+for (const j of ['plan', 'shared', ...JOBS]) for (const r of ['failure', 'cancelled', 'skipped']) if (!(r === 'skipped' && LONG.includes(j))) t(`release: ${j} ended ${r} → no page`, !releases(needs(none, { [j]: r })) && !releases(needs(all, { [j]: r })));
+for (const j of LONG) t(`release: ${j} was due and ended skipped → no page`, !releases(needs(all, { [j]: 'skipped' })));
+for (const r of ['failure', 'cancelled', 'skipped']) t(`release: check itself ended ${r} → no page`, !releases(needs(all), { check: r }) && !releases(needs(none), { check: r }));
+t('release: the run was cancelled, before check ended or after it passed → no page', !releases(needs(all), { cancelled: true }) && !releases(needs(none), { cancelled: true, check: 'success' }));
+t('release: a branch, main, a pull request or a tag that doesn\'t start with v → no page', ['refs/heads/x', 'refs/heads/main', 'refs/heads/v1', 'refs/tags/x', 'refs/pull/1/merge'].every((ref) => !releases(needs(all), { ref })));
+
 // ---- self-check on a made-up repo: each kind of drift is caught ----
 const tmp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ci-plan-test-'));
 const put = (f, s) => { fs.mkdirSync(path.dirname(path.join(tmp, f)), { recursive: true }); fs.writeFileSync(path.join(tmp, f), s); };
@@ -177,6 +200,11 @@ try {
   t('self-check: the run of every job is no longer weekly', finds(/scheduled once a week/));
   edit('  release:\n    needs: check\n', '  release:\n    needs: shared\n');
   t('self-check: a release that doesn\'t wait for check', finds(/release job must need check/));
+  for (const [what, line] of [['with no status function (v0.20.2: a skipped sweep skips the release too)', "startsWith(github.ref, 'refs/tags/v')"], ['that runs after a failed check', "!cancelled() && startsWith(github.ref, 'refs/tags/v')"], ['that runs in a cancelled run', "always() && needs.check.result == 'success' && startsWith(github.ref, 'refs/tags/v')"], ['that runs on a branch', "!cancelled() && needs.check.result == 'success'"]]) {
+    edit(wj.release.if, `\${{ ${line} }}`); t(`self-check: a release ${what}`, finds(/release job must need check/));
+  }
+  for (const line of ['if: ${{ always() }}', '"if": ${{ always() }}', 'if : ${{ always() }}', 'needs: shared']) { fresh(); put('.github/workflows/check.yml', wfText.split('  release:\n').join(`  release:\n    ${line}\n`)); t(`self-check: a release with a second line  ${line}`, finds(/one if: and one needs: line/)); }
+  for (const [what, more] of [['goes on in the next line', '\n      || always()'], ['goes on after an empty line', '\n\n      || always()'], ['stands under an odd key too', '\n    "i\\x66": ${{ always() }}'], ['stands under a "?" key too', '\n    ? if\n    : ${{ always() }}']]) { edit(wj.release.if, `$&${more}`); t(`self-check: a release whose if: ${what}`, finds(/must end on its own line/)); }
   edit('  workflow_dispatch:\n', '');
   t('self-check: no run by hand', finds(/no workflow_dispatch/));
   edit('  light:\n', '  light:\n    needs: plan\n    if: ${{ false }}\n');

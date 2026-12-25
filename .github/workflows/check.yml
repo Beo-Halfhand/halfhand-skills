@@ -384,9 +384,11 @@ jobs:
           NEEDS: ${{ toJSON(needs) }}
         run: node tools/ci-plan.mjs --verdict
 
+  # The release job's `if:` needs a status function (!cancelled()): without one GitHub adds success(), which asks every job further
+  # up, also the sweeps. On a tag they are skipped as a rule: they passed on the branch. So v0.20.2 (run 51718086915) got no page.
   release:
     needs: check
-    if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+    if: ${{ !cancelled() && needs.check.result == 'success' && startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

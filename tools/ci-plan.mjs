@@ -73,6 +73,8 @@ export const SKILLS = {
 export const JOBS = [...new Set(Object.values(SKILLS).flatMap((s) => s.jobs))].sort();
 export const FIXED_JOBS = ['plan', 'shared', 'check', 'release'];
 export const LONG = ['capped-cage-allowance', 'ground-fault-sweep', 'sealed-count-proof-goal'];   // the mutant sweeps
+// the release job's condition: check passed, on a v tag, in a run nobody cancelled; also when sweeps were skipped
+export const RELEASE_IF = "${{ !cancelled() && needs.check.result == 'success' && startsWith(github.ref, 'refs/tags/v') }}";
 export const PROOF_DAYS = 15;   // two weekly runs, and a day for GitHub's late start
 export const SHARED_ONLY = /^(?:README\.md|CHANGELOG\.md|CONTRIBUTING\.md|LICENSE|NOTICE|\.gitignore|\.claude-plugin\/[^/]+|\.github\/ISSUE_TEMPLATE\/[^/]+\.(?:yml|md))$/;
 export const WORDS = /^skills\/[^/]+\/(?:(?:README|SKILL|CHANGELOG)\.md|references\/(?:[^/]+\/)*[^/]+\.md|built-against\.json)$/;
@@ -252,7 +254,9 @@ export function selfCheck(root = ROOT) {
   for (const j of [...JOBS, ...FIXED_JOBS]) if (!jobs[j]) problems.push(`${WORKFLOW}: no job ${j}`);
   const cron = [...wf.matchAll(/^ {4}- cron: '([^']*)'/gm)].map((m) => m[1]);
   if (cron.length !== 1 || !/^\d+ \d+ \* \* [0-6]$/.test(cron[0]) || !/^ {2}schedule:\s*$/m.test(wf)) problems.push(`${WORKFLOW}: the run of every job must be scheduled once a week (one cron line, one weekday)`);
-  if (!/^ {2}release:\n {4}needs: check\n {4}if: \$\{\{ startsWith\(github\.ref, 'refs\/tags\/v'\) \}\}\n/m.test(wf)) problems.push(`${WORKFLOW}: the release job must need check, and run on a v tag only`);
+  if (jobs.release && (jobs.release.needs.join() !== 'check' || jobs.release.if !== RELEASE_IF)) problems.push(`${WORKFLOW}: the release job must need check and nothing else, and have exactly  if: ${RELEASE_IF}  (without !cancelled() GitHub skips it whenever a sweep was skipped)`);
+  if (jobs.release && (jobs.release.text.match(/^ {4}["']?(?:if|needs)["']?\s*:/gm) || []).length !== 2) problems.push(`${WORKFLOW}: the release job must have one if: and one needs: line, no more`);
+  if (jobs.release && (!/^ {4}if: .*\n {4}[a-z]/m.test(jobs.release.text) || jobs.release.text.split('\n').some((l) => /^ {1,4}\S/.test(l) && !/^ {4}[a-z][a-z-]*:(?: |$)/.test(l)))) problems.push(`${WORKFLOW}: the release job's if: must end on its own line, and its keys must be plain words (YAML would read more than this check does)`);
   if (!/^ {2}workflow_dispatch:\s*$/m.test(wf)) problems.push(`${WORKFLOW}: no workflow_dispatch: nobody could start a run of every job by hand`);
   for (const j of LONG) if (!JOBS.includes(j)) problems.push(`tools/ci-plan.mjs: LONG lists ${j}, which is no skill's job`);
   for (const j of JOBS) {
