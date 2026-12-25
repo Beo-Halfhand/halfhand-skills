@@ -11,8 +11,8 @@
 // Written from README.md, SKILL.md and references/ alone; the checker is run as a black box. Beside every bad case stands an honest
 // neighbour, as close to it as I could make it, that must pass or be a note only.
 // The contracts are inline and compile with compactc 0.38.0 (--skip-zk). To compile them yourself:
-// GF16_WRITE=<empty folder> node held-out/sixteenth-review.test.mjs writes them out. Two cases (three checks) are left failing, marked
-// KNOWN FAILING: there the checker doesn't do what rules.md says. The maps are made by hand in midnight-shield
+// GF16_WRITE=<empty folder> node held-out/sixteenth-review.test.mjs writes them out. One check is left failing, marked KNOWN
+// FAILING: there the checker doesn't do what rules.md says. The maps are made by hand in midnight-shield
 // 0.6.1's shape, as in fifteenth-review.test.mjs.
 // covers: GF-39@2edf4d
 // covers: GF-66@a78941
@@ -181,7 +181,9 @@ const SLOTS = [
   // "asserts on every call"
   ['two slots, the assert after an early return', slots(`${pair()}\n  if (flag) { return; }\n  assert(slot1 != slot2, "two slots");`, 'export ledger flag: Boolean;\n'), OPENING],
   ['two slots, the assert before the seals, and a return at the end', slots(`  assert(slot1 != slot2, "two slots");\n${pair()}\n  return;`), QUIET],
-  // KNOWN FAILING (one case, two checks): the assert is the first line, so every call makes it; an early return after it is no way round it
+  // rules.md: "an assert that comes after an early `return` isn't made on every call"; one that comes before it is
+  ['two slots, an early return, then the assert and the seals', slots(`  if (flag) { return; }\n  assert(slot1 != slot2, "two slots");\n${pair()}`, 'export ledger flag: Boolean;\n'), OPENING],
+  ['two slots, the assert, an early return, then the seals', slots(`  assert(slot1 != slot2, "two slots");\n  if (flag) { return; }\n${pair()}`, 'export ledger flag: Boolean;\n'), QUIET],
   ['two slots, the assert before an early return', slots(`  assert(slot1 != slot2, "two slots");\n${pair()}\n  if (flag) { return; }\n  c = d;`, 'export ledger flag: Boolean;\n'), QUIET],
   ['two slots, the assert under an if', slots(`  if (flag) { assert(slot1 != slot2, "two slots"); }\n${pair()}`, 'export ledger flag: Boolean;\n'), OPENING],
   ['two slots, one of two ways in the assert', slots(`  assert(flag || slot1 != slot2, "two slots");\n${pair()}`, 'export ledger flag: Boolean;\n'), OPENING],
@@ -393,7 +395,7 @@ const passes = (label, c, note) => {
     asks(`GF-69 ${name}, "adds the cases to it"`, name, { rows, effect: `adds the cases to \`${name}\`` });
     passes(`GF-69 ${name}, "adds 1 to it"`, { rows, effect: `adds 1 to \`${name}\`` }, note);
   }
-  // rules.md: "a Counter that a number argument goes into needs "by 1", unless its name is an id, a round or a step"
+  // rules.md: "a Counter that a number argument goes into needs "by 1""
   for (const name of ['round', 'step']) passes(`GF-69 a Counter called ${name}, "writes it"`, { rows: [row(name, 'Counter')] }, 'GF-N06');
   passes('GF-69 a Counter called caseCount, "adds 1 to it"', { rows: [row('caseCount', 'Counter')], effect: 'adds 1 to `caseCount`' }, 'GF-N06');
   passes('GF-69 a Counter called caseCount, "writes it", no arguments: its name says it', { rows: [row('caseCount', 'Counter')] }, 'GF-N06');
@@ -403,9 +405,13 @@ const passes = (label, c, note) => {
   }
   passes('GF-69 a Uint<64> called round that `round: Uint<64>` goes into', { rows: [row('round', 'Uint<64>')], args: '`round: Uint<64>`' }, 'GF-N07');
   passes('GF-69 that Counter, "increments it by 1"', { rows: [row('caseCount', 'Counter')], args: '`count: Uint<16>`', effect: 'increments `caseCount` by 1' }, 'GF-N06');
-  // KNOWN FAILING: rules.md leaves out a Counter whose "name is an id, a round or a step", and the argument's name says the same; it is
-  // a GF-L07. The same card with a Uint<64> for the Counter is a note
-  passes('GF-69 a Counter called round that `round: Uint<16>` goes into', { rows: [row('round', 'Counter')], args: '`round: Uint<16>`' }, 'GF-N06');
+  // "for one that is named as an id, a round or a step, "increments" is enough"; "writes it" isn't, and for a count "increments" isn't.
+  // KNOWN FAILING (caseCount, "increments `caseCount`"): a note. With an argument called n it is a GF-L07
+  for (const [name, effect, note] of [['round', 'writes it', false], ['round', 'increments `round`', true], ['step', 'increments `step`', true], ['caseCount', 'increments `caseCount`', false], ['caseCount', 'increments `caseCount` by 1', true]]) {
+    const c = { rows: [row(name, 'Counter')], args: `\`${name}: Uint<16>\``, effect }, r = card(c), label = `GF-69 a Counter called ${name} that a number argument goes into, "${effect}"`;
+    if (note) passes(label, c, 'GF-N06');
+    else ok(r.code === 1 && open(r).length === 1 && open(r)[0].what.includes(name), `${label} -> a finding`, saw(r));
+  }
   asks('GF-69 closeDeadline, "increases it by the amount"', 'closeDeadline', { rows: [row('closeDeadline', 'Uint<64>')], effect: 'increases `closeDeadline` by the amount' });
   passes('GF-69 closeDeadline, "sets it"', { rows: [row('closeDeadline', 'Uint<64>')], effect: 'sets `closeDeadline`' }, 'GF-N07');
   // README, Known limits: "is a note (GF-N06, GF-N07), not a finding: read those notes"
@@ -419,6 +425,15 @@ const passes = (label, c, note) => {
   for (const e of ['adds the amount to `pot`', 'adds `amount` to `pot`', 'the amount is added to `pot`', 'the amount goes into `pot`', 'stores the amount in `pot`', 'increments `pot`', 'takes 1 from `owner`, sets `pot`']) asks(`GF-39 the Effect "${e}", and no row for pot`, 'pot', effect(e, e.includes('`amount`') ? '`amount: Bytes<32>`' : 'none'));
   // each says that `pot` is written
   for (const e of ['writes `owner` and `pot`', '`pot` goes up by the amount', '`pot` += n', 'overwrites `pot`']) asks(`GF-39 the Effect "${e}", and no row for pot`, 'pot', effect(e));
+  // "any backticked name after to, into or in", and a list of names; what goes in is an argument
+  for (const e of ['Deposits `amount` into `pot`', 'Updates `owner`, `amount` and `pot`']) asks(`GF-39 the Effect "${e}", and no row for pot`, 'pot', effect(e, '`amount: Bytes<32>`'));
+  for (const e of ['Deposits `amount` into `label`', 'Updates `owner`, `amount` and `label`']) passes(`GF-39 the Effect "${e}", and a row for label`, { rows: [row('label', 'Bytes<32>')], effect: e, args: '`amount: Bytes<32>`' });
+  // "unless it is a type named in a Type cell"
+  const book = e => ({ rows: [row('book', 'Map<Bytes<32>, Line>', 'The terms of each deposit')], effect: e });
+  for (const e of ['Inserts a `Line` into `book`', 'Inserts into `book` a `Line`']) passes(`GF-39 the Effect "${e}": Line is the type of book`, book(e), 'GF-N07');
+  asks('GF-39 the Effect "Inserts a `Line` into `pot`": Line is a type, pot has no row', 'pot', book('Inserts a `Line` into `pot`'));
+  passes('GF-39 the Effect "Writes a `Line`": Line is the type of book', book('Writes a `Line`'), 'GF-N07');
+  asks('GF-39 the Effect "Writes a `Slip`": no Type cell names Slip', 'Slip', book('Writes a `Slip`'));
   for (const e of ['reads `pot`', 'returns `pot`', 'checks the caller against `pot`', 'reads `pot`, writes `owner`', 'writes `owner` after it reads `pot`']) passes(`GF-39 the Effect "${e}": pot isn't written`, effect(e));
   passes('GF-39 the Effect "adds `amount` to `owner`": amount is what is added', effect('adds `amount` to `owner`', '`amount: Bytes<32>`'));
   for (const e of ['adds the amount to `held`', 'adds the amount to held']) asks(`GF-69 the Effect "${e}", and a row for held that says nothing`, 'held', { rows: [row('held', 'Uint<64>')], effect: e });

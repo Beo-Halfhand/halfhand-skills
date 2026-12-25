@@ -836,6 +836,8 @@ const noAmountArgs = (args) => {
   const named = [...args.matchAll(/([A-Za-z_]\w*)\s*[:(]\s*(?:Maybe\s*<\s*|Vector\s*<\s*\d+\s*,\s*)*(?:Uint\s*<|Field\b)/g)].map((m) => m[1]);
   return !COIN.test(args) && named.length === (args.match(/\bUint\s*<|\bField\b/g) || []).length && named.every(saysNoAmount);
 };
+// "caseCount: Uint<16>": a count that goes in can be more than one.
+const countArg = (args) => [...args.matchAll(/([A-Za-z_]\w*)\s*:/g)].some((m) => words(m[1]).some((w) => /^(?:counts?|counted|num|number|nr|many|times|qty|quantity)$/.test(w)));
 // What a public field of this type holds: a map's values, a list's, set's or tree's entries.
 function heldType(type) {
   let t = type.replace(/,\s*sealed\b.*$/i, '').trim();
@@ -975,7 +977,7 @@ export function cardFindings(md) {
       continue;
     }
     if (/\bCounter\b/.test(held)) {
-      const steps = called.length > 0 && called.every((w) => each.length > 0 && each.every((f) => { const e = about(circuits.get(w).effect, f, fieldNames); return oneStep(e) && (byOne(e) || words(f).some((w) => ORDINAL.has(w)) || !NUMERIC.test(circuits.get(w).args) || noAmountArgs(circuits.get(w).args)); }));
+      const steps = called.length > 0 && called.every((w) => each.length > 0 && each.every((f) => { const e = about(circuits.get(w).effect, f, fieldNames); return oneStep(e) && (byOne(e) || words(f).some((w) => ORDINAL.has(w)) || !NUMERIC.test(circuits.get(w).args) || (noAmountArgs(circuits.get(w).args) && !countArg(circuits.get(w).args))); }));
       if (!called.length) { nobody(); continue; }
       if (withArgs.length && !(steps && saysNoAmount(each[0] || field))) out.push(F('GF-L07', 'leak', `Anyone can read each amount added to or taken from "${field}".`,
         `${field} is a Counter written by ${withArgs.join(', ')}, which take arguments; Counter amounts are public ledger-operation arguments.`,

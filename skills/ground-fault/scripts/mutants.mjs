@@ -808,6 +808,7 @@ export const MUTANTS = [
   [G, "0.2.1: \"deposits into held\" is no write by a circuit", "|added|deposits?|deposited|credits?|credited|", "|added|"],
   [C, "0.2.1: a way out after an assert takes the assert away", "always(sc, x, late)", "always(sc, x, sc.circuit.leaves)"],
   [G, "0.2.1: a list with \"and\" in an Effect loses its last name", "(?:, and |, | and ))*${n}${on}", ", )*${n}${on}"],
+  [G, "0.2.1: a count that goes into a Counter is one step", " && !countArg(circuits.get(w).args)", ""],
 ];
 
 // Mutants no test can tell apart from the checker, each with why. They still run: one a test catches is counted as caught;
@@ -817,6 +818,7 @@ export const MUTANTS = [
 // Drawn again for 0.2.0 on the whole report, after two excuses proved false at larger amounts: 1,130 designs, 553 of them
 // at amounts of 50 to 300, no difference for any of those left here.
 export const EQUIVALENT = {
+  'card map values match any "Uint"': 'since 0.2.1 a field whose stored type holds no number is decided earlier (NUMBER, on the same type), so a map that gets this far holds a Uint or a Field anyway',
   'round 9: pair counts said as known amounts': 'the text it changes is never reached: a count of values that is not a whole number is only ever set together with "joint" (one place in bounds.mjs), and a joint count has its own text; no entry without it on the drawn designs',
   'round 10: the bound decides with nothing published': 'with no goal or cap a partial sum can reach, the bound is the one with no answer inside the round: 0 with nothing said about the sum, else a product of 1-in-span chances, under 1 in 100 for every round size it is used for; no change on 2,927 drawn designs',
   'round 10: a run longer than the rounds allow': 'roundsFor gives no rounds to a run longer than the rounds allow (it needs at least m / room of them), so those sizes are skipped: only time',
