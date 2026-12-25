@@ -7,11 +7,18 @@
   "freshAgentRun": {
     "date": "2026-12-25",
     "result": "not clean",
-    "where": "macOS arm64, a fresh agent (no memory, project files, skills or connectors; the harness shows a model the account's e-mail and the system) given only this folder, 0.2.1",
-    "task": "check a made-up design for a person who doesn't program (farms that bring grain in weekly rounds, a goal, take-backs), change it until its amounts stay hidden, and list what stays open; an honest and a faulty SPEC card; a contract with a private and one with a fixed opening for --shield and --contract; the quick start and the self-test",
-    "found": "All five tasks done, every command worked, self-test 1631 of 1631 in 171 s. Three small wrong statements: the self-test's shortest time, an example's reason that called a shift without any move an extreme, and which rows of closed-gaps.md belong to 0.2.0. Corrected. The docs didn't describe an entry of midnight-shield's map, or say that --shield doesn't take a SPEC card. Added. midnight-shield itself was not run: the maps were made by hand."
+    "where": "macOS arm64, a fresh agent (no memory, project files, skills or connectors; the harness shows a model the account's e-mail and the system) given only this folder, 0.2.1 with the corrected texts",
+    "task": "check a made-up design for a person who doesn't program (farms that bring honey in weekly rounds, a goal, take-backs), change it until its amounts stay hidden, and list what stays open; an honest and a faulty SPEC card; a contract with a private and one with a fixed opening for --shield and --contract; the quick start and the self-test",
+    "found": "All five tasks done, every command worked, self-test 1631 of 1631 in 170 s. One real fault: a card with deposit and withdrawFunds as two circuits passed, because the second was taken for an add. Fixed. Three small wrong statements: where the text report prints what a finding is about, the number of sample maps, and an old count of test files. Corrected."
   },
   "earlierRuns": [
+    {
+      "date": "2026-12-25",
+      "result": "not clean",
+      "where": "macOS arm64, a fresh agent (no memory, project files, skills or connectors; the harness shows a model the account's e-mail and the system) given only this folder, 0.2.1",
+      "task": "check a made-up design for a person who doesn't program (farms that bring grain in weekly rounds, a goal, take-backs), change it until its amounts stay hidden, and list what stays open; an honest and a faulty SPEC card; a contract with a private and one with a fixed opening for --shield and --contract; the quick start and the self-test",
+      "found": "All five tasks done, every command worked, self-test 1631 of 1631 in 171 s. Three small wrong statements: the self-test's shortest time, an example's reason that called a shift without any move an extreme, and which rows of closed-gaps.md belong to 0.2.0. Corrected. The docs didn't describe an entry of midnight-shield's map, or say that --shield doesn't take a SPEC card. Added. midnight-shield itself was not run: the maps were made by hand."
+    },
     {
       "date": "2026-12-24",
       "result": "clean",
@@ -54,8 +61,8 @@
   "tests": [
     {
       "run": "node scripts/selftest.mjs",
-      "passed": 1631,
-      "total": 1631
+      "passed": 1642,
+      "total": 1642
     },
     {
       "run": "node scripts/mutants.mjs (527 planted bugs; the other 7 are listed as changing nothing; 473 in one full sweep, then the 54 new ones and the older ones for the parts that changed)",
@@ -63,9 +70,9 @@
       "total": 520
     },
     {
-      "run": "node held-out/*.test.mjs (18 files)",
-      "passed": 2569,
-      "total": 2569
+      "run": "node held-out/*.test.mjs (20 files)",
+      "passed": 3630,
+      "total": 3630
     }
   ],
   "notMeasured": [

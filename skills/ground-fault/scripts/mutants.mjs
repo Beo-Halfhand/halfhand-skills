@@ -809,6 +809,9 @@ export const MUTANTS = [
   [C, "0.2.1: a way out after an assert takes the assert away", "always(sc, x, late)", "always(sc, x, sc.circuit.leaves)"],
   [G, "0.2.1: a list with \"and\" in an Effect loses its last name", "(?:, and |, | and ))*${n}${on}", ", )*${n}${on}"],
   [G, "0.2.1: a count that goes into a Counter is one step", " && !countArg(circuits.get(w).args)", ""],
+  [G, "0.2.1: a remove circuit with an add word in it is an add", "filter((c) => REMOVE.test(c)), adds", "filter((c) => REMOVE.test(c) && !words(c).some((w) => kind(w) === 'add')), adds"],
+  [G, "0.2.1: any add word makes an add circuit", "words(name).map(kind).find(Boolean) === 'add'", "words(name).some((w) => kind(w) === 'add')"],
+  [G, "0.2.1: one circuit for both ways is a pair", " && !(removes.length === 1 && removes[0] === c)", ""],
 ];
 
 // Mutants no test can tell apart from the checker, each with why. They still run: one a test catches is counted as caught;

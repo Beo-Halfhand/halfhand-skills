@@ -1,6 +1,6 @@
 # What earlier versions missed
 
-Each case below was a design that leaked and passed, or failed on something that can't happen, and each is now a test. The first seven are from the outside reviews of 0.2.0 after it shipped, closed in 0.2.1; the others are from the reviews of 0.1.0 and of 0.2.0 before it shipped.
+Each case below was a design that leaked and passed, or failed on something that can't happen, and each is now a test. The first eight are from the outside reviews and tries of 0.2.0 and 0.2.1, closed in 0.2.1; the others are from the reviews of 0.1.0 and of 0.2.0 before it shipped.
 
 | Gap | Now |
 |---|---|
@@ -11,6 +11,7 @@ Each case below was a design that leaked and passed, or failed on something that
 | `in_range` beside a total, goal or cap: half the true chance, and no word about it | Not a full check, and the report says so (GF-70) |
 | `per_action`: one person can fill a round alone | A note (GF-70) |
 | Rows of a card's table without outer `\|` were dropped, and a second `--shield` replaced the first | Read (GF-39); refused (GF-66) |
+| A card with `deposit` and `withdrawFunds`, or another remove circuit with an add word in its name, wasn't told that the two show the direction | Reported (GF-13) |
 | A goal and a cap answered after every change, plus a total: the pair was skipped | Merged with the total and reported as GF-L01 (GF-40) |
 | GF-L13 with revealed amounts behind the answer: always NARROWS, wrong hidden count | The finding names the revealed sum that leaves one value, and is a LEAK when that is likely (GF-41) |
 | "Everyone paid" was not a bound; a yes over amounts of 0 or 1 passed | GF-L09 kind `floor`: NARROWS, LEAK when likely (GF-42) |

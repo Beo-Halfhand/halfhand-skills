@@ -865,8 +865,8 @@ const ADD_WORDS = ['add', 'bring', 'deposit', 'contribute', 'tip', 'mint', 'incr
 const REMOVE_WORDS = ['remove', 'withdraw', 'burn', 'decrement', 'debit', 'spend', 'take', 'redeem', 'refund', 'claim', 'pick', 'ship', 'sell', 'cash', 'payout'];
 const words = (name) => String(name).replace(/([a-z0-9])([A-Z])/g, '$1 $2').split(/[^A-Za-z]+/).filter(Boolean).map((w) => w.toLowerCase());
 const kind = (w) => (REMOVE_WORDS.some((x) => w.startsWith(x)) ? 'remove' : ADD_WORDS.some((x) => w.startsWith(x)) ? 'add' : null);   // "payout" is a remove
-const isKind = (k) => (name) => words(name).some((w) => kind(w) === k);
-const ADD = { test: isKind('add') }, REMOVE = { test: isKind('remove') };
+// "withdrawFunds" has a word of both: the first one says what it does, and any name with a remove word can be the remove.
+const ADD = { test: (name) => words(name).map(kind).find(Boolean) === 'add' }, REMOVE = { test: (name) => words(name).some((w) => kind(w) === 'remove') };
 const TOTALISH = /total|sum|pool|balance|supply|raised|volume|pot|stock|reserve|tally/i;
 const AMOUNTISH = /total|sum\b|pool|balance|supply|raised|volume|\bpots?\b|stock|reserve|tally|amount|value|price|paid|pay|cost|fee|fund|money|coin|token|treasur|earn|spent|debt|credit|stake|bid|salar|wage|weigh|much|cash|takings|revenue|profit|income|loan|quantity|\bqty|\bamt|\bchips?\b/i;
 const amountish = (name) => AMOUNTISH.test(name) || AMOUNTISH.test(words(name).join(' '));   // "potAtRound" has the word pot
@@ -1041,7 +1041,7 @@ export function cardFindings(md) {
   for (const r of table(circT, 'Circuits')) for (const [, n] of String(r[3] ?? '').matchAll(/`([A-Za-z_]\w*)`/g)) if (!fieldNames.has(n) && !allArgs.has(n) && !circuits.has(n) && !typeNames.has(n) && (writesTo(r[3], n) || goesInto(r[3], n))) nowhere.set(n, names(r[0])[0]);
   for (const [n, c] of nowhere) out.push(F('GF-L19', 'limit', `"${c}" writes "${n}", by its Effect, and "Public ledger fields" has no row for it, so it isn't checked.`, 'Every ledger field is public.', `Add a row for \`${n}\`: its type, who writes it and what it holds.`, { fields: [n] }));
   for (const { key, l, said } of loose) out.push(F('GF-L19', 'limit', `The card says something outside its tables, under "${key}", and it isn't checked: "${l}".`, 'Only the rows of the tables under "Public ledger fields" and "Circuits" are read.', 'Put it in the table there, one row per field or circuit.', { fields: said.length ? said : [l] }));
-  const adds = [...circuits.keys()].filter((c) => ADD.test(c)), removes = [...circuits.keys()].filter((c) => REMOVE.test(c) && !ADD.test(c));
+  const removes = [...circuits.keys()].filter((c) => REMOVE.test(c)), adds = [...circuits.keys()].filter((c) => ADD.test(c) && !(removes.length === 1 && removes[0] === c));
   if (adds.length && removes.length) out.push(F('GF-L06', 'narrows', `Anyone can tell an add (${adds.join(', ')}) from a remove (${removes.join(', ')}), and when each happened.`,
     'They are separate circuits, and the circuit each transaction calls is public.', 'Use one circuit for both, with the sign inside the proof.', { fields: [...adds, ...removes] }));
   out.push(F('GF-N01', 'note', 'Anyone can see when each call lands, how many calls there are, and which circuit each one calls.',

@@ -477,6 +477,9 @@ const tmp = (name, text) => { const f = path.join(TMP, `${++nTmp}-${name}`); fs.
   const both = '| `deposit` | anyone | `amount: Uint<64>` | adds | — |\n| `withdraw` | owner | `amount: Uint<64>` | removes | — |';
   t('GF-13 add and remove circuits → L06', has(C(card('| `owner` | `Bytes<32>` | constructor | auth |', both)), 'GF-L06', 'narrows'));
   t('GF-13 add circuits only → no L06', !has(C(card('| `owner` | `Bytes<32>` | constructor | auth |', '| `deposit` | anyone | `amount: Uint<64>` | adds | — |\n| `topUp` | anyone | `amount: Uint<64>` | adds | — |')), 'GF-L06'));
+  const pair = (x, y) => has(C(card('| `owner` | `Bytes<32>` | constructor | auth |', [x, y].filter(Boolean).map((n) => `| \`${n}\` | anyone | \`amount: Uint<64>\` | changes it | — |`).join('\n'))), 'GF-L06');
+  for (const [x, y] of [['deposit', 'withdrawFunds'], ['addFunds', 'withdrawFunds'], ['deposit', 'withdrawDeposit'], ['tip', 'claimTip'], ['deposit', 'fundsWithdraw']]) t(`GF-13 "${x}" and "${y}" are an add and a remove`, pair(x, y));
+  for (const [x, y] of [['withdrawFunds', 'claimTip'], ['depositOrWithdraw', ''], ['removeAddress', 'withdraw']]) t(`GF-13 "${x}" and "${y}" are no pair`, !pair(x, y));
   t('GF-13 "transferOwnership" is not a remove', !has(C(card('| `owner` | `Bytes<32>` | constructor | auth |', deposit + '\n| `transferOwnership` | owner | `pk: Bytes<32>` | sets owner | — |')), 'GF-L06'));
   t('GF-13 "payout" is a remove, not an add', has(C(card('| `owner` | `Bytes<32>` | constructor | auth |', deposit + '\n| `payout` | owner | — | pays | — |')), 'GF-L06'));
   t('GF-13 "withdraw_all" is a remove', has(C(card('| `owner` | `Bytes<32>` | constructor | auth |', deposit + '\n| `withdraw_all` | owner | — | empties | — |')), 'GF-L06'));
