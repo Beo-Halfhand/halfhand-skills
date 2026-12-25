@@ -1,6 +1,7 @@
-// covers: GF-39@a948c5
-// Fifteenth review: GF-39 (a948c5) adds that rows without outer `|` are read. Read again: no check here says such a row is left
-// out, so all of them stand; the new part is tested in fifteenth-review.test.mjs.
+// covers: GF-39@435e82
+// Fifteenth review: GF-39 (a948c5) added that rows without outer `|` are read; no check here said otherwise. 435e82 adds that a
+// Counter whose "Written by" names no circuit is reported (GF-L19), so "does not name deposit" is now checked as: no GF-L07, which
+// would need the circuit, but that GF-L19. The rest of the new part is tested in fifteenth-review.test.mjs.
 // Held-out tests: how a SPEC card's sections are read (0.1.1).
 // Written from README.md (GF-39, Troubleshooting rows on SPEC cards), SKILL.md step 2 and
 // references/rules.md "SPEC cards" only; the checker is run as a black box.
@@ -47,6 +48,8 @@ const shape = r => r.findings
   .map(f => JSON.stringify({ code: f.code, variant: f.variant ?? null, severity: f.severity, accepted: !!f.accepted, fields: [...(f.fields ?? [])].sort(), what: f.what }))
   .sort();
 const same = (a, b) => JSON.stringify(shape(a)) === JSON.stringify(shape(b));
+// tally's writer isn't a circuit of the card: nothing is said from deposit's arguments (GF-L07), and the writer itself is the finding
+const noWriter = r => r.code === 1 && !codes(r).includes('GF-L07') && r.open.length === 1 && r.open[0].code === 'GF-L19' && r.open[0].severity === 'limit' && /tally/.test(r.open[0].what) && /Written by/.test(r.open[0].what);
 const brief = r => ({ code: r.code, codes: codes(r), stderr: r.stderr.slice(0, 300) });
 const mentionsTally = r => r.findings.some(f => f.severity !== 'note' && ((f.fields ?? []).includes('tally') || /\btally\b/.test(`${f.what} ${f.why}`)));
 
@@ -766,7 +769,7 @@ for (const [label, w] of [
 {
   // "as a whole word": redeposit does not name deposit
   const r = runCard(card({ fields: counterBy('redeposit by the owner'), circuits: flatCircuits([rawRow('`deposit`', NUM)]) }));
-  ok(!mentionsTally(r), 'GF-39 Written by "redeposit by the owner" does not name deposit (not a whole word)', brief(r));
+  ok(noWriter(r), 'GF-39 Written by "redeposit by the owner" does not name deposit (not a whole word) -> GF-L19: no circuit of the card', brief(r));
 }
 
 // ==== ninth pass: GF-39 text 5031f7, rules.md: a name ends at a space, with : . , ; ! ? at its
@@ -791,7 +794,7 @@ for (const w of ['withdrawals', 'Withdrawal', 'withdraws']) {
 for (const w of ['redeposit by the owner', 'depositor fees', 'predeposited']) {
   // not a whole word, or an ending that isn't listed
   const r = runCard(card({ fields: counterBy(w), circuits: flatCircuits([rawRow('`deposit`', NUM)]) }));
-  ok(!mentionsTally(r), `GF-39 Written by "${w}" does not name deposit`, brief(r));
+  ok(noWriter(r), `GF-39 Written by "${w}" does not name deposit -> GF-L19: no circuit of the card`, brief(r));
 }
 
 finish('card-sections');

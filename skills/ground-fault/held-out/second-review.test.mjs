@@ -5,9 +5,9 @@
 // covers: GF-24@6dbe32
 // covers: GF-25@585fa7
 // covers: GF-26@efbf44
-// covers: GF-66@83dd09
+// covers: GF-66@e28ac3
 // (fifteenth review: GF-66 now makes --shield without --contract a GF-S04 of its own, so the malformed commitment below may exit 1
-//  with that finding, and is no longer allowed to exit 0)
+//  with that finding, and is no longer allowed to exit 0. Read again at e28ac3: what it adds needs the code, and there is none here)
 // (0.2.0: the GF-24 design moved to rounds of 6, goal 1001, cap 1999; see the comment there. GF-19@12dbc9)
 // covers: GF-43@20c582
 // covers: GF-50@5c64a0

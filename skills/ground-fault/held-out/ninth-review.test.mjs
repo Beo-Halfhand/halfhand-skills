@@ -6,9 +6,9 @@
 // the check is left failing and marked "KNOWN FAILING" (reported to the builder of the checker).
 // covers: GF-16@25714f
 // covers: GF-34@a7d854
-// covers: GF-69@1fe434
+// covers: GF-69@6fed40
 // (fifteenth review: GF-69 is new. Two GF-34 cases "just outside" are a Counter and a Vector of numbers that the card says
-//  nothing about, so no GF-L07 as before, but now a GF-L19.)
+//  nothing about, so no GF-L07 as before, but now a GF-L19. Read again at 6fed40: no number argument goes in, so still GF-L19.)
 // covers: GF-42@d38170
 // covers: GF-44@058032
 // covers: GF-49@ca0885
@@ -197,12 +197,9 @@ const C = d => {
   const re = C(D(6, 3, 99, [cap(10, 'round_end'), total('round_end')]));
   ok(!one(re, 'GF-L13', 'chain') && !one(re, 'GF-L13', 'member_chain'), 'GF-58 (outside) the cap answered at round end only -> no chain kinds', re.find('GF-L13'));
   // GF-16 / GF-24: a chain is one kind of GF-L13 and can be accepted kind by kind, naming what it is about.
-  // KNOWN FAILING (reported): the chain finding carries no "about", and GF-L13 acceptances must name one, so
-  // no acceptance matches it: with "about" left out the file is refused (exit 2), with "about": "at_most_cap"
-  // (the fact whose answer pinned the total) or "total" the chain stays open. A design with a chain can then
-  // never exit 0, though GF-10 and GF-16 say every finding is accepted kind by kind with a reason.
+  // (Was left failing in the ninth review, when no acceptance matched a chain; it passes now.)
   const acc = about => C({ ...D(6, 2, 99, [cap(0, 'every_change'), total('round_end')]), accept: [{ rule: 'GF-L13', variant: 'chain', about, severity: 'leak', why: 'A round of two is fine for this pair of partners.' }] });
-  ok(['at_most_cap', 'total'].some(a => one(acc(a), 'GF-L13', 'chain')?.accepted), 'GF-16/GF-24/GF-58 KNOWN FAILING a chain accepted by kind (variant chain, about the cap or the total) -> accepted', { cap: one(acc('at_most_cap'), 'GF-L13', 'chain'), total: one(acc('total'), 'GF-L13', 'chain') });
+  ok(['at_most_cap', 'total'].some(a => one(acc(a), 'GF-L13', 'chain')?.accepted), 'GF-16/GF-24/GF-58 a chain accepted by kind (variant chain, about the cap or the total) -> accepted', { cap: one(acc('at_most_cap'), 'GF-L13', 'chain'), total: one(acc('total'), 'GF-L13', 'chain') });
 }
 
 // =====================================================================================================

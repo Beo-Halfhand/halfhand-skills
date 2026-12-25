@@ -382,16 +382,15 @@ const sure = (cond, what) => { if (!cond) throw new Error(`hand count: ${what}`)
 //    round-end total leaves one hidden amount alone (every other amount of its round revealed or known), that is
 //    GF-L03's finding", and "GF-L09 floor keeps the paid answer's own chance": a "no" about that one actor is
 //    its 0, 1 in 101 (0.99%): NARROWS (GF-42, GF-49). A yes says 1 or more, not "exactly 1".
-//    KNOWN FAILING (reported, re-judged in the second pass against GF-42@d38170 and rules.md as they stand: both
-//    unchanged on this): GF-L09 floor says a yes "together with the total published with it ... leaves the
+//    (Was left failing in the tenth review; it passes now. What was wrong then: GF-L09 floor said a yes "together with the total published with it ... leaves the
 //    hidden amount exactly 1", "about 100% ... (101 in 101)", a LEAK. The total less the revealed amounts leaves
-//    the hidden one at whatever it is, not at 1, and that is GF-L03's finding.
+//    the hidden one at whatever it is, not at 1, and that is GF-L03's finding.)
 // =====================================================================================================
 {
   const r = C(D(6, 3, 100, [paid(), total('round_end'), shown(2)]));
   ok(r.has('GF-L03'), 'GF-L03 paid + round-end total, every amount of the round but one revealed -> the last one is the rest (GF-L03)', r.codes);
   const f = one(r, 'GF-L09', 'floor');
-  ok(f?.severity === 'narrows' && !/exactly 1 /.test(f.what), 'GF-42/GF-63 KNOWN FAILING the same -> GF-L09 floor keeps the paid answer\'s own chance (a "no" is 1 in 101): NARROWS, and a yes is not "exactly 1"', f);
+  ok(f?.severity === 'narrows' && !/exactly 1 /.test(f.what), 'GF-42/GF-63 the same -> GF-L09 floor keeps the paid answer\'s own chance (a "no" is 1 in 101): NARROWS, and a yes is not "exactly 1"', f);
 }
 
 // =====================================================================================================

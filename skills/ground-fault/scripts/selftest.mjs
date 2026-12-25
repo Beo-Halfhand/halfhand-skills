@@ -238,7 +238,7 @@ const tmp = (name, text) => { const f = path.join(TMP, `${++nTmp}-${name}`); fs.
   t('GF-11 json output carries the findings', j.tool === 'ground-fault' && Array.isArray(j.findings) && j.failing === 5);
 }
 
-// covers: GF-65@b463ac, GF-66@e28ac3
+// covers: GF-65@b463ac, GF-66@b4db9c
 // scripts/shield/*.json are midnight-shield 0.6.1's own output for the contracts beside them (they compile with Compact
 // 0.37.0): `midnight-shield shield/<name>.compact --print disclosures --format json`. The first five are the contracts
 // that every version up to 0.1.1 passed in silence.
@@ -310,7 +310,7 @@ const tmp = (name, text) => { const f = path.join(TMP, `${++nTmp}-${name}`); fs.
   t('GF-26 a disclosure that is not an object → a usage error', (() => { try { see(map('x')); return false; } catch (x) { return /must be an object/.test(x.message); } })());
 }
 
-// covers: GF-66@e28ac3, GF-68@c65ac2
+// covers: GF-66@b4db9c, GF-68@7af20c
 // --contract: what the map can't say, read from the code (seals.mjs). seals-cases.json holds small contracts that compile,
 // each with midnight-shield's own map: weak openings by every way in we know, and honest ones that must stay quiet.
 {
@@ -349,6 +349,28 @@ const tmp = (name, text) => { const f = path.join(TMP, `${++nTmp}-${name}`); fs.
   t('GF-66 a comparison that no assert rests on tells nothing', (() => { const r = reads('export circuit add(): [] { const a = amount(); const b = a == 5; notes.pushFront(persistentCommit<Boolean>(b, nonce())); }'); return !/compared/.test(listed(r)) && n14(r) === ''; })());
   t('GF-66 a pure circuit called on its own runs off chain', !/compared/.test(listed(reads('export pure circuit same(a: Uint<64>): [] { assert(a == 5, "no"); }'))));
   t('GF-66 several values against a number in the code are a note; against a public one a finding', !/compared/.test(listed(reads('export circuit add(): [] { assert(amount() + amount2() == 7, "no"); }'))) && /witness:amount \+ witness:amount2 compared in add/.test(listed(reads('export circuit add(): [] { assert(amount() + amount2() == out, "no"); }'))));
+  // One line of code and what the map says of it.
+  const n0 = base.split('\n').length + 1, on = (line, what, pre = '') => listed(reads(`export circuit add(): [] {\n${line}\n}\n${pre}`, [{ circuit: 'add', loc: { line: n0, col: Math.max(1, line.indexOf('disclose') + 1) }, via: 'disclose', file: 'x.compact', snippet: line, findings: [], ...what }]));
+  t('GF-66 a hash of a disclosed amount, which midnight-shield lists as a public write, is a finding', /witness:amount \(hash\) in add/.test(on('salt = persistentHash<Uint<64>>(disclose(amount()));', { via: 'ledger write', target: 'salt', protection: 'public', sources: [] })));
+  t('GF-66 a yes/no that the map calls public is named as one', /witness:amount \(yes\/no\) in add/.test(on('out = disclose(amount() > 5) as Uint<64>;', { protection: 'public', sources: [] })));
+  t('GF-66 a private choice between two fixed values gives the choice away', /witness:bit/.test(on('out = disclose(bit() ? 5 : 6);', { protection: 'public', sources: [] })));
+  t('GF-65 a helper that gets a yes/no once and an amount once is not called a yes/no', (() => { const line = '  out = disclose(x);', l = listed(reads(`circuit show(x: Uint<64>): [] {\n${line}\n}\nexport circuit add(): [] { show(bit() as Uint<64>); show(amount()); }`, [{ circuit: 'add', loc: { line: n0, col: 9 }, via: 'disclose', file: 'x.compact', snippet: line, findings: [], protection: 'raw', secretBits: 1, sources: ['witness:bit'] }])); return /\(in a helper\) in add/.test(l) && !/\(yes\/no\)/.test(l); })());
+  t('GF-68 an opening put together from a secret and a public value isn\'t certain', /GF-S04 opening/.test(listed(reads('export circuit add(): [] { notes.pushFront(persistentCommit<Uint<64>>(amount(), [nonce(), salt])); }'))));
+  t('GF-68 a published yes/no about a hash is not the hash', !/opening/.test(listed(reads('export circuit add(): [] { const k = persistentHash<Bytes<32>>(nonce()); out = disclose(k == persistentHash<Bytes<32>>(nonce2())) as Uint<64>; notes.pushFront(persistentCommit<Uint<64>>(amount(), k)); }'))));
+  t('GF-66 the note on trust names the witness the openings rest on (GF-N12)', /rest on witness opening/.test(go(plain).findings.filter((f) => f.code === 'GF-N12').map((f) => `${f.what} ${f.why}`).join()));
+  // An older map whose changed line reads the same: what it says of the inputs, a hash or a yes/no has to fit the code.
+  {
+    const body = (x) => `export circuit add(): [] {\n  const a = amount();\n  const k = nonce();\n${x}\n}`, line = base.split('\n').length + 4;
+    const stale = (x, last, what) => listed(reads(body(`${x}\n${last}`), [{ circuit: 'add', loc: { line, col: last.indexOf('disclose') + 1 }, via: 'disclose', file: 'x.compact', snippet: last, findings: [], ...what }]));
+    const H = 'const h = persistentHash<[Bytes<32>, Uint<64>]>([k, a]);', salt = '  salt = disclose(h);', hash = { protection: 'hash', sources: ['witness:amount', 'witness:nonce'] }, out_ = '  out = disclose(p);';
+    t('GF-66 an older map: the hash is still there → no word about another text', !/another text/.test(stale(H, salt, hash)));
+    t('GF-66 an older map: the hash became the amount itself → GF-S04', /another text/.test(stale('const h = (a as Field) as Bytes<32>;', salt, { ...hash, sources: ['witness:amount'] })));
+    t('GF-66 an older map: the hash lost its secret → GF-S04', /another text/.test(stale('const h = persistentHash<[Bytes<32>, Uint<64>]>([pad(32, "k"), a]);', salt, hash)));
+    t('GF-66 an older map: the yes/no became the amount → GF-S04', /another text/.test(stale('const p = a;', out_, { protection: 'raw', secretBits: 1, sources: ['witness:amount'] })) && !/another text/.test(stale('const p = a;', out_, { protection: 'raw', secretBits: 64, sources: ['witness:amount'] })));
+    t('GF-66 an older map: one more witness goes in → GF-S04 that names it', /x\.compact: witness:amount2 in add/.test(stale('const p = (a + amount2()) as Uint<64>;', out_, { protection: 'raw', secretBits: 64, sources: ['witness:amount'] })) && !/amount2/.test(stale('const p = a;', out_, { protection: 'raw', secretBits: 64, sources: ['witness:amount'] })));
+  }
+  t('GF-66 a contract too large to follow to the end → GF-S04, also when it seals nothing, in under 20 seconds', (() => { const t0 = Date.now(), turn = Array.from({ length: 120 }, (_, i) => `assert(m[i * 70 + j + ${i}] < 5, "no");`).join(' '); const l = listed(reads(`witness much(): Vector<9000, Uint<64>>;\nexport circuit add(): [] { const m = much(); for (const i of 0..70) { for (const j of 0..70) { ${turn} } } }`)); return /x\.compact: too large/.test(l) && Date.now() - t0 < 20000; })());
+  t('GF-66 a long way to the same value is worked out once: 60 helpers in a row are followed to the end', (() => { const h = Array.from({ length: 18 }, (_, i) => `circuit g${i + 1}(x: Uint<64>): Uint<64> { return (g${i}(x) + g${i}(x)) as Uint<64>; }`).join('\n'); return !/too large/.test(listed(reads(`circuit g0(x: Uint<64>): Uint<64> { return x; }\n${h}\nexport circuit add(): [] { out = disclose(g9(amount())); }`))); })());
   t('GF-66 one of several ways is a note, also when it is an "=="', (() => { const r = reads('export circuit add(): [] { const a = amount(); assert(a == 5 || a == 6, "no"); }'); return !/compared/.test(listed(r)) && /`a == 5`/.test(n14(r)); })());
   t('GF-68 a commitment before a comma is judged too', /GF-S03 \| x\.compact: opening pad\(32, 'x'\) in add/.test(listed(reads('circuit put(x: Bytes<32>): [] { notes.pushFront(x); }\nexport circuit add(): [] { put(persistentCommit<Uint<64>>(amount(), pad(32, "x"))), put(nonce()); }'))));
   t('GF-68 two types with one name in reach: neither is believed', /GF-S04 opening/.test(listed(reads('module A { export type T = Bytes<32>; }\nmodule B { export type T = Uint<8>; }\nimport A;\nimport B;\nwitness w(): T;\nexport circuit add(): [] { notes.pushFront(persistentCommit<Uint<64>>(amount(), w())); }'))));
@@ -433,7 +455,7 @@ const tmp = (name, text) => { const f = path.join(TMP, `${++nTmp}-${name}`); fs.
   const order = (a, b) => { try { C(`# S\n\n## Public ledger fields\n\n${a}\n\n## Circuits\n\n${b}\n\n## Accepted leaks\n\n- None.\n`); return ''; } catch (x) { return x.message; } };
   const F0 = '| Field | Type | Written by | Why |\n|---|---|---|---|\n| `m` | `Map<Bytes<32>, Uint<64>>` | `add` | x |', C0 = '| Circuit | Caller | Args | Effect |\n|---|---|---|---|\n| `add` | anyone | `n: Uint<64>` | adds |';
   t('GF-13 the example card passes, and without its Accepted leaks it doesn\'t', (() => { const c = fs.readFileSync(path.join(EXAMPLES, 'SPEC-shared-shelf.md'), 'utf8'), bare = tmp('bare-card.md', c.slice(0, c.indexOf('## Accepted leaks')) + '## Accepted leaks\n\nNone.\n'); return cli([path.join(EXAMPLES, 'SPEC-shared-shelf.md')]).status === 0 && cli([bare]).status === 1; })());
-  // covers: GF-69@6fed40
+  // covers: GF-69@1b2ebe
   // What a card doesn't say is no pass (GF-L19): the outside review's ways for a public total to get through.
   const said = (field, circuit, acc) => { const x = C(card(field, circuit, acc)); return `${x.exit} ${x.findings.filter((f) => f.severity !== 'note' && !f.accepted).map((f) => f.code).join()}`; };
   const T = (type = 'Uint<64>', name = 'total', why = 'shown') => `| \`${name}\` | \`${type}\` | \`deposit\` | ${why} |`, D = (args, effect = 'adds') => `| \`deposit\` | anyone | ${args} | ${effect} | — |`;
@@ -467,6 +489,23 @@ const tmp = (name, text) => { const f = path.join(TMP, `${++nTmp}-${name}`); fs.
     ['Bytes<8> with the amount', T('Bytes<8>', 'packed', 'the amount, packed'), N, '1 GF-L19'], ['Bytes<8> with a name', T('Bytes<8>', 'label', 'its label'), N, '0 '],
     ['&lt; in its type', T('Uint&lt;64&gt;', 'pot'), N, '1 GF-L01'], ['two words about a struct', T('Entry', 'entries', 'one line each'), D('none'), '1 GF-L19'], ['a struct that holds no amount', T('Entry', 'entries', 'names and dates, no amount'), D('none'), '0 '],
     ['a deadline its last column explains', T('Uint<64>', 'closeAt', 'when changes stop'), D('`t: Uint<64>`'), '0 '], ['a deadline nobody explains', T('Uint<64>', 'closeAt'), D('`t: Uint<64>`'), '1 GF-L19']]) t(`GF-13 a card with ${name} → ${want}`, said(f, c) === want);
+  // The second look.
+  for (const [name, f, c, want] of [
+    ['the deployer as its writer: a person, not the setup', '| `pot` | `Uint<64>` | the deployer | what is in it |', D('`amount: Uint<64>`'), '1 GF-L19'],
+    ['"constructor (then every member)"', '| `pot` | `Uint<64>` | constructor (then every member) | what is in it |', D('`amount: Uint<64>`'), '1 GF-L19'],
+    ['a type u64', T('u64', 'pot'), D('`amount: u64`'), '1 GF-L01'], ['a type the card made up', T('amount', 'pot'), D('amount'), '1 GF-L19'],
+    ['an amount as bytes', T('Bytes<32>', 'pot', 'the amount in the pot, as bytes'), D('`amount: Bytes<32>`'), '1 GF-L19'], ['a commitment to an amount', T('Bytes<32>', 'pot', 'a commitment to the amount'), D('`c: Bytes<32>`'), '0 '],
+    ['"increments `rice`, by the sacks"', T('Counter', 'rice'), D('none', 'increments `rice`, by the sacks in the witness'), '1 GF-L19'],
+    ['a quiet name that a witness adds to', T('Uint<64>', 'caseCount', 'what is there now'), D('none', 'adds the cases the witness gives'), '1 GF-L19'],
+    ['a list "without the total"', T('List<Entry>', 'entries', 'each deposit, without the total'), D('none', 'stores it'), '1 GF-L19'], ['"the outcome, with what everyone won"', T('List<Result>', 'results', 'the outcome of each hand, with what everyone won'), D('none', 'stores it'), '1 GF-L19'],
+    ['rows "each with its hash"', T('List<Row>', 'rows', 'row by row, each with its hash'), D('none', 'stores it'), '1 GF-L19'], ['a name like shelfAt for a type of its own', T('List<Line>', 'shelfAt', 'what each person holds'), D('none', 'stores it'), '1 GF-L19'],
+    ['"time and size of the last one"', T('Uint<64>', 'last', 'time and size of the last one'), D('none', 'writes it'), '1 GF-L19'], ['"which number of sacks"', T('Uint<64>', 'shelf', 'which number of sacks is there'), D('none', 'writes it'), '1 GF-L19'],
+    ['a Merkle path for an argument: no number', T('Map<Bytes<32>, Uint<64>>', 'names'), D('`path: MerkleTreePath<10, Field>`'), '1 GF-L19'], ['"no amount" beside a number argument', T('Entry', 'entries', 'names, no amount'), D('`amount: Uint<64>`'), '1 GF-L19'],
+    ['the constructor as a row of its own', '| `terms` | `Uint<64>` | constructor | shown |', `${D('none')}\n| \`constructor\` | deployer | \`fee: Uint<64>\` | sets \`terms\` | — |`, '0 '],
+    ['an effect on a field without a row', T('List<Bytes<32>>', 'notes', 'commitments'), D('`amount: Uint<64>`', 'stores one and adds amount to `pot`'), '1 GF-L19'],
+  ]) t(`GF-13 a card with ${name} → ${want}`, said(f, c) === want);
+  t('GF-39 a table of fields under a heading of its own is reported, whatever its last header', /Ledger field . Type/.test(C(`${card(T('List<Bytes<32>>', 'notes', 'commitments'), D('none', 'stores one'))}\n\n## Other public fields\n\n| Ledger field | Type | Set by |\n|---|---|---|\n| \`pot\` | \`Uint<64>\` | add |\n`).findings.filter((f) => f.code === 'GF-L19').map((f) => f.what).join()));
+  t('GF-39 "- `pot`: `Uint<64>`, public" in a section of its own is reported', /pot/.test(C(`${card(T('List<Bytes<32>>', 'notes', 'commitments'), D('none', 'stores one'))}\n\n## Also public\n\n- \`pot\`: \`Uint<64>\`, the total, written by add\n`).findings.filter((f) => f.code === 'GF-L19').map((f) => f.what).join()));
   t('GF-13 a small Bytes the card calls an amount: the finding says why', /small enough to hold an amount/.test(C(card(T('Bytes<8>', 'packed', 'the amount, packed'), N)).findings.map((f) => f.what).join()));
   t('GF-13 an argument called "number" that is no number is none', said(T('Map<Bytes<32>, Uint<64>>', 'names'), D('`number: Bytes<32>`')) === '1 GF-L19');
   for (const [name, line] of [['a quote', '> | `pot` | `Uint<64>` | `deposit` | x |'], ['a list', '- `pot`: `Uint<64>`, written by `deposit`'], ['plain text', 'Also `pot` (`Uint<64>`), written by `deposit`.'], ['HTML', '<table><tr><td>pot</td><td>Uint&lt;64&gt;</td></tr></table>'], ['a row after a blank line without outer pipes', '`pot` | `Uint<64>` | `deposit` | x']]) t(`GF-39 a field in ${name} → GF-L19`, said(`| \`owner\` | \`Bytes<32>\` | constructor | x |\n\n${line}`, N) === '1 GF-L19');
@@ -787,7 +826,7 @@ const tmp = (name, text) => { const f = path.join(TMP, `${++nTmp}-${name}`); fs.
   t('GF-38 no range → no bound finding', !run().findings.some((f) => f.variant === 'bound'));
 }
 
-// covers: GF-39@435e82
+// covers: GF-39@2f7449
 {
   const head = '| Field | Type | Written by | Why public |\n|---|---|---|---|';
   const chead = '| Circuit | Caller | Args | Effect | Asserts |\n|---|---|---|---|---|';

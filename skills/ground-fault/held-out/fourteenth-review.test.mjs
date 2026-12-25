@@ -27,7 +27,7 @@
 // Where a check needs "the same contract with one place fewer", entries are taken out of such a map. Two kinds of
 // check change an entry by hand and say so: the malformed ones (GF-26), and "fixed or public data although the file does name
 // a private input" (GF-66), for which I found no contract that makes 0.6.1 write it.
-// Fifteenth review: GF-65 (38841f) and GF-66 (83dd09) were reworded for 0.2.1. What changed for the checks here:
+// Fifteenth review: GF-65 (now b463ac) and GF-66 (now e28ac3) were reworded for 0.2.1. What changed for the checks here:
 //  - --shield without --contract is never a pass (GF-S04, kind code), so every map now comes with its contract: see() writes
 //    the .compact text beside the map and passes the folder. Where a check takes entries out of a map, the same lines are
 //    taken out of the contract, since a disclose() that only the code has is a GF-S04 of its own;
@@ -36,15 +36,17 @@
 //    label is still `(weak commitment)`: both are checked;
 //  - GF-N12 now says what stays on trust and lists the files that were read; the last line no longer names a note.
 // The imports of book, bookline, calls, flags, lookalike and setupbook aren't in their maps, so those runs are never a pass.
+// What b463ac, e28ac3 and c65ac2 add (openings the constructor publishes, asserts, other inputs in the map) is tested in
+// fifteenth-review.test.mjs; the asserts in the contracts here are about public fields only.
 // covers: GF-10@3e9ebd
 // covers: GF-12@8ae732
 // covers: GF-13@823a7d
 // covers: GF-24@6dbe32
 // covers: GF-26@efbf44
-// covers: GF-65@38841f
-// covers: GF-66@83dd09
+// covers: GF-65@b463ac
+// covers: GF-66@e28ac3
 // covers: GF-67@22193b
-// covers: GF-68@30ddfe
+// covers: GF-68@c65ac2
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, dirname, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -242,7 +244,6 @@ for (const [c, n] of [['weak', 1], ['strong', 0], ['again', 2]]) {
   ok(flag.secretBits === 1 && flag.protection === 'raw' && weak.protection === 'commit' && weak.findings.includes('MS004'), 'flags.compact: the file labels the first call a yes/no and the second a weak commitment', { flag, weak });
   const r = see(of('flag'));
   ok(same(abouts(r), [`${F}: witness:amount (imported helper) in flag`]), 'GF-65 an imported helper labelled as a yes/no -> (imported helper), not (yes/no)', show(r));
-  // KNOWN FAILING: with the code, amount's own entry (marked MS004, from B_put) is dropped, and only price's opening is named
   const w = see(of('weak'));
   ok(find(w, F, 'witness:amount', 'imported helper') && !find(w, F, 'witness:amount', 'weak commitment'), 'GF-65 an imported helper labelled as a weak commitment -> (imported helper), not (weak commitment)', show(w));
   ok(opening(w, F, 'weak').length === 1, 'GF-68 the contract\'s own weak commitment on that line is reported beside it', show(w));

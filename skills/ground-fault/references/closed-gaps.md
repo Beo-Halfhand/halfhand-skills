@@ -4,7 +4,7 @@ Each case below was a design that leaked and passed, or failed on something that
 
 | Gap | Now |
 |---|---|
-| `--shield` passed a contract whose sealed amounts anybody can open: the opening fixed or public inside a helper, a loop or a struct, cut down to a small number, published as a hash, compared with a public value by an `assert`, or used for two amounts | The code is read with `--contract` and every opening is followed (GF-68). Without the code there is no pass (GF-66) |
+| `--shield` passed a contract whose sealed amounts anybody can open: the opening fixed or public inside a helper, a loop or a struct, cut down to a small number, published as a hash, compared with a public value by an `assert`, or used for two amounts or on two turns of a loop | The code is read with `--contract` and every opening is followed (GF-68). Without the code there is no pass (GF-66) |
 | `assert(amount == price)` gives an amount away without a `disclose()`; nothing said so | A finding, and a note for limits (GF-66) |
 | A disclosed hash or a caller's key without a label, and code midnight-shield can't read, passed with exit 0 and a note | A finding (GF-S04), or named like any other input (GF-66) |
 | A SPEC card with a public total passed when the amount came from a coin, a witness, a struct, or an argument in its own backticks | A finding, unless the card says it is no amount (GF-69) |
