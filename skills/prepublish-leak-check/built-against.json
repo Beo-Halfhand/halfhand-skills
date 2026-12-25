@@ -3,7 +3,7 @@
   "skill": "prepublish-leak-check",
   "version": null,
   "measured": "2026-12-25",
-  "platform": "macOS arm64 (Darwin 27.3); also Debian 12 in node:22-bookworm (Node 22.23.5, git 2.39.5) as a normal user, 266/266 on 2026-12-25: one check needs a case-insensitive disk (a root user also skips the unreadable-file checks, 264)",
+  "platform": "macOS arm64 (Darwin 27.3); also Debian 12 in node:22-bookworm (Node 22.23.5, git 2.39.5) as a normal user, 267/267 on 2026-12-25: one check needs a case-insensitive disk (a root user also skips the unreadable-file checks, 265)",
   "runtime": {
     "node": "26.15.1"
   },
@@ -19,8 +19,8 @@
   "tests": [
     {
       "run": "node scripts/selftest.mjs",
-      "passed": 267,
-      "total": 267
+      "passed": 268,
+      "total": 268
     }
   ],
   "notMeasured": [],
@@ -75,6 +75,13 @@
       "where": "Debian 12 container (node:22-slim), Node 22, a fresh agent given only this folder and a made-up site",
       "task": "check a made-up shop's built site before it goes online, say what was found, clean it up, and make the deploy stop on a bad build",
       "found": "Third run, after those fixes. Finished all four. Wrong: in a subfolder of a repo on a machine without git, and in a folder that is no repo, the check said it had read the history. Missing: a check for a data file that is cut off. Both fixed, the first with a test."
+    },
+    {
+      "date": "2026-12-25",
+      "result": "not clean",
+      "where": "Debian 12 container (node:22-slim), Node 22, a fresh agent given only this folder and a made-up site",
+      "task": "check a made-up shop's built site before it goes online, say what was found, clean it up, and make the deploy stop on a bad build",
+      "found": "Fourth run, after those fixes. Finished all four, no step it could not get past. Wrong: the advice for a first name (a word between \\b) misses it in a file name such as first_studio.jpg. Missing: checks for a script that is cut off and for a data file with no records. All fixed."
     }
   ]
 }

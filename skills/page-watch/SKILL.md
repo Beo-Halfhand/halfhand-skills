@@ -3,8 +3,7 @@ name: page-watch
 description: Set up a scheduled check of a site's public pages that reports what is stale or broken and since when. For each page in a JSON config it checks data age against the page's declared max (via meta tags a small fresh.js fills from a /data-status.json heartbeat), old cards or tiles on a page that refreshes itself, HTTP status, broken links, JavaScript page errors and failed requests, the link card (og/twitter tags and the image as X and Discord fetch it), optional fit-check, JSON "services" that must read a given value or hold a recent time, and "runways" (content made ahead, one file a day, that is about to run out). Writes latest.md plus one file per day, never fails silently (a self-check flags a missed run, a crash writes status failed). Use it when someone wants to know before visitors do that a page went stale, a link broke, a feed stopped or the daily content ran out, or asks for uptime, freshness or link monitoring of their own pages without a hosted service.
 metadata:
   status: released
-  status-date: "2026-11-30"
-  status-note: "fresh runs of the new version finished on 2026-12-25 but found gaps, now closed; waits on a clean one"
+  status-date: "2026-12-25"
 ---
 
 # page-watch
@@ -121,4 +120,4 @@ Errors and what to do: [references/errors.md](references/errors.md).
 
 ## Status
 
-**Released.** A fresh agent did this skill's task from this folder alone on 30 November 2026 and found nothing wrong or missing. That was 0.2.0. Fresh agents have tried this one since; what they found is fixed, and is in `built-against.json`.
+**Released.** A fresh agent did this skill's task from this folder alone on 25 December 2026 and found nothing wrong or missing. Its record, and the runs before it that found something, are in `built-against.json`.

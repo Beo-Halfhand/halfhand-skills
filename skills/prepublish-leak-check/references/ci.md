@@ -43,14 +43,40 @@ Run it on the folder the build made, as the last step before the upload, on the 
 {
   "scripts": {
     "build": "rm -rf dist && <your build>",
-    "check:pages": "test -s dist/index.html && ! grep -rLi '</html>' dist --include='*.html' | grep .",
+    "check:pages": "node tools/check-files.mjs && ! grep -rLi '</html>' dist --include='*.html' | grep .",
     "check:dist": "npm run check:pages && gitleaks dir dist --redact --no-banner && LEAK_TERMS=$HOME/.leakterms node tools/leak-check.mjs dist --served --min-files 20 --allow $HOME/.leak-allow.json",
     "deploy": "npm run build && npm run check:dist && <your upload>"
   }
 }
 ```
 
-`&&` is what stops the deploy: exit 1 is a finding, exit 2 means it could not check. The build starts from an empty folder: over an old `dist` a broken build looks complete. `20` stands for the number of files your build makes, counted after you have cleaned up, or a little under it if that changes from day to day: every file under it is one that can go missing unseen. `test -s` names a page that must be there and not be empty; add one for each page you can't do without. The `grep` after it names every page that has no `</html>` and stops there: such a page was cut off (leave it out if your build drops that tag, as some do). A data file your pages need gets a line of its own too: `node -e "JSON.parse(require('fs').readFileSync('dist/data/prices.json', 'utf8'))"` stops on one that is empty or cut off. The leak check itself only counts files; it doesn't know which ones matter or whether one is whole. Leave `--allow` out if you have nothing to allow. More: [built-site.md](built-site.md).
+`&&` is what stops the deploy: exit 1 is a finding, exit 2 means it could not check. The build starts from an empty folder: over an old `dist` a broken build looks complete. `20` stands for the number of files your build makes, counted after you have cleaned up, or a little under it if that changes from day to day: every file under it is one that can go missing unseen. `check-files.mjs`, below, holds the files you can't do without. The `grep` after it names every page that has no `</html>` and stops there: such a page was cut off (leave it out if your build drops that tag, as some do). The leak check itself only counts files; it doesn't know which ones matter or whether one is whole. Leave `--allow` out if you have nothing to allow. More: [built-site.md](built-site.md).
+
+`tools/check-files.mjs` is yours to fill in: one line for each file that has to be there, with what makes it whole. It says only the file's name, never what is in it.
+
+```js
+import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
+
+const page = (f) => /<\/html>/i.test(fs.readFileSync(f, 'utf8'));
+const script = (f) => fs.statSync(f).size > 0 && !!execFileSync(process.execPath, ['--check', f], { stdio: 'pipe' });   // throws on one that is cut off mid-way
+const list = (least) => (f) => JSON.parse(fs.readFileSync(f, 'utf8')).length >= least;                              // for a JSON file that holds a list
+const some = (f) => fs.statSync(f).size > 0;
+
+const MUST = {
+  'index.html': page,
+  'app.js': script,
+  'data/prices.json': list(10),
+  'img/logo.png': some,
+};
+
+let bad = 0;
+for (const [name, whole] of Object.entries(MUST)) {
+  let ok = false; try { ok = whole(`dist/${name}`); } catch { /* missing, or cut off */ }
+  if (!ok) { bad++; console.error(`missing, empty or cut off: dist/${name}`); }
+}
+process.exit(bad ? 1 : 0);
+```
 
 ## A pre-push hook
 

@@ -165,7 +165,7 @@ export function zoneNote(timeZone, dayStarts, own = Intl.DateTimeFormat().resolv
   if (halves.every((h) => clock(h, timeZone) === clock(h, own))) return [];
   const start = (h) => { let t = h - (h % 60e3); for (let k = 0; k < 1440 && clock(t, timeZone) !== dayStarts; k++) t += 60e3; return clock(t, own); };
   const mins = (c) => c.slice(0, 2) * 60 + +c.slice(3), at = [...new Set(halves.map(start))].sort((a, b) => ((mins(b) - mins(a) + 1440) % 1440 < 720 ? -1 : 1));
-  return [`note: a new day starts at ${dayStarts} in ${timeZone}, which is ${at.join(' or ')} on this machine (${own})${at.length > 1 ? ', depending on the time of year' : ''}. Give your scheduler a first time at or after ${at.length > 1 ? 'the later one' : 'that'}, or the morning run waits for the second one`];
+  return [`note: a new day starts at ${dayStarts} in ${timeZone}, which is ${at.join(' or ')} on this machine (${own})${at.length > 1 ? ', depending on the time of year' : ''}. Give your scheduler a first time at or after ${at.length > 1 ? 'the later one (or at both hours: references/schedule.md)' : 'that'}, or the morning run waits for the second one`];
 }
 
 // ---------- the run

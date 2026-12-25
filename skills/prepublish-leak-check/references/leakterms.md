@@ -26,8 +26,9 @@ Good candidates: your real name and its variants, other handles, every hostname 
 `first\s+last` finds "First Last" and misses `first-last.jpg`, `first_last`, `FirstLast` and "Last, First". So:
 
 - between two parts, write `[^a-z]*`: nothing, a space, a hyphen, a dot or a code all fit;
-- a page may say "Photos by First D.": if you must not appear at all, give the first name a line too, `\bfirst\b`;
-- give the last name a line of its own if it is rare enough. If it is also an ordinary word, use `\bname\b`;
+- a page may say "Photos by First D.": if you must not appear at all, give the first name a line too, plainly: `first`;
+- give the last name a line of its own if it is rare enough.
+- **a name that is also part of ordinary words** (Mark, in "market"): `(^|[^a-z])mark([^a-z]|$)`. That finds `mark_studio.jpg` and `mark2.jpg`; it can't find `markstudio.jpg`. Not `\bmark\b`: to that, `_` and digits belong to the word, so it misses all three;
 - **accents:** with `--served` a term is found with and without them, whichever way you or the page wrote it (such a hit says `(accents aside)`). In a repo check it isn't: write both, `dole[zž]al`. A short name can then also be an ordinary word without its accent (`josé` finds San Jose): give such a one company, `josé[^a-z]*lastname`.
 
 Then test it with the spelling your files use, not only the plain one: a photo's file name, the credit line on your about page.

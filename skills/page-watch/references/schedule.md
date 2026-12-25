@@ -46,7 +46,7 @@ Replace `/path/to/page-watch` with the folder you installed into, and the times 
 
 Put them in with `crontab -e`; `crontab -l` shows what is there. To turn it off, take the two lines out again.
 
-cron uses the machine's time zone. For 06:00 in Berlin on a server that runs on UTC, list both hours it can be, `0 4,5 * * *`, and set `report.timeZone` to `"Europe/Berlin"` and `dayStarts` to `"06:00"`: in winter the 04:00 one falls before the day starts and only checks, in summer it does the run and the other one only checks, or tries again if the first one failed. The retry works the same way: 13:00 in Berlin is `0 11,12 * * *`. In winter a failed morning is then tried again at 12:00 already, which does no harm. On macOS, cron needs Full Disk Access to write into some folders; launchd doesn't.
+cron uses the machine's time zone. For 06:00 in Berlin on a server that runs on UTC, list both hours it can be, `0 4,5 * * *`, and set `report.timeZone` to `"Europe/Berlin"` and `dayStarts` to `"06:00"`: in winter the 04:00 one falls before the day starts and only checks (unless the last run FAILED), in summer it does the run and the other one only checks, or tries again if the first one failed. The retry works the same way: 13:00 in Berlin is `0 11,12 * * *`. In winter a failed morning is then tried again at 12:00 already, which does no harm. On macOS, cron needs Full Disk Access to write into some folders; launchd doesn't.
 
 ## launchd (macOS)
 
