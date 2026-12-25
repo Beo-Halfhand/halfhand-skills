@@ -20,16 +20,17 @@ A run that found problems is finished: the second slot doesn't look at them agai
 
 If you installed the browser with `PLAYWRIGHT_BROWSERS_PATH`, set the same variable in the scheduler's entry (an `EnvironmentVariables` dict in launchd, `Environment=` in systemd, a `VAR=... node ...` prefix in cron).
 
-You get one daily report, a retry if the first run failed or the machine was asleep, and a report that says FAILED if page-watch can't run. A scheduler that has stopped can't write anything: then the "Ran at" line at the top of the report gets old. To be told, run `node watch.mjs --self-check` from something else that runs anyway: it exits 1, and puts "has not run since" at the top of `latest.md`, when the last full run is older than `staleAfterHours`.
+You get one daily report, a retry if the first run failed or the machine was asleep, and a report that says FAILED if the run breaks. With a mistake in the config, or a report folder it can't write to, it can't even do that: it exits 2 or 1, says why in the log, and `latest.md` still holds the last report. A scheduler that has stopped can't write anything: then the "Ran at" line at the top of the report gets old. To be told, run `node watch.mjs --self-check` from something else that runs anyway: it exits 1, and puts "has not run since" at the top of `latest.md`, when the last full run is older than `staleAfterHours`.
 
 ## So that somebody hears about it
 
-page-watch writes a file and sends nothing. The exit code is 0 when all is well and 1 when somebody should look, so let the scheduler act on it. In place of `<tell me>` below, put whatever reaches you, for example:
+page-watch writes a file and sends nothing. The exit code is 0 when all is well, and anything else when somebody should look: 1 for problems or a failed run, 2 when it could not start (a mistake in the config). So let the scheduler act on it. In place of `<tell me>` below, put whatever reaches you, for example:
 
 ```sh
-mail -s "page-watch: look" you@example.com < page-watch-report/latest.md
+{ tail -n 5 .page-watch-state/cron.log; cat page-watch-report/latest.md; } | mail -s "page-watch: look" you@example.com
 ```
 
+Send the end of the log with it, as here (it is `launchd.log` or the journal elsewhere): when page-watch could not start, the report is still the old one and may say "All fresh". 
 Try it once by hand before you trust it: many machines have a `mail` command that delivers nowhere. A dead scheduler sends nothing either, so also open the report now and then.
 
 ## The entries
@@ -45,9 +46,11 @@ Replace `/path/to/page-watch` with the folder you installed into, and the times 
 
 Put them in with `crontab -e`; `crontab -l` shows what is there. To turn it off, take the two lines out again.
 
-cron uses the machine's time zone. For 06:00 in Berlin on a server that runs on UTC, list both hours it can be, `0 4,5 * * *`, and set `report.timeZone` to `"Europe/Berlin"` and `dayStarts` to `"06:00"`: in winter the 04:00 one falls before the day starts and only checks, in summer it does the run and the other one only checks. The retry is one more line, any time later in the day. On macOS, cron needs Full Disk Access to write into some folders; launchd doesn't.
+cron uses the machine's time zone. For 06:00 in Berlin on a server that runs on UTC, list both hours it can be, `0 4,5 * * *`, and set `report.timeZone` to `"Europe/Berlin"` and `dayStarts` to `"06:00"`: in winter the 04:00 one falls before the day starts and only checks, in summer it does the run and the other one only checks. The retry works the same way: 13:00 in Berlin is `0 11,12 * * *`. In winter a failed morning is then tried again at 12:00 already, which does no harm. On macOS, cron needs Full Disk Access to write into some folders; launchd doesn't.
 
 ## launchd (macOS)
+
+To be told of a problem, make the program `/bin/sh` with the arguments `-c` and `/usr/local/bin/node watch.mjs --auto || <tell me>` instead of the two strings below.
 
 Save it as `com.example.page-watch.plist` (use your own reverse-domain label) in the `~/Library/LaunchAgents` folder, then load it: `cd ~/Library/LaunchAgents && launchctl bootstrap gui/$(id -u) com.example.page-watch.plist`.
 

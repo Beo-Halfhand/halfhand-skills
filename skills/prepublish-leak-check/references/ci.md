@@ -42,14 +42,15 @@ Run it on the folder the build made, as the last step before the upload, on the 
 ```json
 {
   "scripts": {
-    "build": "<your build>",
-    "check:dist": "test -s dist/index.html && LEAK_TERMS=$HOME/.leakterms node tools/leak-check.mjs dist --served --min-files 20 --allow $HOME/.leak-allow.json",
+    "build": "rm -rf dist && <your build>",
+    "check:pages": "test -s dist/index.html && ! grep -rLi '</html>' dist --include='*.html' | grep .",
+    "check:dist": "npm run check:pages && gitleaks dir dist --redact --no-banner && LEAK_TERMS=$HOME/.leakterms node tools/leak-check.mjs dist --served --min-files 20 --allow $HOME/.leak-allow.json",
     "deploy": "npm run build && npm run check:dist && <your upload>"
   }
 }
 ```
 
-`&&` is what stops the deploy: exit 1 is a finding, exit 2 means it could not check. `20` stands for a number a little under what your build makes. `test -s` names a page that must be there and not be empty; add one for each page you can't do without. The check counts files, it doesn't know which ones matter or whether a page is whole. Leave `--allow` out if you have nothing to allow. More: [built-site.md](built-site.md).
+`&&` is what stops the deploy: exit 1 is a finding, exit 2 means it could not check. The build starts from an empty folder: over an old `dist` a broken build looks complete. `20` stands for a number a little under what your build makes; count after you have cleaned up. `test -s` names a page that must be there and not be empty; add one for each page you can't do without. The `grep` after it names every page that has no `</html>` and stops there: such a page was cut off (leave it out if your build drops that tag, as some do). The leak check itself only counts files; it doesn't know which ones matter or whether a page is whole. Leave `--allow` out if you have nothing to allow. More: [built-site.md](built-site.md).
 
 ## A pre-push hook
 

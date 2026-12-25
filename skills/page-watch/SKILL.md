@@ -56,7 +56,7 @@ node selftest.mjs                                    # expect: selftest: 132 ok,
 
 `node selftest.mjs --offline` runs the 91 checks that need no browser. If you skipped the install, the full self-test stops with "playwright-core is not installed" and exit 2 instead of passing. The full self-test serves a small site on 127.0.0.1 and runs page-watch against it.
 
-The browser goes into Playwright's shared cache in your home folder. To keep it inside this folder instead, set `PLAYWRIGHT_BROWSERS_PATH=$PWD/browsers` for the install **and** in the scheduler's environment (step 6). If the version playwright-core expects isn't installed, page-watch falls back to the newest headless shell it finds there and names it in the report's footer ("Browser: a fallback ..."); install the matching one to get rid of that.
+The browser goes into Playwright's shared cache in your home folder. To keep it inside this folder instead, set `PLAYWRIGHT_BROWSERS_PATH=$PWD/browsers` for the install **and** in the scheduler's environment (step 6). If the version playwright-core expects isn't installed, page-watch falls back to the newest headless shell it finds there or in the shared cache, and names it in the report's footer ("Browser: a fallback ..."); install the matching one to get rid of that.
 
 ### 3. Write the config
 
@@ -70,7 +70,7 @@ List your pages. The whole format is in [references/config.md](references/config
 - `parts` for a page made of cards or tiles that refresh one by one. A page can be fresh as a whole while one card is from this morning.
 - `runways` for content you make ahead, one file or page per day (a puzzle, a menu, a reading). It warns while there is still time to make more.
 - `report.dir` is where the report goes. Point it where you'll read it: a notes folder, a synced folder, a repo that a dashboard reads. Relative paths are relative to the config file.
-- `report.timeZone` is how times are written, and whose day counts for the daily run (`"UTC"` in the example; any IANA name such as `"Europe/Berlin"`).
+- `report.timeZone` is how times are written, and whose day counts for the daily run (the machine's own zone if you leave it out, as the example does; any IANA name such as `"Europe/Berlin"`).
 - `userAgent`: say who you are, with a contact URL, so site owners whose links you check can reach you.
 
 ```sh

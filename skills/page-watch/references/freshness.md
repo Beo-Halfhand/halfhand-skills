@@ -70,7 +70,7 @@ Write `data-updated` where you draw the part, from the time in its own data, not
 box.innerHTML = data.cards.map((c) => `<article data-fresh="part" data-updated="${c.from}" data-max-age="40"> ... </article>`).join('');
 ```
 
-If a source doesn't answer, keep its last entry **with its old time**: that time is how you find out. With fresh.js on the page, a part that gets too old is hidden, also on a page that stays open, and comes back when its `data-updated` is new again. This works without the `<meta>` tags of steps 1 and 2. The age is counted on the visitor's own clock: a time more than 5 minutes ahead of it reads "age unknown", and a visitor whose clock runs far ahead sees parts disappear early.
+If a source doesn't answer, keep its last entry **with its old time**: that time is how you find out. With fresh.js on the page (`<script src="/fresh.js" defer></script>`), a part that gets too old is hidden, also on a page that stays open, and comes back when its `data-updated` is new again. This works without the `<meta>` tags of steps 1 and 2. The age is counted on the visitor's own clock: a time more than 5 minutes ahead of it reads "age unknown", and a visitor whose clock runs far ahead sees parts disappear early.
 
 In the config, `"parts": true` on that page. page-watch loads it and looks at every part a visitor can see:
 
@@ -83,6 +83,8 @@ In the config, `"parts": true` on that page. page-watch loads it and looks at ev
 | a visible part with a time in the future | **stale**: a clock or time zone is wrong where it is written |
 | no max age on the part, and none in the config | **config** |
 | no visible part, or fewer than `atLeast` | **stale**: they are gone, or the selector finds nothing |
+
+A run once a day finds a card that stops at 07:00 the next morning. If that is too late for you, run it every hour ([schedule.md](schedule.md)).
 
 If the parts come from one JSON feed, add that feed as a service with `maxAgeMinutes` too ([config.md](config.md#a-service)). That catches the job behind the feed. It doesn't catch one dead source among several: the job still runs, so the feed's own time stays new. The parts do, as long as each carries its own source's time.
 

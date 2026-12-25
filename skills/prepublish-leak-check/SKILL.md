@@ -63,7 +63,7 @@ mkdir -p ~/.local/bin && mv gitleaks ~/.local/bin/
 
 Then put `~/.local/bin` on your `PATH` for good if it isn't (a Debian login shell has it already), so `gitleaks version` above finds it.
 
-The scanner is `scripts/leak-check.mjs` in this skill's folder. It has no dependencies outside its folder: it reads its key and seed shapes from `scripts/redact.mjs` beside it (a byte-identical copy of safe-logs' rule list). Run it from where it is, or copy these three together somewhere **outside** the folder you're checking: `leak-check.mjs`, `redact.mjs` and `bip39-english.mjs` (the word list for seed phrases). Below, `<skill>` means this skill's folder. Run the self-test once: `node <skill>/scripts/selftest.mjs` plants fakes in a temporary repo, so it needs `git` (so do the repo checks below; `--served` alone doesn't). The line to read is `0 failed`. The ok count depends on where it runs: 247 in the repo on macOS, 246 on Linux (one check needs macOS's case-insensitive disk), and one fewer again when the folder is copied out without safe-logs beside it (one check compares its rule list with safe-logs').
+The scanner is `scripts/leak-check.mjs` in this skill's folder. It has no dependencies outside its folder: it reads its key and seed shapes from `scripts/redact.mjs` beside it (a byte-identical copy of safe-logs' rule list). Run it from where it is, or copy these three together somewhere **outside** the folder you're checking: `leak-check.mjs`, `redact.mjs` and `bip39-english.mjs` (the word list for seed phrases). Below, `<skill>` means this skill's folder. Run the self-test once: `node <skill>/scripts/selftest.mjs` plants fakes in a temporary repo, so it needs `git` (so do the repo checks below; `--served` alone doesn't). The line to read is `0 failed`. The ok count depends on where it runs: 251 in the repo on macOS, 250 on Linux (one check needs macOS's case-insensitive disk), and one fewer again when the folder is copied out without safe-logs beside it (one check compares its rule list with safe-logs').
 
 ### 2. Write your private terms file (once)
 
@@ -73,7 +73,7 @@ The generic rules can't know your name, your hostnames or your project codenames
 touch ~/.leakterms && chmod 600 ~/.leakterms
 ```
 
-An empty file looks for nothing. Write a name so that every spelling is found, `first[^a-z]*last` and the last name alone, not just `first last`: a file name says `first-last`. What to put in it, and how to check it loads: [references/leakterms.md](references/leakterms.md).
+An empty file looks for nothing. Write a name so that every spelling is found, `first[^a-z]*last` and the last name alone, not just `first last`: a file name says `first-last`. If the person must not appear at all, add the first name too (`\bfirst\b`). What to put in it, and how to check it loads: [references/leakterms.md](references/leakterms.md).
 
 ### 3. Run all three checks
 
@@ -96,11 +96,11 @@ LEAK_TERMS=~/.leakterms node <skill>/scripts/leak-check.mjs dist --served --min-
 gitleaks dir dist --redact --no-banner; echo "exit=$?"     # its rules know more services
 ```
 
-Set `--min-files` a little under what your build normally makes (count them once: `find dist -type f | wc -l`): a build that broke halfway then stops (exit 2) instead of passing as clean. Empty files don't count. A site shows some things on purpose, such as its contact address: name those, as exact text, in an allow file (`--allow <file>`). What it opens, the allow file, and what it can't see: [references/built-site.md](references/built-site.md).
+Set `--min-files` a little under what your build normally makes (count them once: `find dist -type f | wc -l`): a build that broke halfway then stops (exit 2) instead of passing as clean. Empty files don't count. For that the folder must be emptied before each build, or the last build's files fill the gap. Pages that are there but cut off need one more line: [references/ci.md](references/ci.md#a-sites-deploy). A site shows some things on purpose, such as its contact address: name those, as exact text, in an allow file (`--allow <file>`). What it opens, the allow file, and what it can't see: [references/built-site.md](references/built-site.md).
 
 Comments are where build notes leave names and folder paths: strip them from what you ship (a minifier does) and keep them in the repo. `--served` then checks what is left, including text a visitor sees.
 
-**On a release branch, strict mode.** On a branch named `release/…`, `release-…`, `release_…`, `releases/…` or `rel/…`, at a version tag (`v1.2.3`, `1.2.3`, a package tag (its name, `@`, then the version)), or in CI when the push, the tag or the pull request's target is one of those (`GITHUB_REF_NAME`, `GITHUB_BASE_REF`, `GITHUB_HEAD_REF`), the check turns strict by itself and says so on its first line. Force it anywhere with `--strict` or `LEAK_STRICT=1`. It can't be turned off on a release branch. Strict mode adds:
+**On a release branch, strict mode.** On a branch named `release/…`, `release-…`, `release_…`, `releases/…` or `rel/…`, at a version tag (`v1.2.3`, `1.2.3`, a package tag (its name, `@`, then the version)), or in CI when the push, the tag or the pull request's target is one of those (`GITHUB_REF_NAME`, `GITHUB_BASE_REF`, `GITHUB_HEAD_REF`), the check turns strict by itself and says so on its first line. Force it anywhere with `--strict` or `LEAK_STRICT=1`. It can't be turned off on a release branch. (`--served` has no strict mode, there or anywhere: a built folder has no history, and its seed-phrase check is on all the time.) Strict mode adds:
 
 - seed phrases in any layout: each file is read as one stream of words, and 12 or more words in a row that are all on the BIP39 English list (`scripts/bip39-english.mjs`) are a phrase, whatever is between them: commas, numbers, capitals, one word per line, three to a row, a table, a JSON or YAML list;
 - the git history: every commit on every branch and tag that isn't already in the version tag before this commit, so a release tagged at HEAD and unmerged branches are read in full (`--history`: every commit), with the same any-layout seed check on what each commit added;

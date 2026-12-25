@@ -27,14 +27,14 @@ A line marked `leak-check: fake` gets no pass here: what is served is never a te
 
 ## What to do about a hit
 
-Clean the source and build again. If you only clean the built folder, the next build brings the hit back.
+Clean the source, empty the built folder and build again. If you only clean the built folder, the next build brings the hit back.
 
 | Hit | Do |
 |---|---|
 | a key, a password, a token | if the site was ever online with it, it is burned: make a new one, revoke the old one. Then take it out of the code a browser gets; a server has to hold it |
 | `seed phrase` | if a wallet ever used it, make a new wallet and move everything there. A phrase can't be revoked |
-| anything in `x.map > …` | turn source maps off in the build. Fix the source too: the same text is often in the script |
-| a `.gz` or `.br` copy | delete it and let the build make it again |
+| anything in `x.map > …` | turn source maps off in the build (that also drops the `sourceMappingURL` line from the script). Fix the source too: the same text is often in the script |
+| a `.gz` or `.br` copy | delete it and let the build make it again; if nothing makes it, nothing needs it |
 | your name, a home folder, an address | change the text; for a file name, rename the file and what links to it |
 | a backup, a `.git` folder, a link out | keep it out of the build's input folder |
 

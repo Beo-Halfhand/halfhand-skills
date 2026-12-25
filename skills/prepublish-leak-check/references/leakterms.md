@@ -26,6 +26,7 @@ Good candidates: your real name and its variants, other handles, every hostname 
 `first\s+last` finds "First Last" and misses `first-last.jpg`, `first_last`, `FirstLast` and "Last, First". So:
 
 - between two parts, write `[^a-z]*`: nothing, a space, a hyphen, a dot or a code all fit;
+- a page may say "Photos by First D.": if you must not appear at all, give the first name a line too, `\bfirst\b`;
 - give the last name a line of its own if it is rare enough. If it is also an ordinary word, use `\bname\b`;
 - **accents:** with `--served` a term is found with and without them, whichever way you or the page wrote it (such a hit says `(accents aside)`). In a repo check it isn't: write both, `dole[zž]al`.
 
@@ -36,7 +37,7 @@ Then test it with the spelling your files use, not only the plain one: a photo's
 - Blank lines are skipped. A file with no terms at all looks for nothing: a repo check then says nothing about private terms in its last line, and `--served` stops with exit 2.
 - **Escape dots** (`\.`) and other regex characters you mean literally.
 - `chmod 600` it, and keep it out of every repo and synced folder you publish from. It's a list of exactly what you don't want published.
-- The terms are reported as `private term N` (the Nth line that isn't blank), so the output never shows them either.
+- The terms are reported as `private term N` (the Nth line that isn't blank; until December 2026 this page said the line number, which is the same only in a file with no blank lines), so the output never shows them either.
 
 ## Check it loads
 

@@ -163,7 +163,7 @@ export function zoneNote(timeZone, dayStarts, own = Intl.DateTimeFormat().resolv
   const clock = (t, z) => new Intl.DateTimeFormat('en-GB', { timeZone: z, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(t));
   if (clock(now, timeZone) === clock(now, own)) return [];
   let t = now - (now % 60e3); for (let k = 0; k < 1440 && clock(t, timeZone) !== dayStarts; k++) t += 60e3;
-  return [`note: a new day starts at ${dayStarts} in ${timeZone}, which is ${clock(t, own)} on this machine (${own}). Give your scheduler a first time after that, or the morning run waits for the second one`];
+  return [`note: a new day starts at ${dayStarts} in ${timeZone}, which is ${clock(t, own)} on this machine (${own}). Give your scheduler a first time at or after that, or the morning run waits for the second one`];
 }
 
 // ---------- the run
