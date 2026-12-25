@@ -103,14 +103,16 @@ The self-test checks the model against `scripts/oracle.mjs`, which knows nothing
 
 | Where the opening comes from | Result |
 |---|---|
-| A witness or an argument of an exported circuit, 16 bytes or more; a coin's nonce; a hash of one of these | Good |
+| A witness or an argument of an exported circuit, 16 bytes or more; a coin's nonce; a hash of one of these that the contract doesn't publish | Good |
 | A fixed value, `default`, a ledger field, public data (a round number, a coin's colour) | LEAK (GF-S03): anyone can know it |
-| Less than 16 bytes of secret, or a hash of only such values: an amount, a yes/no | LEAK: it can be guessed |
+| Less than 16 bytes of secret, or a hash of one such value: an amount, a yes/no | LEAK: it can be guessed |
+| A hash the contract also publishes (a marker, a nullifier), in any circuit; a hash made only of values it publishes | LEAK. Give the opening a fixed text of its own inside the hash, so the two differ |
 | A private choice between fixed values | LEAK: there are only that many to try |
-| A value the contract also publishes, or the same one for two values (two amounts, or every turn of a loop) | LEAK |
-| Anything else: a value put together from pieces, more ways in than it follows (4,000), a function it doesn't know | GF-S04 (opening) |
+| A witness or argument the contract also publishes as it is | LEAK, named `(an opening)` |
+| The same one for two values (two amounts, or every turn of a loop) | GF-S04 (opening): equal amounts then look equal, and whoever is shown one can open both |
+| Anything else: a hash that could be the same as a published one, a hash that takes in an amount among other values, another commitment, a value put together from pieces, more ways in than it follows (4,000), a function it doesn't know | GF-S04 (opening) |
 
-What it can't see is what a witness returns: a witness is code on the holder's own machine. The same witness asked for in two circuits is taken to give two values (GF-N12). A commitment to public data only isn't looked at, since there is nothing to hide.
+What it can't see is what a witness returns: a witness is code on the holder's own machine. The same witness asked for in two circuits is taken to give two values, and one that gives a person's fixed key every time looks like any other (GF-N12 names the witnesses the openings rest on: check each). A commitment to public data only isn't looked at, since there is nothing to hide.
 
 It reads up to 2,000 files and 32 MB. It doesn't compile: code that compiles and that it can't read is a gap in ground-fault, and the report says which line.
 

@@ -310,7 +310,7 @@ const tmp = (name, text) => { const f = path.join(TMP, `${++nTmp}-${name}`); fs.
   t('GF-26 a disclosure that is not an object → a usage error', (() => { try { see(map('x')); return false; } catch (x) { return /must be an object/.test(x.message); } })());
 }
 
-// covers: GF-66@83dd09, GF-68@9aae1a
+// covers: GF-66@83dd09, GF-68@30ddfe
 // --contract: what the map can't say, read from the code (seals.mjs). seals-cases.json holds small contracts that compile,
 // each with midnight-shield's own map: weak openings by every way in we know, and honest ones that must stay quiet.
 {

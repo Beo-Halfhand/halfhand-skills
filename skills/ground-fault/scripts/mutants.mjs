@@ -613,6 +613,19 @@ export const MUTANTS = [
   [C, "0.2.1: what is left after the end of a circuit is not looked at", "while (this.cur.k !== 'end' && !(inner && this.is('}')))", "while (this.cur.k !== 'end' && !this.is('/') && !(inner && this.is('}')) && !out.some((x) => x.d === 'circuit'))"],
   [C, "0.2.1: a function given to map is not followed", "const walker = std === 'map' ? 0 :", "const walker = false ? 0 :"],
   [C, "0.2.1: a yes/no by its form is not known", "if (e.e === 'binary') return ['==',", "if (e.e === 'binary') return ['+',"],
+  [C, "0.2.1: an opening the contract publishes as a hash is good", "if (seen === 2) say('weak'", "if (false) say('weak'"],
+  [C, "0.2.1: an opening that could be a published hash is good", "else if (seen) say('unsure'", "else if (false) say('unsure'"],
+  [C, "0.2.1: a hash made only of published values is a good opening", "Math.min(2, ...a.form.seq.map(", "Math.min(0, ...a.form.seq.map("],
+  [C, "0.2.1: a commitment is a good opening", "if (COMMITS.has(a.form.fn)) best = 1;", "if (COMMITS.has(a.form.fn)) best = 0;"],
+  [C, "0.2.1: two hashes with another fixed text are taken for one", "&& n[0] === m[0]) ? 0 : 1;", "&& n[0] === m[0]) ? 1 : 1;"],
+  [C, "0.2.1: a yes/no about a hash counts as publishing it", "y.yesNo ? 0 : this.alike(a, y)", "this.alike(a, y)"],
+  [C, "0.2.1: a hash of one small number is only unsure", "if (hiding.length === 1 && hiding[0].o === 'private'", "if (false && hiding[0].o === 'private'"],
+  [C, "0.2.1: two hash functions of one secret are taken for one", "if (f.fn !== g.fn) return 0;", "if (f.fn !== g.fn) return 2;"],
+  [C, "0.2.1: a struct and a list of the same values are two hashes", "return only && only.form.seq ? only.form.seq :", "return false ? only.form.seq :"],
+  [C, "0.2.1: two witnesses in one kind of hash are taken for one", "if (x.from !== y.from) return 0;", "if (x.from !== y.from) return 2;"],
+  [C, "0.2.1: one witness asked twice is two secrets", "if (p === q) return x.site === y.site ? 2 : 1;", "if (p === q) return x.site === y.site ? 2 : 0;"],
+  [C, "0.2.1: hashes of another length are taken for one", "return whole(f, g) || whole(g, f) ? 1 : 0;", "return 1;"],
+  [G, "0.2.1: the witnesses the openings rest on aren't named", "read.code && read.code.openings.length ?", "false ?"],
 ];
 
 // Mutants no test can tell apart from the checker, each with why. They still run: one a test catches is counted as caught;

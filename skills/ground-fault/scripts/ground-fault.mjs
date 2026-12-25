@@ -599,7 +599,7 @@ function disclosedFindings(entries, { code, place }) {
     // Behind a call into an imported file every disclose() is joined into one entry that keeps the first one's label, so
     // "commit", "hash" or one bit can stand for an amount in the clear. The code it points at is the call, not a disclose().
     const col = d.loc && d.loc.col, row = typeof d.snippet === 'string' ? d.snippet : null;
-    const joined = d.via === 'disclose' && row !== null && !(Number.isInteger(col) && col > 0 ? /^disclose\b/.test(row.slice(col - 1)) : /\bdisclose\b/.test(row));
+    const joined = d.via === 'disclose' && row !== null && !c && !(Number.isInteger(col) && col > 0 ? /^disclose\b/.test(row.slice(col - 1)) : /\bdisclose\b/.test(row));
     if (hidden(d) && !weakSeal(d)) {
       if (!code || !place(d)) continue;   // the code wasn't given: GF-S04 (code) says so for all of it
       // A commitment that is written without a disclose() has no other private part, or it wouldn't compile, and its
@@ -699,7 +699,7 @@ export function shieldFindings(s, map, contract) {
       `${some(at, 6)}. ownPublicKey() is the same in every contract, so whoever knows a person's key knows what that person did here, also through a hash of it.`, 'Set "ids": "named" and read GF-L10, or use a pseudonym made from a secret. If it is only ever the organiser\'s key, accept it with that reason.'));
   }
   if (files) out.push(F('GF-N12', 'note', '--shield takes two things on trust: that each witness that gives an opening returns 32 fresh random bytes every time, and that this code is the code that is deployed.',
-    `Neither can be seen in the contract. The code was read in: ${some([...files.keys()].map(norm), 12)}.`, 'Look at the witness code, and compile the same files you deploy. Run midnight-shield once without --print too: it looks for other faults.'));
+    `Neither can be seen in the contract.${read.code && read.code.openings.length ? ` Openings here rest on ${some(read.code.openings.map((x) => x.replace(':', ' ')), 12)}: a value that stays the same from call to call (a person's key) is no opening.` : ''} The code was read in: ${some([...files.keys()].map(norm), 12)}.`, 'Look at the witness code, and compile the same files you deploy. Run midnight-shield once without --print too: it looks for other faults.'));
   return [...out, ...disclosedFindings([...disclosed, ...(read.hashes || [])], read)];
 }
 
@@ -831,7 +831,7 @@ const BENIGN = new Set(('at,by,until,when,time,times,date,dates,day,days,hour,ho
   + 'places').split(','));
 // Circuit names are split into words (camelCase, snake_case, digits) and a name counts as an add or a remove when one
 // of its words starts with one of these, so "addFunds" and "withdraw_all" match but "transferOwnership" doesn't.
-const ADD_WORDS = ['add', 'deposit', 'contribute', 'tip', 'mint', 'increment', 'credit', 'fund', 'pay', 'give', 'donate', 'stock', 'receive', 'put', 'buy'];
+const ADD_WORDS = ['add', 'bring', 'deposit', 'contribute', 'tip', 'mint', 'increment', 'credit', 'fund', 'pay', 'give', 'donate', 'stock', 'receive', 'put', 'buy'];
 const REMOVE_WORDS = ['remove', 'withdraw', 'burn', 'decrement', 'debit', 'spend', 'take', 'redeem', 'refund', 'claim', 'pick', 'ship', 'sell', 'cash', 'payout'];
 const words = (name) => String(name).replace(/([a-z0-9])([A-Z])/g, '$1 $2').split(/[^A-Za-z]+/).filter(Boolean).map((w) => w.toLowerCase());
 const kind = (w) => (REMOVE_WORDS.some((x) => w.startsWith(x)) ? 'remove' : ADD_WORDS.some((x) => w.startsWith(x)) ? 'add' : null);   // "payout" is a remove
