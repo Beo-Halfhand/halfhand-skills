@@ -861,8 +861,8 @@ const BENIGN = new Set(('at,by,until,when,time,times,date,dates,day,days,hour,ho
   + 'places').split(','));
 // Circuit names are split into words (camelCase, snake_case, digits) and a name counts as an add or a remove when one
 // of its words starts with one of these, so "addFunds" and "withdraw_all" match but "transferOwnership" doesn't.
-const ADD_WORDS = ['add', 'bring', 'deposit', 'contribute', 'tip', 'mint', 'increment', 'credit', 'fund', 'pay', 'give', 'donate', 'stock', 'receive', 'put', 'buy'];
-const REMOVE_WORDS = ['remove', 'withdraw', 'burn', 'decrement', 'debit', 'spend', 'take', 'redeem', 'refund', 'claim', 'pick', 'ship', 'sell', 'cash', 'payout'];
+const ADD_WORDS = ['add', 'bring', 'deposit', 'contribute', 'tip', 'mint', 'increment', 'credit', 'fund', 'pay', 'give', 'donate', 'stock', 'receive', 'put', 'buy', 'save', 'stake', 'pledge', 'lock', 'load', 'chip', 'join'];
+const REMOVE_WORDS = ['remove', 'withdraw', 'burn', 'decrement', 'debit', 'spend', 'take', 'redeem', 'refund', 'claim', 'pick', 'ship', 'sell', 'cash', 'payout', 'reclaim', 'unstake', 'unlock', 'release', 'collect', 'drain', 'leave', 'return'];
 const words = (name) => String(name).replace(/([a-z0-9])([A-Z])/g, '$1 $2').split(/[^A-Za-z]+/).filter(Boolean).map((w) => w.toLowerCase());
 const kind = (w) => (REMOVE_WORDS.some((x) => w.startsWith(x)) ? 'remove' : ADD_WORDS.some((x) => w.startsWith(x)) ? 'add' : null);   // "payout" is a remove
 // "withdrawFunds" has a word of both: the first one says what it does, and any name with a remove word can be the remove.

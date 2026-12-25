@@ -5,8 +5,9 @@
 //   node mutants.mjs                  every mutant, one after another (hours)
 //   node mutants.mjs --only 12,40-45  these ones, by their number in the list
 //   node mutants.mjs --shard 1/4      the first of four parts that together are the whole list; run the parts side by side
+// GF_JOBS=3 runs three at a time (each needs up to 2 GB); on GitHub (CI=true) that is the default, elsewhere it is 1.
 // Writes only inside a fresh temporary folder, which it removes.
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -812,6 +813,8 @@ export const MUTANTS = [
   [G, "0.2.1: a remove circuit with an add word in it is an add", "filter((c) => REMOVE.test(c)), adds", "filter((c) => REMOVE.test(c) && !words(c).some((w) => kind(w) === 'add')), adds"],
   [G, "0.2.1: any add word makes an add circuit", "words(name).map(kind).find(Boolean) === 'add'", "words(name).some((w) => kind(w) === 'add')"],
   [G, "0.2.1: one circuit for both ways is a pair", " && !(removes.length === 1 && removes[0] === c)", ""],
+  [G, "0.2.1: save is no add", "'buy', 'save',", "'buy',"],
+  [G, "0.2.1: reclaim is no remove", "'payout', 'reclaim',", "'payout',"],
 ];
 
 // Mutants no test can tell apart from the checker, each with why. They still run: one a test catches is counted as caught;
@@ -850,38 +853,50 @@ export function chosen(args, total) {
   return all.filter((i) => out.has(i));
 }
 
-function main() {
-  const list = chosen(process.argv.slice(2), MUTANTS.length);
+// One self-test against one broken copy. Never throws: what went wrong is in the answer.
+const judge = (d, timeout) => new Promise((done) => {
+  let out = '';
+  const p = spawn(process.execPath, [path.join(here, 'selftest.mjs')], { env: { ...process.env, GF_DIR: d, GF_STOP: '1' }, stdio: ['ignore', 'pipe', 'ignore'], timeout });
+  p.stdout.on('data', (x) => { out += x; });
+  p.on('error', (error) => done({ error, out })); p.on('close', (status, signal) => done({ status, signal, out }));
+});
+
+async function main() {
+  const list = chosen(process.argv.slice(2), MUTANTS.length), jobs = Number(process.env.GF_JOBS || (process.env.CI ? 3 : 1));
+  if (!Number.isInteger(jobs) || jobs < 1 || jobs > 16) { console.log('GF_JOBS: a whole number from 1 to 16'); return 2; }
   if (!list || !list.length) { console.log(`usage: node mutants.mjs [--only <numbers from 1 to ${MUTANTS.length}, like 12,40-45> | --shard <part>/<parts>]`); return 2; }
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'gf-mutants-'));
   const src = Object.fromEntries([G, S, B, C].map((f) => [f, fs.readFileSync(path.join(here, f), 'utf8')]));
-  let caught = 0, survived = 0, broken = 0, stuck = 0, equivalent = 0;
+  let caught = 0, survived = 0, broken = 0, stuck = 0, equivalent = 0, crashed = 0;
   try {
     const t0 = Date.now(), clean = spawnSync(process.execPath, [path.join(here, 'selftest.mjs')], { encoding: 'utf8' });
     if (clean.status !== 0) { console.log('the self-test fails on the unchanged checker; fix that first'); return 1; }
     // The clock for one mutant: five times what the unchanged checker took, and 15 minutes at least. (It was 5 minutes: a
     // mutant that only a late test catches ran out of time on a busy machine and got no verdict, #285 in 0.2.0's sweep.)
     const timeout = Math.max(900000, 5 * (Date.now() - t0));
-    for (const i of list) {
+    const one = async (i) => {
       const [file, name, from, to] = MUTANTS[i];
       const count = src[file].split(from).length - 1;
-      if (count !== 1) { broken++; console.log(`BROKEN  #${i + 1} ${name}: the text to change appears ${count} times in ${file}`); continue; }
+      if (count !== 1) { broken++; console.log(`BROKEN  #${i + 1} ${name}: the text to change appears ${count} times in ${file}`); return; }
       const d = path.join(tmp, String(i + 1));
       fs.mkdirSync(d);
       for (const f of [G, S, B, C]) fs.writeFileSync(path.join(d, f), f === file ? src[f].replace(from, () => to) : src[f]);
       // A bug that is not even a program fails every test and proves none (0.2.0's outside review, #72).
       const reads = spawnSync(process.execPath, ['--check', path.join(d, file)], { encoding: 'utf8' });
-      if (reads.status !== 0) { broken++; console.log(`BROKEN  #${i + 1} ${name}: the changed ${file} is not valid JavaScript`); continue; }
-      const r = spawnSync(process.execPath, [path.join(here, 'selftest.mjs')], { encoding: 'utf8', env: { ...process.env, GF_DIR: d, GF_STOP: '1' }, timeout });
+      if (reads.status !== 0) { broken++; console.log(`BROKEN  #${i + 1} ${name}: the changed ${file} is not valid JavaScript`); return; }
+      const r = await judge(d, timeout);
       // A run that timed out or was killed has not judged the mutant: it is not counted as caught.
       if (r.error || r.signal) { stuck++; console.log(`NO VERDICT #${i + 1} ${name}: the self-test ${r.signal ? `was stopped (${r.signal})` : `could not run (${r.error.code || r.error.message})`}`); }
       else if (r.status === 0 && EQUIVALENT[name]) { equivalent++; console.log(`EQUIVALENT #${i + 1} ${name}: ${EQUIVALENT[name]}`); }
-      else if (r.status === 0) { survived++; console.log(`SURVIVED #${i + 1} ${name}`); } else caught++;
-    }
+      else if (r.status === 0) { survived++; console.log(`SURVIVED #${i + 1} ${name}`); }
+      else { caught++; if (!/^\s*FAIL /m.test(r.out)) { crashed++; console.log(`CAUGHT BY A CRASH #${i + 1} ${name}: the self-test stopped, and no test names the bug`); } }
+    };
+    const left = [...list];
+    await Promise.all(Array.from({ length: jobs }, async () => { while (left.length) await one(left.shift()); }));
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
   const part = list.length < MUTANTS.length ? ` (a part: ${list.length} of the ${MUTANTS.length} in the list)` : '';
-  console.log(`${caught} of ${list.length} mutants caught${part}, ${equivalent} equivalent (listed), ${survived} survived, ${broken} could not be applied${stuck ? `, ${stuck} without a verdict` : ''}`);
+  console.log(`${caught} of ${list.length} mutants caught${part}${crashed ? ` (${crashed} by a crash)` : ''}, ${equivalent} equivalent (listed), ${survived} survived, ${broken} could not be applied${stuck ? `, ${stuck} without a verdict` : ''}`);
   return survived || broken || stuck ? 1 : 0;
 }
 
-if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))) process.exitCode = main();
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))) process.exitCode = await main();
