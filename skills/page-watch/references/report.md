@@ -25,9 +25,9 @@ A dashboard, a notes app or another script can read `status` and `summary` witho
 3. **✅ All fresh** with what was checked, or **⚠ N problem(s)**, grouped by page, each with its kind, words and "since".
 4. **Broken links**, each with the pages it's on.
 5. **Fit**, if enabled.
-6. **Every page**: one table row per page and service: HTTP status, data age or "static" or "service", ✓ or ⚠ and a count.
+6. **Every page**: one table row per page, service and runway: HTTP status, data age, days left, "static" or "service", ✓ or ⚠ and a count.
 7. A links line: how many were checked, broken, and couldn't be verified (with their hosts).
-8. Notes: console errors, card notes. Not counted as problems.
+8. Notes: console errors, card notes, how many parts show, how far a runway goes. Not counted as problems.
 9. The footer: version, config file name, which browser ran the pages (and whether it was a fallback), and your `report.footer`.
 
 ## The other statuses
@@ -45,4 +45,4 @@ A dashboard, a notes app or another script can read `status` and `summary` witho
 | 1 | problems, a failed run, or a self-check that found no recent run |
 | 2 | bad arguments (including `--config` or `--only` with no value), bad config, or `--only` matched nothing; nothing was written |
 
-A scheduler that alerts on non-zero exits works as is.
+A scheduler that alerts on non-zero exits works as is (systemd without `SuccessExitStatus=1`, GitHub Actions). cron and launchd don't: [schedule.md](schedule.md#so-that-somebody-hears-about-it).

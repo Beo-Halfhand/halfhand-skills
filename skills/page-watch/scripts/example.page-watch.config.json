@@ -3,12 +3,12 @@
   "report": {
     "dir": "./page-watch-report",
     "staleAfterHours": 26,
-    "timeZone": "UTC",
+    "dayStarts": "05:00",
     "footer": "",
     "retryHint": ""
   },
   "state": { "dir": "./.page-watch-state" },
-  "userAgent": "page-watch/0.2 (+https://example.com/contact)",
+  "userAgent": "page-watch/0.3 (+https://example.com/contact)",
   "fit": { "enabled": false, "widths": [390, 1440] },
   "links": { "concurrency": 6, "skip": [] },
   "pages": [
@@ -18,5 +18,6 @@
   ],
   "services": [
     { "url": "https://example.com/api/health", "name": "API health", "source": "the API's own health route", "path": "status", "expect": "ok", "say": "API not healthy", "whyPath": "reason" }
-  ]
+  ],
+  "runways": []
 }

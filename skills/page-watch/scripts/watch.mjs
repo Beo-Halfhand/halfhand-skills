@@ -1,12 +1,16 @@
 #!/usr/bin/env node
 // page-watch: no stale or broken public pages without you hearing about it. For every page in your config it checks:
 //   data age vs its max (the page's own <meta name="data-updated"> and <meta name="data-max-age">)
+//   the age of each part of a page that refreshes itself (parts.mjs)
 //   HTTP status · broken internal and external links · page errors · its link card (card.mjs) · optionally fit (fit-check)
-// plus "services": a JSON value that must read a given way. It writes <report dir>/latest.md and <report dir>/YYYY-MM-DD.md:
+// plus "services": a JSON value that must read a given way, or a time in it that must be recent; and "runways": content made
+// ahead, one a day, that must not run out (runway.mjs). It writes <report dir>/latest.md and <report dir>/YYYY-MM-DD.md:
 // "All fresh", or what is stale or broken and since when.
 //
 //   node watch.mjs --now [--config <file>]    a full run
-//   node watch.mjs --auto                      for a scheduler: a full run if the last one is 20+ h old, else only the self-check
+//   node watch.mjs --auto                      for a scheduler: today's full run if it isn't done yet, else only the self-check (schedule.mjs)
+//   node watch.mjs --auto --plan               says which of the two --auto would do now, and why; runs and writes nothing
+//   node watch.mjs --auto --plan --at <time>   the same for another moment, e.g. 2026-12-26T06:00:00+01:00
 //   node watch.mjs --self-check                if the last full run is older than staleAfterHours, say so at the top of latest.md
 //   node watch.mjs --check-config              validate the config and exit
 //   --no-links, --no-fit, --no-cards, --print, --only <substring>
@@ -19,21 +23,27 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { checkCard } from './card.mjs';
+import { autoPlan, minutesOf } from './schedule.mjs';
+import { checkRunway, hasDate, urlFor, NEVER } from './runway.mjs';
+import { PARTS, probeParts, judgeParts } from './parts.mjs';
 
-export const VERSION = '0.2.0';
-const FLAGS = new Set(['--now', '--auto', '--self-check', '--check-config', '--no-links', '--no-fit', '--no-cards', '--print', '--only', '--config']);
-const USAGE = 'usage: node watch.mjs --now | --auto | --self-check | --check-config   [--config <file>] [--no-links] [--no-fit] [--no-cards] [--print] [--only <substring>]';
+export const VERSION = '0.3.0';
+const FLAGS = new Set(['--now', '--auto', '--plan', '--at', '--self-check', '--check-config', '--no-links', '--no-fit', '--no-cards', '--print', '--only', '--config']);
+const VALUED = ['--only', '--config', '--at'];
+const USAGE = 'usage: node watch.mjs --now | --auto [--plan [--at <time>]] | --self-check | --check-config   [--config <file>] [--no-links] [--no-fit] [--no-cards] [--print] [--only <substring>]';
 
 // ---------- config
 const isObj = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
 const isLocal = (u) => { try { return ['localhost', '127.0.0.1', '[::1]'].includes(new URL(u).hostname); } catch { return false; } };
 const okUrl = (u) => typeof u === 'string' && (/^https:\/\//.test(u) || (/^http:\/\//.test(u) && isLocal(u)));
 const SHAPE = {
-  top: ['$schema', 'about', 'report', 'state', 'userAgent', 'fit', 'links', 'pages', 'services'],
-  report: ['dir', 'staleAfterHours', 'timeZone', 'footer', 'retryHint'],
+  top: ['$schema', 'about', 'report', 'state', 'userAgent', 'fit', 'links', 'pages', 'services', 'runways'],
+  report: ['dir', 'staleAfterHours', 'dayStarts', 'timeZone', 'footer', 'retryHint'],
   state: ['dir'], fit: ['enabled', 'widths', 'command'], links: ['concurrency', 'skip'],
-  page: ['url', 'name', 'source', 'maxAgeMinutes', 'linkCard', 'note'],
-  service: ['url', 'name', 'source', 'path', 'expect', 'say', 'whyPath', 'note'],
+  page: ['url', 'name', 'source', 'maxAgeMinutes', 'parts', 'linkCard', 'note'],
+  parts: ['selector', 'maxAgeMinutes', 'atLeast', 'hiddenOld'],
+  service: ['url', 'name', 'source', 'path', 'expect', 'maxAgeMinutes', 'say', 'whyPath', 'note'],
+  runway: ['url', 'name', 'source', 'timeZone', 'warnDays', 'failDays', 'missing', 'fix', 'note'],
 };
 
 /** Problems with a parsed config, as strings. Empty = valid. Checks shape, types and unknown fields at every level. */
@@ -51,14 +61,17 @@ export function validateRaw(raw) {
   if (isObj(raw.links)) unknown(l, SHAPE.links, 'links');
   str(r.dir, 'report.dir'); str(r.timeZone, 'report.timeZone'); str(r.footer, 'report.footer'); str(r.retryHint, 'report.retryHint'); str(st.dir, 'state.dir'); str(raw.userAgent, 'userAgent'); str(raw.about, 'about');
   if (r.staleAfterHours !== undefined && !(typeof r.staleAfterHours === 'number' && r.staleAfterHours > 0)) bad.push('report.staleAfterHours must be a number above 0');
-  if (typeof r.timeZone === 'string') { try { new Intl.DateTimeFormat('en-US', { timeZone: r.timeZone }); } catch { bad.push(`report.timeZone is not a time zone: ${r.timeZone}`); } }
+  if (r.dayStarts !== undefined && minutesOf(r.dayStarts) === null) bad.push('report.dayStarts must be a time of day such as "05:00"');
+  const zone = (v, where) => { if (typeof v === 'string') { try { new Intl.DateTimeFormat('en-US', { timeZone: v }); } catch { bad.push(`${where} is not a time zone: ${v}`); } } };
+  zone(r.timeZone, 'report.timeZone');
   if (f.enabled !== undefined && typeof f.enabled !== 'boolean') bad.push('fit.enabled must be true or false');
   if (f.widths !== undefined && !(Array.isArray(f.widths) && f.widths.length && f.widths.every((n) => Number.isInteger(n) && n > 0))) bad.push('fit.widths must be a list of widths in px');
   if (f.command !== undefined && f.command !== null && !(Array.isArray(f.command) && f.command.length && f.command.every((x) => typeof x === 'string'))) bad.push('fit.command must be null or a list of strings, e.g. ["node", "/path/to/fit-check.mjs"]');
   if (l.concurrency !== undefined && !(Number.isInteger(l.concurrency) && l.concurrency >= 1 && l.concurrency <= 32)) bad.push('links.concurrency must be a whole number from 1 to 32');
-  if (l.skip !== undefined) { if (!Array.isArray(l.skip)) bad.push('links.skip must be a list of regular expressions'); else for (const x of l.skip) { try { new RegExp(x); } catch { bad.push(`links.skip: not a regular expression: ${x}`); } } }
+  if (l.skip !== undefined) { if (!Array.isArray(l.skip)) bad.push('links.skip must be a list of regular expressions'); else for (const x of l.skip) { if (typeof x !== 'string' || !x.trim()) { bad.push('links.skip has an empty entry: it would skip every link'); continue; } try { new RegExp(x); } catch { bad.push(`links.skip: not a regular expression: ${x}`); } } }
   if (!Array.isArray(raw.pages) || !raw.pages.length) bad.push('pages must be a list with at least one page');
-  if (raw.services !== undefined && !Array.isArray(raw.services)) bad.push('services must be a list');
+  for (const k of ['services', 'runways']) if (raw[k] !== undefined && !Array.isArray(raw[k])) bad.push(`${k} must be a list`);
+  const minutes = (v) => Number.isInteger(v) && v > 0;
   const urls = new Set();
   for (const [i, p] of (Array.isArray(raw.pages) ? raw.pages : []).entries()) {
     const w = `pages[${i}]`;
@@ -69,6 +82,16 @@ export function validateRaw(raw) {
     if (!p.name || typeof p.name !== 'string') bad.push(`${w}.name is missing`);
     str(p.source, `${w}.source`); str(p.note, `${w}.note`);
     if (p.maxAgeMinutes !== undefined && p.maxAgeMinutes !== null && !(Number.isInteger(p.maxAgeMinutes) && p.maxAgeMinutes > 0)) bad.push(`${w}.maxAgeMinutes must be a whole number above 0, or null for a static page`);
+    if (p.parts !== undefined && typeof p.parts !== 'boolean') {
+      if (!isObj(p.parts)) bad.push(`${w}.parts must be true or an object`);
+      else {
+        unknown(p.parts, SHAPE.parts, `${w}.parts`); str(p.parts.selector, `${w}.parts.selector`);
+        if (typeof p.parts.selector === 'string' && !p.parts.selector.trim()) bad.push(`${w}.parts.selector is empty`);
+        if (p.parts.maxAgeMinutes !== undefined && !minutes(p.parts.maxAgeMinutes)) bad.push(`${w}.parts.maxAgeMinutes must be a whole number above 0`);
+        if (p.parts.atLeast !== undefined && !(Number.isInteger(p.parts.atLeast) && p.parts.atLeast >= 0)) bad.push(`${w}.parts.atLeast must be a whole number, 0 or more`);
+        if (p.parts.hiddenOld !== undefined && !['problem', 'note'].includes(p.parts.hiddenOld)) bad.push(`${w}.parts.hiddenOld must be "problem" or "note"`);
+      }
+    }
     if (p.linkCard !== undefined && typeof p.linkCard !== 'boolean') bad.push(`${w}.linkCard must be true or false`);
   }
   for (const [i, sv] of (Array.isArray(raw.services) ? raw.services : []).entries()) {
@@ -77,9 +100,25 @@ export function validateRaw(raw) {
     unknown(sv, SHAPE.service, w);
     if (!okUrl(sv.url)) bad.push(`${w}.url must be https:// (http:// only for localhost)`);
     for (const k of ['name', 'path', 'say']) if (!sv[k] || typeof sv[k] !== 'string') bad.push(`${w}.${k} is missing`);
-    if (sv.expect === undefined) bad.push(`${w}.expect is missing`);
+    if (sv.expect === undefined && sv.maxAgeMinutes === undefined) bad.push(`${w}.expect is missing (or maxAgeMinutes, for a value that is a time)`);
+    if (sv.expect !== undefined && sv.maxAgeMinutes !== undefined) bad.push(`${w} has both expect and maxAgeMinutes: use one`);
+    if (sv.maxAgeMinutes !== undefined && !minutes(sv.maxAgeMinutes)) bad.push(`${w}.maxAgeMinutes must be a whole number above 0`);
     str(sv.whyPath, `${w}.whyPath`);
   }
+  for (const [i, rw] of (Array.isArray(raw.runways) ? raw.runways : []).entries()) {
+    const w = `runways[${i}]`;
+    if (!isObj(rw)) { bad.push(`${w} must be an object`); continue; }
+    unknown(rw, SHAPE.runway, w);
+    if (!hasDate(rw.url)) bad.push(`${w}.url needs {date} in it (or {yyyy}, {mm} and {dd}), where the day goes`);
+    else if (!okUrl(urlFor(rw.url, NEVER))) bad.push(`${w}.url must be https:// (http:// only for localhost)`);
+    if (!rw.name || typeof rw.name !== 'string') bad.push(`${w}.name is missing`);
+    str(rw.timeZone, `${w}.timeZone`); zone(rw.timeZone, `${w}.timeZone`); str(rw.fix, `${w}.fix`); str(rw.source, `${w}.source`); str(rw.note, `${w}.note`);
+    for (const k of ['warnDays', 'failDays']) if (rw[k] !== undefined && !(Number.isInteger(rw[k]) && rw[k] >= 1 && rw[k] <= 90)) bad.push(`${w}.${k} must be a whole number from 1 to 90`);
+    if ((rw.failDays ?? 3) >= (rw.warnDays ?? 14)) bad.push(`${w}: failDays (${rw.failDays ?? 3}) must be less than warnDays (${rw.warnDays ?? 14})`);
+    if (rw.missing !== undefined && !(Array.isArray(rw.missing) && rw.missing.length && rw.missing.every((n) => Number.isInteger(n) && n >= 400 && n <= 499))) bad.push(`${w}.missing must be a list of HTTP codes from 400 to 499`);
+  }
+  const twice = (Array.isArray(raw.runways) ? raw.runways : []).map((x) => x?.url).filter((u, i, l) => u && l.indexOf(u) !== i);
+  if (twice.length) bad.push(`runways: ${twice[0]} is there twice`);
   return bad;
 }
 
@@ -95,11 +134,11 @@ export function loadConfig(file) {
   const staleH = cfg.report?.staleAfterHours ?? 26;
   return {
     file: abs,
-    pages: cfg.pages, services: cfg.services ?? [],
+    pages: cfg.pages, services: cfg.services ?? [], runways: cfg.runways ?? [],
     reportDir: process.env.PAGE_WATCH_OUT || at(cfg.report?.dir, './page-watch-report'),
     stateDir: process.env.PAGE_WATCH_STATE || at(cfg.state?.dir, './.page-watch-state'),
     staleH,
-    autoH: Math.min(20, staleH * 0.75), // --auto does a full run when the last one is at least this old
+    dayStarts: cfg.report?.dayStarts ?? '00:00', // when a new day's run is due, in timeZone (schedule.mjs)
     timeZone: cfg.report?.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
     footer: cfg.report?.footer ?? '',
     retryHint: cfg.report?.retryHint ?? '',
@@ -119,28 +158,42 @@ function timeWords(tz) {
 const why = (e) => e?.cause?.code || e?.cause?.errors?.[0]?.code || (e?.name === 'TimeoutError' ? 'timed out' : e?.cause?.message || e?.message || String(e));
 const ago = (ms) => { const m = Math.round(ms / 60000); return m < 90 ? `${m} min` : m < 48 * 60 ? `${(m / 60).toFixed(1)} h` : `${(m / 1440).toFixed(1)} days`; };
 
+/** A scheduler's times are the machine's own. Said by --check-config when the report counts its days in another zone. */
+export function zoneNote(timeZone, dayStarts, own = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', now = Date.now()) {
+  const clock = (t, z) => new Intl.DateTimeFormat('en-GB', { timeZone: z, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(t));
+  if (clock(now, timeZone) === clock(now, own)) return [];
+  let t = now - (now % 60e3); for (let k = 0; k < 1440 && clock(t, timeZone) !== dayStarts; k++) t += 60e3;
+  return [`note: a new day starts at ${dayStarts} in ${timeZone}, which is ${clock(t, own)} on this machine (${own}). Give your scheduler a first time after that, or the morning run waits for the second one`];
+}
+
 // ---------- the run
 export async function main(argv = process.argv.slice(2)) {
   const has = (f) => argv.includes(f);
   const val = (f) => { const i = argv.indexOf(f); return i >= 0 ? argv[i + 1] : null; };
   for (const [i, a] of argv.entries()) {
     if (a.startsWith('-') && !FLAGS.has(a)) { console.error(`unknown option ${a}\n${USAGE}`); return 2; }
-    if (['--only', '--config'].includes(a) && (argv[i + 1] === undefined || argv[i + 1].startsWith('-'))) { console.error(`${a} needs a value\n${USAGE}`); return 2; }
-    if (!a.startsWith('-') && !['--only', '--config'].includes(argv[i - 1])) { console.error(`unexpected argument ${a}\n${USAGE}`); return 2; }
+    if (VALUED.includes(a) && (argv[i + 1] === undefined || argv[i + 1].startsWith('-'))) { console.error(`${a} needs a value\n${USAGE}`); return 2; }
+    if (!a.startsWith('-') && !VALUED.includes(argv[i - 1])) { console.error(`unexpected argument ${a}\n${USAGE}`); return 2; }
   }
   if (!['--now', '--auto', '--self-check', '--check-config'].some(has)) { console.error(USAGE); return 2; }
+  if (has('--plan') && (!has('--auto') || has('--now') || has('--self-check'))) { console.error(`--plan goes with --auto only\n${USAGE}`); return 2; }
+
+  const atT = has('--at') ? Date.parse(val('--at')) : Date.now();
+  if (has('--at') && (!has('--plan') || !/T.*(?:Z|[+-]\d\d:?\d\d)$/.test(val('--at')) || !Number.isFinite(atT))) { console.error(`--at goes with --plan, and takes a time with its zone, like 2026-12-26T06:00:00+01:00\n${USAGE}`); return 2; }
 
   const cfgFile = val('--config') || process.env.PAGE_WATCH_CONFIG || 'page-watch.config.json';
   let C;
   try { C = loadConfig(cfgFile); } catch (e) { console.error(e.message.startsWith('config ') ? e.message : `FAILED: ${e.message}`); return 2; }
-  if (has('--check-config')) { console.log(`config ok: ${C.pages.length} page(s), ${C.services.length} service(s); report to ${C.reportDir}`); return 0; }
+  if (has('--check-config')) { console.log(`config ok: ${C.pages.length} page(s), ${C.services.length} service(s)${C.runways.length ? `, ${C.runways.length} runway(s)` : ''}; report to ${C.reportDir}`); for (const n of zoneNote(C.timeZone, C.dayStarts)) console.log(n); return 0; }
 
   const { pt, day } = timeWords(C.timeZone);
   const only = val('--only');
-  if (has('--only') && (!only || ![...C.pages, ...C.services].some((x) => x.url.includes(only)))) { console.error(`--only ${only ?? ''} matches no page or service in ${C.file}`); return 2; }
+  if (has('--only') && (!only || ![...C.pages, ...C.services, ...C.runways].some((x) => x.url.includes(only)))) { console.error(`--only ${only ?? ''} matches no page or service${C.runways.length ? ' or runway' : ''} in ${C.file}`); return 2; }
   const log = (m) => { const line = `${new Date().toISOString()} ${m}\n`; process.stdout.write(line); try { fs.mkdirSync(C.stateDir, { recursive: true }); fs.appendFileSync(path.join(C.stateDir, 'watch.log'), line); } catch {} };
   const latest = path.join(C.reportDir, 'latest.md');
   const lastRun = () => { try { const m = fs.readFileSync(latest, 'utf8').match(/^ran_at: (\S+)$/m); return m ? Date.parse(m[1]) : null; } catch { return null; } };
+  const plan = (t = Date.now()) => { let md = null; try { md = fs.readFileSync(latest, 'utf8'); } catch { /* no report yet */ } return autoPlan(t, md, { timeZone: C.timeZone, dayStarts: C.dayStarts, staleAfterHours: C.staleH }); };
+  if (has('--plan')) { const p = plan(atT); console.log(`--auto would do ${p.full ? 'a full run' : 'only the self-check'}: ${p.why}`); return 0; }
   const retry = C.retryHint || `node watch.mjs --now --config ${C.file}`;
 
   function writeFailed(err) {
@@ -228,6 +281,11 @@ export async function main(argv = process.argv.slice(2)) {
           else if (r.ageMin > pg.maxAgeMinutes) r.problems.push({ kind: 'stale', detail: `data last updated ${pt(info.updated)} (${ago(r.ageMin * 60000)} ago, max ${ago(pg.maxAgeMinutes * 60000)})`, since: info.updated });
         }
       }
+      if (pg.parts) {
+        const conf = pg.parts === true ? PARTS : { ...PARTS, ...pg.parts };
+        const j = judgeParts(await page.evaluate(probeParts, conf.selector), conf, Date.now(), { ago, at: pt });
+        r.problems.push(...j.problems); r.notes.push(...j.notes); r.data = 'by part';
+      }
     } catch (e) { r.problems.push({ kind: 'load', detail: String(e.message || e).split('\n')[0].slice(0, 160) }); }
     await ctx.close();
     return r;
@@ -243,6 +301,15 @@ export async function main(argv = process.argv.slice(2)) {
       const text = await res.text(); let body;
       try { body = JSON.parse(text); } catch { r.problems.push({ kind: 'service', detail: `${sv.say}: HTTP ${res.status} but not JSON (${(res.headers.get('content-type') || 'no content type').split(';')[0]})` }); return r; }
       const got = dig(body, sv.path);
+      if (sv.maxAgeMinutes) {   // the value is a time (ISO text, or seconds or milliseconds since 1970) and must be recent
+        const t = typeof got === 'number' ? (got < 1e11 ? got * 1000 : got) : typeof got === 'string' ? Date.parse(got) : NaN, max = sv.maxAgeMinutes * 60000;
+        if (!Number.isFinite(t) || Math.abs(t) > 8.64e15) { r.problems.push({ kind: 'service', detail: `${sv.say}: ${sv.path} is not a time (${JSON.stringify(got ?? null).slice(0, 80)})` }); return r; }
+        const age = Date.now() - t;
+        r.data = age < -5 * 60000 ? `in the future (${ago(-age)})` : `updated ${ago(Math.max(0, age))} ago (max ${ago(max)})`;
+        if (age < -5 * 60000) r.problems.push({ kind: 'service', detail: `${sv.say}: ${sv.path} is in the future (${pt(t)}): a clock or time zone is wrong where it is written` });
+        else if (age > max) r.problems.push({ kind: 'service', detail: `${sv.say}: ${sv.path} is too old (${pt(t)}, ${ago(age)} ago, max ${ago(max)})${sv.whyPath && dig(body, sv.whyPath) ? ` (${dig(body, sv.whyPath)})` : ''}`, since: new Date(t).toISOString() });
+        return r;
+      }
       if (got !== sv.expect) r.problems.push({ kind: 'service', detail: `${sv.say}: ${sv.path} is ${JSON.stringify(got ?? null)}, not ${JSON.stringify(sv.expect)}${sv.whyPath && dig(body, sv.whyPath) ? ` (${dig(body, sv.whyPath)})` : ''}` });
     } catch (e) { r.http = 0; r.problems.push({ kind: 'service', detail: `${sv.say}: unreachable: ${why(e)}` }); }
     return r;
@@ -274,9 +341,9 @@ export async function main(argv = process.argv.slice(2)) {
 
   function writeReport(now, results, linkMap, fit, prevRun) {
     const sinceF = path.join(C.stateDir, 'since.json'); let since = {}; try { since = JSON.parse(fs.readFileSync(sinceF, 'utf8')); } catch {}
-    const nowSince = {}, keyOf = (u, p) => `${u}|${p.kind}|${p.detail.replace(/\d+(\.\d+)? (min|h|days) ago/g, '').replace(/\(.*?\)/g, '').slice(0, 120)}`;
+    const nowSince = {}, keyOf = (u, p) => `${u}|${p.kind}|${p.detail.replace(/\d+(\.\d+)? (min|h|days) ago/g, '').replace(/\(.*?\)/g, '').slice(0, 120)}${p.key ? `|${p.key}` : ''}`;
     const all = [];
-    for (const r of results) for (const p of r.problems) { const k = keyOf(r.url, p); nowSince[k] = since[k] || p.since || now.toISOString(); all.push({ url: r.url, name: r.name, ...p, since: nowSince[k] }); }
+    for (const r of results) for (const p of r.problems) { const k = keyOf(r.key ?? r.url, p); nowSince[k] = since[k] || p.since || now.toISOString(); all.push({ url: r.url, name: r.name, ...p, since: nowSince[k] }); }
     const brokenLinks = [...linkMap].filter(([, v]) => v.ok === false), blocked = [...linkMap].filter(([, v]) => v.ok === null);
     const linkSince = {}; for (const [u] of brokenLinks) { const k = 'link|' + u; linkSince[u] = since[k] || now.toISOString(); nowSince[k] = linkSince[u]; }
     if (!partial) fs.writeFileSync(sinceF, JSON.stringify(nowSince, null, 1));
@@ -291,7 +358,7 @@ export async function main(argv = process.argv.slice(2)) {
       partial ? `**Partial run at ${pt(now)} (${partialWhy.join(', ')}).** Not the scheduled report: latest.md, the daily file and the "since" times are unchanged.` : `**Ran at ${pt(now)}.** **If this line is more than ${C.staleH} h old, page-watch has stopped running.**`, ''];
     if (prevRun && now - prevRun > C.staleH * 3600e3) L.push(`⚠ The run before this one was ${ago(now - prevRun)} earlier (${pt(prevRun)}): page-watch missed at least one run.`, '');
     const checked = [has('--no-cards') ? null : 'link cards', has('--no-links') ? null : `links (${linkMap.size})`, fitOn ? `fit at ${C.fit.widths.join(' and ')} px` : null].filter(Boolean);
-    if (!total) L.push('## ✅ All fresh', '', `${results.length} checked: every live-data page is within its max age, every page loads (HTTP < 400, no page errors), every service reads as expected${checked.length ? `, and no problems in ${checked.join(', ')}` : ''}.`, '');
+    if (!total) L.push('## ✅ All fresh', '', `${results.length} checked: every live-data page is within its max age, every page loads (HTTP < 400, no page errors), every service reads as expected${results.some((r) => r.runway) ? ', every runway is long enough' : ''}${checked.length ? `, and no problems in ${checked.join(', ')}` : ''}.`, '');
     else {
       L.push(`## ⚠ ${total} problem(s)`, '');
       const byPage = new Map(); for (const p of all) { if (!byPage.has(p.url)) byPage.set(p.url, []); byPage.get(p.url).push(p); }
@@ -302,7 +369,7 @@ export async function main(argv = process.argv.slice(2)) {
     }
     L.push('## Every page', '', '| Page | HTTP | Data | Problems |', '|---|---|---|---|');
     for (const r of results) {
-      const data = r.maxAge ? (r.dataUpdated ? (r.ageMin < -5 ? `in the future (${ago(-r.ageMin * 60000)})` : `updated ${ago(Math.max(0, r.ageMin) * 60000)} ago (max ${ago(r.maxAge * 60000)})`) : 'no data time') : r.service ? 'service' : 'static';
+      const data = r.maxAge ? (r.dataUpdated ? (r.ageMin < -5 ? `in the future (${ago(-r.ageMin * 60000)})` : `updated ${ago(Math.max(0, r.ageMin) * 60000)} ago (max ${ago(r.maxAge * 60000)})`) : 'no data time') : r.data ?? (r.service ? 'service' : 'static');
       const n = r.problems.length + fitHits.filter((h) => h.url === r.url).length + brokenLinks.filter(([u]) => r.links.includes(u)).length;
       L.push(`| [${r.name.replace(/\|/g, '/')}](${r.url}) | ${r.http || '—'} | ${data} | ${n ? '⚠ ' + n : '✓'} |`);
     }
@@ -334,6 +401,7 @@ export async function main(argv = process.argv.slice(2)) {
     }
     results.sort((a, b) => pages.findIndex((p) => p.url === a.url) - pages.findIndex((p) => p.url === b.url));
     for (const sv of C.services.filter((x) => !only || x.url.includes(only))) { const r = await checkService(sv); r.service = true; results.push(r); log(`${r.problems.length ? '⚠' : '✓'} service ${sv.name}`); }
+    for (const rw of C.runways.filter((x) => !only || x.url.includes(only))) { const r = await checkRunway(rw, { ua: C.userAgent, concurrency: C.linkConcurrency }); results.push(r); log(`${r.problems.length ? '⚠' : '✓'} runway ${rw.name}: ${r.data}`); }
     const linkMap = has('--no-links') ? new Map() : await checkLinks([...new Set(results.flatMap((r) => r.links))]);
     log(`links: ${linkMap.size} checked`);
     const fit = fitOn && pages.length ? runFit(pages.map((p) => p.url)) : [];
@@ -345,12 +413,12 @@ export async function main(argv = process.argv.slice(2)) {
 
   try {
     if (has('--self-check')) return selfCheck();
-    if (has('--auto')) { const prev = lastRun(); return prev && Date.now() - prev < C.autoH * 3600e3 ? selfCheck() : await fullRun(); }
+    if (has('--auto')) { const p = plan(); log(`--auto: ${p.full ? 'a full run' : 'only the self-check'}: ${p.why}`); return p.full ? await fullRun() : selfCheck(); }
     return await fullRun();
   } catch (e) { return writeFailed(e); }
 }
 
-function newestHeadlessShell() {
+export function newestHeadlessShell() {
   for (const root of [process.env.PLAYWRIGHT_BROWSERS_PATH, path.join(os.homedir(), 'Library/Caches/ms-playwright'), path.join(os.homedir(), '.cache/ms-playwright')].filter(Boolean)) {
     if (!fs.existsSync(root)) continue;
     const dirs = fs.readdirSync(root).filter((d) => /^chromium_headless_shell-\d+$/.test(d)).sort((a, b) => Number(b.split('-').pop()) - Number(a.split('-').pop()));

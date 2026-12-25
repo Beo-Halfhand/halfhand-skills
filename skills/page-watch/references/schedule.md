@@ -1,19 +1,51 @@
 # Scheduling it
 
-Run `--auto` twice a day, some hours apart. A full run happens when the last one is 20 or more hours old (or ¾ of `staleAfterHours`, if that's less: for an hourly schedule set `staleAfterHours` to about 2); otherwise it's only the self-check.
+Run `--auto` twice a day, some hours apart: the daily run, and its retry. Both slots run the same command and follow one rule:
 
-If you installed the browser with `PLAYWRIGHT_BROWSERS_PATH`, set the same variable in the scheduler's entry (an `EnvironmentVariables` dict in launchd, `Environment=` in systemd, a `VAR=... node ...` prefix in cron). That gives one daily report, a retry if the first run failed or the machine was asleep, and a "has not run since" warning in `latest.md` if the scheduler stops.
+| Now | `--auto` does |
+|---|---|
+| no finished full run yet today | the full run |
+| today's full run is done | only the self-check |
+| the last run FAILED, or its report can't be read | the full run |
+
+"Today" starts at `report.dayStarts` in `report.timeZone`, which is the machine's own zone if you leave it out. cron, launchd and systemd go by the machine's clock too, so leave it out and the two agree. If you do set another zone, `--check-config` says what time the day starts on this machine. Set it a little before the first slot, for example `"05:00"` for a run at 05:40. Then a run you do by hand the evening before, or at 3 in the morning, never takes the place of the morning's. If you leave it out, a day starts at midnight.
+
+A run that found problems is finished: the second slot doesn't look at them again. "FAILED" means the check itself broke.
+
+`node watch.mjs --auto --plan` says which of the two it would do now and why, and does nothing. Add `--at 2026-12-26T06:00:00+01:00` to ask about another moment.
+
+**More often than once a day?** Set `staleAfterHours` under 24. Then the gap counts, not the day: a full run when the last one is ¾ of `staleAfterHours` old. For an hourly schedule, use 1.25. (Until 0.2 this page said 2, which skips every other hour.)
+
+**Coming from 0.2:** `parts`, `runways` and `maxAgeMinutes` on a service are new, and nothing you have needs to change. There `--auto` waited until the last run was 20 hours old, so a run by hand in the evening could cost you the whole next day. Nothing to change in your scheduler; add `dayStarts` to the config. The older text also promised that a scheduler that stops is reported in the file you read. It isn't: nothing runs then.
+
+If you installed the browser with `PLAYWRIGHT_BROWSERS_PATH`, set the same variable in the scheduler's entry (an `EnvironmentVariables` dict in launchd, `Environment=` in systemd, a `VAR=... node ...` prefix in cron).
+
+You get one daily report, a retry if the first run failed or the machine was asleep, and a report that says FAILED if page-watch can't run. A scheduler that has stopped can't write anything: then the "Ran at" line at the top of the report gets old. To be told, run `node watch.mjs --self-check` from something else that runs anyway: it exits 1, and puts "has not run since" at the top of `latest.md`, when the last full run is older than `staleAfterHours`.
+
+## So that somebody hears about it
+
+page-watch writes a file and sends nothing. The exit code is 0 when all is well and 1 when somebody should look, so let the scheduler act on it. In place of `<tell me>` below, put whatever reaches you, for example:
+
+```sh
+mail -s "page-watch: look" you@example.com < page-watch-report/latest.md
+```
+
+Try it once by hand before you trust it: many machines have a `mail` command that delivers nowhere. A dead scheduler sends nothing either, so also open the report now and then.
+
+## The entries
 
 Replace `/path/to/page-watch` with the folder you installed into, and the times with yours. Use the absolute path to `node` (`command -v node`): schedulers don't load your shell's `PATH`.
 
 ## cron (Linux, macOS)
 
 ```cron
-40 5  * * *  cd /path/to/page-watch && /usr/local/bin/node watch.mjs --auto >> .page-watch-state/cron.log 2>&1
-40 12 * * *  cd /path/to/page-watch && /usr/local/bin/node watch.mjs --auto >> .page-watch-state/cron.log 2>&1
+40 5  * * *  cd /path/to/page-watch && mkdir -p .page-watch-state && { /usr/local/bin/node watch.mjs --auto >> .page-watch-state/cron.log 2>&1 || <tell me>; }
+40 12 * * *  cd /path/to/page-watch && mkdir -p .page-watch-state && { /usr/local/bin/node watch.mjs --auto >> .page-watch-state/cron.log 2>&1 || <tell me>; }
 ```
 
-cron uses the machine's time zone. On macOS, cron needs Full Disk Access to write into some folders; launchd doesn't.
+Put them in with `crontab -e`; `crontab -l` shows what is there. To turn it off, take the two lines out again.
+
+cron uses the machine's time zone. For 06:00 in Berlin on a server that runs on UTC, list both hours it can be, `0 4,5 * * *`, and set `report.timeZone` to `"Europe/Berlin"` and `dayStarts` to `"06:00"`: in winter the 04:00 one falls before the day starts and only checks, in summer it does the run and the other one only checks. The retry is one more line, any time later in the day. On macOS, cron needs Full Disk Access to write into some folders; launchd doesn't.
 
 ## launchd (macOS)
 
@@ -101,3 +133,7 @@ jobs:
 ```
 
 Use `--now` here, not `--auto`: the runner has no earlier report to compare with. The job fails (red) when there are problems, which is the alert.
+
+## Turning it off
+
+Remove the scheduler's entry: the two cron lines, `launchctl bootout …` (above) and the plist file, `systemctl --user disable --now page-watch.timer`, or the workflow file. Then delete the folder you installed into. The browser is in Playwright's shared cache; `npx playwright-core uninstall`, run in that folder before you delete it, takes it out. fresh.js on your site works without page-watch and can stay.
