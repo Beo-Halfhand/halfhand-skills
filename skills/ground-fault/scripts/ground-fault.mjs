@@ -894,8 +894,8 @@ function about(effect, field, fields) {
 }
 // Does an effect say that it changes this field? "adds `seal` to `notes`" changes notes: seal is what goes in.
 function writesTo(effect, name) {
-  const n = `[\`*]*\\b${name.replace(/\$/g, '\\$')}\\b[\`*]*(?![\`*])`, on = '(?!(?:(?:,| and|, and) [`*]*\\w+[`*]*)*\\s+(?:to|into|in|on)\\b)', gap = '(?:(?!\\b(?:when|until|if|unless|as|at|by|with|after|before|from|than|for|of)\\b)[^,;.])*?';
-  return new RegExp(`\\b(?:adds?|increments?|decrements?|(?:over)?writes?|sets?|updates?|raises?|lowers?|moves?|changes?|increases?|decreases?|resets?|clears?|empties)\\b${gap}(?:[\`*]*\\w+[\`*]*, )*${n}${on}|\\b(?:goes|go|added|put|puts|stores?|stored|records?|recorded|moved|written|paid|adds?|writes?|moves?)\\b[^;.]*?\\b(?:to|into|in)\\s+(?:the\\s+)?${n}|\\b(?:takes?|taken|removes?|removed|subtracts?|moves?|pays?|paid)\\b[^;.]*?\\bfrom\\s+${n}|${n}\\s*(?:[+-]=|=(?!=)|(?:goes|go) (?:up|down)|rises|grows|falls|increases|decreases|is (?:set|written|updated|raised|lowered)\\b)`, 'i').test(effect);
+  const n = `[\`*]*\\b${name.replace(/\$/g, '\\$')}\\b[\`*]*(?![\`*])`, on = '(?!(?:(?:,| and|, and) [`*]*\\w+[`*]*)*\\s+(?:to|into|in|on)\\b)', gap = '(?:(?!\\b(?:when|while|once|until|if|unless|as|at|by|with|after|before|from|than|for|of)\\b)[^,;.])*?';
+  return new RegExp(`\\b(?:adds?|increments?|decrements?|(?:over)?writes?|sets?|updates?|raises?|lowers?|moves?|changes?|increases?|decreases?|resets?|clears?|empties|bumps?|credits?|debits?)\\b${gap}(?:[\`*]*\\w+[\`*]*(?:, and |, | and ))*${n}${on}|\\b(?:goes|go|added|deposits?|deposited|credits?|credited|inserts?|appends?|pushes|transfers?|saves?|put|puts|stores?|stored|records?|recorded|moved|written|paid|adds?|writes?|moves?)\\b[^;.]*?(?<!\\bup )\\b(?:to|into|in)\\s+(?:the\\s+)?${n}|\\b(?:takes?|taken|removes?|removed|subtracts?|withdraws?|withdrawn|deducts?|deducted|moves?|pays?|paid)\\b[^;.]*?\\bfrom\\s+${n}|${n}\\s*(?:[+-]=|=(?!=)|(?:goes|go) (?:up|down)|rises|grows|falls|increases|decreases|is (?:set|written|updated|raised|lowered)\\b)`, 'i').test(effect);
 }
 // "Written by" that says the constructor, and nothing else: the setup, which is public anyway.
 const onlySetup = (cell) => /\bconstructor\b|\bdeploy/i.test(cell) && !strip(cell).replace(/\b(?:the|only|just|at|on|in|by|once|never|again|after|set|sets|up|setup|constructor|deploy(?:s|ed|ment)?|then|fixed|sealed|time|changes?|changed)\b/gi, ' ').match(/[A-Za-z_]\w*/);
@@ -1032,9 +1032,11 @@ export function cardFindings(md) {
     for (const l of rows) { const said = names((l.match(/`[^`]+`/g) || []).join(' ')).filter((x) => !circuits.has(x) && !/^(?:Uint|Counter|Map|Field|List|Set|Bytes|u?int\d+|u\d+)\b/.test(x)); if (!mine || !said.length || said.some((x) => !fieldNames.has(x) && !allArgs.has(x))) loose.push({ key, l: l.trim().slice(0, 90), said }); }
   }
   // "adds the amount to `pot`", and no row for pot.
-  const nowhere = new Map();
+  const nowhere = new Map(), typeNames = new Set(fieldRows.flatMap((r) => String(r[1] ?? '').match(/[A-Za-z_]\w*/g) || []));
+  // Whatever the verb: "deposits `amount` into `pot`" says where it goes. Not "up to `cap`".
+  const goesInto = (effect, n) => new RegExp(`(?<!\\bup )\\b(?:to|into|in)\\s+\`${n}\`(?!(?:(?:,| and|, and) \`\\w+\`)*\\s+(?:to|into|in|on)\\b)`, 'i').test(effect);
   // "adds `seal` to `notes`": what goes in is a value of the circuit's own, where it goes is a field.
-  for (const r of table(circT, 'Circuits')) for (const [, n] of String(r[3] ?? '').matchAll(/`([A-Za-z_]\w*)`/g)) if (!fieldNames.has(n) && !allArgs.has(n) && !circuits.has(n) && writesTo(r[3], n)) nowhere.set(n, names(r[0])[0]);
+  for (const r of table(circT, 'Circuits')) for (const [, n] of String(r[3] ?? '').matchAll(/`([A-Za-z_]\w*)`/g)) if (!fieldNames.has(n) && !allArgs.has(n) && !circuits.has(n) && !typeNames.has(n) && (writesTo(r[3], n) || goesInto(r[3], n))) nowhere.set(n, names(r[0])[0]);
   for (const [n, c] of nowhere) out.push(F('GF-L19', 'limit', `"${c}" writes "${n}", by its Effect, and "Public ledger fields" has no row for it, so it isn't checked.`, 'Every ledger field is public.', `Add a row for \`${n}\`: its type, who writes it and what it holds.`, { fields: [n] }));
   for (const { key, l, said } of loose) out.push(F('GF-L19', 'limit', `The card says something outside its tables, under "${key}", and it isn't checked: "${l}".`, 'Only the rows of the tables under "Public ledger fields" and "Circuits" are read.', 'Put it in the table there, one row per field or circuit.', { fields: said.length ? said : [l] }));
   const adds = [...circuits.keys()].filter((c) => ADD.test(c)), removes = [...circuits.keys()].filter((c) => REMOVE.test(c) && !ADD.test(c));

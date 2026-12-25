@@ -439,7 +439,7 @@ class Follower {
         const name = e.f.e === 'id' && !this.find(sc, e.f.name) ? e.f.name : null, std = name && this.std(sc.scope, name);
         if (std === 'disclose') { this.discloses.push({ e, sc, inHash }); }
         // assert(a != b): that two values differ gives nothing away. Anywhere else a "!=" can be turned round.
-        if (std === 'assert') { this.asserts.push({ e: e.args[0], sc }); const side = (x) => { if (x && ['call', 'id', 'member', 'index'].includes(x.e) && text(x) !== 'false') { x.must = { e: 'binary', op: '==', l: x, r: { e: 'id', name: 'true', line: x.line, col: x.col }, line: x.line, col: x.col, bare: true }; this.compares.push({ e: x.must, sc }); } if (x && x.e === 'binary' && x.op === '&&') { side(x.l); side(x.r); } else if (x && x.e === 'binary' && ['!=', '<', '>'].includes(x.op)) { if (x.op === '!=') x.plain = true; this.apartBy.push({ e: x, sc }); } else if (x && x.e === 'unary' && x.op === '!' && x.x.e === 'binary' && x.x.op === '==') this.apartBy.push({ e: x.x, sc }); }; side(e.args[0]); }
+        if (std === 'assert') { this.asserts.push({ e: e.args[0], sc }); const side = (x) => { if (x && ['call', 'id', 'member', 'index'].includes(x.e) && text(x) !== 'false') { x.must = { e: 'binary', op: '==', l: x, r: { e: 'id', name: 'true', line: x.line, col: x.col }, line: x.line, col: x.col, bare: true }; this.compares.push({ e: x.must, sc }); } if (x && x.e === 'binary' && x.op === '&&') { side(x.l); side(x.r); } else if (x && x.e === 'binary' && ['!=', '<', '>'].includes(x.op)) { if (x.op === '!=') x.plain = true; this.apartBy.push({ e: x, sc, late: sc.circuit.leaves }); } else if (x && x.e === 'unary' && x.op === '!' && x.x.e === 'binary' && x.x.op === '==') this.apartBy.push({ e: x.x, sc, late: sc.circuit.leaves }); }; side(e.args[0]); }
         if (COMMITS.has(std)) this.commits.push({ e, sc });
         if (name) for (const x of this.look(sc.scope, name) || []) if (x.decl.d === 'circuit') this.push(this.calls, x.decl, { args: e.args.map((a) => ({ e: a, sc })), sc, at: this.where(e, sc) });
         if (!name && e.f.e === 'lambda') this.lambda(e.f, sc, e.args.map((x) => ({ b: 'expr', e: x, at: sc })));
@@ -1087,10 +1087,11 @@ class Follower {
   }
   // What the asserts of one exported circuit say to be different, when they are passed on every call.
   enter(circuit, w) {
-    const root = (c, x) => { while (x && x.call) { c = x.call.sc.circuit; x = x.more; } return c; }, top = root(circuit, w), plain = (sc) => !sc.path.length && !sc.loops.length && !sc.circuit.leaves;
-    const always = (sc, x) => { if (!plain(sc)) return false; for (; x && x.call; x = x.more) if (!plain(x.call.sc)) return false; return true; };
+    const root = (c, x) => { while (x && x.call) { c = x.call.sc.circuit; x = x.more; } return c; }, top = root(circuit, w), plain = (sc, late) => !sc.path.length && !sc.loops.length && !late;
+    const always = (sc, x, late) => { if (!plain(sc, late)) return false;   // a way out after the assert doesn't matter
+      for (; x && x.call; x = x.more) if (!plain(x.call.sc, x.call.sc.circuit.leaves)) return false; return true; };
     const it = (l) => (l.length === 1 && !l[0].form && !l[0].cut && ['private', 'shown'].includes(l[0].o) ? `${l[0].o === 'private' ? `${l[0].who || l[0].from}${l[0].path || ''}` : (l[0].src || []).join()}@${l[0].site || ''}` : null);
-    top.unlike ||= this.apartBy.flatMap(({ e, sc }) => (this.reached(sc.circuit) || []).filter((x) => root(sc.circuit, x) === top && always(sc, x)).map((x) => [e.l, e.r].map((y) => it(this.leaves(this.value(y, sc, x.ctx)))))).filter(([a, b]) => a && b);
+    top.unlike ||= this.apartBy.flatMap(({ e, sc, late }) => (this.reached(sc.circuit) || []).filter((x) => root(sc.circuit, x) === top && always(sc, x, late)).map((x) => [e.l, e.r].map((y) => it(this.leaves(this.value(y, sc, x.ctx)))))).filter(([a, b]) => a && b);
     this.unlike = top.unlike;
   }
   meet(x, y) {

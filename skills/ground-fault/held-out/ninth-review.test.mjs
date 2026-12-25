@@ -6,9 +6,9 @@
 // the check is left failing and marked "KNOWN FAILING" (reported to the builder of the checker).
 // covers: GF-16@25714f
 // covers: GF-34@a7d854
-// covers: GF-69@314d39
+// covers: GF-69@8b12d4
 // (fifteenth review: GF-69 is new. Two GF-34 cases "just outside" are a Counter and a Vector of numbers that the card says
-//  nothing about, so no GF-L07 as before, but now a GF-L19. Read again at 1b2ebe and 314d39: no number argument goes in, so still GF-L19.)
+//  nothing about, so no GF-L07 as before, but now a GF-L19. Read again at 1b2ebe, 314d39 and 8b12d4: no number argument goes in, so still GF-L19.)
 // covers: GF-42@d38170
 // covers: GF-44@058032
 // covers: GF-49@ca0885

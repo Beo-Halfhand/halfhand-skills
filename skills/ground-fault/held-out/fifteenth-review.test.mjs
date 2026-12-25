@@ -10,7 +10,7 @@
 //  - GF-68 (38f8de): the opening of every persistentCommit and transientCommit is followed through the code
 //    (first written against 9aae1a; the later text moved one opening for two values from a LEAK to GF-S04, and added published hashes,
 //    numbers cut down to a small range, and openings compared with a public value);
-//  - GF-69 (314d39): a public number, Counter or own type in a SPEC card is a finding unless the card says it is no amount, and
+//  - GF-69 (8b12d4): a public number, Counter or own type in a SPEC card is a finding unless the card says it is no amount, and
 //    where a number argument goes in, that argument's name must say so too;
 //  - GF-70 (8db783): in_range beside a total, goal or cap is not fully counted; per_action with rounds gets a note.
 // Written from README.md, SKILL.md and references/ alone; the checker is run as a black box. For every way in a promise
@@ -26,7 +26,7 @@
 // covers: GF-65@b463ac
 // covers: GF-66@a78941
 // covers: GF-68@38f8de
-// covers: GF-69@314d39
+// covers: GF-69@8b12d4
 // covers: GF-70@8db783
 import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';

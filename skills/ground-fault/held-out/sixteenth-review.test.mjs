@@ -4,20 +4,20 @@
 //  - GF-66 (a78941): a private number, vote or list that an assert makes equal to a value that is fixed, public or published; an older
 //    map that lost an argument;
 //  - GF-68 (38f8de): one opening on two turns of any loop, unless something in it is sure to be new on each turn;
-//  - GF-69 (314d39): bytes or text that "Why public" calls an amount, but not a yes/no, a set of marks or a tree's root; a name that isn't
+//  - GF-69 (8b12d4): bytes or text that "Why public" calls an amount, but not in a Boolean or a set of marks, and not a tree's root; a name that isn't
 //    enough when the effect adds to the field;
 //  - references/rules.md: the table under "How a seal is checked", "What an assert tells", and the SPEC-card section;
-//  - README "Known limits": hash([secret, round]) before and after an increment.
+//  - README "Known limits": hash([secret, round]) before and after an increment, and the "two more honest shapes".
 // Written from README.md, SKILL.md and references/ alone; the checker is run as a black box. Beside every bad case stands an honest
 // neighbour, as close to it as I could make it, that must pass or be a note only.
 // The contracts are inline and compile with compactc 0.38.0 (--skip-zk). To compile them yourself:
-// GF16_WRITE=<empty folder> node held-out/sixteenth-review.test.mjs writes them out. The maps are made by hand in midnight-shield
+// GF16_WRITE=<empty folder> node held-out/sixteenth-review.test.mjs writes them out. Two cases (three checks) are left failing, marked
+// KNOWN FAILING: there the checker doesn't do what rules.md says. The maps are made by hand in midnight-shield
 // 0.6.1's shape, as in fifteenth-review.test.mjs.
-// The checks marked KNOWN FAILING are left failing: there the checker doesn't do what the README (or rules.md) says.
 // covers: GF-39@2edf4d
 // covers: GF-66@a78941
 // covers: GF-68@38f8de
-// covers: GF-69@314d39
+// covers: GF-69@8b12d4
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { base, run, check, file, tmp, ok, finish, L17 } from './_lib.mjs';
@@ -108,6 +108,7 @@ const START = '  const v = amounts();\n  const r = opening();\n';
 const loop = body => `${START}  for (const i of 0..4) {\n    ${body}\n  }`;
 const nested = body => `${START}  for (const i of 0..2) {\n    for (const j of 0..2) {\n      ${body}\n    }\n  }`;
 const pushed = [seal('seals.', 'seals', ['witness:amounts', 'witness:opening'])];
+const BOTH = `circuit putBoth(v: Vector<8, Uint<64>>, k: Vector<2, Bytes<32>>): [] {\n  ${push('v[0]', 'k[0]')}\n  ${push('v[1]', 'k[1]')}\n}\n`;
 const TURNS = [
   // new on each turn: a place in the loop worked out as a number, a witness asked again, a ledger number moved one way
   ['the place in the loop', loop(push('v[i]', two(num('i')))), QUIET],
@@ -134,8 +135,8 @@ const TURNS = [
   ['a number set to the same on every turn', loop(`turn = 7;\n    ${push('v[i]', two(num('turn')))}`), OPENING],
   ['a counter that goes up by a public number, which can be 0', loop(`round.increment(step);\n    ${push('v[i]', two(num('round')))}`), OPENING, 'export ledger step: Uint<16>;\n'],
   ['a counter set to 0 before the loop, and moved in it', `  round.resetToDefault();\n${loop(`round.increment(1);\n    ${push('v[i]', two(num('round')))}`)}`, QUIET],
-  // KNOWN FAILING (these four, two checks each): rules.md says "not set back". resetToDefault() puts the counter at 0 again, so every
-  // turn seals with hash([1, r]), and nothing is said. A number set back with turn = 0 is found (above), and so is a decrement
+  // rules.md: "not set back, reset or written in another way". resetToDefault() puts the counter at 0 again, so every turn seals
+  // with hash([1, r])
   ['a counter moved and set back', loop(`round.increment(1);\n    ${push('v[i]', two(num('round')))}\n    round.resetToDefault();`), OPENING],
   ['a counter set back, then moved', loop(`round.resetToDefault();\n    round.increment(1);\n    ${push('v[i]', two(num('round')))}`), OPENING],
   ['a counter moved, and set back under an if', loop(`round.increment(1);\n    ${push('v[i]', two(num('round')))}\n    if (flag) { round.resetToDefault(); }`), OPENING],
@@ -145,12 +146,22 @@ const TURNS = [
   ['a list made by map from as many keys', `  const v = amounts();\n  const k = map((x) => persistentHash<Vector<2, Bytes<32>>>([pad(32, "seal"), x]), ids());\n  for (const i of 0..8) { ${push('v[i]', 'k[i]')} }`, QUIET],
   ['a list made by map, always its first place', `  const v = amounts();\n  const k = map((x) => persistentHash<Vector<2, Bytes<32>>>([pad(32, "seal"), x]), ids());\n  for (const i of 0..8) { ${push('v[i]', 'k[0]')} }`, OPENING],
   ['a list made by map that forgets its places', `${START}  const k = map((x) => ${two('pad(32, "seal")')}, ids());\n  for (const i of 0..8) { ${push('v[i]', 'k[i]')} }`, OPENING],
-  // KNOWN FAILING (these two, two checks each): places 0 and 1 never meet, and the same keys without the map pass. The checker follows
-  // a list made by map in a loop (k[i], above), not at two places written out
-  ['two places of a list made by map, no loop', `  const v = amounts();\n  const k = map((x) => x, ids());\n  ${push('v[0]', 'k[0]')}\n  ${push('v[1]', 'k[1]')}`, QUIET],
-  ['a list made by map from one secret and three texts', `${START}  const k = map((t) => ${two('t')}, [pad(32, "a"), pad(32, "b"), pad(32, "c")]);\n  ${push('v[0]', 'k[0]')}\n  ${push('v[1]', 'k[1]')}`, QUIET],
+  // rules.md: "In a list made by `map` that goes for a loop over it; two places written out (`k[0]`, `k[1]`) are asked about"
+  ['two places of a list made by map, no loop', `  const v = amounts();\n  const k = map((x) => x, ids());\n  ${push('v[0]', 'k[0]')}\n  ${push('v[1]', 'k[1]')}`, OPENING],
+  ['a list made by map from one secret and three texts', `${START}  const k = map((t) => ${two('t')}, [pad(32, "a"), pad(32, "b"), pad(32, "c")]);\n  ${push('v[0]', 'k[0]')}\n  ${push('v[1]', 'k[1]')}`, OPENING],
   ['two places of that list without the map', `  const v = amounts();\n  const k = ids();\n  ${push('v[0]', 'k[0]')}\n  ${push('v[1]', 'k[1]')}`, QUIET],
   ['one place of it for two amounts', `${START}  const k = map((t) => ${two('t')}, [pad(32, "a"), pad(32, "b"), pad(32, "c")]);\n  ${push('v[0]', 'k[1]')}\n  ${push('v[1]', 'k[1]')}`, OPENING],
+  // two hashes with one secret in one loop
+  ['two hashes, places 2 * i and 2 * i + 1', loop(`${push('v[2 * i]', two(num('(2 * i)')))}\n    ${push('v[2 * i + 1]', two(num('(2 * i + 1)')))}`), QUIET],
+  ['two hashes, places i and i + 1', loop(`${push('v[2 * i]', two(num('i')))}\n    ${push('v[2 * i + 1]', two(num('(i + 1)')))}`), OPENING],
+  // README, Known limits: "Two more honest shapes that `--shield` asks about", each beside the way out
+  ['a list of nonces beside a key read once before the loop (a known limit)', `  const n = ids();\n${loop(push('v[i]', two('n[i]')))}`, OPENING],
+  ['the same, the key read inside the loop', `  const v = amounts();\n  const n = ids();\n  for (const i of 0..4) { ${push('v[i]', 'persistentHash<Vector<2, Bytes<32>>>([opening(), n[i]])')} }`, QUIET],
+  ['two openings swapped by one yes/no (a known limit)', `${START}  const q = id();\n  const f = side();\n  ${push('v[0]', 'f ? r : q')}\n  ${push('v[1]', 'f ? q : r')}`, OPENING, 'witness side(): Boolean;\n'],
+  ['the same two openings, not swapped', `${START}  const q = id();\n  ${push('v[0]', 'r')}\n  ${push('v[1]', 'q')}`, QUIET],
+  // a list written out and given to a helper
+  ['[o, o] given to a helper that seals two amounts', `  const o = opening();\n  putBoth(amounts(), [o, o]);`, OPENING, BOTH],
+  ['[o, p] given to that helper', `  const o = opening();\n  const p = id();\n  putBoth(amounts(), [o, p]);`, QUIET, BOTH],
   // README, Known limits: "One finding too many"
   ['a counter before and after it goes up, no loop (a known limit)', `${START}  ${push('v[0]', two(num('round')))}\n  round.increment(1);\n  ${push('v[1]', two(num('round')))}`, OPENING],
   ['the same with a second secret', `${START}  ${push('v[0]', two(num('round')))}\n  round.increment(1);\n  ${push('v[1]', 'id()')}`, QUIET],
@@ -164,6 +175,14 @@ const SLOTS = [
   ['two slots, assert(slot1 != slot2)', slots(`  assert(slot1 != slot2, "two slots");\n${pair()}`), QUIET],
   ['two slots, assert(slot2 != slot1)', slots(`  assert(slot2 != slot1, "two slots");\n${pair()}`), QUIET],
   ['two slots, the assert after the seals', slots(`${pair()}\n  assert(slot1 != slot2, "two slots");`), QUIET],
+  ['two slots, assert(slot1 < slot2)', slots(`  assert(slot1 < slot2, "in order");\n${pair()}`), QUIET],
+  ['two slots, assert(slot1 > slot2)', slots(`  assert(slot1 > slot2, "in order");\n${pair()}`), QUIET],
+  ['two slots, assert(slot1 <= slot2)', slots(`  assert(slot1 <= slot2, "in order");\n${pair()}`), OPENING],
+  // "asserts on every call"
+  ['two slots, the assert after an early return', slots(`${pair()}\n  if (flag) { return; }\n  assert(slot1 != slot2, "two slots");`, 'export ledger flag: Boolean;\n'), OPENING],
+  ['two slots, the assert before the seals, and a return at the end', slots(`  assert(slot1 != slot2, "two slots");\n${pair()}\n  return;`), QUIET],
+  // KNOWN FAILING (one case, two checks): the assert is the first line, so every call makes it; an early return after it is no way round it
+  ['two slots, the assert before an early return', slots(`  assert(slot1 != slot2, "two slots");\n${pair()}\n  if (flag) { return; }\n  c = d;`, 'export ledger flag: Boolean;\n'), QUIET],
   ['two slots, the assert under an if', slots(`  if (flag) { assert(slot1 != slot2, "two slots"); }\n${pair()}`, 'export ledger flag: Boolean;\n'), OPENING],
   ['two slots, one of two ways in the assert', slots(`  assert(flag || slot1 != slot2, "two slots");\n${pair()}`, 'export ledger flag: Boolean;\n'), OPENING],
   ['two slots, each only not 0', slots(`  assert(slot1 != 0, "no");\n  assert(slot2 != 0, "no");\n${pair()}`), OPENING],
@@ -178,6 +197,14 @@ const CASES = [
   // "compares with a public, published, fixed or short value"
   ['an opening under 1000', `${DECL}export ledger t: Field;\nwitness salt(): Field;\n${add('  const s = salt();\n  assert((s as Uint<128>) < 1000, "no");\n  t = transientCommit<Uint<64>>(amount(), s);')}`, OPENING, [seal('t = ', 't', ['witness:amount', 'witness:salt'])]],
 ];
+// Helpers one in the next: the last one seals. Whatever the depth, an open seal is never a pass
+const chain = (n, salt) => `${DECL}circuit h${n}(v: Uint<64>): Bytes<32> { return persistentCommit<Uint<64>>(v, ${salt}); }\n${Array.from({ length: n - 1 }, (_, i) => n - 1 - i).map(k => `circuit h${k}(v: Uint<64>): Bytes<32> { return h${k + 1}(v); }\n`).join('')}${add('  c = h1(amount());')}`;
+leak('GF-68 5 helpers one in the next, a fixed opening', one('5 helpers fixed', chain(5, 'pad(32, "rice")'), [seal()]));
+quiet('GF-68 5 helpers one in the next, a private opening', one('5 helpers private', chain(5, 'opening()'), [seal()]));
+for (const [label, salt] of [['a fixed opening', 'pad(32, "rice")'], ['a private opening', 'opening()']]) {
+  const r = one(`45 helpers ${label}`, chain(45, salt), [seal()]);
+  ok(r.code === 1 && open(r).some(f => f.code === 'GF-S03' || f.code === 'GF-S04'), `GF-68 45 helpers one in the next, ${label} -> never a pass`, show(r));
+}
 for (const [label, src, want, entries] of CASES) {
   const r = one(label, src, entries);
   if (want === LEAK) leak(`GF-68 ${label}`, r);
@@ -244,6 +271,9 @@ const AMOUNT = /^GF-S04 value .*witness:amount\b/;
     ['the same secret in both hashes, the amount and the price', add(`  const r = opening();\n  assert(${mix('amount()', 'r')} == ${mix('price', 'r')}, "no");`), VALUE],
     ['the same secret in both hashes, two private amounts', add(`  const r = opening();\n  assert(${mix('amount()', 'r')} == ${mix('cost()', 'r')}, "no");`), SILENT],
     ['amount + 5 == price', add('  assert(amount() + 5 == price, "no");'), VALUE],
+    // after an early return: a call that gets there and lands still says that it held
+    ['amount == price, after an early return', add('  if (flag) { return; }\n  assert(amount() == price, "no");'), VALUE],
+    ['amount <= price, after an early return', add('  if (flag) { return; }\n  assert(amount() <= price, "no");'), NOTE],
     // "`if (amount != price) { assert(false, ...); }` (also when the `assert` stands in a helper)"
     ['stop() if amount isn\'t price', stop + add('  if (amount() != price) { stop(); }'), VALUE],
     ['stop() in the else of amount == price', stop + add('  if (amount() == price) { } else { stop(); }'), VALUE],
@@ -296,10 +326,10 @@ const AMOUNT = /^GF-S04 value .*witness:amount\b/;
     ['a sum kept in a const', add2('  const s = (n + m) as Uint<64>;\n  a = disclose(s);'), {}, ['param:n', 'param:m'], ['param:n']],
     ['an argument and a witness, the witness', add2('  a = disclose((n + amount()) as Uint<64>);', '', 'n: Uint<64>'), {}, ['param:n', 'witness:amount'], ['witness:amount']],
     ['an argument and a witness, the argument', add2('  a = disclose((n + amount()) as Uint<64>);', '', 'n: Uint<64>'), {}, ['param:n', 'witness:amount'], ['param:n']],
-    // KNOWN FAILING (these two): a hash of n and m, and the map says a hash of n. GF-66: "one witness or argument more in the code"
+    // GF-66: "one witness or argument more in the code", also inside a hash
     ['a hash of two arguments, one of them', add2(H2('n', 'm')), hash, ['param:n', 'param:m'], ['param:n']],
     ['a hash of two witnesses, one of them', add2(H2('amount()', 'extra()')), hash, ['witness:amount', 'witness:extra'], ['witness:amount']],
-    // KNOWN FAILING: README, Known limits, leaves out only "a helper that is called from more than one place"; this one is called once
+    // README, Known limits, leaves out only "a helper that is called from more than one place"; this one is called once
     ['a sum passed to a helper called once', add2('  put((n + m) as Uint<64>);', 'circuit put(x: Uint<64>): [] { a = disclose(x); }\n'), {}, ['param:n', 'param:m'], ['param:n']],
   ]) {
     const e = from => D('add', 'disclose(', from, over);
@@ -338,7 +368,8 @@ const passes = (label, c, note) => {
   // a yes/no that speaks of a total
   for (const w of ['Whether the total reached the goal', 'The total is above the goal']) {
     passes(`GF-69 a yes/no, "${w}"`, why('Boolean', w));
-    asks(`GF-69 a number, "${w}"`, 'held', why('Uint<64>', w));
+    // "not in a `Boolean`": the type says that it is a yes/no, not the words
+    for (const t of ['Uint<64>', 'Bytes<32>', 'Opaque<"string">']) asks(`GF-69 a ${t}, "${w}"`, 'held', why(t, w));
   }
   passes('GF-69 a map of yes/noes, "Whether each total reached its goal"', why('Map<Bytes<32>, Boolean>', 'Whether each total reached its goal'));
   // a set of marks about coins
@@ -350,7 +381,7 @@ const passes = (label, c, note) => {
   passes('GF-69 a MerkleTreeDigest, "The root of the tree of amounts"', why('MerkleTreeDigest', 'The root of the tree of amounts'));
   passes('GF-69 a tree, "A tree of commitments to amounts"', why('MerkleTree<10, Bytes<32>>', 'A tree of commitments to amounts'));
   asks('GF-69 a tree of numbers', 'held', why('MerkleTree<10, Uint<64>>', 'needed'));
-  // KNOWN FAILING (both): the card says it is a tree's root, but only a field that is called root passes
+  // the card says it is a tree's root, whatever the field is called
   passes('GF-69 32 bytes, "The root of the tree of amounts"', why('Bytes<32>', 'The root of the tree of amounts'));
   passes('GF-69 a tree, "The tree\'s root: members prove their amount is in it"', why('HistoricMerkleTree<10, Bytes<32>>', 'The tree\'s root: members prove their amount is in it'));
   asks('GF-69 32 bytes, "The amount at the root of the shelf"', 'held', why('Bytes<32>', 'The amount at the root of the shelf'));
@@ -362,23 +393,31 @@ const passes = (label, c, note) => {
     asks(`GF-69 ${name}, "adds the cases to it"`, name, { rows, effect: `adds the cases to \`${name}\`` });
     passes(`GF-69 ${name}, "adds 1 to it"`, { rows, effect: `adds 1 to \`${name}\`` }, note);
   }
-  // rules.md: "a Counter needs "by 1", unless its name is an id, a round or a step"
+  // rules.md: "a Counter that a number argument goes into needs "by 1", unless its name is an id, a round or a step"
   for (const name of ['round', 'step']) passes(`GF-69 a Counter called ${name}, "writes it"`, { rows: [row(name, 'Counter')] }, 'GF-N06');
   passes('GF-69 a Counter called caseCount, "adds 1 to it"', { rows: [row('caseCount', 'Counter')], effect: 'adds 1 to `caseCount`' }, 'GF-N06');
-  // KNOWN FAILING ("writes it"): that is a note, GF-N06. The README's "by the field's name (a deadline, a round, a count)" reads the other way
-  for (const e of ['writes it', 'moves `caseCount`']) asks(`GF-69 a Counter called caseCount, "${e}"`, 'caseCount', { rows: [row('caseCount', 'Counter')], effect: e });
+  passes('GF-69 a Counter called caseCount, "writes it", no arguments: its name says it', { rows: [row('caseCount', 'Counter')] }, 'GF-N06');
+  for (const args of ['`n: Uint<16>`', '`count: Uint<16>`']) {
+    const r = card({ rows: [row('caseCount', 'Counter')], args });
+    ok(r.code === 1 && open(r).length === 1 && /caseCount/.test(open(r)[0].what), `GF-69 a Counter called caseCount that ${args} goes into, no "by 1" -> a finding`, saw(r));
+  }
+  passes('GF-69 a Uint<64> called round that `round: Uint<64>` goes into', { rows: [row('round', 'Uint<64>')], args: '`round: Uint<64>`' }, 'GF-N07');
+  passes('GF-69 that Counter, "increments it by 1"', { rows: [row('caseCount', 'Counter')], args: '`count: Uint<16>`', effect: 'increments `caseCount` by 1' }, 'GF-N06');
+  // KNOWN FAILING: rules.md leaves out a Counter whose "name is an id, a round or a step", and the argument's name says the same; it is
+  // a GF-L07. The same card with a Uint<64> for the Counter is a note
+  passes('GF-69 a Counter called round that `round: Uint<16>` goes into', { rows: [row('round', 'Counter')], args: '`round: Uint<16>`' }, 'GF-N06');
   asks('GF-69 closeDeadline, "increases it by the amount"', 'closeDeadline', { rows: [row('closeDeadline', 'Uint<64>')], effect: 'increases `closeDeadline` by the amount' });
   passes('GF-69 closeDeadline, "sets it"', { rows: [row('closeDeadline', 'Uint<64>')], effect: 'sets `closeDeadline`' }, 'GF-N07');
   // README, Known limits: "is a note (GF-N06, GF-N07), not a finding: read those notes"
   passes('README, Known limits: caseCount, "Stores the new number of cases"', { rows: [row('caseCount', 'Uint<64>')], effect: 'Stores the new number of cases' }, 'GF-N07');
-  // KNOWN FAILING: the README calls this a note; the checker asks (GF-L19), which is stricter
-  passes('README, Known limits: an own type, "One line for each deposit, with what it holds"', { rows: [row('book', 'Line', 'One line for each deposit, with what it holds')] }, 'GF-N07');
+  passes('README, Known limits: an own type, "The terms of each deposit, with what it holds"', { rows: [row('book', 'Line', 'The terms of each deposit, with what it holds')] }, 'GF-N07');
+  asks('GF-69 an own type, "One line for each deposit, with what it holds"', 'book', { rows: [row('book', 'Line', 'One line for each deposit, with what it holds')] });
 }
 {
   // GF-39: "an Effect cell that writes a backticked name without a row of its own"
   const effect = (e, args) => ({ effect: e, args });
   for (const e of ['adds the amount to `pot`', 'adds `amount` to `pot`', 'the amount is added to `pot`', 'the amount goes into `pot`', 'stores the amount in `pot`', 'increments `pot`', 'takes 1 from `owner`, sets `pot`']) asks(`GF-39 the Effect "${e}", and no row for pot`, 'pot', effect(e, e.includes('`amount`') ? '`amount: Bytes<32>`' : 'none'));
-  // KNOWN FAILING (these four): each says that `pot` is written
+  // each says that `pot` is written
   for (const e of ['writes `owner` and `pot`', '`pot` goes up by the amount', '`pot` += n', 'overwrites `pot`']) asks(`GF-39 the Effect "${e}", and no row for pot`, 'pot', effect(e));
   for (const e of ['reads `pot`', 'returns `pot`', 'checks the caller against `pot`', 'reads `pot`, writes `owner`', 'writes `owner` after it reads `pot`']) passes(`GF-39 the Effect "${e}": pot isn't written`, effect(e));
   passes('GF-39 the Effect "adds `amount` to `owner`": amount is what is added', effect('adds `amount` to `owner`', '`amount: Bytes<32>`'));
@@ -389,7 +428,7 @@ const passes = (label, c, note) => {
     for (const e of ['adds the amount to `held`', 'writes `held`']) asks(`GF-39 a ${t} "written by" the constructor, and the Effect "${e}"`, 'held', setup(e, t));
     for (const e of ['writes it', 'reads `held`', 'checks the amount against `held`', 'writes `owner` when `held` allows it']) passes(`GF-39 a ${t} "written by" the constructor, and the Effect "${e}"`, setup(e, t));
   }
-  // KNOWN FAILING (these four): the first two are read as a write when the name has no row (above)
+  // the same ways to say it as for a name without a row (above)
   for (const e of ['the amount is added to `held`', 'the amount goes into `held`', 'increases `held` by the amount', '`held` goes up by the amount']) asks(`GF-39 a Uint<64> "written by" the constructor, and the Effect "${e}"`, 'held', setup(e));
 }
 {
@@ -397,7 +436,7 @@ const passes = (label, c, note) => {
   // data, and not "never public")"
   const under = (head, line) => ({ tail: `## ${head}\n\n${line}` });
   for (const line of ['`pot` is a public `Uint<64>`.', 'The public `pot` is a `Uint<64>`.', 'The contract keeps `pot`, a `Counter`. It is public.', 'The sum is kept in `pot` (`Uint<64>`); this field is public by design.', 'The public can read `pot` (`Uint<64>`).', '`n` (`Uint<64>`) is never public.\n`pot` is a public `Uint<64>`.']) asks(`GF-39 "${line.replace('\n', ' / ')}" under "## Notes"`, 'pot', under('Notes', line));
-  // KNOWN FAILING (these three): the line calls `pot` public and `n` not; and a line of a table is a line
+  // the line calls `pot` public and `n` not; and a line of a table is a line
   for (const line of ['`pot` is a public `Uint<64>`, `n` is never public.', '`pot` is a public `Uint<64>`. The amount `n` is not public.', '| Name | Note |\n|---|---|\n| `pot` | a public `Uint<64>` |']) asks(`GF-39 "${line.replaceAll('\n', ' / ')}" under "## Notes"`, 'pot', under('Notes', line));
   for (const line of ['`pot` is a `Uint<64>`, never public.', '`pot` (`Uint<64>`) must never be public.', '`pot` is a `Uint<64>` that is not public.', '`pot` is a `Uint<64>`; it stays private.', '`pot` is a `Uint<64>`.', '`pot` is a public `Bytes<32>`.']) passes(`GF-39 "${line}" under "## Notes"`, under('Notes', line));
   for (const head of ['Private data', 'Private state', 'What stays private']) passes(`GF-39 "\`pot\`: \`Uint<64>\`, public" under "## ${head}"`, under(head, '- `pot`: `Uint<64>`, public'));
