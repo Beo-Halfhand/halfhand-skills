@@ -46,7 +46,7 @@ const FACT_KEYS = {
   in_range: ['when', 'bounds_set', 'asks', 'low', 'high'], everyone_paid: ['when', 'per_slot'],
 };
 export const CODES = ['GF-L00', 'GF-L01', 'GF-L02', 'GF-L03', 'GF-L04', 'GF-L05', 'GF-L06', 'GF-L07', 'GF-L08',
-  'GF-L09', 'GF-L10', 'GF-L11', 'GF-L12', 'GF-L13', 'GF-L14', 'GF-L15', 'GF-L16', 'GF-L17', 'GF-L18', 'GF-L19', 'GF-D01', 'GF-D02', 'GF-D03', 'GF-N01', 'GF-N02', 'GF-N03', 'GF-N04', 'GF-N05', 'GF-N06', 'GF-N07', 'GF-N08', 'GF-N09', 'GF-N10', 'GF-N12', 'GF-N13', 'GF-S01', 'GF-S02', 'GF-S03', 'GF-S04'];
+  'GF-L09', 'GF-L10', 'GF-L11', 'GF-L12', 'GF-L13', 'GF-L14', 'GF-L15', 'GF-L16', 'GF-L17', 'GF-L18', 'GF-L19', 'GF-D01', 'GF-D02', 'GF-D03', 'GF-N01', 'GF-N02', 'GF-N03', 'GF-N04', 'GF-N05', 'GF-N06', 'GF-N07', 'GF-N08', 'GF-N09', 'GF-N10', 'GF-N12', 'GF-N13', 'GF-N14', 'GF-S01', 'GF-S02', 'GF-S03', 'GF-S04'];
 export const ABOUT = new Set(['GF-L04', 'GF-L13', 'GF-S01', 'GF-S02', 'GF-S03', 'GF-S04', 'GF-D03']);
 export const VARIANTS = { 'GF-L04': ['after', 'asks', 'change', 'round'], 'GF-L05': ['after', 'asks', 'change', 'round', 'bound'],
   'GF-L09': ['who', 'last', 'floor'], 'GF-L10': ['named', 'linked', 'payer'], 'GF-L13': ['floor', 'ceiling', 'member_floor', 'member_ceiling', 'chain', 'member_chain', 'sum', 'member_sum', 'round', 'member_round'], 'GF-L17': ['all', 'member'], 'GF-L18': ['run', 'after_total', 'known_rounds', 'two_answers', 'range'],
@@ -535,13 +535,20 @@ function readCode(map, files) {
     const f = inCode.get(norm(d.file)), l = d.loc && d.loc.line;
     if (!f) continue;
     onLine.set(`${f}:${l}`, [...(onLine.get(`${f}:${l}`) || []), d]);
-    if (d.via === 'disclose') entries.set(`${f}:${l}:${d.loc && d.loc.col}`, d);
+    const k = `${f}:${l}:${d.loc && d.loc.col}`;
+    if (d.via === 'disclose') entries.set(k, [...(entries.get(k) || []), d]);
   }
   // A map made from an older text of the contract says nothing about this one.
   const old = new Map();
   for (const [at, list] of onLine) {
     const f = at.slice(0, at.lastIndexOf(':')), l = Number(at.slice(at.lastIndexOf(':') + 1)), real = (lines.get(f)[l - 1] || '').trim();
     if (list.some((d) => typeof d.snippet === 'string' && d.snippet.trim() !== real && !(d.snippet.trim().length >= 80 && real.startsWith(d.snippet.trim().replace(/(\.\.\.|\u2026)$/, ''))))) old.set(f, [...(old.get(f) || []), l]);
+  }
+  // The line can be the same while what it publishes isn't: then the code and the map name different inputs.
+  const bare = (x) => x.replace(/[.[].*$/, '');
+  for (const d of code.discloses) {
+    const l = (entries.get(`${d.file}:${d.line}:${d.col}`) || []), named = l.flatMap((e) => (Array.isArray(e.sources) ? e.sources : [])).map(bare), more = named.length && !l.every(hidden) && d.src.length && !old.has(d.file) && !d.src.some((x) => named.includes(bare(x)));
+    if (more) old.set(d.file, [...(old.get(d.file) || []), d.line]);
   }
   for (const [f, l] of old) limit(`${f}: another text`, `The map was made from another text of ${f}: line ${some(l, 4)} ${l.length > 1 ? 'aren\'t' : 'isn\'t'} the same.`, 'The map then says nothing about this code.', 'Run midnight-shield again on the files as they are now.');
   const unseen = new Map(), whole = new Map(), hashes = [];
@@ -579,7 +586,7 @@ function sealFindings(code, names) {
 // write that follows is left out (midnight-shield 0.6.1). In a contract that compiles that is every private value that
 // goes public in the clear, so these entries are read by input and circuit. Files from the real tool: scripts/shield/.
 function disclosedFindings(entries, { code, place }) {
-  const open = new Map(), setup = new Set(), unseen = [], reached = new Map();
+  const open = new Map(), setup = new Set(), also = new Set(), unseen = [], reached = new Map(), whole = (l) => [...new Set(l.map((x) => x.replace(/[.[].*$/, '')))].sort().join(' + ');
   const spot = (d) => `${d.file || '?'}:${d.loc && d.loc.line ? d.loc.line : '?'}`, at = (d) => `${spot(d)}:${d.loc && d.loc.col}`;
   const circuitOf = (d) => (typeof d.circuit === 'string' && d.circuit ? d.circuit : '?');
   // A file goes by its name, or by its path when two in the map share the name.
@@ -595,7 +602,10 @@ function disclosedFindings(entries, { code, place }) {
     // The map calls a value from a small function, a loop or a struct taken apart "public", with no input. The code
     // names the input, so it is reported like any other. "raw": what is published is that input, or can be.
     if (hidden(d) && !weakSeal(d) && c && !c.known && !c.sealed && c.src.length) d = { ...d, protection: 'raw', sources: c.src, secretBits: c.yesNo ? 1 : undefined };
-    const circuit = circuitOf(d), from = [...(d.sources || [])].sort().join(' + ') || 'a private value';
+        // For an opening the code says which field of a struct it is. Other names stay as 0.2.0 wrote them, so what was
+    // accepted stays accepted; what the code finds besides goes into the reason.
+    const circuit = circuitOf(d), names = [...(d.sources || [])].sort(), from = (c && c.opens ? c.src : names).join(' + ') || 'a private value';
+    if (c && c.ways === 1 && !c.opens) for (const x of c.src) if (!names.includes(whole([x]))) also.add(`${spot(d)} ${x}`);
     // Behind a call into an imported file every disclose() is joined into one entry that keeps the first one's label, so
     // "commit", "hash" or one bit can stand for an amount in the clear. The code it points at is the call, not a disclose().
     const col = d.loc && d.loc.col, row = typeof d.snippet === 'string' ? d.snippet : null;
@@ -611,14 +621,14 @@ function disclosedFindings(entries, { code, place }) {
       continue;
     }
     // A weak commitment the code reader names itself is said once, with the reason.
-    if (weakSeal(d) && (sealsAt.get(place && place(d)) || []).some((x) => x.verdict === 'weak')) continue;
+    if (weakSeal(d) && !joined && (sealsAt.get(place && place(d)) || []).some((x) => x.verdict === 'weak')) continue;
     // On a line that several circuits run (a helper's), one entry stands for every call a circuit makes, with the first
     // one's label: a yes/no there can be an amount in the next call.
     let kind = joined ? 'imported helper' : weakSeal(d) ? 'weak commitment' : reached.get(at(d)).size > 1 || (c && c.ways > 1 && !c.yesNo && d.secretBits === 1) ? 'in a helper' : d.protection === 'hash' ? 'hash' : d.secretBits === 1 ? 'yes/no' : Number.isInteger(d.secretBits) ? `${d.secretBits}-bit` : '';
     // The opening of a commitment, published as it is: the seal is then no seal.
-    if ((!kind || /-bit$/.test(kind)) && code && (d.sources || []).some((x) => code.openings.includes(x))) kind = 'an opening';
+    if (c && c.opens) kind = 'an opening';
     const name = `${from}${kind && ` (${kind})`}`;
-    if (circuit === 'constructor') { setup.add(from); continue; }
+    if (circuit === 'constructor' && kind !== 'an opening') { setup.add(from); continue; }
     // One finding for one input in one file, however many circuits publish it. Its name lists them all.
     const key = JSON.stringify([d.file, name]), g = open.get(key) || { name, kind, file: paths.get(base(d)).size > 1 ? String(d.file || '?') : base(d), circuits: new Map(), list: [] };
     g.circuits.set(circuit, (g.circuits.get(circuit) || 0) + 1); g.list.push(d); open.set(key, g);
@@ -632,6 +642,7 @@ function disclosedFindings(entries, { code, place }) {
       if (others.length > 4) break;
       if (!circuits.has(c) && !others.includes(c)) others.push(c);
     }
+    const more = [...also].filter((x) => list.some((d) => x.startsWith(`${spot(d)} `)));
     const accept = `accept GF-S03 about "${about}" with that reason`;
     const [what, fix] = kind === 'imported helper' ? ['everything an imported helper does with a call\'s own input, as it is or in part', `Read the imported file, or give it to midnight-shield too, which then lists each part. If all of it is meant to be public, ${accept}.`]
       : kind === 'in a helper' ? ['a call\'s own input on a line several circuits run, as it is, as a hash or in part', `Look at what each of these circuits passes to that line. If all of it is meant to be public, ${accept}.`]
@@ -641,7 +652,7 @@ function disclosedFindings(entries, { code, place }) {
           : kind === 'yes/no' ? ['a yes/no taken from a call\'s own input', `If it is the answer to a fact in the public list (a goal, a cap, "everyone paid"), ${accept}. If it is someone's own yes or no, publish a commitment instead.`]
             : ['a call\'s own input in the clear', `If it is an amount, publish a commitment with a fresh random opening instead. If it is meant to be public (a slot number, a time, the total at the close, a value that is already a commitment), ${accept}.`];
     out.push(F('GF-S03', 'leak', `The contract can publish ${what}: "${about}".`,
-      `midnight-shield: ${some(list.map((d) => `${spot(d)}${typeof d.snippet === 'string' ? ` \`${d.snippet.trim().slice(0, 120)}\`` : ''}`), 8)}.${list.some((d) => d.target) ? '' : ' It doesn\'t say which ledger field a disclosed value goes to, so this can\'t be compared with ledger_fields.'}${others.length ? ` The same line also runs in ${others.join(', ')}: check what each passes in.` : ''}`, fix, { about }));
+      `midnight-shield: ${some(list.map((d) => `${spot(d)}${typeof d.snippet === 'string' ? ` \`${d.snippet.trim().slice(0, 120)}\`` : ''}`), 8)}.${list.some((d) => d.target) ? '' : ' It doesn\'t say which ledger field a disclosed value goes to, so this can\'t be compared with ledger_fields.'}${others.length ? ` The same line also runs in ${others.join(', ')}: check what each passes in.` : ''}${more.length ? ` In the code more goes in there: ${some(more, 4)}.` : ''}`, fix, { about }));
   }
   if (setup.size) out.push(F('GF-N10', 'note', `Anyone can read what the contract is set up with: ${[...setup].join(', ')}.`,
     'midnight-shield: the constructor discloses it.', 'Nothing to set for a goal, a deadline or an owner. An amount that must stay hidden can\'t go in this way.'));
@@ -698,6 +709,13 @@ export function shieldFindings(s, map, contract) {
     out.push(S04('value', `the caller's own key in ${who.join(', ')}`, `The contract publishes something made from the caller's own key, and the settings say "ids": "${s.ids}".`,
       `${some(at, 6)}. ownPublicKey() is the same in every contract, so whoever knows a person's key knows what that person did here, also through a hash of it.`, 'Set "ids": "named" and read GF-L10, or use a pseudonym made from a secret. If it is only ever the organiser\'s key, accept it with that reason.'));
   }
+  // What an assert() tells: a call that lands kept it. The compiler asks for no disclose() there and midnight-shield has no entry.
+  const told = read.code ? read.code.told : [], line = (t) => `${t.file}:${t.line} \`${t.text}\``, byCircuit = new Map();
+  for (const t of told.filter((x) => x.exact)) byCircuit.set(t.circuit, [...(byCircuit.get(t.circuit) || []), t]);
+  for (const [circuit, l] of byCircuit) { const names = [...new Set(l.flatMap((t) => t.names))].sort().join(' + '); out.push(S04('value', `${names} compared in ${circuit}${l.length > 1 ? ` (${l.length} places)` : ''}`, `Everyone may be able to work out ${names}: ${circuit} compares it with a value that is public or fixed.`,
+    `${some([...new Set(l.map(line))], 4)}. A call that fails an assert() never lands, so one that lands says that the two are equal.`, 'Compare it with something private or sealed instead. If everyone may know it, accept GF-S04 (value) about this name with that reason.')); }
+  const limits = [...new Set(told.filter((x) => !x.exact).map(line))];
+  if (limits.length) out.push(F('GF-N14', 'note', 'A call that lands tells everyone that its checks held. Some of them are about a private value.', `${some(limits, 6)}.`, 'A limit that is public anyway (a cap, "not below zero") says nothing new. A narrow one says nearly what the value is.'));
   if (files) out.push(F('GF-N12', 'note', '--shield takes two things on trust: that each witness that gives an opening returns 32 fresh random bytes every time, and that this code is the code that is deployed.',
     `Neither can be seen in the contract.${read.code && read.code.openings.length ? ` Openings here rest on ${some(read.code.openings.map((x) => x.replace(':', ' ')), 12)}: a value that stays the same from call to call (a person's key) is no opening.` : ''} The code was read in: ${some([...files.keys()].map(norm), 12)}.`, 'Look at the witness code, and compile the same files you deploy. Run midnight-shield once without --print too: it looks for other faults.'));
   return [...out, ...disclosedFindings([...disclosed, ...(read.hashes || [])], read)];
@@ -754,10 +772,11 @@ const COLUMNS = {
 // GitHub reads a row with or without its outer pipes, and "\|" as a pipe inside a cell (GF-39).
 const cellsOf = (l) => l.trim().replace(/^\|/, '').replace(/(^|[^\\])\|$/, '$1').split(/(?<!\\)\|/).map((c) => c.replace(/\\\|/g, '|').trim());
 const PIPE = /(?<!\\)\|/, RULE = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/;
-function table(lines, where) {
+function table(lines, where, read = null) {   // read: gets every line that was read as a row
   const rows = [];
   let block = [], first = true, header = null;   // one table: lines in a row that start with "|"; header: the first table's
   const flush = () => {
+    if (read) block.forEach((l) => read.add(l));
     const cells = block.map((l) => cellsOf(l));
     const blank = (r) => r.every((c) => c === '');
     const rule = (r) => !blank(r) && r.every((c) => /^:?-+:?$/.test(c) || c === '');   // |---|, |:-|-:|; one dash cell at least
@@ -798,7 +817,9 @@ const names = (cell) => {   // backticked names; a cell without backticks is spl
   const ticks = [...String(cell).matchAll(/`([^`]+)`/g)].map((m) => m[1]);
   return (ticks.length ? ticks : String(cell).replace(/\*/g, '').split(/[,;/]/)).map((x) => x.replace(/\(.*$/, '').trim().split(/\s+/)[0].replace(/[:.,;!?]+$/, '')).filter(Boolean);
 };
-const strip = (x) => String(x).replace(/`/g, '').trim();
+const strip = (x) => String(x).replace(/`/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\\([<>])/g, '$1').trim();
+// "uint64", "number" and "a 64-bit number" are a number too, as a type; not as a name ("number: Uint<64>").
+const plainNumber = (t) => strip(t).replace(/\buint\s*</gi, 'Uint<').replace(/\b(?:u?int\d*|integer|number|numeric)\b(?!\s*[<:(])/gi, 'Uint<64>');
 // A number anywhere in the arguments' types, also in a tuple, a Maybe or a list, and with the type in backticks of its own
 // ("`amount` (`Uint<64>`)"); a coin brings its value along. A Merkle path has numbers in it that aren't amounts.
 const NUMBER = /\bUint\s*<|\bField\b/, COIN = /ShieldedCoinInfo/;
@@ -838,12 +859,34 @@ const kind = (w) => (REMOVE_WORDS.some((x) => w.startsWith(x)) ? 'remove' : ADD_
 const isKind = (k) => (name) => words(name).some((w) => kind(w) === k);
 const ADD = { test: isKind('add') }, REMOVE = { test: isKind('remove') };
 const TOTALISH = /total|sum|pool|balance|supply|raised|volume|pot|stock|reserve|tally/i;
-const AMOUNTISH = /total|sum\b|pool|balance|supply|raised|volume|pot\b|stock|reserve|tally|amount|value|price|paid|pay|cost|fee|fund|money|coin|token|treasur|earn|spent|debt|credit|stake|bid|salar|wage|weigh|much/i;
-const saysNoAmount = (name) => !AMOUNTISH.test(name) && words(name).some((w) => BENIGN.has(w));
+const AMOUNTISH = /total|sum\b|pool|balance|supply|raised|volume|\bpots?\b|stock|reserve|tally|amount|value|price|paid|pay|cost|fee|fund|money|coin|token|treasur|earn|spent|debt|credit|stake|bid|salar|wage|weigh|much|cash|takings|revenue|profit|income|loan|quantity|\bqty|\bamt|\bchips?\b/i;
+const amountish = (name) => AMOUNTISH.test(name) || AMOUNTISH.test(words(name).join(' '));   // "potAtRound" has the word pot
+const saysNoAmount = (name) => !amountish(name) && words(name).some((w) => BENIGN.has(w));
 // "Why public" can say it too, when it starts with what the number is: "which round is the latest", "when changes stop".
-const whyNoAmount = (why) => !AMOUNTISH.test(why) && /^(?:the )?(?:when|which|how many|number of|round number|deadline|time|date|turnout|end of|start of)\b/i.test(why);
-// An effect that moves a counter by one: "increments `yes`", "adds 1 to round". "increments total by the amount" isn't one.
-const oneStep = (effect) => /\b(?:increments?|counts?)\b(?!.*\bby\b(?!\s+(?:1|one)\b))|\b(?:adds?|by)\s+(?:1|one)\b|\+\s?1\b/i.test(effect) && !/amount|value|coin|how much/i.test(effect);
+// Not "how many": how many sacks are on the shelf is an amount.
+const whyNoAmount = (why) => !AMOUNTISH.test(why) && /^(?:the )?(?:when|which|round number|deadline|time|date|turnout|end of|start of)\b|\b(?:until|before|after|at) this (?:block )?time\b|\bblock time\b/i.test(why);
+// An effect that moves a counter by one: "increments `yes`", "adds 1 to round". "increments total by the amount" isn't one,
+// nor is "adds 1 or more" or "once per case".
+const MANY = /\bor more\b|\bat least\b|\bup to\b|\btimes\b|\b(?:per|for (?:each|every))\s+(?!call|vote|person|member|round|transaction|time)/i;
+const oneStep = (effect) => /\b(?:increments?|counts?)\b(?!.*\bby\b(?!\s+(?:1|one)\b))|\b(?:adds?|by)\s+(?:1|one)\b|\+\s?1\b/i.test(effect) && !/amount|value|coin|how much/i.test(effect) && !MANY.test(effect);
+// "nextId" and "round" go up one at a time. "voteCount" needs the words, when a number goes in: it can go up by a weight.
+const ORDINAL = new Set('id,ids,index,idx,seq,sequence,nonce,round,rounds,epoch,phase,stage,step,version'.split(','));
+const byOne = (effect) => /\b(?:adds?|by)\s+(?:1|one)\b|\+\s?1\b/i.test(effect);
+// The part of an effect that is about one field: "increments `round`, moves `held`" says nothing good about held. fields: all
+// names in the card. An effect that names no field at all is about each of them.
+function about(effect, field, fields) {
+  const inIt = (t) => t.match(/[A-Za-z_$][\w$]*/g) || [];
+  if (!inIt(effect).some((w) => fields.has(w))) return effect;
+  const parts = [];
+  for (const p of effect.split(/(?<=[,;.])\s+|\s+(?=(?:and|then)\s)/)) {   // "increments `a`, `b` and `c`" is one part: what follows is only names
+    if (parts.length && inIt(p).every((w) => fields.has(w) || /^(?:and|then|also)$/.test(w)) && !/\d/.test(p)) parts[parts.length - 1] += ` ${p}`; else parts.push(p);
+  }
+  return parts.filter((p) => inIt(p).includes(field)).join(' ; ');
+}
+// "Written by" that says the constructor, and nothing else: the setup, which is public anyway.
+const onlySetup = (cell) => /\bconstructor\b|\bdeploy/i.test(cell) && !strip(cell).replace(/\([^)]*\)/g, ' ').replace(/\b(?:the|only|just|at|on|in|by|once|never|again|after|set|sets|up|setup|constructor|deploy(?:s|ed|ment|er)?|then|fixed|sealed|time|changes?|changed)\b/gi, ' ').match(/[A-Za-z_]\w*/);
+// "Why public" says that a type of the card's own holds no amount.
+const whyNone = (why) => whyNoAmount(why) || /\b(?:no|not an?|never an?|without(?: an?| the| any)?) (?:amounts?|numbers?|sums?|totals?|values?)\b/i.test(why) || (!amountish(why) && /\b(?:commitments?|seals?|sealed|hash(?:es)?|state|status|phases?|outcome|answer|verdict|yes\/no|yes or no|met or not|rules|terms|settings)\b/i.test(why));
 
 export function cardFindings(md) {
   const sec = sections(md);
@@ -852,15 +895,16 @@ export function cardFindings(md) {
   if (!fieldsT || !circT) bad('SPEC card: needs "Public ledger fields" and "Circuits" sections (the midnight-examples card format)');
   // An empty table would read as "nothing found". "None." is how the card format says a contract has no public fields;
   // it can't say that of circuits.
-  if (!table(circT, "Circuits").length) bad('SPEC card: the "Circuits" section has no table rows; add one row per exported circuit');
-  if (!table(fieldsT, "Public ledger fields").length && !/^none\.?$/i.test(fieldsT.join('\n').trim())) bad('SPEC card: the "Public ledger fields" section has no table rows; add one row per field, or write "None."');
+  const read = new Set();
+  if (!table(circT, 'Circuits', read).length) bad('SPEC card: the "Circuits" section has no table rows; add one row per exported circuit');
+  if (!table(fieldsT, 'Public ledger fields', read).length && !/^none\.?$/i.test(fieldsT.join('\n').trim())) bad('SPEC card: the "Public ledger fields" section has no table rows; add one row per field, or write "None."');
   // A circuit named in more than one row (a notes sub-table, a row repeated) keeps what every row says: the args and
   // effects are joined, so a later row can't hide the number argument of an earlier one.
   const circuits = new Map();
   // The names in a circuit cell are read as "Written by" cells are: the backticked ones, else the first word of each
   // comma-separated part, a note in brackets dropped ("`deposit` (anyone)", "`deposit`, `depositFor`").
   for (const r of table(circT, "Circuits")) for (const name of names(r[0])) {
-    const was = circuits.get(name), row = { args: strip(r[2] ?? ''), effect: strip(r[3] ?? '') };
+    const was = circuits.get(name), row = { args: plainNumber(r[2] ?? ''), effect: strip(r[3] ?? '') };
     circuits.set(name, was ? { args: `${was.args} ${row.args}`, effect: `${was.effect} ${row.effect}` } : row);
   }
   const accepted = (get('accepted leaks') || []).filter((l) => /^\s*[-*]\s+\S/.test(l)).join('\n');
@@ -884,18 +928,22 @@ export function cardFindings(md) {
     }
     return [...set];
   };
-  const out = [];
-  for (const r of table(fieldsT, "Public ledger fields")) {
-    const field = strip(r[0]), type = strip(r[1] ?? ''), writers = writersOf(r[2] ?? ''), why = strip(r[3] ?? '');
+  const out = [], fieldRows = table(fieldsT, 'Public ledger fields'), fieldNames = new Set(fieldRows.flatMap((r) => names(r[0])));
+  for (const r of fieldRows) {
+    const field = strip(r[0]), type = plainNumber(r[1] ?? ''), writers = writersOf(r[2] ?? ''), why = strip(r[3] ?? '');
     const called = writers.filter((w) => circuits.has(w) && !/^constructor$/i.test(w));
     const withArgs = writers.filter((w) => circuits.has(w) && NUMERIC.test(circuits.get(w).args));   // a number goes in
-    const held = heldType(type), each = names(r[0]), quietName = each.length > 0 && each.every(saysNoAmount);
+    const held = heldType(type), each = names(r[0]), quietArgs = withArgs.every((w) => noAmountArgs(circuits.get(w).args));
+    // The field's name excuses it only when no number goes in, or when the number's own name (or "Why public") says the same.
+    const benign = each.length > 0 && each.every(saysNoAmount), quietName = benign && (quietArgs || whyNoAmount(why));
     if (COIN.test(type) && called.length) { out.push(F('GF-L07', 'leak', `Anyone can read the value of each coin stored in "${field}".`,
       `${field} holds whole coins (value included), written by ${called.join(', ')}; a coin the contract spends later is kept whole on the ledger.`,
       'Keep a commitment to the coin instead and reopen it from a witness, if the amounts must stay hidden.', { fields: each })); continue; }
     // What the card doesn't say is never a pass (GF-L19): a number can come from a witness, a struct or a coin as well.
     const unsaid = (what, whyText) => out.push(F('GF-L19', 'limit', `The card doesn't say what goes into "${field}", so this can't be called clean: ${what}.`, whyText,
       `If it is an amount, or a sum of them, store a commitment instead. If it isn't, name \`${each[0] || field}\` under Accepted leaks and say what it is. A settings file checks it exactly.`, { fields: each.length ? each : [field] }));
+    // "Written by" that names no circuit of the card: then nobody knows what goes in, unless it is the constructor alone.
+    const nobody = () => { if (!onlySetup(r[2] ?? '')) unsaid(`"Written by" names no circuit in the Circuits table (${strip(r[2] ?? '').slice(0, 60) || 'it is empty'})`, 'Every ledger field is public. Without the circuit that writes it, its arguments can\'t be looked at.'); };
     // A Field holds an amount as it is, or a commitment (transientCommit gives a Field); a card's type can't say which.
     const fieldOf = (kind) => F('GF-L07', 'leak', `Anyone can read each Field in "${field}", and the card doesn't say whether it is an amount or a commitment to one.`,
       `${field} is a public ${kind} of Fields, written by ${withArgs.join(', ')}, which take number arguments. An amount stored as it is can be read; a commitment (transientCommit gives a Field) can't be.`,
@@ -908,27 +956,30 @@ export function cardFindings(md) {
       continue;
     }
     if (/\bCounter\b/.test(held)) {
-      const steps = called.length > 0 && called.every((w) => oneStep(circuits.get(w).effect));
-      if (!called.length) continue;
+      const steps = called.length > 0 && called.every((w) => each.length > 0 && each.every((f) => { const e = about(circuits.get(w).effect, f, fieldNames); return oneStep(e) && (byOne(e) || words(f).some((w) => ORDINAL.has(w)) || !NUMERIC.test(circuits.get(w).args) || noAmountArgs(circuits.get(w).args)); }));
+      if (!called.length) { nobody(); continue; }
       if (withArgs.length && !(steps && saysNoAmount(each[0] || field))) out.push(F('GF-L07', 'leak', `Anyone can read each amount added to or taken from "${field}".`,
         `${field} is a Counter written by ${withArgs.join(', ')}, which take arguments; Counter amounts are public ledger-operation arguments.`,
         'If the argument is an amount, keep amounts as commitments and publish a total only at round end.', { fields: each }));
-      else if (quietName || (steps && !AMOUNTISH.test(field))) out.push(F('GF-N06', 'note', `"${field}" is a public count, by the card's own words.`,
+      else if (steps ? !AMOUNTISH.test(field) || benign : quietName && called.every((w) => !/\bby\b|\badds?\b|\bmoves?\b/i.test(about(circuits.get(w).effect, each[0], fieldNames)))) out.push(F('GF-N06', 'note', `"${field}" is a public count, by the card's own words.`,
         `${field} is a Counter written by ${called.join(', ')}. If it moves by an amount after all, each amount is public (GF-L07).`, 'Describe the design in a settings file to check it exactly.'));
       else unsaid(`it is a Counter written by ${called.join(', ')}, and the Effect column doesn't say it moves by one`, 'If it moves by one, that is a public count; if by an amount from a witness, a coin or a struct, each amount is public (GF-L07).');
       continue;
     }
-    if (!called.length) continue;   // set once by the constructor: the setup, which is public anyway
     if (!NUMBER.test(held)) {
       const own = (held.replace(/"[^"]*"/g, '').match(/[A-Za-z_]\w*/g) || []).filter((w) => !PLAIN_TYPES.has(w) && /^[A-Z]/.test(w));
-      if (!own.length && held) continue;   // hashes, keys, yes/no
-      if (quietName || (why.split(/\s+/).length > 1 && !AMOUNTISH.test(why) && withArgs.every((w) => noAmountArgs(circuits.get(w).args)))) out.push(F('GF-N07', 'note', `"${field}" holds ${own.length ? `${own.join(', ')}, a type of the card's own` : 'a type the card leaves out'}; ground-fault takes the card's word that no amount is in it${why ? ` ("${why.slice(0, 80)}")` : ''}.`,
+      const small = /\bBytes\s*<\s*(\d+)\s*>/.exec(held), packed = small && Number(small[1]) < 16 && (amountish(field) || amountish(why));   // a number, packed
+      if (!own.length && held && !packed) continue;   // hashes, keys, yes/no
+      if (!called.length) { nobody(); continue; }
+      if (packed) { unsaid(`${small[0]} is small enough to hold an amount`, 'Every ledger field is public, with everything in it.'); continue; }
+      if (benign ? quietArgs || whyNone(why) : quietArgs && whyNone(why)) out.push(F('GF-N07', 'note', `"${field}" holds ${own.length ? `${own.join(', ')}, a type of the card's own` : 'a type the card leaves out'}; ground-fault takes the card's word that no amount is in it${why ? ` ("${why.slice(0, 80)}")` : ''}.`,
         'Every ledger field is public, with everything in it.', 'Look at what the type holds. An amount in it is public.'));
       else unsaid(own.length ? `its type, ${own.join(', ')}, can hold amounts` : 'it has no type', `Every ledger field is public, with everything in it, and ${withArgs.length ? 'a number argument goes in' : 'the "Why public" column doesn\'t say what this one holds'}.`);
       continue;
     }
+    if (!called.length) { nobody(); continue; }
     if (!withArgs.length || !(/^Map\s*</.test(type) || (TOTALISH.test(field) && /^(?:Maybe\s*<\s*)?(?:Uint\s*<|Field\b)/.test(type)))) {
-      if (quietName || whyNoAmount(why)) out.push(F('GF-N07', 'note', `"${field}" is a public number and no amount, by the card's own words${withArgs.length ? `; it is written from a number argument (${withArgs.join(', ')})` : ''}.`,
+      if (quietName || (whyNoAmount(why) && quietArgs) || (!withArgs.length && !amountish(field) && called.every((w) => { const e = about(circuits.get(w).effect, each[0] || field, fieldNames); return oneStep(e) && byOne(e); }))) out.push(F('GF-N07', 'note', `"${field}" is a public number and no amount, by the card's own words${withArgs.length ? `; it is written from a number argument (${withArgs.join(', ')})` : ''}.`,
         'Every ledger field is public. A card can\'t be checked against the code.', 'If it is an amount after all, store a commitment instead; to check exactly, describe the design in a settings file.'));
       else unsaid(`it is a public number written by ${called.join(', ')}`, `${withArgs.length ? 'A number argument goes in.' : 'No number argument goes in, but an amount can come from a witness, a struct or a coin just as well.'} If it moves with each call, anyone can work out each call's amount.`);
       continue;
@@ -942,6 +993,13 @@ export function cardFindings(md) {
       `${field} looks like a running total and is written by ${withArgs.join(', ')}, which take arguments; each change is the difference of two readings.`,
       'Update it only when a round closes, over at least 3 actors.', { fields: each }));
   }
+  // A field or an argument that is written down where no table row is read: a quote, a list, HTML, plain text, a table under another heading.
+  const loose = [], allArgs = new Set([...circuits.values()].flatMap((c) => c.args.match(/[A-Za-z_]\w*/g) || []));
+  for (const [key, lines] of sec) {
+    const mine = sectionOf(key), rows = mine === 'accepted leaks' ? [] : mine ? lines.filter((l) => !read.has(l) && (/\bUint\s*(?:<|&lt;)|\bCounter\b/.test(l))) : lines.filter((l, i) => PIPE.test(l) && RULE.test(lines[i + 1] || '') && /\bfield/i.test(l) && /\btype/i.test(l) && /\bwrit/i.test(l));
+    for (const l of rows) { const said = names((l.match(/`[^`]+`/g) || []).join(' ')).filter((x) => !circuits.has(x) && !/^(?:Uint|Counter|Map|Field|List|Set|Bytes)\b/.test(x)); if (!mine || !said.length || said.some((x) => !fieldNames.has(x) && !allArgs.has(x))) loose.push({ key, l: l.trim().slice(0, 90), said }); }
+  }
+  for (const { key, l, said } of loose) out.push(F('GF-L19', 'limit', `The card says something outside its tables, under "${key}", and it isn't checked: "${l}".`, 'Only the rows of the tables under "Public ledger fields" and "Circuits" are read.', 'Put it in the table there, one row per field or circuit.', { fields: said.length ? said : [l] }));
   const adds = [...circuits.keys()].filter((c) => ADD.test(c)), removes = [...circuits.keys()].filter((c) => REMOVE.test(c) && !ADD.test(c));
   if (adds.length && removes.length) out.push(F('GF-L06', 'narrows', `Anyone can tell an add (${adds.join(', ')}) from a remove (${removes.join(', ')}), and when each happened.`,
     'They are separate circuits, and the circuit each transaction calls is public.', 'Use one circuit for both, with the sign inside the proof.', { fields: [...adds, ...removes] }));

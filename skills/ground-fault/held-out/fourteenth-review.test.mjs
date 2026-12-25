@@ -1,12 +1,12 @@
 // Held-out tests, fourteenth review: what --shield reads from midnight-shield's map since GF-65 and GF-66.
-//  - GF-65 (8f6f2d): "every circuit argument or witness that midnight-shield's file shows going public in the clear, as a
+//  - GF-65 (8f6f2d, the text this file was first written against): "every circuit argument or witness that midnight-shield's file shows going public in the clear, as a
 //    hash, as a yes/no, or in a commitment the file marks as weak (MS004) is reported (GF-S03). It is named by file, input,
 //    width and the circuits that publish it ... An acceptance covers that input, at that width, in those circuits and that
 //    many places, in a file of that name. On a line several circuits run (a helper's) the label is `(in a helper)` instead
 //    of a width, a hash or a yes/no ... What an imported helper publishes from one call is reported as that helper's,
 //    whatever its label says. Quiet: any other commitment, and a value an exported circuit only returns. What the
 //    constructor discloses is a note (GF-N10)."
-//  - GF-66 (35286c): "the report says what wasn't checked. A note (GF-N11) names each value that went through `disclose()`,
+//  - GF-66 (35286c, the text this file was first written against): "the report says what wasn't checked. A note (GF-N11) names each value that went through `disclose()`,
 //    or that went public another way without naming a field, for which the file gives no private input (a value a circuit
 //    only returns isn't one); a field written as fixed or public data although the file does name a private input for it; a commitment made by an imported helper ...;
 //    and a commitment to a single private input ... It also says when the file has nothing in it. When the file has any
@@ -27,29 +27,60 @@
 // Where a check needs "the same contract with one place fewer", entries are taken out of such a map. Two kinds of
 // check change an entry by hand and say so: the malformed ones (GF-26), and "fixed or public data although the file does name
 // a private input" (GF-66), for which I found no contract that makes 0.6.1 write it.
+// Fifteenth review: GF-65 (38841f) and GF-66 (83dd09) were reworded for 0.2.1. What changed for the checks here:
+//  - --shield without --contract is never a pass (GF-S04, kind code), so every map now comes with its contract: see() writes
+//    the .compact text beside the map and passes the folder. Where a check takes entries out of a map, the same lines are
+//    taken out of the contract, since a disclose() that only the code has is a GF-S04 of its own;
+//  - the note GF-N11 is gone: each place it named is now settled by the code (quiet, or a GF-S03), or a GF-S04;
+//  - a commitment whose opening anyone can know is named by its opening when the code is there (GF-68). Without the code the
+//    label is still `(weak commitment)`: both are checked;
+//  - GF-N12 now says what stays on trust and lists the files that were read; the last line no longer names a note.
+// The imports of book, bookline, calls, flags, lookalike and setupbook aren't in their maps, so those runs are never a pass.
 // covers: GF-10@3e9ebd
 // covers: GF-12@8ae732
 // covers: GF-13@823a7d
 // covers: GF-24@6dbe32
 // covers: GF-26@efbf44
-// covers: GF-65@8f6f2d
-// covers: GF-66@35286c
+// covers: GF-65@38841f
+// covers: GF-66@83dd09
 // covers: GF-67@22193b
-import { readFileSync } from 'node:fs';
-import { join, dirname } from 'node:path';
+// covers: GF-68@30ddfe
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join, dirname, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { base, run, check, file, ok, finish, SKILL, L17 } from './_lib.mjs';
+import { base, run, check, file, tmp, ok, finish, SKILL, L17 } from './_lib.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const sample = n => JSON.parse(readFileSync(join(SKILL, 'scripts', 'shield', `${n}.json`), 'utf8'));
-const mine = n => JSON.parse(readFileSync(join(here, 'shield-contracts', `${n}.json`), 'utf8'));
-const only = (map, keep) => ({ ...map, disclosures: map.disclosures.filter(keep) });
+// A map with its contract: code is { the file as the map names it: its text }, and isn't part of the map see() writes.
+const load = (dir, n, files) => ({ ...JSON.parse(readFileSync(join(dir, `${n}.json`), 'utf8')), code: Object.fromEntries((files ?? [[`${basename(n)}.compact`, `${n}.compact`]]).map(([as, from]) => [as, readFileSync(join(dir, from), 'utf8')])) });
+const sample = (n, files) => load(join(SKILL, 'scripts', 'shield'), n, files);
+const mine = (n, files) => load(join(here, 'shield-contracts'), n, files);
+const PAIR = () => mine('before-and-after', ['before/pay.compact', 'after/pay.compact'].map(p => [p, p]));
+/** The map with only the entries `keep` picks, and the contract without the lines (or statements) the others stand on. */
+const only = (map, keep) => {
+  const kept = map.disclosures.filter(keep), code = {};
+  for (const [name, text] of Object.entries(map.code)) {
+    const lines = text.split('\n'), here = d => basename(d.file) === basename(name);
+    for (const d of map.disclosures.filter(d => here(d) && !kept.includes(d))) {
+      if (kept.some(k => here(k) && k.loc.line === d.loc.line)) continue;
+      for (let i = d.loc.line - 1; i < lines.length; i++) { const last = /[;}]\s*$/.test(lines[i]) || lines[i] === ''; lines[i] = ''; if (last) break; }
+    }
+    code[name] = lines.join('\n');
+  }
+  return { ...map, disclosures: kept, code };
+};
 
-/** One design against one map: the JSON report and the text report's last line. */
-const see = (map, design = base()) => {
-  const p = file(map, 'shield.json');
-  const r = check(design, ['--shield', p]);
-  const t = run(file(design), ['--shield', p]);
+/** One design against one map and its contract: the JSON report and the text report's last line. */
+const see = (map, design = base(), { code = map.code } = {}) => {
+  const { code: _, ...json } = map;
+  const args = ['--shield', file(json, 'shield.json')];
+  if (code) {
+    const d = tmp();
+    for (const [p, text] of Object.entries(code)) { mkdirSync(dirname(join(d, p)), { recursive: true }); writeFileSync(join(d, p), text); }
+    args.push('--contract', d);
+  }
+  const r = check(design, args);
+  const t = run(file(design), args);
   return { ...r, text: t.stdout, textCode: t.code, last: t.stdout.trimEnd().split('\n').pop() };
 };
 const accept = (about, over = {}) => ({ rule: 'GF-S03', about, severity: 'leak', why: 'We went through it: public on purpose.', ...over });
@@ -60,8 +91,17 @@ const same = (a, b) => JSON.stringify([...a].sort()) === JSON.stringify([...b].s
 const s03 = (r, about) => r.find('GF-S03').find(f => f.about === about);
 const open = r => r.findings.filter(f => f.severity !== 'note' && !f.accepted).map(f => `${f.code} ${f.about ?? ''}`);
 const whole = f => `${f.what} ${f.why} ${f.fix ?? ''}`;
-const N11 = /GF-N11/, N12 = /GF-N12/;
-const show = r => ({ code: r.code, unchecked: r.json?.shield_unchecked, s03: abouts(r), notes: r.findings.filter(f => /^GF-N1[0-2]$/.test(f.code)).map(f => `${f.code}: ${f.what}`), open: open(r), last: r.last, err: r.stderr });
+const NOTFULL = /NOT A FULL CHECK/;
+/** The GF-S04 findings of one kind. */
+const s04 = (r, kind) => r.find('GF-S04').filter(f => f.variant === kind);
+/** The whole answer of a check that settled everything: no GF-S04, shield_unchecked false, no NOT A FULL CHECK. */
+const full = r => !r.has('GF-S04') && r.json?.shield_unchecked === false && !NOTFULL.test(r.last);
+/** ... and of one that didn't: an open LIMIT of that kind, exit 1, shield_unchecked true and the last line says so. */
+const unsettled = (r, kind) => r.code === 1 && r.textCode === 1 && s04(r, kind).some(f => f.severity === 'limit' && f.about && !f.accepted) && r.json?.shield_unchecked === true && NOTFULL.test(r.last);
+const accept04 = f => ({ rule: 'GF-S04', variant: f.variant, about: f.about, severity: 'limit', why: 'We read that line by hand.' });
+/** Is this about an opening, in that circuit? GF-68: with the code a weak commitment is named by its opening. */
+const opening = (r, f, circuit) => r.find('GF-S03').filter(x => x.about.startsWith(`${f}: opening `) && new RegExp(` in ${circuit}( \\(\\d+ \\w+\\))?$`).test(x.about));
+const show = r => ({ code: r.code, unchecked: r.json?.shield_unchecked, s03: abouts(r), notes: r.findings.filter(f => /^GF-(N1[0-2]|S04)$/.test(f.code)).map(f => `${f.code}: ${f.what}`), open: open(r), last: r.last, err: r.stderr });
 // rules.md's form: `game.compact: witness:amount (64-bit) in add (2 places), give`, where the number counts the places in that
 // circuit alone; no brackets after the input when midnight-shield gives no width
 const parts = about => { const m = /^(\S+): (.+?)(?: \(([^)]+)\))? in (.+)$/.exec(about ?? ''); return m && { file: m[1], inputs: m[2].split(' + ').sort(), form: m[3], circuits: m[4].split(', ').map(c => c.replace(/ \(\d+ places\)$/, '')).sort() }; };
@@ -85,11 +125,17 @@ for (const [n, map, want] of [
   ['a yes/no', sample('answer'), ['answer.compact: witness:amount (yes/no) in add']],
   ['a yes/no in an if, and a question to a Set', sample('asked'), ['asked.compact: witness:amount (64-bit) in add', 'asked.compact: witness:amount (yes/no) in add']],
   ['two places', sample('twice'), ['twice.compact: witness:amount (64-bit) in add (2 places)']],
-  ['a weak commitment, no disclose() written', sample('noword'), ['noword.compact: witness:amount (weak commitment) in add']],
 ]) {
   const r = see(map);
   ok(same(abouts(r), want), `GF-65 ${n} -> GF-S03 for ${want.join('; ')} and no more`, show(r));
   ok(r.find('GF-S03').every(f => f.severity === 'leak') && r.code === 1 && r.textCode === 1, `GF-65 ${n} -> LEAK, exit 1`, show(r));
+  ok(full(r), `GF-66 ${n}: the map and its contract -> a full check`, show(r));
+}
+{
+  // A weak commitment, no disclose() written: from the map alone by its input, from the code by its opening
+  const m = sample('noword'), r = see(m), w = see(m, base(), { code: null });
+  ok(r.code === 1 && r.find('GF-S03').length === 1 && r.find('GF-S03')[0].severity === 'leak' && opening(r, 'noword.compact', 'add').length === 1, 'GF-68 a weak commitment, no disclose() written -> one LEAK, about its opening', show(r));
+  ok(same(abouts(w), ['noword.compact: witness:amount (weak commitment) in add']) && unsettled(w, 'code'), 'GF-65 the same without the code -> (weak commitment), and the GF-S04 for the missing code', show(w));
 }
 {
   // One input, two circuits: one finding that names both.
@@ -123,20 +169,22 @@ for (const [n, map, want] of [
 {
   // However disclose() is laid out, the value is disclosed plainly: by width, not as a helper's
   const r = see(mine('spaced'));
-  ok(r.find('GF-S03').length === 1 && same(inCircuits(r, 'spaced.compact', 'witness:amount', '64-bit'), ['gap', 'down']) && !r.has('GF-N11'), 'GF-65 "disclose (x)" and a disclose() over two lines -> 64-bit in gap and down', show(r));
+  ok(r.find('GF-S03').length === 1 && same(inCircuits(r, 'spaced.compact', 'witness:amount', '64-bit'), ['gap', 'down']) && full(r), 'GF-65 "disclose (x)" and a disclose() over two lines -> 64-bit in gap and down', show(r));
 }
 
 // ---- GF-65: commitments. One the file marks as weak (MS004) is reported; any other commitment is quiet
-for (const [c, want] of [['weak', ['seals.compact: witness:amount (weak commitment) in weak']], ['strong', []], ['again', ['seals.compact: witness:amount (weak commitment) in again (2 places)']]]) {
-  const r = see(only(mine('seals'), d => d.circuit === c));
-  ok(same(abouts(r), want), `GF-65 seals.compact, circuit ${c} -> ${want.join() || 'no GF-S03'}`, show(r));
-  ok(r.code === (want.length ? 1 : 0), `GF-65 seals.compact, circuit ${c} -> exit ${want.length ? 1 : 0}`, show(r));
+for (const [c, n] of [['weak', 1], ['strong', 0], ['again', 2]]) {
+  const m = only(mine('seals'), d => d.circuit === c), r = see(m), w = see(m, base(), { code: null });
+  // again has two fixed openings, so with the code two findings
+  ok(r.find('GF-S03').length === n && opening(r, 'seals.compact', c).length === n, `GF-68 seals.compact, circuit ${c} -> ${n || 'no'} GF-S03 about an opening`, show(r));
+  ok(r.code === (n ? 1 : 0) && full(r), `GF-65 seals.compact, circuit ${c} -> exit ${n ? 1 : 0}, a full check`, show(r));
+  ok(same(abouts(w), n ? [`seals.compact: witness:amount (weak commitment) in ${c}${n > 1 ? ` (${n} places)` : ''}`] : []) && unsettled(w, 'code'), `GF-65 seals.compact, circuit ${c}, without the code -> ${n ? '(weak commitment)' : 'no GF-S03'}, and never a pass`, show(w));
 }
 {
+  // apart isn't marked by the file: its opening, made elsewhere, is found in the code (GF-N11 only said it wasn't checked)
   const r = see(mine('quietseal'));
-  ok(same(abouts(r), ['quietseal.compact: witness:amount (weak commitment) in weak']), 'GF-65 without disclose(): the weak commitment is reported, the strong one is quiet', show(r));
-  const n = r.find('GF-N11').map(f => f.what).join();
-  ok(/\bapart\b/.test(n) && /:10\b/.test(n) && !/\bstrong\b/.test(n), 'GF-66 without disclose(): a commitment to a single private input is said not to be checked, the strong one isn\'t named', show(r));
+  ok(r.find('GF-S03').length === 2 && ['weak', 'apart'].every(c => opening(r, 'quietseal.compact', c).length === 1), 'GF-68 without disclose(): the weak commitment and the one whose opening is made elsewhere are reported, the strong one is quiet', show(r));
+  ok(full(r) && r.code === 1, 'GF-66 quietseal.compact: nothing is left unchecked', show(r));
 }
 {
   // rules.md: accept "a hash that also covers a random secret", so it is listed first, naming both
@@ -147,8 +195,11 @@ for (const [c, want] of [['weak', ['seals.compact: witness:amount (weak commitme
   ok(a.code === 0, 'GF-S03 a salted hash can be accepted', show(a));
 }
 {
+  // apart, which the file doesn't mark, is found in the code
   const r = see(sample('weakseal'));
-  ok(r.find('GF-S03').length === 1 && same(inCircuits(r, 'weakseal.compact', 'witness:amount', 'weak commitment'), ['fixed', 'known']), 'GF-65 weak: the fixed opening and the one read from the ledger; apart, which the file doesn\'t mark, isn\'t among them', show(r));
+  ok(r.find('GF-S03').length === 3 && ['fixed', 'known', 'apart'].every(c => opening(r, 'weakseal.compact', c).length === 1), 'GF-68 weakseal.compact: the fixed opening, the one read from the ledger, and the one made elsewhere', show(r));
+  const w = see(sample('weakseal'), base(), { code: null });
+  ok(w.find('GF-S03').length === 1 && same(inCircuits(w, 'weakseal.compact', 'witness:amount', 'weak commitment'), ['fixed', 'known']), 'GF-65 without the code: the two the file marks', show(w));
 }
 
 // ---- GF-65: "On a line several circuits run (a helper's) the label is `(in a helper)` instead of a width, a hash or a yes/no"
@@ -167,7 +218,9 @@ for (const [c, want] of [['weak', ['seals.compact: witness:amount (weak commitme
   ok(s03(r, `${F}: witness:amount (in a helper) in add (2 places)`), 'GF-65 what add passes to both: amount (in a helper) in add, 2 places', show(r));
   ok(s03(r, `${F}: witness:amount (64-bit) in add`), 'GF-65 amount on a line of add\'s own keeps its width', show(r));
   ok(!r.find('GF-S03').some(f => ['hash', 'yes/no'].includes(parts(f.about)?.form)), 'GF-65 no hash or yes/no label on a line several circuits run', show(r));
-  ok(find(r, F, 'witness:amount', 'weak commitment') && find(r, F, 'param:x', 'weak commitment'), 'GF-65 a weak commitment in a helper is still called one ("instead of a width, a hash or a yes/no")', show(r));
+  ok(opening(r, F, 'sealIt').length === 1, 'GF-68 the weak commitment in a helper is named once, by its opening and the helper', show(r));
+  const w = see(mine('helpers'), base(), { code: null });
+  ok(find(w, F, 'witness:amount', 'weak commitment') && find(w, F, 'param:x', 'weak commitment'), 'GF-65 without the code, a weak commitment in a helper is still called one ("instead of a width, a hash or a yes/no")', show(w));
   const a = see(mine('helpers'), accepting(accept(`${F}: witness:amount (64-bit) in add`)));
   ok(!open(a).some(x => /64-bit/.test(x)) && open(a).length === r.find('GF-S03').length - 1, 'GF-65 accepting the plain disclosure doesn\'t cover the ones in the helpers', show(a));
 }
@@ -189,20 +242,30 @@ for (const [c, want] of [['weak', ['seals.compact: witness:amount (weak commitme
   ok(flag.secretBits === 1 && flag.protection === 'raw' && weak.protection === 'commit' && weak.findings.includes('MS004'), 'flags.compact: the file labels the first call a yes/no and the second a weak commitment', { flag, weak });
   const r = see(of('flag'));
   ok(same(abouts(r), [`${F}: witness:amount (imported helper) in flag`]), 'GF-65 an imported helper labelled as a yes/no -> (imported helper), not (yes/no)', show(r));
+  // KNOWN FAILING: with the code, amount's own entry (marked MS004, from B_put) is dropped, and only price's opening is named
   const w = see(of('weak'));
   ok(find(w, F, 'witness:amount', 'imported helper') && !find(w, F, 'witness:amount', 'weak commitment'), 'GF-65 an imported helper labelled as a weak commitment -> (imported helper), not (weak commitment)', show(w));
-  ok(s03(w, `${F}: witness:price (weak commitment) in weak`), 'GF-65 the contract\'s own weak commitment on that line keeps its name', show(w));
+  ok(opening(w, F, 'weak').length === 1, 'GF-68 the contract\'s own weak commitment on that line is reported beside it', show(w));
+  ok(s03(see(of('weak'), base(), { code: null }), `${F}: witness:price (weak commitment) in weak`), 'GF-65 without the code it keeps its name');
   const q = see(of('asked'));
   ok(find(q, F, 'witness:amount', 'imported helper') && find(q, F, 'witness:amount', 'yes/no'), 'GF-65 met = disclose(F_ask(amount())): the yes/no is one finding, what F_ask publishes another', show(q));
 }
 {
-  // Accepting what an imported helper publishes: that call, and nothing else
+  // Accepting what an imported helper publishes: that call, and nothing else. The import isn't given, so a GF-S04 stays.
   const about = 'hashfirst.compact: witness:amount + witness:sk (imported helper) in add', m = sample('hashfirst');
   const r = see(m, accepting(accept(about)));
-  ok(r.code === 0 && s03(r, about)?.accepted, 'GF-65 an (imported helper) finding accepted by its about -> exit 0', show(r));
-  const twice = { ...m, disclosures: [...m.disclosures, ...m.disclosures.map(d => ({ ...d, loc: { ...d.loc, line: d.loc.line + 1 } }))] };
-  ok(see(twice, accepting(accept(about))).code === 1, 'GF-65 "that many places": the same call on one more line -> open again');
+  ok(s03(r, about)?.accepted && open(r).length > 0 && open(r).every(x => x.startsWith('GF-S04')) && unsettled(r, 'code'), 'GF-65 an (imported helper) finding accepted by its about -> only the missing import is open', show(r));
+  const b = see(m, accepting(accept(about), ...s04(r, 'code').map(accept04)));
+  ok(b.code === 0 && b.json?.shield_unchecked === true && NOTFULL.test(b.last), 'GF-66 the missing import accepted too -> exit 0, still not a full check', show(b));
   const all = mine('flags'), one = 'flags.compact: witness:amount (imported helper) in flag';
+  // the same call once more, on the next line (made from flags.compact by hand, map and code alike)
+  const flag = only(all, d => d.circuit === 'flag'), [e] = flag.disclosures, i = e.loc.line - 1;
+  const lines = flag.code['flags.compact'].split('\n'); lines[i] = 'export circuit flag(): [] {'; lines.splice(i + 1, 0, '  F_flag(amount());', '  F_flag(amount());', '}');
+  const twice = { ...flag, code: { 'flags.compact': lines.join('\n') }, disclosures: [2, 3].map(k => ({ ...e, loc: { line: e.loc.line + k - 1, col: 3 }, snippet: '  F_flag(amount());' })) };
+  const s = s04(see(flag), 'code').map(accept04);
+  ok(see(flag, accepting(accept(one), ...s)).code === 0, 'GF-65 flag alone: the helper\'s finding and the missing imports accepted -> exit 0');
+  const t = see(twice, accepting(accept(one), ...s));
+  ok(t.code === 1 && open(t).length === 1 && /imported helper.*2 places/.test(open(t)[0]), 'GF-65 "that many places": the same call on one more line -> open again', show(t));
   const x = see(only(all, d => ['flag', 'asked'].includes(d.circuit)), accepting(accept(one)));
   ok(x.code === 1 && open(x).some(o => /imported helper/.test(o)), 'GF-65 accepted in flag only, asked calls one too -> open again', show(x));
 }
@@ -211,14 +274,15 @@ for (const [c, want] of [['weak', ['seals.compact: witness:amount (weak commitme
 for (const [n, map] of [['a commitment with a witness opening', sample('committed')], ['a pure circuit that returns its argument', sample('pure')],
   ['two exported circuits that only return their arguments', mine('returned')],
   ['return t with a public t, no disclose()', only(mine('plain'), d => d.circuit === 'show')],
-  // GF-66 counts a value with no private input when it went through disclose() or named no field. These are neither: each is
-  // written to a field the file names. rules.md GF-N11: "a plain write of a fixed or public value to a field isn't one"
+  // public data through disclose(), and a map with nothing in it: the code settles both
+  ['a public field put through disclose()', mine('publicdata')], ['a contract that publishes nothing', mine('nothing')],
   ['a public value written to a named field', sample('moved')], ['fixed and public values written to named fields', mine('written')]]) {
-  ok(!/^(a public|fixed)/.test(n) || map.disclosures.every(d => d.via === 'ledger write' && d.target && d.sources.length === 0 && ['constant', 'public'].includes(d.protection)), `the map for "${n}" is what it says`, map.disclosures);
+  ok(!/^(a public value|fixed)/.test(n) || map.disclosures.every(d => d.via === 'ledger write' && d.target && d.sources.length === 0 && ['constant', 'public'].includes(d.protection)), `the map for "${n}" is what it says`, map.disclosures);
   const r = see(map);
   ok(r.code === 0 && open(r).length === 0, `GF-65 ${n} -> nothing reported, exit 0`, show(r));
-  ok(!r.has('GF-N11') && !r.has('GF-N10') && !N11.test(r.last), `GF-66 ${n} -> no GF-N11`, show(r));
-  ok(r.json?.shield_unchecked === false, `GF-66 ${n} -> "shield_unchecked": false`, show(r));
+  ok(!r.has('GF-N10') && full(r), `GF-66 ${n} -> a full check`, show(r));
+  // GF-66: "the code wasn't given with --contract" is never a pass, however quiet the map is
+  ok(unsettled(see(map, base(), { code: null }), 'code'), `GF-66 ${n}, without the code -> GF-S04, exit 1`);
 }
 {
   const r = see(sample('fieldseal'));
@@ -230,7 +294,7 @@ for (const [n, map, names] of [['setup', sample('setup'), ['param:g']], ['setup 
   const r = see(map);
   const note = r.find('GF-N10');
   ok(note.length > 0 && note.every(f => f.severity === 'note') && names.every(x => note.some(f => f.what.includes(x))), `GF-N10 ${n}: a note that names ${names.join(', ')}`, show(r));
-  ok(!r.has('GF-S03') && r.code === 0, `GF-65 ${n}: what the constructor discloses is not a GF-S03, exit 0`, show(r));
+  ok(!r.has('GF-S03') && r.code === 0 && full(r), `GF-65 ${n}: what the constructor discloses is not a GF-S03, exit 0`, show(r));
 }
 ok(!see(sample('direct')).has('GF-N10'), 'GF-N10 is only about the constructor');
 
@@ -252,7 +316,12 @@ ok(!see(sample('direct')).has('GF-N10'), 'GF-N10 is only about the constructor')
   ok(see(inBoth, accepting(accept(one))).code === 1, 'GF-65 accepted in add, now in sub too -> open again');
   ok(see(inAdd, accepting(accept(both))).code === 1, 'Known limits "notices a change of ... circuit": accepted in add and sub, now only in add -> open again');
 }
-const amountIn = n => { let k = 0; return only(mine('places'), d => d.sources.length === 1 && k++ < n); };
+// n disclosures of amount(), a line each (a contract with 1, 2 or 3 of the places in places.compact)
+const amountIn = n => {
+  const m = mine('places'), e = m.disclosures.find(d => d.sources.length === 1), line = '  a = disclose(amount());';
+  const head = ['pragma language_version >= 0.28;', 'import CompactStandardLibrary;', 'export ledger a: Uint<64>;', 'witness amount(): Uint<64>;', 'export circuit add(): [] {'];
+  return { ...m, code: { 'places.compact': [...head, ...Array(n).fill(line), '}', ''].join('\n') }, disclosures: Array.from({ length: n }, (_, k) => ({ ...e, loc: { line: head.length + k + 1, col: 7 }, snippet: line })) };
+};
 {
   const places = n => `places.compact: witness:amount (64-bit) in add${n > 1 ? ` (${n} places)` : ''}`;
   for (const had of [1, 2, 3]) for (const now of [1, 2, 3]) {
@@ -271,18 +340,19 @@ const amountIn = n => { let k = 0; return only(mine('places'), d => d.sources.le
   ok(open(r).some(x => /param:n \(64-bit\)/.test(x)), 'GF-65 "at that width": n accepted at 16 bits, now 64 -> open again', { was, now: show(r) });
   ok(open(r).some(x => /witness:amount/.test(x)), 'GF-65 "that many places": amount accepted in 2 places in add and 1 in sub, now 2 and 2 -> open again', { was, now: show(r) });
   // "Two files with one name are shown by their paths"
-  const two = see(mine('before-and-after'));
+  const both = PAIR(), two = see(both);
   ok(two.find('GF-S03').length === 4 && ['before/pay.compact', 'after/pay.compact'].every(p => abouts(two).filter(a => a.startsWith(`${p}: `)).length === 2), 'rules.md: two files with one name are shown by their paths, two findings each', show(two));
-  const t = see(mine('before-and-after'), acc);
+  const t = see(both, acc);
   ok(open(t).length === 4, 'GF-65 what was accepted for "pay.compact" covers neither when there are two of that name', show(t));
 }
 {
   // "in a file of that name": the folder doesn't matter, the name does; nor does the line
   const m = sample('counter'), a = accept('counter.compact: witness:amount (16-bit) in add');
-  const at = over => ({ ...m, disclosures: m.disclosures.map(d => ({ ...d, ...over(d) })) });
-  ok(see(at(() => ({ file: 'contracts/v2/counter.compact' })), accepting(a)).code === 0, 'GF-65 the same file name in another folder -> still accepted');
-  ok(see(at(() => ({ file: 'shield/other.compact' })), accepting(a)).code === 1, 'GF-65 another file name -> open again');
-  ok(see(at(d => ({ loc: { ...d.loc, line: d.loc.line + 40 } })), accepting(a)).code === 0, 'GF-65 the same disclosure 40 lines further down -> still accepted');
+  const text = m.code['counter.compact'];
+  const at = (over, code) => ({ ...m, code, disclosures: m.disclosures.map(d => ({ ...d, ...over(d) })) });
+  ok(see(at(() => ({ file: 'contracts/v2/counter.compact' }), { 'contracts/v2/counter.compact': text }), accepting(a)).code === 0, 'GF-65 the same file name in another folder -> still accepted');
+  ok(see(at(() => ({ file: 'shield/other.compact' }), { 'shield/other.compact': text }), accepting(a)).code === 1, 'GF-65 another file name -> open again');
+  ok(see(at(d => ({ loc: { ...d.loc, line: d.loc.line + 40 } }), { 'counter.compact': '\n'.repeat(40) + text }), accepting(a)).code === 0, 'GF-65 the same disclosure 40 lines further down -> still accepted');
 }
 {
   const N = 'counter.compact', m = sample('counter');
@@ -304,112 +374,127 @@ const amountIn = n => { let k = 0; return only(mine('places'), d => d.sources.le
   ok(none.code === 2 && /about/.test(none.stderr), 'settings.md: GF-S03 accepted without an "about" -> exit 2 naming it', none.stderr);
 }
 
-// ---- GF-66: each place that wasn't checked is named in a note (GF-N11); the last line and shield_unchecked say so
+// ---- GF-66: each place GF-N11 used to name. The code settles it, or it is a GF-S04 that fails the run
 const split = c => only(mine('calls'), d => d.circuit === c);
-for (const [n, map, where] of [
-  ['the caller\'s own key', sample('ownkey'), [['me', 4]]],
-  ['a value from an import it couldn\'t read', sample('unread'), [['add', 5]]],
-  ['public data', mine('publicdata'), [['show', 5]]],
-  ['a commitment made by an imported helper', sample('imported'), [['add', 6]]],
-  ['the same through a helper of the contract\'s own', split('through'), [['through', 8]]],
-  ['the same, the call spread over lines', split('split'), [['split', 12]]],
-  ['the same, under a name that starts with "disclose"', mine('lookalike'), [['add', 7]]],
-  ['the same, called by the constructor', mine('setupbook'), [['constructor', 7]]],
-  ['a commitment to one private input', only(sample('weakseal'), d => d.circuit === 'apart'), [['apart', 10]]],
+for (const [n, map, kind, words] of [
+  // [what, map, kind of GF-S04, what the finding must name]
+  ['the caller\'s own key', sample('ownkey'), 'value', [/\bme\b/, /ownkey\.compact:4\b/]],
+  ['a value from an import it couldn\'t read', sample('unread'), 'code', [/unread\.compact/]],
+  ['a commitment made by an imported helper', sample('imported'), 'code', [/imported\.compact/, /away\/Lib/]],
+  ['the same through a helper of the contract\'s own', split('through'), 'code', [/calls\.compact/, /away\/Book/]],
+  ['the same, the call spread over lines', split('split'), 'code', [/calls\.compact/, /away\/Book/]],
+  ['the same, under a name that starts with "disclose"', mine('lookalike'), 'code', [/lookalike\.compact/, /away\/Book/]],
+  ['the same, called by the constructor', mine('setupbook'), 'code', [/setupbook\.compact/, /away\/Book/]],
 ]) {
-  const r = see(map);
-  const note = r.find('GF-N11');
-  ok(note.length > 0 && note.every(f => f.severity === 'note'), `GF-66 ${n} -> GF-N11, a note`, show(r));
-  ok(where.every(([c, line]) => note.some(f => f.what.includes(c) && f.what.includes(`:${line}`))), `GF-N11 ${n}: names the circuit and the line (README: "Look at the lines it names")`, note.map(f => f.what));
-  ok(/midnight-shield can't say what is published in/.test(r.text), `README: the note for ${n} starts as the Troubleshooting table quotes it`, note.map(f => f.what));
-  ok(r.code === 0 && !r.has('GF-S03'), `GF-66 ${n}: a note only, exit 0`, show(r));
-  ok(N11.test(r.last) && !N12.test(r.last), `GF-66 ${n}: the report's last line names GF-N11, not GF-N12`, r.last);
-  ok(r.has('GF-N12'), `GF-66 ${n}: the file has an entry, so GF-N12 is there too`, show(r));
-  ok(r.json?.shield_unchecked === true, `GF-66 ${n}: "shield_unchecked": true`, show(r));
+  const r = see(map), f = s04(r, kind);
+  ok(unsettled(r, kind), `GF-66 ${n} -> GF-S04 kind ${kind}, a LIMIT, exit 1, not a full check`, show(r));
+  ok(f.length > 0 && words.every(w => f.some(x => w.test(`${x.about} ${whole(x)}`))), `GF-66 ${n}: it names ${words.join(' and ')}`, f.map(x => [x.about, x.what, x.why]));
+  ok(!r.has('GF-S03') && !r.has('GF-N11') && r.has('GF-N12'), `GF-66 ${n}: nothing else is reported, and GF-N12 is there`, show(r));
+  if (kind === 'code') ok(/The contract uses a file that wasn't given/.test(r.text), `README: the finding for ${n} starts as the Troubleshooting table quotes it`, f.map(x => x.what));
+  // "for the kind `code` also when it is accepted"
+  const a = see(map, accepting(...f.map(accept04)));
+  ok(a.code === 0 && a.json?.shield_unchecked === (kind === 'code') && NOTFULL.test(a.last) === (kind === 'code'), `GF-66 ${n}, accepted -> exit 0, ${kind === 'code' ? 'still not' : 'and'} a full check`, show(a));
 }
 {
-  const r = see(mine('nothing'));
-  ok(mine('nothing').disclosures.length === 0 && r.has('GF-N11') && r.code === 0, 'GF-66 a map with nothing in it -> GF-N11, exit 0', show(r));
-  ok(N11.test(r.last) && r.json?.shield_unchecked === true, 'GF-66 an empty map: the last line and shield_unchecked say so', show(r));
-  ok(!r.has('GF-N12'), 'GF-N12 is for a map that isn\'t empty', show(r));
+  // With ids "named" the caller's key says nothing new
+  const r = see(sample('ownkey'), base({ ids: 'named' }));
+  ok(full(r), 'GF-66 the caller\'s own key with ids "named" -> no GF-S04', show(r));
 }
 {
-  // Several places in one whole file: each is named, with its own line
-  const r = see(mine('calls')), n = r.find('GF-N11').map(f => f.what).join(' ');
-  for (const [c, line] of [['wrap', 8], ['through', 8], ['split', 12]]) ok(new RegExp(`\\b${c}\\b[^;]*:${line}\\b`).test(n), `GF-66 calls.compact: circuit ${c} is named with line ${line}`, n);
-  ok(!/\binside\b/.test(n) && find(r, 'calls.compact', 'witness:amount', 'imported helper'), 'GF-66 calls.compact: inside, which is reported, isn\'t among the places not checked', show(r));
-  ok(r.code === 1 && N11.test(r.last) && r.json?.shield_unchecked === true, 'GF-66 calls.compact: the last line and shield_unchecked say so beside a finding', show(r));
+  // A commitment to one private input, its opening made elsewhere: the code shows that anyone can open it
+  const r = see(only(sample('weakseal'), d => d.circuit === 'apart'));
+  ok(r.code === 1 && r.find('GF-S03').length === 1 && opening(r, 'weakseal.compact', 'apart').length === 1 && full(r), 'GF-68 a commitment to one private input -> a LEAK about its opening', show(r));
 }
 {
-  // "a field written as fixed or public data although the file does name a private input for it" (entries changed by hand)
-  const m = mine('written');
+  // The helper's import given and listed too: nothing is left to say about the import
+  const r = see(mine('book-with-its-import', [['book.compact', 'book.compact'], ['away/Book.compact', 'away/Book.compact']]));
+  ok(r.find('GF-S03').some(f => /^Book\.compact: param:v /.test(f.about)) && full(r), 'README: book.compact with its import: v is reported, and it is a full check', show(r));
+  // and with the import given but not in the map: "it leaves out a disclose() that the code has"
+  const b = mine('book', [['book.compact', 'book.compact'], ['away/Book.compact', 'away/Book.compact']]);
+  ok(unsettled(see(b), 'code') && s04(see(b), 'code').some(f => /Book\.compact/.test(f.about)), 'GF-66 the import given, but not in the map -> GF-S04 naming it', show(see(b)));
+}
+{
+  // An empty map beside a contract that does publish: the map leaves out what the code has
+  const r = see({ ...mine('kinds'), disclosures: [] });
+  ok(unsettled(r, 'code'), 'GF-66 a map with nothing in it for a contract that discloses -> GF-S04', show(r));
+}
+{
+  // Several places in one whole file: inside is reported beside the missing import
+  const r = see(mine('calls'));
+  ok(find(r, 'calls.compact', 'witness:amount', 'imported helper') && unsettled(r, 'code'), 'GF-66 calls.compact: what inside publishes is reported, and the last line and shield_unchecked speak of the import', show(r));
+}
+{
+  // The old text had "a field written as fixed or public data although the file does name a private input for it". The new one
+  // doesn't, since the code settles it: an amount the file calls fixed or public is reported all the same (entries changed by hand)
   for (const p of ['constant', 'public']) {
-    const map = { ...m, disclosures: m.disclosures.filter(d => d.protection === p).slice(0, 1).map(d => ({ ...d, sources: ['param:n'] })) };
-    const r = see(map), d = map.disclosures[0];
-    ok(r.find('GF-N11').some(f => f.what.includes(d.circuit) && f.what.includes(`:${d.loc.line}`)) && N11.test(r.last) && r.json?.shield_unchecked === true, `GF-66 riceTotal written as ${p} data, with param:n named for it -> GF-N11 names the place`, show(r));
+    const m = only(sample('direct'), d => d.circuit === 'add');
+    const r = see({ ...m, disclosures: m.disclosures.map(({ secretBits, ...d }) => ({ ...d, protection: p, sources: [] })) });
+    ok(r.code === 1 && r.find('GF-S03').some(f => /witness:amount/.test(f.about)), `GF-65 amount() disclosed, and the file calls it ${p} data -> still a GF-S03 naming it`, show(r));
   }
 }
 {
-  // Both reasons at once. README: "A pass is exit 0 with no NOT A FULL CHECK and no GF-N11 in the last line."
+  // Both reasons at once. README: "A pass is exit 0 with no NOT A FULL CHECK in the last line."
   // The design is the README's limit for GF-L18: five holders, 2 revealed, rounds of 2, amounts to 200, a goal of 150.
   const d = base({ holders: { max: 5 }, rounds: { min_per_round: 2 }, amounts: { max: 200, stored_as: 'commitment' }, public: [{ fact: 'at_least_goal', when: 'round_end', goal_set: 'before', asks: 1, value: 150 }, { fact: 'amount', holders: 2 }] });
   delete d.accept;
   const all = check(d).findings.filter(f => f.severity !== 'note').map(f => ({ rule: f.code, ...(f.variant ? { variant: f.variant } : {}), ...(f.about ? { about: f.about } : {}), severity: f.severity, why: 'Our reviewer worked this out by hand.' }));
-  for (const [n, design, code] of [['open', d, 1], ['accepted', { ...d, accept: all }, 0]]) {
-    const r = see(sample('ownkey'), design);
-    ok(r.code === code && r.json?.not_counted === true && r.json?.shield_unchecked === true, `README "A pass is": GF-L18 ${n} and a GF-N11 -> exit ${code}, not_counted and shield_unchecked both true`, { ...show(r), not_counted: r.json?.not_counted });
-    ok(/NOT A FULL CHECK/.test(r.last) && N11.test(r.last), `README "A pass is": GF-L18 ${n} and a GF-N11 -> the last line has both`, r.last);
+  const key = see(sample('ownkey')), none = see(sample('ownkey'), base(), { code: null });
+  for (const [n, design, opts, code, unchecked] of [
+    ['open, and the caller\'s own key', d, {}, 1, true],
+    ['accepted, the caller\'s own key open', { ...d, accept: all }, {}, 1, true],
+    ['accepted, the caller\'s own key too', { ...d, accept: [...all, ...s04(key, 'value').map(accept04)] }, {}, 0, false],
+    ['accepted, the missing code too', { ...d, accept: [...all, ...none.find('GF-S04').map(accept04)] }, { code: null }, 0, true],
+  ]) {
+    const r = see(sample('ownkey'), design, opts);
+    ok(r.code === code && r.json?.not_counted === true && r.json?.shield_unchecked === unchecked && NOTFULL.test(r.last), `README "A pass is": GF-L18 ${n} -> exit ${code}, not_counted true, shield_unchecked ${unchecked}`, { ...show(r), not_counted: r.json?.not_counted });
   }
   const alone = check({ ...d, accept: all });
   ok(alone.code === 0 && alone.json?.not_counted === true && alone.json?.shield_unchecked === false, 'README: "shield_unchecked" is always false without --shield, also when not_counted is true', alone.json?.shield_unchecked);
   ok(check(base()).json?.shield_unchecked === false, 'README: "shield_unchecked" is false on a clean design without --shield');
 }
-for (const [n, map] of [['direct', sample('direct')], ['weakseal', sample('weakseal')], ['helpers', mine('helpers')], ['hashfirst', sample('hashfirst')], ['places', mine('places')], ['coin', mine('coin')], ['before and after', mine('before-and-after')]]) {
+for (const [n, map] of [['direct', sample('direct')], ['weakseal', sample('weakseal')], ['helpers', mine('helpers')], ['hashfirst', sample('hashfirst')], ['places', mine('places')], ['coin', mine('coin')], ['before and after', PAIR()]]) {
   // README: "the text report prints it for S03, in quotes"
   const r = see(map);
   ok(abouts(r).length > 0 && abouts(r).every(a => quoted(r).includes(a)), `README "about": the text report prints every GF-S03's about in quotes (${n})`, { want: abouts(r), got: quoted(r) });
 }
 for (const [n, map, about] of [['book', mine('book'), 'book.compact: param:id (256-bit) in add'], ['joined', sample('joined'), 'joined.compact: param:s (16-bit) in add'], ['bookline', mine('bookline'), 'bookline.compact: param:id (256-bit) in add']]) {
   // A plain disclose() and an imported helper in one circuit; in joined and bookline on one line. The helper publishes the
-  // amount in the clear, and midnight-shield's file only shows a commitment. The first draft of --shield was silent on the
-  // last two.
+  // amount in the clear, and midnight-shield's file only shows a commitment.
   const r = see(map);
-  ok(same(abouts(r), [about]) && r.has('GF-N11') && r.code === 1 && N11.test(r.last), `GF-66 ${n}.compact: the plain one is reported, the imported helper is said not to be checked`, show(r));
+  ok(same(abouts(r), [about]) && unsettled(r, 'code'), `GF-66 ${n}.compact: the plain one is reported, the missing import is a GF-S04`, show(r));
   const a = see(map, accepting(accept(about)));
-  ok(a.code === 0 && a.has('GF-N11') && N11.test(a.last) && a.json?.shield_unchecked === true, `GF-66 ${n}.compact, the plain one accepted: exit 0, but the last line and shield_unchecked still say a part wasn't checked`, show(a));
+  ok(unsettled(a, 'code') && open(a).every(x => x.startsWith('GF-S04')), `GF-66 ${n}.compact, the plain one accepted: still exit 1 for the import`, show(a));
+  const b = see(map, accepting(accept(about), ...s04(r, 'code').map(accept04)));
+  ok(b.code === 0 && b.json?.shield_unchecked === true && NOTFULL.test(b.last), `GF-66 ${n}.compact, both accepted: exit 0, but the last line and shield_unchecked still say a part wasn't checked`, show(b));
 }
-for (const [n, map] of [['direct', sample('direct')], ['hashed', sample('hashed')], ['setup', sample('setup')], ['kinds', mine('kinds')], ['places', mine('places')], ['committed', sample('committed')],
-  // arguments put through disclose() beside fields written with 0 or 1: those plain writes aren't places GF-N11 names, nor is
-  // show(), which returns a public field
-  ['plain', mine('plain')]]) {
-  const r = see(map);
-  ok(!r.has('GF-N11') && !N11.test(r.last) && r.json?.shield_unchecked === false, `GF-66 ${n}: midnight-shield names every disclosed input, so no GF-N11, and "shield_unchecked": false`, show(r));
+for (const [n, map] of [['kinds', mine('kinds')], ['places', mine('places')], ['plain', mine('plain')], ['coin', mine('coin')], ['spaced', mine('spaced')], ['reach', mine('reach')], ['helpers', mine('helpers')]]) {
+  ok(full(see(map)), `GF-66 ${n}: every disclosed input is named and the code is there -> a full check`, show(see(map)));
 }
-for (const rule of ['GF-N11', 'GF-N12']) {
-  const r = run(file(base({ accept: [...L17, { rule, severity: 'leak', why: 'We looked at it.' }] })), ['--shield', file(sample('ownkey'), 'shield.json')]);
+for (const rule of ['GF-N10', 'GF-N12', 'GF-N13']) {
+  const r = see(sample('setup'), base({ accept: [...L17, { rule, severity: 'leak', why: 'We looked at it.' }] }));
   ok(r.code === 2, `settings.md: ${rule} can't be accepted away: an entry for a note is refused`, { code: r.code, out: r.stdout.slice(-200), err: r.stderr });
 }
 
-// ---- GF-66: which files were covered (GF-N12); the last line names it when there is no GF-N11
+// ---- GF-66: "A note (GF-N12) says what stays on trust and lists the files that were read."
+const LIB = [['shield/renamed.compact', 'renamed.compact'], ['shield/away/Lib.compact', 'away/Lib.compact']];
 for (const [n, map, files] of [['direct', sample('direct'), ['direct.compact']], ['committed', sample('committed'), ['committed.compact']], ['setup', sample('setup'), ['setup.compact']], ['returned', mine('returned'), ['returned.compact']],
-  ['written', mine('written'), ['written.compact']], ['renamed', sample('renamed'), ['renamed.compact']], ['renamed, its import given too', sample('renamed-with-its-import'), ['renamed.compact', 'Lib.compact']]]) {
+  ['written', mine('written'), ['written.compact']], ['nothing', mine('nothing'), ['nothing.compact']], ['renamed, its import given too', sample('renamed-with-its-import', LIB), ['renamed.compact', 'Lib.compact']]]) {
   const r = see(map);
   const note = r.find('GF-N12');
-  ok(note.length === 1 && note[0].severity === 'note' && files.every(f => note[0].what.includes(f)) && (note[0].what.match(/\.compact/g) ?? []).length === files.length, `GF-N12 ${n}: one note, listing ${files.join(' and ')} and no other file`, show(r));
-  ok(note.length === 1 && /import/i.test(whole(note[0])), `GF-66 ${n}: it says an imported file can publish more`, note.map(whole));
-  ok(N12.test(r.last) && !N11.test(r.last), `GF-66 ${n}: no GF-N11, so the last line names GF-N12`, r.last);
+  ok(note.length === 1 && note[0].severity === 'note' && files.every(f => whole(note[0]).includes(f)) && (whole(note[0]).match(/\.compact/g) ?? []).length === files.length, `GF-N12 ${n}: one note, listing ${files.join(' and ')} and no other file`, note.map(whole));
+  ok(note.length === 1 && /witness/.test(whole(note[0])) && /32 fresh random bytes/.test(whole(note[0])) && /deploy/.test(whole(note[0])), `GF-66 ${n}: it says what stays on trust: the witnesses, and that this is the deployed code`, note.map(whole));
+  ok(full(r), `GF-66 ${n}: a full check`, show(r));
 }
 {
   // renamed.compact imports a circuit that publishes the amount; midnight-shield's file for it alone shows nothing of that.
-  const r = see(sample('renamed')), w = see(sample('renamed-with-its-import'));
-  ok(r.code === 0 && !r.find('GF-N12').some(f => /Lib/.test(f.what)), 'README: an import that wasn\'t given isn\'t among the files covered', show(r));
-  ok(w.code === 1 && w.find('GF-S03').some(f => /^Lib\.compact: param:v /.test(f.about)), 'README: give midnight-shield the import too, and its v is reported', show(w));
-  const b = see(mine('book-with-its-import'));
-  ok(b.find('GF-S03').some(f => /^Book\.compact: param:v /.test(f.about)) && b.has('GF-N11'), 'README: book.compact with its import: v is reported, and the joined call is still said not to be checked', show(b));
+  const r = see(sample('renamed')), w = see(sample('renamed-with-its-import', LIB));
+  ok(unsettled(r, 'code') && s04(r, 'code').some(f => /away\/Lib/.test(f.about)), 'GF-66 an import that wasn\'t given -> GF-S04 naming it, not a pass', show(r));
+  ok(!/Lib\.compact/.test(r.find('GF-N12').map(whole).join()), 'GF-N12 an import that wasn\'t given isn\'t among the files read', r.find('GF-N12').map(whole));
+  ok(w.code === 1 && w.find('GF-S03').some(f => /^Lib\.compact: param:v /.test(f.about)), 'README: give both tools the import too, and its v is reported', show(w));
 }
 // ---- GF-12 (8ae732): fields midnight-shield does name, in its own words
 {
-  const named = [...['direct', 'twice', 'hashed', 'mapin', 'counter', 'committed'].map(sample), mine('kinds'), mine('places')].flatMap(m => m.disclosures).filter(d => d.via === 'disclose');
+  const named = [...['direct', 'twice', 'hashed', 'mapin', 'counter', 'committed'].map(n => sample(n)), mine('kinds'), mine('places')].flatMap(m => m.disclosures).filter(d => d.via === 'disclose');
   ok(named.length > 10 && named.every(d => d.target === undefined), 'GF-12 "midnight-shield names a field only for a value that didn\'t pass through disclose()": no disclose entry names one');
   const r = see(mine('bare'));
   ok(same(r.find('GF-S01').map(f => f.about), ['last', 'riceTotal', 'target']) && !r.has('GF-S03'), 'GF-12 an argument written straight to three unlisted fields -> GF-S01 for each, no GF-S03', show(r));
@@ -437,15 +522,17 @@ for (const [n, map, files] of [['direct', sample('direct'), ['direct.compact']],
 // ---- GF-26 (efbf44): "A malformed --shield entry is refused (exit 2) or read as a published value: it never gives exit 1
 // without a finding that says so", for disclose entries. So one in the clear may never pass; a commitment may exit 0.
 {
-  const clear = sample('counter').disclosures[0], sealed = mine('seals').disclosures.find(d => d.circuit === 'strong');
-  const send = entry => { const r = run(file(base()), ['--shield', file({ ...sample('counter'), disclosures: [entry] }, 'shield.json'), '--format', 'json']); return { code: r.code, says: (r.json?.findings ?? []).filter(f => f.code === 'GF-S03' && !f.accepted).map(f => f.about), err: r.stderr.slice(0, 200) }; };
+  // (fifteenth review: with the contract, so that the GF-S04 for missing code can't stand in for a finding about the entry)
+  const counter = sample('counter'), strong = only(mine('seals'), d => d.circuit === 'strong');
+  const clear = counter.disclosures[0], sealed = strong.disclosures[0];
+  const send = (entry, map) => { const r = see({ ...map, disclosures: [entry] }); return { code: r.code, says: r.findings.filter(f => /^GF-S0[34]$/.test(f.code) && !f.accepted).map(f => `${f.code} ${f.about}`), s03: r.has('GF-S03'), err: r.stderr.slice(0, 200) }; };
   for (const [n, over] of [['sources a text', { sources: 'witness:amount' }], ['sources null', { sources: null }], ['a source that is a number', { sources: [7] }], ['no circuit', { circuit: undefined }], ['circuit a number', { circuit: 7 }],
     ['loc null', { loc: null }], ['file a number', { file: 7 }], ['snippet a number', { snippet: 7 }], ['findings a text', { findings: 'none' }], ['protection null', { protection: null }], ['a protection nobody knows', { protection: 'sealed' }], ['secretBits a text', { secretBits: 'many' }]]) {
-    const r = send({ ...clear, ...over });
-    ok(r.code === 2 || (r.code === 1 && r.says.length > 0), `GF-26 an entry in the clear with ${n} -> exit 2, or exit 1 with a GF-S03`, r);
+    const r = send({ ...clear, ...over }, counter);
+    ok(r.code === 2 || (r.code === 1 && r.s03), `GF-26 an entry in the clear with ${n} -> exit 2, or exit 1 with a GF-S03`, r);
   }
   for (const [n, over] of [['no circuit', { circuit: undefined }], ['circuit a number', { circuit: 7 }], ['loc null', { loc: null }], ['snippet a number', { snippet: 7 }], ['findings a text', { findings: 'none' }], ['findings null', { findings: null }]]) {
-    const r = send({ ...sealed, ...over });
+    const r = send({ ...sealed, ...over }, strong);
     ok(r.code === 0 || r.code === 2 || r.says.length > 0, `GF-26 a commitment with ${n} -> never exit 1 without a finding`, r);
   }
 }

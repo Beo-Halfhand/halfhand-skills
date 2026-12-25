@@ -6,6 +6,9 @@
 // the check is left failing and marked "KNOWN FAILING" (reported to the builder of the checker).
 // covers: GF-16@25714f
 // covers: GF-34@a7d854
+// covers: GF-69@1fe434
+// (fifteenth review: GF-69 is new. Two GF-34 cases "just outside" are a Counter and a Vector of numbers that the card says
+//  nothing about, so no GF-L07 as before, but now a GF-L19.)
 // covers: GF-42@d38170
 // covers: GF-44@058032
 // covers: GF-49@ca0885
@@ -390,12 +393,14 @@ for (const [label, field, type, circuit, arg, want] of [
   ['a Vector<8, Uint<64>> field written from a Uint<64> argument', 'trays', 'Vector<8, Uint<64>>', 'fill', 'kg: Uint<64>', true],
   ['a Vector<8, Uint<64>> field written from a Maybe<Uint<64>> argument', 'trays', 'Vector<8, Uint<64>>', 'fill', 'kg: Maybe<Uint<64>>', true],
   // just outside: no number argument, or a Vector that doesn't hold numbers.
-  ['a Counter written from a Maybe<Bytes<32>> argument', 'packets', 'Counter', 'sow', 'tag: Maybe<Bytes<32>>', false],
-  ['a Vector<8, Uint<64>> field written from a Bytes<32> argument', 'trays', 'Vector<8, Uint<64>>', 'fill', 'id: Bytes<32>', false],
+  ['a Counter written from a Maybe<Bytes<32>> argument', 'packets', 'Counter', 'sow', 'tag: Maybe<Bytes<32>>', 'GF-L19'],
+  ['a Vector<8, Uint<64>> field written from a Bytes<32> argument', 'trays', 'Vector<8, Uint<64>>', 'fill', 'id: Bytes<32>', 'GF-L19'],
   ['a Vector<8, Bytes<32>> field written from a Bytes<32> argument', 'trays', 'Vector<8, Bytes<32>>', 'fill', 'id: Bytes<32>', false],
 ]) {
   const r = runCard(card([[field, type, `\`${circuit}\``]], [[circuit, `\`${arg}\``]]));
-  ok(r.l07(field) === want && (r.code === (want ? 1 : 0)), `GF-34 ${label} -> ${want ? 'GF-L07, exit 1' : 'no GF-L07, exit 0'}`, { code: r.code, findings: r.findings.map(f => f.code) });
+  ok(r.l07(field) === (want === true) && (r.code === (want ? 1 : 0)), `GF-34 ${label} -> ${want === true ? 'GF-L07, exit 1' : `no GF-L07, exit ${want ? 1 : 0}`}`, { code: r.code, findings: r.findings.map(f => f.code) });
+  // GF-69: a Counter or a public number that the card doesn't call "no amount" is never clean
+  if (want === 'GF-L19') ok(r.findings.some(x => x.code === want && x.severity === 'limit' && x.what.includes(field)), `GF-69 ${label} -> GF-L19, a LIMIT`, r.findings.map(f => `${f.code} ${f.what}`));
 }
 
 finish('ninth-review');

@@ -4,6 +4,7 @@
 // covers: GF-24@6dbe32
 // covers: GF-29@ef68c6
 // covers: GF-32@5e8389
+// covers: GF-66@83dd09
 //
 // The --shield input follows midnight-shield's `--print disclosures --format json` output:
 // { "tool": "midnight-shield", "disclosures": [ { file, circuit, loc, via, target, sources, protection, snippet, findings } ] }
@@ -13,7 +14,12 @@
 // Fourteenth review: GF-12 (8ae732) now adds that midnight-shield names a field only for a value that didn't pass through
 // disclose(). Read again: every entry here names its field and has via "ledger write", so each one is that case and the
 // checks stand. Values that did go through disclose() (GF-65) are in fourteenth-review.test.mjs.
-import { check, base, run, file, ok, finish, brief, L17 } from './_lib.mjs';
+// Fifteenth review: GF-66 (83dd09) makes --shield without --contract never a pass. The checks here ask which GF-S01/S02 a map
+// gives, so they stand without code; the one that asks for exit 0 now has a contract behind it (shield-contracts/bare), and
+// one more says that the made-up map alone never passes.
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { check, base, run, file, ok, finish, brief, L17, SKILL } from './_lib.mjs';
 
 const entry = (circuit, target, sources, protection = 'raw', line = 7) => ({
   file: 'rice.compact', circuit, loc: { line, column: 3 }, via: 'ledger write', target, sources, protection, snippet: '', findings: [],
@@ -67,7 +73,15 @@ for (const src of ['witness:sacks', 'param:sacks']) {
 }
 {
   const r = withShield({ ...design, accept: [...L17, { rule: 'GF-S01', about: 'lastSack', severity: 'leak', why: 'lastSack is a demo field we will drop.' }], /* GF-24: names the field */ }, entry('deposit', 'lastSack', ['param:sacks']));
-  ok(r.code === 0, 'GF-12 GF-S01 accepted with a reason -> exit 0', brief(r));
+  const left = r.findings.filter(f => f.severity !== 'note' && !f.accepted);
+  ok(r.code === 1 && left.length === 1 && left[0].code === 'GF-S04' && left[0].variant === 'code' && r.json?.shield_unchecked === true, 'GF-66 GF-S01 accepted, no --contract -> only the GF-S04 for the missing code is open, exit 1', left);
+  // bare.compact writes its argument to three fields; the design lists two of them as other things, and accepts the third
+  const bare = join(SKILL, 'held-out', 'shield-contracts', 'bare.compact');
+  const d = base({ ledger_fields: { riceTotal: 'other: a demo field', target: 'other: a demo field' } });
+  const args = ['--shield', file(JSON.parse(readFileSync(bare.replace(/compact$/, 'json'), 'utf8')), 'shield.json'), '--contract', bare];
+  ok(check(d, args).code === 1 && check(d, args).has('GF-S01'), 'GF-12 with the code: GF-S01 open -> exit 1', brief(check(d, args)));
+  const a = check({ ...d, accept: [...L17, { rule: 'GF-S01', about: 'last', severity: 'leak', why: 'last is a demo field we will drop.' }] }, args);
+  ok(a.code === 0 && a.json?.shield_unchecked === false && a.find('GF-S01').every(f => f.accepted), 'GF-12 GF-S01 accepted with a reason -> exit 0', brief(a));
 }
 
 // ---- GF-12 S02: a total written from a call's own argument while public only at round end or once

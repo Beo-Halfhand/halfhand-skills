@@ -1,4 +1,6 @@
-// covers: GF-39@5031f7
+// covers: GF-39@a948c5
+// Fifteenth review: GF-39 (a948c5) adds that rows without outer `|` are read. Read again: no check here says such a row is left
+// out, so all of them stand; the new part is tested in fifteenth-review.test.mjs.
 // Held-out tests: how a SPEC card's sections are read (0.1.1).
 // Written from README.md (GF-39, Troubleshooting rows on SPEC cards), SKILL.md step 2 and
 // references/rules.md "SPEC cards" only; the checker is run as a black box.

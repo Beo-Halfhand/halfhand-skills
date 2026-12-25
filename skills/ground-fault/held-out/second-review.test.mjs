@@ -5,6 +5,9 @@
 // covers: GF-24@6dbe32
 // covers: GF-25@585fa7
 // covers: GF-26@efbf44
+// covers: GF-66@83dd09
+// (fifteenth review: GF-66 now makes --shield without --contract a GF-S04 of its own, so the malformed commitment below may exit 1
+//  with that finding, and is no longer allowed to exit 0)
 // (0.2.0: the GF-24 design moved to rounds of 6, goal 1001, cap 1999; see the comment there. GF-19@12dbc9)
 // covers: GF-43@20c582
 // covers: GF-50@5c64a0
@@ -235,7 +238,8 @@ for (const [label, entry] of bad) {
   const r = run(clean, ['--shield', file({ tool: 'midnight-shield', disclosures: [entry] }, 'shield.json'), '--format', 'json']);
   const says = (r.json?.findings ?? []).some(f => /^GF-S/.test(f.code) && f.severity !== 'note' && !f.accepted);
   const got = { code: r.code, findings: r.json?.findings?.map(f => `${f.code} ${f.about ?? ''}`), stderr: r.stderr.slice(0, 300) };
-  if (entry?.protection === 'commit') ok(r.code === 0 || r.code === 2, `GF-26 malformed --shield entry (${label}), a commitment -> exit 0 or 2`, got);
+  const noCode = (r.json?.findings ?? []).some(f => f.code === 'GF-S04' && f.variant === 'code' && f.severity === 'limit' && !f.accepted);
+  if (entry?.protection === 'commit') ok(r.code === 2 || (r.code === 1 && noCode), `GF-26 malformed --shield entry (${label}), a commitment -> exit 2, or exit 1 with the GF-S04 for the missing code`, got);
   else if (entry === null || typeof entry !== 'object') ok(r.code === 2, `GF-26 malformed --shield entry (${label}), not an object -> refused with exit 2`, got);
   else ok(r.code === 2 || (r.code === 1 && says), `GF-26 malformed --shield entry (${label}) -> exit 2, or exit 1 with a GF-S finding that says so`, got);
 }

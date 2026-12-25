@@ -1,9 +1,10 @@
 // seals.mjs: reads Compact source and follows the opening of every commitment back to where it comes from.
 //
 // A sealed amount (persistentCommit, transientCommit) is hidden only if its opening is secret. In a contract that
-// compiles, a private value gets out in two ways only: through disclose(), or inside one of those two functions
-// (compiled probes, 0.37.0 and 0.38.0). midnight-shield's file lists the first; this reads the second, and says which
-// disclose() calls there are, so that a place midnight-shield left out can be named.
+// compiles, a private value gets out in three ways only: through disclose(), inside one of those two functions, or by an
+// assert(): a call that breaks one never lands, so assert(amount == price) tells everybody the amount, and the compiler
+// asks for no disclose() there (compiled probes, 0.37.0 and 0.38.0). midnight-shield's file lists the first; this reads
+// the other two, and says which disclose() calls there are, so that a place midnight-shield left out can be named.
 //
 // The rule here: an opening is good only when it is followed, step by step, to a private value of 16 bytes or more (a
 // witness, or an argument of an exported circuit), or to a hash of one. Whatever can't be followed is "unsure", and
@@ -20,6 +21,9 @@ const MAX_STEPS = 400000;    // steps for one contract: past that the rest is un
 class ReadError extends Error { constructor(msg, line) { super(msg); this.line = line; } }
 const PUNCT = ['...', '..', '=>', '&&', '||', '<=', '==', '!=', '+=', '-='];   // ">" stays alone, so Vector<2, Bytes<32>> closes
 function lex(src) {
+  // The compiler ends a "//" comment at these too, so what follows is code there and a comment here (compiled, 0.38.0).
+  const end = /\r(?!\n)|\u0085|\u2028/.exec(src);
+  if (end) throw new ReadError('a line ends in a sign that many programs don\'t show as a line end, so code can hide behind a comment', src.slice(0, end.index).split('\n').length);
   const out = [];
   let i = 0, line = 1, start = 0;
   const push = (k, v, at, l, c) => out.push({ k, v, line: l, col: c, at });
@@ -85,16 +89,16 @@ class Reader {
       return { d: 'import', [str ? 'path' : 'name']: str ? s.v.slice(1, -1) : s.v, prefix, only, line };
     }
     if (this.is('export') && this.is('{', 1)) { this.i += 2; const names = this.list('}', () => { const n = this.id(); if (this.eat('as')) this.id(); return n; }); this.eat(';'); return { d: 'export', names }; }
-    const mods = new Set();
+    const mods = new Set(), pure = this.is('pure') || (this.is('export') && this.is('pure', 1));
     while (this.is('export') || this.is('sealed') || this.is('pure')) { mods.add(this.cur.v); this.i++; }
     const exported = mods.has('export');
-    if (this.eat('ledger')) { const name = this.id(); this.need(':'); const type = this.type(); this.need(';'); return { d: 'ledger', name, type, line }; }
-    if (this.eat('witness')) { const name = this.id(); this.generics(); this.params(); this.need(':'); const type = this.type(); this.need(';'); return { d: 'witness', name, type, line }; }
+    if (this.eat('ledger')) { const name = this.id(); this.need(':'); const type = this.type(); this.need(';'); return { d: 'ledger', name, type, line, exported }; }
+    if (this.eat('witness')) { const name = this.id(); this.generics(); this.params(); this.need(':'); const type = this.type(); this.need(';'); return { d: 'witness', name, type, line, exported }; }
     if (this.eat('circuit')) {
       const name = this.id(), generic = this.generics(), params = this.params();
       this.need(':');
       const type = this.type();
-      return { d: 'circuit', name, params, type, generic, body: this.block(), exported, line };
+      return { d: 'circuit', name, params, type, generic, body: this.block(), exported, pure, line };
     }
     if (this.eat('constructor')) { const params = this.params(); this.eat(':') && this.type(); return { d: 'circuit', name: 'constructor', params, type: null, generic: [], body: this.block(), exported: true, line }; }
     if (this.eat('struct')) {
@@ -102,11 +106,11 @@ class Reader {
       this.need('{');
       while (!this.is('}')) { const n = this.id(); this.need(':'); fields.push({ name: n, type: this.type() }); if (!this.eat(',') && !this.eat(';')) break; }
       this.need('}'); this.eat(';');
-      return { d: 'struct', name, generic, fields };
+      return { d: 'struct', name, generic, fields, exported };
     }
-    if (this.eat('enum')) { const name = this.id(); this.need('{'); this.list('}', () => this.id()); this.eat(';'); return { d: 'enum', name }; }
-    if (this.eat('module')) { const name = this.id(); this.generics(); this.need('{'); const decls = this.program(true); this.need('}'); this.eat(';'); return { d: 'module', name, decls }; }
-    if (this.is('type') || (this.is('new') && this.is('type', 1))) { this.eat('new'); this.i++; const name = this.id(), generic = this.generics(); this.need('='); const type = this.type(); this.need(';'); return { d: 'alias', name, generic, type }; }
+    if (this.eat('enum')) { const name = this.id(); this.need('{'); this.list('}', () => this.id()); this.eat(';'); return { d: 'enum', name, exported }; }
+    if (this.eat('module')) { const name = this.id(), generic = this.generics(); this.need('{'); const decls = this.program(true); this.need('}'); this.eat(';'); return { d: 'module', name, generic, decls }; }
+    if (this.is('type') || (this.is('new') && this.is('type', 1))) { this.eat('new'); this.i++; const name = this.id(), generic = this.generics(); this.need('='); const type = this.type(); this.need(';'); return { d: 'alias', name, generic, type, exported }; }
     if (this.eat('contract')) { this.id(); this.need('{'); for (let depth = 1; depth;) { if (this.cur.k === 'end') this.fail('"}"'); if (this.is('{')) depth++; else if (this.is('}')) depth--; this.i++; } this.eat(';'); return null; }
     return this.fail('a declaration');
   }
@@ -114,10 +118,10 @@ class Reader {
   params() { this.need('('); return this.list(')', () => { const p = this.pattern(); return { ...p, type: this.eat(':') ? this.type() : null }; }); }
   // A name, or names taken out of a struct ({ a, b: c }) or a list ([a, , b]).
   pattern() {
-    if (this.eat('{')) return { fields: this.list('}', () => { const from = this.id(); return { from, to: this.eat(':') ? this.id() : from }; }) };
+    if (this.eat('{')) return { fields: this.list('}', () => { const from = this.id(); return { from, to: this.eat(':') ? (this.is('[') || this.is('{') ? this.pattern() : this.id()) : from }; }) };
     if (this.eat('[')) {
       const items = [];
-      while (!this.is(']')) { if (this.is(',')) items.push(null); else items.push(this.id()); if (!this.eat(',')) break; }
+      while (!this.is(']')) { if (this.is(',')) items.push(null); else items.push(this.is('[') || this.is('{') ? this.pattern() : this.id()); if (!this.eat(',')) break; }
       this.need(']');
       return { items };
     }
@@ -159,12 +163,19 @@ class Reader {
     }
     if (this.eat('if')) { this.need('('); const test = this.expr(); this.need(')'); const then = this.body(); return [{ s: 'if', id: ++this.ifs, test, then, other: this.eat('else') ? this.body() : [] }]; }
     if (this.eat('for')) { this.need('('); this.need('const'); const name = this.id(); this.need('of'); const e = this.expr(); this.need(')'); return [{ s: 'for', name, e, body: this.body() }]; }
-    if (this.eat('return')) { const e = this.is(';') ? null : this.expr(); this.need(';'); return [{ s: 'return', e }]; }
+    if (this.eat('return')) { const e = this.is(';') ? null : this.several(); this.need(';'); return [{ s: 'return', e }]; }
     if (this.is('emit') && !this.is('(', 1)) this.i++;
-    const e = this.expr();
+    const e = this.several();
     if (this.is('=') || this.is('+=') || this.is('-=')) { this.i++; const v = this.expr(); this.need(';'); return [{ s: 'set', target: e, e: v }]; }
     this.need(';');
     return [{ s: 'expr', e }];
+  }
+  several() {   // a, b: all are worked out, the last one is the value
+    const e = this.expr();
+    if (!this.is(',')) return e;
+    const items = [e];
+    while (this.eat(',')) items.push(this.expr());
+    return { e: 'several', items, line: e.line, col: e.col };
   }
   expr() {
     const e = this.binary(0);
@@ -224,7 +235,7 @@ class Reader {
     if (this.is('[')) { this.i++; return { e: 'list', items: this.list(']', () => this.expr()), ...at }; }
     if (this.is('(')) {
       if (this.lambdaAhead()) { const params = this.params(); if (this.eat(':')) this.type(); this.need('=>'); return this.lambda(params, at); }
-      this.i++; const e = this.expr(); this.need(')'); return { ...e, ...(e.e === 'id' ? { targs: e.targs } : {}), paren: true };
+      this.i++; const e = this.several(); this.need(')'); return { ...e, ...(e.e === 'id' ? { targs: e.targs } : {}), paren: true };
     }
     if (t.k === 'id') {
       if (this.is('=>', 1)) { const name = this.id(); this.i++; return this.lambda([{ name, type: null }], at); }
@@ -278,34 +289,51 @@ function resolve(files, from, rel) {
   return hits.length === 1 ? hits[0] : null;
 }
 const flat = (decls) => decls.flatMap((d) => (d.d === 'module' ? flat(d.decls) : [d]));
+// A name means what is declared nearest: in the same module, then in the one around it. Each module has its own view of
+// the file's names: { file, names, std, mod, generics }. An entry: { decl, home (the view it was declared in), at (the module it can be used in) }.
+const view = (scope, mod) => {
+  if (!mod) return scope;
+  if (!scope.views.has(mod)) { const generics = new Set(); for (let m = mod; m; m = m.up) for (const g of m.generic || []) generics.add(g); scope.views.set(mod, { ...scope, mod, generics }); }
+  return scope.views.get(mod);
+};
+const near = (scope, name) => { const all = scope.names.get(name) || []; for (let m = scope.mod; ; m = m.up) { const l = all.filter((x) => x.at === m); if (l.length) return l; if (!m) return null; } };
 function namesIn(files, file, gaps, done = new Map()) {
   if (done.has(file)) return done.get(file);
   const names = new Map(), std = { prefixes: [], as: new Map() };
-  const own = files.get(file).decls, add = (n, d, home) => { const l = names.get(n) || []; if (!l.some((x) => x.decl === d)) l.push({ decl: d, home }); names.set(n, l); };
-  const scope = { file, names, std };
+  const own = files.get(file).decls, add = (n, decl, home, at) => { const l = names.get(n) || []; if (!l.some((x) => x.decl === decl && x.at === at)) l.push({ decl, home, at }); names.set(n, l); };
+  const scope = { file, names, std, mod: null, generics: new Set(), views: new Map(), modules: [], lists: new Map() };
   done.set(file, scope);
-  const all = flat(own), modules = new Map();
-  const mods = (list) => { for (const d of list) if (d.d === 'module') { modules.set(d.name, d); mods(d.decls); } };
-  mods(own);
-  for (const d of all) if (d.name && d.d !== 'import') add(d.name, d, scope);
+  const mark = (list, mod) => { for (const d of list) { d.mod = mod; if (d.d === 'module') { d.up = mod; scope.modules.push(d); mark(d.decls, d); } } };
+  mark(own, null);
+  const all = flat(own);
+  for (const d of all) if (d.name && d.d !== 'import') add(d.name, d, view(scope, d.mod), d.mod);
+  for (const d of all) if (d.d === 'export') scope.lists.set(d.mod, [...(scope.lists.get(d.mod) || []), ...d.names]);
   // "export { persistentCommit };" in a module hands the standard library's function on.
-  for (const n of all.filter((x) => x.d === 'export').flatMap((x) => x.names)) if (STD_NAMES.has(n) && !names.has(n)) std.as.set(n, n);
-  for (const d of all.filter((x) => x.d === 'import').sort((a, b) => (b.name === STD) - (a.name === STD))) {
-    if (d.name === STD) { if (!d.only) std.prefixes.push(d.prefix); else for (const o of d.only) std.as.set(d.prefix + o.to, o.from); continue; }
-    let from, theirs = std.as;   // from: [name, decl, home] of what comes in; theirs: the standard library's functions under other names
-    if (d.name && modules.has(d.name)) from = flat(modules.get(d.name).decls).filter((x) => x.name && x.d !== 'import').map((x) => [x.name, x, scope]);
-    else {
-      const target = resolve(files, file, d.path ?? d.name);
-      if (!target) { if (!gaps.some((g) => g.kind === 'missing' && g.file === file && g.name === (d.path ?? d.name))) gaps.push({ kind: 'missing', file, line: d.line, name: d.path ?? d.name }); continue; }
-      const other = namesIn(files, target, gaps, done);
-      from = [...other.names].flatMap(([n, l]) => l.map((x) => [n, x.decl, x.home]));
-      theirs = other.std.as;
+  for (const n of [...scope.lists.values()].flat()) if (STD_NAMES.has(n) && !names.has(n)) std.as.set(n, n);
+  // What a module gives to whoever imports it: what it marks "export", and what it lists.
+  const gives = (sc, mod) => { const list = new Set(sc.lists.get(mod) || []); return [...sc.names].flatMap(([n, l]) => l.filter((x) => x.at === mod && (list.has(n) || (x.decl.exported && x.decl.mod === mod))).map((x) => [n, x.decl, x.home])); };
+  const filled = new Set(), fill = (mod) => {
+    if (filled.has(mod)) return;
+    filled.add(mod);
+    for (const d of all.filter((x) => x.d === 'import' && x.mod === mod).sort((x, y) => (y.name === STD) - (x.name === STD))) {
+      if (d.name === STD) { if (!d.only) std.prefixes.push(d.prefix); else for (const o of d.only) std.as.set(d.prefix + o.to, o.from); continue; }
+      let from, theirs = std.as, mine = [];   // from: [name, decl, home] of what comes in; theirs: the standard library's functions under other names
+      if (d.name) { const same = scope.modules.filter((m) => m.name === d.name && m !== mod); for (let m = mod; !mine.length; m = m.up) { mine = same.filter((x) => x.up === m); if (!m) break; } if (!mine.length) mine = same; }
+      if (mine.length) { mine.forEach(fill); from = mine.flatMap((m) => gives(scope, m)); }
+      else {
+        const target = resolve(files, file, d.path ?? d.name);
+        if (!target) { if (!gaps.some((g) => g.kind === 'missing' && g.file === file && g.name === (d.path ?? d.name))) gaps.push({ kind: 'missing', file, line: d.line, name: d.path ?? d.name }); continue; }
+        const other = namesIn(files, target, gaps, done);
+        from = [null, ...other.modules.filter((m) => !m.up)].flatMap((m) => gives(other, m));
+        theirs = other.std.as;
+      }
+      const pick = d.only ? new Map(d.only.map((o) => [o.from, o.to])) : null;
+      for (const [n, real] of [...theirs]) if (!pick || pick.has(n)) std.as.set(d.prefix + (pick ? pick.get(n) : n), real);
+      if (pick) for (const [n, to] of pick) if (STD_NAMES.has(n) && !from.some((x) => x[0] === n)) std.as.set(d.prefix + to, n);
+      for (const [n, decl, home] of from) if (!pick || pick.has(n)) add(d.prefix + (pick ? pick.get(n) : n), decl, home, mod);
     }
-    const pick = d.only ? new Map(d.only.map((o) => [o.from, o.to])) : null;
-    for (const [n, real] of [...theirs]) if (!pick || pick.has(n)) std.as.set(d.prefix + (pick ? pick.get(n) : n), real);
-    if (pick) for (const [n, to] of pick) if (STD_NAMES.has(n) && !from.some((x) => x[0] === n)) std.as.set(d.prefix + to, n);
-    for (const [n, decl, home] of from) if (!pick || pick.has(n)) add(d.prefix + (pick ? pick.get(n) : n), decl, home);
-  }
+  };
+  [...scope.modules, null].forEach(fill);
   return scope;
 }
 
@@ -316,34 +344,37 @@ function namesIn(files, file, gaps, done = new Map()) {
 //   parts   several values side by side (a list or a struct)        other   can't be followed (why)
 //   shown   private, and through disclose(): in a hash it counts as public, alone it is never a secret
 const isNum = (t, i = 0) => t && t.args[i] && t.args[i].num ? Number(t.args[i].name.replace(/_/g, '')) : NaN;
-const STRUCTS = {   // the standard library's. A colour is one of a few known tokens, so it is never a secret.
-  ShieldedCoinInfo: { nonce: 'Bytes', color: '?', value: 'Amount' }, QualifiedShieldedCoinInfo: { nonce: 'Bytes', color: '?', value: 'Amount', mt_index: '?' },
+const STRUCTS = {   // the standard library's. A colour is one of a few known tokens and an index one of a few places: never a secret.
+  ShieldedCoinInfo: { nonce: 'Bytes', color: 'Colour', value: 'Amount' }, QualifiedShieldedCoinInfo: { nonce: 'Bytes', color: 'Colour', value: 'Amount', mt_index: 'Colour' },
 };
 const text = (e) => {
   switch (e.e) {
     case 'num': case 'str': return e.v; case 'id': return e.name; case 'member': return `${text(e.x)}.${e.name}`; case 'index': return `${text(e.x)}[${text(e.n)}]`;
     case 'call': return `${text(e.f)}(${e.args.map(text).join(', ')})`; case 'cast': return `${text(e.x)} as ${e.type.name}`; case 'binary': return `${text(e.l)} ${e.op} ${text(e.r)}`;
     case 'list': return `[${e.items.map(text).join(', ')}]`; case 'cond': return `${text(e.test)} ? ${text(e.a)} : ${text(e.b)}`; case 'unary': return text(e.x);
-    case 'struct': return `${e.type.name} { ${e.fields.map((f) => text(f.e)).join(', ')} }`; case 'spread': return `...${text(e.x)}`; default: return '(...)';
+    case 'struct': return `${e.type.name} { ${e.fields.map((f) => text(f.e)).join(', ')} }`; case 'several': return text(e.items.at(-1)); case 'spread': return `...${text(e.x)}`; default: return '(...)';
   }
 };
 const short = (e) => { const t = text(e); return t.length > 60 ? `${t.slice(0, 57)}...` : t; };
 
+// Two inputs written with their fields ("witness:mine.amount"): can they be, or hold, the same value?
+const overlap = (x, y) => { const [a, b] = [x, y].map((z) => z.split(/(?=[.[])/)); for (let i = 0; i < Math.min(a.length, b.length); i++) if (a[i] !== b[i] && ![a[i], b[i]].some((z) => /\*/.test(z))) return false; return true; };
 class Follower {
-  constructor(scopes) { this.scopes = scopes; this.steps = 0; this.commits = []; this.discloses = []; this.calls = new Map(); this.refs = new Map(); this.ownKey = []; this.strange = []; this.serial = 0; }
+  constructor(scopes) { this.scopes = scopes; this.steps = 0; this.compares = []; this.asserts = []; this.ties = null; this.commits = []; this.discloses = []; this.calls = new Map(); this.refs = new Map(); this.ownKey = []; this.strange = []; this.serial = 0; }
 
   // What a name means in a file: "commit", "hash", ... for the standard library, or the declarations.
-  look(scope, name) { return scope.names.get(name) || null; }
+  look(scope, name) { return near(scope, name) || (this.std(scope, name) && STD_NAMES.has(this.std(scope, name)) ? null : scope.names.get(name) || null); }
   std(scope, name) {
-    // An own declaration of that name wins, except over a commitment: the names of all modules in a file are read
-    // together, so a module's own "persistentCommit" must not hide the real one next to it.
-    if (scope.std.as.has(name)) { const real = scope.std.as.get(name); if (COMMITS.has(real) || !this.look(scope, name)) return real; }
-    if (this.look(scope, name) && !COMMITS.has(name)) return null;
+    // An own declaration of that name wins where it can be used, except over a commitment: that is looked at in any case.
+    const own = near(scope, name);
+    if (scope.std.as.has(name)) { const real = scope.std.as.get(name); if (COMMITS.has(real) || !own) return real; }
+    if (own && !COMMITS.has(name)) return null;
     for (const p of [...scope.std.prefixes].sort((a, b) => b.length - a.length)) if (name.startsWith(p)) return name.slice(p.length);
     return name;
   }
   // ---- one pass over a circuit: its names, its calls, its commitments, its disclose() calls
   walk(circuit, scope) {
+    if (circuit.generic.length) scope = { ...scope, generics: new Set([...scope.generics, ...circuit.generic]) };
     const root = { vars: new Map(), up: null, loop: 0, path: [], tests: [], circuit, scope };
     circuit.params.forEach((p, i) => this.bind(root, p, { b: 'param', i, type: p.type }));
     this.stmts(circuit.body, root);
@@ -351,11 +382,12 @@ class Follower {
   }
   bind(sc, p, base) {
     const set = (name, b) => sc.vars.set(name, { ...b, id: ++this.serial, sc });
+    const inside = (q, how) => { const b = { ...base, take: [...(base.take || []), how] }; if (typeof q === 'string') set(q, b); else this.bind(sc, q, b); };
     if (p.name) set(p.name, base);
-    else if (p.fields) for (const f of p.fields) set(f.to, { ...base, take: [...(base.take || []), { field: f.from }] });
-    else p.items.forEach((n, i) => { if (n) set(n, { ...base, take: [...(base.take || []), { index: i }] }); });
+    else if (p.fields) for (const f of p.fields) inside(f.to, { field: f.from });
+    else p.items.forEach((n, i) => { if (n) inside(n, { index: i }); });
   }
-  inner(sc, more = {}) { return { vars: new Map(), up: sc, loop: sc.loop, path: sc.path, tests: sc.tests, circuit: sc.circuit, scope: sc.scope, ...more }; }
+  inner(sc, more = {}) { return { vars: new Map(), up: sc, loop: sc.loop, path: sc.path, tests: sc.tests, circuit: sc.circuit, scope: sc.scope, lambda: sc.lambda, ...more }; }
   find(sc, name) { for (let s = sc; s; s = s.up) if (s.vars.has(name)) return s.vars.get(name); return null; }
   stmts(list, sc) {
     let here = sc;
@@ -364,8 +396,8 @@ class Follower {
       else if (s.s === 'block') this.stmts(s.body, this.inner(here));
       else if (s.s === 'if') { this.expr(s.test, here); const tests = [...here.tests, { e: s.test, sc: here }]; this.stmts(s.then, this.inner(here, { tests, path: [...here.path, [s.id, 0]] })); this.stmts(s.other, this.inner(here, { tests, path: [...here.path, [s.id, 1]] })); }
       else if (s.s === 'for') { this.expr(s.e, here); const n = this.inner(here, { loop: here.loop + 1 }); this.bind(n, { name: s.name }, s.e.e === 'binary' && s.e.op === '..' ? { b: 'count' } : { b: 'each', e: s.e, at: here }); this.stmts(s.body, n); }
-      else if (s.s === 'return') { if (s.e) { this.expr(s.e, here); if (!here.lambda) (sc.circuit.returns ||= []).push({ e: s.e, sc: here }); } }
-      else if (s.s === 'set') { this.expr(s.target, here); this.expr(s.e, here); if (this.isLedger(s.target, here)) this.ownKey.push({ e: s.e, sc: here }); }
+      else if (s.s === 'return') { if (s.e) { this.expr(s.e, here); if (here.lambda) here.lambda.rets.push({ e: s.e, sc: here }); else (sc.circuit.returns ||= []).push({ e: s.e, sc: here }); } }
+      else if (s.s === 'set') { this.expr(s.target, here); this.expr(s.e, here); if (this.isLedger(s.target, here)) this.ownKey.push({ e: s.e, sc: here, line: s.target.line }); }
       else this.expr(s.e, here);
     }
   }
@@ -382,33 +414,40 @@ class Follower {
       case 'member': this.expr(e.x, sc); return;
       case 'index': this.expr(e.x, sc); this.expr(e.n, sc); return;
       case 'cast': case 'unary': case 'spread': this.expr(e.x, sc); return;
-      case 'binary': this.expr(e.l, sc); this.expr(e.r, sc); return;
+      case 'several': e.items.forEach((x) => this.expr(x, sc)); return;
+      case 'binary': if (['==', '<', '<=', '>', '>='].includes(e.op) || (e.op === '!=' && !e.plain)) this.compares.push({ e, sc }); this.expr(e.l, sc); this.expr(e.r, sc); return;
       case 'cond': this.expr(e.test, sc); e.sa = this.inner(sc, { path: [...sc.path, [e.id, 0]] }); e.sb = this.inner(sc, { path: [...sc.path, [e.id, 1]] }); this.expr(e.a, e.sa); this.expr(e.b, e.sb); return;
       case 'list': e.items.forEach((x) => this.expr(x, sc)); return;
       case 'struct': e.fields.forEach((f) => this.expr(f.e, sc)); return;
       case 'lambda': this.lambda(e, sc, null); return;
       case 'call': {
         const name = e.f.e === 'id' && !this.find(sc, e.f.name) ? e.f.name : null, std = name && this.std(sc.scope, name);
-        if (std === 'disclose') this.discloses.push({ e, sc, inHash });
+        if (std === 'disclose') { this.discloses.push({ e, sc, inHash }); }
+        // assert(a != b): that two values differ gives nothing away. Anywhere else a "!=" can be turned round.
+        if (std === 'assert') { this.asserts.push({ e: e.args[0], sc }); const side = (x) => { if (x && x.e === 'binary' && x.op === '&&') { side(x.l); side(x.r); } else if (x && x.e === 'binary' && x.op === '!=') x.plain = true; }; side(e.args[0]); }
         if (COMMITS.has(std)) this.commits.push({ e, sc });
-        if (name) for (const x of this.look(sc.scope, name) || []) if (x.decl.d === 'circuit') this.push(this.calls, x.decl, { args: e.args.map((a) => ({ e: a, sc })), sc });
-        if (!name) this.expr(e.f, sc);
+        if (name) for (const x of this.look(sc.scope, name) || []) if (x.decl.d === 'circuit') this.push(this.calls, x.decl, { args: e.args.map((a) => ({ e: a, sc })), sc, at: this.where(e, sc) });
+        if (!name && e.f.e === 'lambda') this.lambda(e.f, sc, e.args.map((x) => ({ b: 'expr', e: x, at: sc })));
+        else if (!name) this.expr(e.f, sc);
         else if (std !== null && !STD_NAMES.has(std) && !(this.look(sc.scope, name) || []).length) this.strange.push({ e, sc, name });
         const walker = std === 'map' ? 0 : std === 'fold' ? 1 : -1;
         e.args.forEach((a, i) => {
-          const each = i === 0 && walker >= 0 ? e.args.slice(1).map((x, j) => (walker && j === 0 ? { b: 'other' } : { b: 'each', e: x, at: sc })) : null;
+          const each = i === 0 && walker >= 0 ? e.args.slice(1).map((x, j) => (walker && j === 0 ? { b: 'run', es: e.args.slice(1), at: sc } : { b: 'each', e: x, at: sc })) : null;
           if (a.e === 'lambda') this.lambda(a, sc, each);
-          else if (each && a.e === 'id' && !this.find(sc, a.name) && (this.look(sc.scope, a.name) || []).length) { for (const x of this.look(sc.scope, a.name)) if (x.decl.d === 'circuit') this.push(this.calls, x.decl, { args: each.map((b) => ({ bind: b })), sc: this.inner(sc, { loop: sc.loop + 1 }) }); }
+          else if (each && a.e === 'id' && !this.find(sc, a.name) && (this.look(sc.scope, a.name) || []).length) { for (const x of this.look(sc.scope, a.name)) if (x.decl.d === 'circuit') this.push(this.calls, x.decl, { args: each.map((b) => ({ bind: b })), sc: this.inner(sc, { loop: sc.loop + 1 }), at: this.where(e, sc) }); }
           else this.expr(a, sc, HASHES.has(std) || COMMITS.has(std) ? std : null);
         });
-        if (e.f.e === 'member' && this.isLedger(e.f, sc)) for (const a of e.args) this.ownKey.push({ e: a, sc });
+        if (e.f.e === 'member' && this.isLedger(e.f, sc)) for (const a of e.args) this.ownKey.push({ e: a, sc, line: e.line });
         return;
       }
       default:
     }
   }
+  where(e, sc) { return `${sc.circuit.file}:${e.line}:${e.col}`; }
+  site(e, sc, ctx) { let k = this.where(e, sc); for (let c = ctx; c; c = c.up) k += `<${c.at || '?'}`; return k; }   // one place in the code, reached one way
   lambda(e, sc, each) {
-    const n = this.inner(sc, { loop: sc.loop + 1, lambda: true });
+    e.rets = [];
+    const n = this.inner(sc, { loop: sc.loop + 1, lambda: e });
     e.params.forEach((p, i) => this.bind(n, p, each && each[i] ? { ...each[i], type: p.type } : { b: 'other' }));
     e.at = n;
     this.stmts(e.body, n);
@@ -417,7 +456,7 @@ class Follower {
 
   // ---- types
   typed(t, scope, depth = 0) {   // follows type names to a built-in one
-    if (!t || depth > 8) return null;
+    if (!t || depth > 8 || (scope.generics && scope.generics.has(t.name))) return null;   // a generic's own name says nothing here
     const hits = (this.look(scope, t.name) || []).filter((x) => ['alias', 'struct', 'enum'].includes(x.decl.d)), hit = hits[0];
     if (hits.length > 1) return null;   // two modules, one name: which one is meant isn't known
     if (!hit) return { t, scope };
@@ -426,7 +465,7 @@ class Follower {
   }
   width(t, scope) {   // "wide": 16 bytes or more and not a number; "short": few enough values to try; null: not known
     if (t === 'Bytes') return 'wide';
-    if (t === 'Amount') return 'short';
+    if (t === 'Amount' || t === 'Colour') return 'short';
     if (!t || typeof t === 'string') return null;
     const x = this.typed(t, scope);
     if (!x) return null;
@@ -434,22 +473,23 @@ class Follower {
     if (x.t.name === 'Field') return 'wide';
     if (x.t.name === 'Bytes') return isNum(x.t) >= 16 ? 'wide' : isNum(x.t) < 16 ? 'short' : null;
     // Never "wide": coin values are Uint<128>, so a wide number can still be an amount.
-    return x.t.name === 'Boolean' || (x.t.name === 'Uint' && isNum(x.t) <= 64) ? 'short' : null;
+    if (x.t.name === 'Uint') { const a = x.t.args[0], top = a && a.name === '..' ? Number(String(a.args[1].num ? a.args[1].name : NaN).replace(/_/g, '')) : 2 ** isNum(x.t); return top < 2 ** 128 ? 'short' : null; }
+    return x.t.name === 'Boolean' ? 'short' : null;
   }
 
   // ---- where a value comes from. ctx: how this circuit was reached ({ args, up }), or null when it is called from outside
   one(o) { return [o]; }
   other(why, src = []) { return [{ o: 'other', why, src }]; }
-  srcOf(leaves) { return [...new Set(leaves.filter((a) => !a.sealed).flatMap((a) => (a.from ? [a.from] : a.src || [])))].sort(); }   // the private inputs that show in it
+  srcOf(leaves) { return [...new Set(leaves.filter((a) => !a.sealed).flatMap((a) => (a.from ? [`${a.from}${a.path || ''}`] : a.src || [])))].sort(); }   // the private inputs that show in it, with the field
   merge(lists) {
-    const out = [], seen = new Set();
-    for (const l of lists) for (const a of l) { const k = a.o === 'parts' ? null : `${a.o}|${a.why || ''}|${a.from || ''}|${a.width || ''}|${!!a.sealed}|${!!a.own}|${(a.src || []).join()}|${a.path || ''}|${a.site || ''}|${a.form ? a.form.key : ''}`; if (k && seen.has(k)) continue; if (k) seen.add(k); out.push(a); if (out.length > MAX_ALTS) return this.other('too many possibilities to follow', this.srcOf(lists.flat().flatMap((x) => this.leaves([x])))); }
+    const out = [], seen = new Map();
+    for (const l of lists) for (const a of l) { const k = a.o === 'parts' ? null : `${a.o}|${a.why || ''}|${a.from || ''}|${a.width || ''}|${!!a.sealed}|${!!a.own}|${(a.src || []).join()}|${a.path || ''}|${a.site || ''}|${a.form ? a.form.key : ''}`; if (k && seen.has(k)) { const at = seen.get(k), b = out[at]; if (a.turn !== b.turn || a.again) out[at] = { ...b, again: true }; continue; } if (k) seen.set(k, out.length); out.push(a); if (out.length > MAX_ALTS) return this.other('too many possibilities to follow', this.srcOf(lists.flat().flatMap((x) => this.leaves([x])))); }
     return out;
   }
   // A value picked by a private yes/no says that yes/no, also when every choice is fixed.
   picked(list, tests, ctx, depth) {
     const open = tests.map((t) => this.value(t.e, t.sc, ctx, depth + 1)).filter((v) => !this.known(v));
-    return open.length ? this.merge([list, this.other('a private yes/no decides which one it is', this.srcOf(open.flatMap((v) => this.leaves(v))))]) : list;
+    return open.length ? this.merge([list, this.other('a private yes/no decides which one it is', this.srcOf(open.flatMap((v) => this.leaves(v)))).map((a) => ({ ...a, pick: true }))]) : list;
   }
   value(e, sc, ctx, depth = 0) {
     if (++this.steps > MAX_STEPS || depth > 60) return this.other('too long a way to follow');
@@ -468,7 +508,8 @@ class Follower {
       }
       case 'member': return this.take(go(e.x), { field: e.name });
       case 'index': return e.n.e === 'num' ? this.take(go(e.x), { index: Number(e.n.v) }) : this.picked(this.take(go(e.x), { index: null }), [{ e: e.n, sc }], ctx, depth);
-      case 'cast': return go(e.x).map((a) => (a.o === 'private' && this.width(e.type, sc.scope) === 'short' ? { ...a, width: 'short' } : a.o === 'good' && this.width(e.type, sc.scope) !== 'wide' ? { ...a, o: 'other', why: `"${short(e)}" keeps only part of it` } : a));
+      case 'several': return go(e.items.at(-1));
+      case 'cast': return go(e.x).map((a) => (a.o === 'private' && this.width(e.type, sc.scope) !== 'wide' ? { ...a, width: a.width === 'short' ? 'short' : this.width(e.type, sc.scope), cut: true } : a.o === 'good' && this.width(e.type, sc.scope) !== 'wide' ? { ...a, o: 'other', why: `"${short(e)}" keeps only part of it` } : a));
       case 'cond': return this.picked(this.merge([go(e.a, e.sa), go(e.b, e.sb)]), [{ e: e.test, sc }], ctx, depth);
       case 'unary': return this.mix([go(e.x)], e);
       case 'binary': return this.mix([go(e.l), go(e.r)], e);
@@ -481,7 +522,8 @@ class Follower {
   binding(b, ctx, depth) {
     let v;
     if (b.b === 'count') v = this.one({ o: 'const', what: 'a loop number' });
-    else if (b.b === 'other') v = this.other('it is a running value or a name inside a small function');
+    else if (b.b === 'other') v = this.other('it is a name inside a small function');
+    else if (b.b === 'run') v = this.running(b.es.map((x) => this.value(x, b.at, ctx, depth)));
     else if (b.b === 'expr') v = this.value(b.e, b.at, ctx, depth);
     else if (b.b === 'each') v = this.take(this.value(b.e, b.at, ctx, depth), { index: null });
     else if (ctx) { const a = ctx.args[b.i]; v = !a ? this.other('it is called with fewer values than it takes') : a.bind ? this.binding(a.bind, ctx.up, depth) : this.value(a.e, a.sc, ctx.up, depth); }
@@ -489,10 +531,53 @@ class Follower {
     for (const t of b.take || []) v = this.take(v, t);
     return v;
   }
-  take(list, how) {   // .field or [index] of each alternative
-    return this.merge(list.map((a) => {
+  // Which comparisons an assert() makes sure of: "sure" when each must hold, "maybe" when it is one of several ways
+  // ("||", "!", a part of a sum). Followed through names, helpers and what is passed to them.
+  held() {
+    const sure = new Set(), maybe = new Set(), seen = new Set();
+    const go = (e, sc, how) => {
+      if (!e || seen.has(`${how}|${this.where(e, sc)}|${e.e}|${e.op || ''}|${e.name || ''}`) || seen.size > 20000) return;
+      seen.add(`${how}|${this.where(e, sc)}|${e.e}|${e.op || ''}|${e.name || ''}`);
+      const all = (l, h = how) => l.forEach((x) => go(x, sc, h)), returns = (d, h = how) => (d.returns || []).forEach((r) => go(r.e, r.sc, h));
+      if (e.e === 'binary' && ['==', '!=', '<', '<=', '>', '>='].includes(e.op)) { (how === 'sure' ? sure : maybe).add(e); const flat = [e.l, e.r].some((x) => ['true', 'false'].includes(x.name)); return all([e.l, e.r], flat ? how : 'maybe'); }
+      if (e.e === 'binary') return all([e.l, e.r], e.op === '&&' ? how : 'maybe');
+      if (e.e === 'unary') return e.x && e.x.e === 'binary' && e.x.op === '!=' ? go(e.x, sc, how) : go(e.x, sc, 'maybe');
+      if (e.e === 'id') {
+        const b = this.find(sc, e.name);
+        if (b && b.b === 'expr') return go(b.e, b.at, how);
+        if (b && b.b === 'each') return go(b.e, b.at, how);
+        if (b && b.b === 'param') { for (const c of this.calls.get(sc.circuit) || []) if (c.args[b.i] && c.args[b.i].e) go(c.args[b.i].e, c.args[b.i].sc, how); }
+        return;
+      }
+      if (e.e === 'call' && e.f.e === 'id' && this.std(sc.scope, e.f.name) === 'disclose') return;   // midnight-shield has an entry for it
+      if (e.e === 'call') { for (const x of e.f.e === 'id' ? this.look(sc.scope, e.f.name) || [] : []) if (x.decl.d === 'circuit') returns(x.decl); return all([...e.args, ...(e.f.e === 'id' ? [] : [e.f])]); }
+      if (e.e === 'lambda') return (e.rets || []).forEach((r) => go(r.e, r.sc, how));
+      if (e.e === 'cond') return all([e.test, e.a, e.b], 'maybe');
+      return all([e.x, e.n, ...(e.items || []), ...(e.fields || []).map((f) => f.e)]);
+    };
+    for (const a of this.asserts) go(a.e, a.sc, 'sure');
+    return { sure, maybe };
+  }
+  fresh(l) { return l.flatMap((a) => (a.sealed ? [] : a.o === 'private' && this.number(a) ? [a] : a.fresh || [])); }   // the private numbers in it
+  number(a) {   // an amount, or something that can hold one. A type that can't be found out counts
+    if (a.type === 'Amount') return true;
+    if (!a.type || a.type === 'Bytes' || a.type === 'Colour') return false;
+    const x = this.typed(a.type, a.scope);
+    return !x || (x.decl ? x.decl.d === 'struct' : x.t.name === 'Uint');
+  }
+  running(lists) {   // what a fold carries along: made of everything that goes in
+    const l = lists.flatMap((x) => this.leaves(x));
+    if (l.every((a) => a.o === 'const' || a.o === 'public')) return this.one({ o: 'public', what: 'a running value', own: l.some((a) => a.own) });
+    return [{ ...this.other('it is a running value', this.srcOf(l))[0], own: l.some((a) => a.own), sealed: l.every((a) => a.o === 'const' || a.o === 'public' || a.sealed) }];
+  }
+  take(list, how) {   // .field or [index] of each alternative. turn: which item of a list it is, for a loop over that list
+    return this.merge(list.map((a) => { const v = this.taken(a, how); return a.turn === undefined ? v : v.map((x) => ({ ...x, turn: a.turn })); }));
+  }
+  taken(a, how) {
+    {
       if (a.o === 'const' || a.o === 'public') return this.one(how.field === undefined ? a : { ...a, what: `${a.what}.${how.field}` });
       if (a.o === 'parts') {
+        if (a.many) return a.items[0].v;
         if (a.items.some((x) => x.spread)) return this.other('it is taken out of a value copied with "..."');
         if (how.field !== undefined) {
           const fields = a.type && a.type.decl && a.type.decl.fields, at = fields ? fields.findIndex((f) => f.name === how.field) : -1;
@@ -500,11 +585,13 @@ class Follower {
           return hit ? hit.v : this.other(`field "${how.field}" can't be found`);
         }
         if (how.index !== null) return a.items[how.index] ? a.items[how.index].v : this.other('an index outside the list');
-        return this.merge(a.items.map((x) => x.v));
+        return this.merge(a.items.map((x, i) => x.v.map((y) => ({ ...y, turn: `${y.turn ?? ''}/${i}` }))));
       }
       if (a.o === 'shown') return this.one(a);
       if (a.o !== 'private') return this.one({ ...a, o: 'other', why: a.why || 'it is part of a hash' });
       a = { ...a, path: `${a.path || ''}${how.field !== undefined ? `.${how.field}` : `[${how.index ?? '*'}]`}` };
+      const holds = how.field !== undefined && a.type && a.type.args && ['Maybe', 'Either'].includes(a.type.name) && !this.look(a.scope, a.type.name) && { value: a.type.args[0], left: a.type.args[0], right: a.type.args[1], is_some: { name: 'Boolean', args: [] }, is_left: { name: 'Boolean', args: [] } }[how.field];
+      if (holds) return this.one({ ...a, type: holds, width: this.width(holds, a.scope) });
       const builtin = a.type && STRUCTS[a.type.name];
       if (how.field !== undefined && builtin && !this.look(a.scope, a.type.name)) return builtin[how.field] ? this.one({ ...a, type: builtin[how.field], width: this.width(builtin[how.field]) }) : this.other(`field "${how.field}" can't be found`, [a.from]);
       const x = a.type && typeof a.type !== 'string' ? this.typed(a.type, a.scope) : null;
@@ -514,7 +601,7 @@ class Follower {
       else if (x.t.name === 'Vector') t = x.t.args[1];
       else if (x.t.name === '[]') { if (how.index === null) return this.merge(x.t.args.map((y) => this.one({ ...a, type: y, scope: home, width: this.width(y, home) }))); t = x.t.args[how.index]; }
       return t ? this.one({ ...a, type: t, scope: home, width: this.width(t, home) }) : this.other(`what is taken out of ${a.from} can't be followed`, [a.from]);
-    }));
+    }
   }
   leaves(list) { return list.flatMap((a) => (a.o === 'parts' ? a.items.flatMap((x) => this.leaves(x.v)) : [a])); }
   known(list) { const l = this.leaves(list); return l.every((a) => a.o === 'const' || a.o === 'public'); }
@@ -522,27 +609,28 @@ class Follower {
     const l = lists.flatMap((x) => this.leaves(x));
     if (l.every((a) => a.o === 'const')) return this.one({ o: 'const', what: short(e) });
     if (l.every((a) => a.o === 'const' || a.o === 'public')) return this.one({ o: 'public', what: short(e), own: l.some((a) => a.own) });
-    return [{ o: 'other', why: `"${short(e)}" can't be followed`, src: this.srcOf(l), sealed: l.every((a) => a.o === 'const' || a.o === 'public' || a.sealed), yesNo: e.e === 'binary' && !['+', '-', '*'].includes(e.op) }];
+    return [{ o: 'other', why: `"${short(e)}" can't be followed`, src: this.srcOf(l), sealed: l.every((a) => a.o === 'const' || a.o === 'public' || a.sealed), own: l.some((a) => a.own), sum: e.e === 'binary' && ['+', '-', '*'].includes(e.op), fresh: this.fresh(l), yesNo: (e.e === 'binary' && !['+', '-', '*'].includes(e.op)) || (e.e === 'unary' && l.every((a) => a.yesNo)) }];
   }
   // What a hash or a commitment was made from, so that two of them can be compared (alike, below). key: the same as text.
   form(fn, lists) {
-    const group = (a) => ({ o: 'group', form: this.form('', a.items.map((x) => x.v)) });
+    const group = (a) => (a.many ? { o: 'other', why: 'it is a list made by a small function', src: this.srcOf(this.leaves([a])) } : { o: 'group', form: this.form('', a.items.map((x) => x.v)) });
     const seq = lists.flatMap((l) => {   // [a, [b, c]] and a struct of the three hash alike
       const only = l.length === 1 && l[0].o === 'parts' ? group(l[0]) : null;
-      return only && only.form.seq ? only.form.seq : [l.map((a) => (a.o === 'parts' ? group(a) : a))];
+      return only && only.form && only.form.seq ? only.form.seq : [l.map((a) => (a.o === 'parts' ? group(a) : a))];
     });
     const key = `${fn}(${seq.map((alts) => alts.map((a) => (a.form ? a.form.key : `${a.o}:${a.from || a.what || (a.src || []).join('+')}${a.path || ''}`)).join('|')).join()})`;
     return key.length > 3000 ? { fn, seq: null, key: `${fn}(…${++this.serial})` } : { fn, seq, key };
   }
-  hashed(lists, e, fn) { const form = this.form(fn, lists); return this.judged(lists, e).map((a) => (a.o === 'good' || a.o === 'other' || a.o === 'private' ? { ...a, form } : a)); }
-  judged(lists, e) {   // good when every private value in it is wide: then nobody can try them all
+  hashed(lists, e, fn) { const form = this.form(fn, lists); return this.judged(lists, e, form).map((a) => (a.o === 'good' || a.o === 'other' || a.o === 'private' ? { ...a, form } : a)); }
+  judged(lists, e, form) {   // good when one of the values in it is a secret whatever way it is reached: then nobody can try them all
     const l = lists.flatMap((x) => this.leaves(x));
     if (l.every((a) => a.o === 'const' || a.o === 'public')) return this.mix(lists, e);
     if (!l.some((a) => a.o === 'private' || a.o === 'good' || a.o === 'other')) return this.other('it is a hash of values that went through disclose()', this.srcOf(l));
     const hiding = l.filter((a) => a.o !== 'const' && a.o !== 'public');
     if (hiding.length === 1 && hiding[0].o === 'private' && hiding[0].width === 'short') return this.one({ ...hiding[0] });   // a hash of one small number: as easy to guess as the number
+    if (form.seq && form.seq.some((alts) => alts.some((a) => !a.pick) && alts.every((a) => a.pick || a.o === 'good' || (a.o === 'private' && a.width === 'wide')))) return this.one({ o: 'good', src: this.srcOf(l) });
     const bad = l.find((a) => a.o === 'other') || l.find((a) => a.o === 'private' && a.width !== 'wide');
-    if (bad) return this.other(bad.o === 'other' ? `it is a hash, and ${bad.why}` : `it is a hash that takes in ${bad.from}, which has too few values to be a secret`, this.srcOf(l));
+    if (bad) return this.other(bad.o === 'other' ? `it is a hash, and ${bad.why}` : `it is a hash that takes in ${bad.from}, which has too few values to be a secret`, this.srcOf(l)).map((a) => ({ ...a, few: hiding.every((h) => h.o === 'private' && h.width === 'short'), fresh: this.fresh(l) }));
     return this.one({ o: 'good', src: this.srcOf(l) });
   }
   call(e, sc, ctx, depth) {
@@ -554,13 +642,13 @@ class Follower {
       return this.other(`"${short(e)}" can't be followed`);
     }
     const hits = this.look(sc.scope, e.f.name) || [];
-    // Every declaration of that name in reach counts, so the worst one decides.
+    // When a name can mean several declarations, all of them count, so the worst one decides.
     if (hits.length && !COMMITS.has(this.std(sc.scope, e.f.name))) {
       for (let c = ctx, n = 0; c; c = c.up) if (++n > 40) return this.other('circuits that call each other too deep');
       return this.merge(hits.map(({ decl: d, home }) => {
-        if (d.d === 'witness') return this.one({ o: 'private', from: `witness:${e.f.name}`, site: `${sc.circuit.file}:${e.line}:${e.col}`, type: d.type, scope: home, width: this.width(d.type, home) });
+        if (d.d === 'witness') return this.one({ o: 'private', from: `witness:${e.f.name}`, who: `${d.file}:${d.line}:${d.name}`, site: this.site(e, sc, ctx), type: d.type, scope: home, width: this.width(d.type, home) });
         if (d.d !== 'circuit' || d.params.length !== e.args.length) return this.other(`"${e.f.name}" is called in a way this reader can't match`);
-        const next = { args: e.args.map((a) => ({ e: a, sc })), up: ctx };
+        const next = { args: e.args.map((a) => ({ e: a, sc })), up: ctx, at: this.where(e, sc) };
         return this.merge((d.returns || []).map((r) => this.picked(this.value(r.e, r.sc, next, depth), r.sc.tests, next, depth)));
       }));
     }
@@ -570,7 +658,14 @@ class Follower {
     if (/^blockTime/.test(std)) return this.one({ o: 'public', what: short(e) });
     if (std === 'disclose') return args().flatMap((l) => l.map((a) => (a.o === 'const' || a.o === 'public' ? a : { o: 'shown', src: this.srcOf([a]), sealed: a.sealed, why: 'it goes through disclose(), so it may be public' })));
     if (std === 'degradeToTransient' || std === 'upgradeFromTransient') return args()[0] || this.other('nothing is given');
-    if (HASHES.has(std)) return this.hashed(args(), e, std);
+    if (HASHES.has(std) || std === 'evolveNonce') return this.hashed(args(), e, std);   // evolveNonce(index, nonce) is a hash of the two
+    if ((std === 'map' || std === 'fold') && e.args.length > 1) {
+      const f = e.args[0], lists = args(e.args.slice(1)), each = e.args.slice(1).map((x, j) => (std === 'fold' && j === 0 ? { b: 'run', es: e.args.slice(1), at: sc } : { b: 'each', e: x, at: sc }));
+      const back = f.e === 'lambda' ? (f.rets || []).map((r) => this.picked(this.value(r.e, r.sc, ctx, depth), r.sc.tests, ctx, depth))
+        : f.e === 'id' && !this.find(sc, f.name) ? (this.look(sc.scope, f.name) || []).filter((x) => x.decl.d === 'circuit').flatMap((x) => (x.decl.returns || []).map((r) => this.value(r.e, r.sc, { args: each.map((b) => ({ bind: b })), up: ctx, at: this.where(e, sc) }, depth))) : [];
+      if (!back.length) return this.other(`"${short(e)}" can't be followed`, this.srcOf(lists.flatMap((x) => this.leaves(x))));
+      return std === 'fold' ? this.running([...lists, ...back]) : this.one({ o: 'parts', many: true, items: [{ v: this.merge(back) }] });
+    }
     if (COMMITS.has(std)) {   // sealed: a commitment, good or not. Whether it is good is judged where it is made.
       const l = args();
       if (this.known(l.flat()) && !this.leaves(l.flat()).some((a) => a.own)) return this.mix(l, e);
@@ -581,13 +676,13 @@ class Follower {
 
   // ---- is a derived value (a hash) one that the contract publishes? 2: yes, 1: it could be, 0: no
   alike(x, y) {   // two values
-    const kindOf = (a) => (a.form && a.o !== 'group' ? 'hash' : a.o), a = kindOf(x), b = kindOf(y), from = (v) => (v.form ? this.sources(v.form) : v.from ? [v.from] : v.src || []);
+    const kindOf = (a) => (a.form && a.o !== 'group' ? 'hash' : a.o), a = kindOf(x), b = kindOf(y), from = (v) => (v.form ? this.sources(v.form) : v.from ? [`${v.from}${v.path || ''}`] : v.src || []);
     if (a === 'group' || b === 'group') return a === b ? this.sameForm(x.form, y.form) : 1;
     if (a === 'hash' && b === 'hash') return this.sameForm(x.form, y.form);
     const vague = (v, k) => k === 'other' || k === 'shown' || (k === 'hash' && !v.form.seq);
-    if (vague(x, a) || vague(y, b)) { const f = from(x), g = from(y); return !f.length || !g.length || f.some((z) => g.includes(z)) ? 1 : 0; }
+    if (vague(x, a) || vague(y, b)) { const f = from(x), g = from(y); return !f.length || !g.length || f.some((z) => g.some((w) => overlap(z, w))) ? 1 : 0; }
     if (a === 'private' && b === 'private') {
-      if (x.from !== y.from) return 0;
+      if ((x.who || x.from) !== (y.who || y.from)) return 0;
       const p = x.path || '', q = y.path || '';
       if (p === q) return x.site === y.site ? 2 : 1;
       return p.includes('*') || q.includes('*') || p.startsWith(q) || q.startsWith(p) ? 1 : 0;
@@ -601,25 +696,46 @@ class Follower {
     if ((a === 'const' || a === 'public') && (b === 'const' || b === 'public')) return a === b && x.what === y.what ? 2 : 1;
     return 0;   // a secret is no public value, and a hash is neither
   }
-  sources(form) { return form.seq ? [...new Set(form.seq.flat().flatMap((a) => (a.form ? this.sources(a.form) : a.from ? [a.from] : a.src || [])))] : []; }
+  sources(form) { return form.seq ? [...new Set(form.seq.flat().flatMap((a) => (a.form ? this.sources(a.form) : a.from ? [`${a.from}${a.path || ''}`] : a.src || [])))] : []; }
   sameForm(f, g) {
     if (f.key === g.key) return f.seq ? 2 : 1;
     if (++this.steps > MAX_STEPS) return 1;
     if (f.fn !== g.fn) return 0;
     if (!f.seq || !g.seq) return 1;
     if (f.seq.length !== g.seq.length) {   // a whole list or struct can stand for several values
-      const whole = (z, w) => z.seq.flat().some((a) => a.o === 'group' || a.o === 'other' || (a.o === 'const' && /^default/.test(a.what)) || (a.o === 'private' && !a.width && this.sources(w).includes(a.from)));
+      const whole = (z, w) => z.seq.flat().some((a) => a.o === 'group' || a.o === 'other' || (a.o === 'const' && /^default/.test(a.what)) || (a.o === 'private' && !a.width && this.sources(w).some((z) => overlap(z, `${a.from}${a.path || ''}`))));
       return whole(f, g) || whole(g, f) ? 1 : 0;
     }
     let all = 2;
     for (let i = 0; i < f.seq.length && all; i++) all = Math.min(all, Math.max(0, ...f.seq[i].flatMap((a) => g.seq[i].map((b) => this.alike(a, b)))));
     return all;
   }
+  // A comparison ties a private value to what it is compared with: assert(o == salt) makes o public, without a disclose().
+  // A call that breaks an assert never lands, so whoever sees it land knows that it held.
+  compared() {
+    if (this.ties) return this.ties;
+    this.ties = [];
+    // A pure circuit called on its own runs off chain: nobody sees what holds there.
+    for (const c of this.compares) for (const w of this.reached(c.sc.circuit) || [{ ctx: null }]) if (w.ctx || !c.sc.circuit.pure) {
+      const [l, r] = [c.e.l, c.e.r].map((x) => this.leaves(this.value(x, c.sc, w.ctx)));
+      if (l.length && r.length && ![l, r].every((v) => v.every((a) => a.o === 'const' || a.o === 'public'))) this.ties.push({ l, r, c });
+    }
+    return this.ties;
+  }
+  tied(a, seen = new Set()) {
+    if (seen.size > 6) return false;
+    const it = (x) => x.o !== 'const' && x.o !== 'public' && x.o !== 'shown' && !x.yesNo && !x.pick && (x.o !== 'other' || x.form || (x.src || []).length > 0) && this.alike(a, x) > 0;
+    return this.compared().some((t) => {
+      if (seen.has(t)) return false;
+      for (const [p, q] of [[t.l, t.r], [t.r, t.l]]) if (p.some(it) && q.some((y) => y.o === 'const' || y.o === 'public' || y.o === 'shown' || (y.o === 'private' && y.width === 'short') || (y.o !== 'other' && this.tied(y, new Set(seen).add(t))))) return true;
+      return false;
+    });
+  }
   // Can somebody who reads the chain work this value out? out: what the contract publishes, as values.
   readable(a, out) {
     if (a.o === 'const' || a.o === 'public' || a.o === 'shown') return 2;
-    if (a.o !== 'group' && !a.form) return a.from && out.some((y) => y.from && !y.form && this.alike(a, y)) ? 2 : a.o === 'other' ? 1 : 0;
-    let best = 0;
+    if (a.o !== 'group' && !a.form) return a.from && out.some((y) => y.from && !y.form && this.alike(a, y)) ? 2 : a.o === 'other' && !a.pick ? 1 : this.tied(a) ? 1 : 0;
+    let best = this.tied(a) ? 1 : 0;
     if (a.o !== 'group') {
       if (COMMITS.has(a.form.fn)) best = 1;   // a commitment is made to be published, and needs no disclose() for it
       for (const y of out) { if (y.form || y.o === 'other') best = Math.max(best, y.yesNo ? 0 : this.alike(a, y)); if (best === 2) return 2; }
@@ -638,7 +754,7 @@ class Follower {
     for (const c of calls) {
       const ways = this.reached(c.sc.circuit, next);
       if (!ways) return null;
-      for (const w of ways) { out.push({ ctx: { args: c.args, up: w.ctx }, via: [c.sc.circuit.name, ...w.via], root: w.root, call: c, more: w }); if (out.length > MAX_CONTEXTS) return null; }
+      for (const w of ways) { out.push({ ctx: { args: c.args, up: w.ctx, at: c.at }, via: [c.sc.circuit.name, ...w.via], root: w.root, call: c, more: w }); if (out.length > MAX_CONTEXTS) return null; }
     }
     if (refs.length) out.push({ ctx: { args: [], up: null }, via: ['a place that hands it on'], root: '?' });
     circuit.ways = out;
@@ -659,7 +775,7 @@ class Follower {
         return `#${b.id}${this.key(ctx)}`;
       }
       case 'member': return `${go(e.x)}.${e.name}`; case 'index': return `${go(e.x)}[${go(e.n)}]`;
-      case 'cast': return go(e.x);
+      case 'cast': return go(e.x); case 'several': return go(e.items.at(-1));
       case 'call': return `${e.f.e === 'id' ? e.f.name : go(e.f)}(${e.args.map((a) => go(a)).join()})${e.f.e === 'id' && (this.look(sc.scope, e.f.name) || []).some((x) => x.decl.d === 'witness') ? `!${e.line}:${e.col}${this.key(ctx)}` : ''}`;
       case 'list': return `[${e.items.map((x) => go(x)).join()}]`; case 'struct': return `{${e.fields.map((f) => go(f.e)).join()}}`;
       case 'binary': return `(${go(e.l)}${e.op}${go(e.r)})`; case 'unary': case 'spread': return go(e.x);
@@ -708,12 +824,12 @@ export function readContract(files) {
   for (const [f, x] of read) own(x.decls, f);
   const spread = (decls, stack) => decls.flatMap((d) => {
     if (d.d === 'module') return [{ ...d, decls: spread(d.decls, stack) }];
-    if (d.d !== 'include') return [d];
+    if (d.d !== 'include') return [{ ...d }];
     const target = resolve(read, d.file, d.path) || resolve(read, stack[0], d.path);
     if (!target) { missing(d.file, d); return []; }
     if (stack.includes(target)) return [];
     inside.add(target);
-    return spread(read.get(target).decls, [...stack, target]).map((x) => (x.d === 'circuit' ? { ...x } : x));
+    return spread(read.get(target).decls, [...stack, target]).map((x) => ({ ...x }));
   });
   const whole = new Map([...read].map(([f, x]) => [f, { decls: spread(x.decls, [f]) }]));
   for (const f of inside) if (!whole.has(f)) continue; else whole.get(f).part = true;
@@ -723,13 +839,15 @@ export function readContract(files) {
   for (const [f, scope] of done) {
     const decls = flat(whole.get(f).decls), exported = new Set(decls.filter((d) => d.d === 'export').flatMap((d) => d.names));
     for (const d of decls) if (d.d === 'circuit' && exported.has(d.name)) d.exported = true;
-    for (const d of decls) if (d.d === 'circuit') fo.walk(d, scope);
+    for (const d of decls) if (d.d === 'circuit') fo.walk(d, view(scope, d.mod));
   }
   // With a file missing, its names are unknown too: the missing file is what to fix, so it is the only thing said.
   if (!gaps.length) for (const x of fo.strange) if (!gaps.some((g) => g.kind === 'strange' && g.file === x.sc.circuit.file && g.name === x.name)) gaps.push({ kind: 'strange', file: x.sc.circuit.file, line: x.e.line, name: x.name });
   const at = (x) => ({ file: x.sc.circuit.file, line: x.e.line, col: x.e.col, circuit: x.sc.circuit.name });
   const out = fo.discloses.flatMap((d) => (fo.reached(d.sc.circuit) || [{ ctx: null }]).flatMap((w) => d.e.args.flatMap((a) => fo.leaves(fo.value(a, d.sc, w.ctx)))));
-  const seals = [], openings = new Set(), uses = new Map();
+  const seals = [], openings = [], uses = new Map();
+  // The same private values, reached the same way: used to see two values under one opening.
+  const which = (list, e, sc, ctx) => { const l = fo.leaves(list); return l.map((a) => (a.form ? a.form.key : `${a.o}:${a.from || a.what || a.why}${a.path || ''}@${a.site || ''}`)).join('|') + (l.some((a) => a.o === 'other') ? fo.same(e, sc, ctx) : ''); };
   for (const c of fo.commits) {
     const place = { ...at(c), opening: c.bare || c.e.args.length !== 2 ? '?' : short(c.e.args[1]) };
     if (c.bare || c.e.args.length !== 2) { seals.push({ ...place, verdict: 'unsure', why: 'the function is handed on instead of called, so its opening can\'t be seen', via: [] }); continue; }
@@ -737,32 +855,35 @@ export function readContract(files) {
     if (!ways) { seals.push({ ...place, verdict: 'unsure', why: 'it is reached in too many ways to follow', via: [] }); continue; }
     const [what, opening] = c.e.args, found = [];
     for (const w of ways) {
-      const inside = fo.value(what, c.sc, w.ctx);
-      if (fo.known(inside) && !fo.leaves(inside).some((a) => a.own)) continue;   // nothing private is sealed here
+      const inside = fo.value(what, c.sc, w.ctx), known = fo.known(inside) && !fo.leaves(inside).some((a) => a.own);
       // Put together from pieces: public if every piece is, else not something this reader can judge.
       const v = fo.value(opening, c.sc, w.ctx).map((a) => { if (a.o !== 'parts') return a; const l = fo.leaves([a]); return l.length && l.every((x) => x.o === 'const' || x.o === 'public') ? { o: 'const', what: short(opening) } : { o: 'other', why: 'it is put together from pieces' }; }), via = w.via;
       const say = (verdict, why) => found.push({ verdict, why, via });
-      const fixed = v.find((a) => a.o === 'const'), pub = v.find((a) => a.o === 'public'), few = v.find((a) => a.o === 'private' && a.width === 'short'), odd = v.find((a) => a.o === 'other' || a.o === 'shown' || (a.o === 'private' && a.width !== 'wide'));
+      // One opening for two values, also when one of them is known: whoever compares the two seals can tell which it is.
+      const val = which(inside, what, c.sc, w.ctx), chain = [c.sc.path]; for (let x = w; x && x.call; x = x.more) chain.push(x.call.sc.path);
+      const k = `${c.sc.circuit.file}|${w.root}`, path = chain.flat(), list = uses.get(k) || [], secret = v.filter((a) => a.o === 'private' || a.o === 'good');
+      const twice = list.find((u) => u.val !== val && !(known && u.known) && !u.path.some(([id, side]) => path.some(([i2, s2]) => i2 === id && s2 !== side)) && u.secret.some((x) => secret.some((y) => fo.alike(x, y) === 2)));
+      if (twice) say('unsure', `the same opening (${short(opening)}) seals another value too${twice.line === c.e.line ? '' : `, on line ${twice.line}`}: equal values then look equal`);
+      list.push({ val, path, known, secret, line: c.e.line }); uses.set(k, list);
+      if (known) continue;   // nothing private is sealed here
+      const real = v.some((a) => !a.pick) ? v.filter((a) => !a.pick) : v;   // which of several secrets it is, is no matter
+      const fixed = v.find((a) => a.o === 'const'), pub = v.find((a) => a.o === 'public'), few = v.find((a) => a.o === 'private' && a.width === 'short'), odd = real.find((a) => a.o === 'other' || a.o === 'shown' || (a.o === 'private' && a.width !== 'wide'));
       if (fixed) say('weak', `its opening is fixed in the code (${fixed.what})`);
       else if (pub) say('weak', `its opening is public (${pub.what})`);
-      else if (few) say('weak', `its opening has too few values to be a secret (${few.from})`);
-      else if (!v.length || odd) say('unsure', odd && odd.o !== 'private' ? odd.why : odd ? `the type of ${odd.from} doesn't say that it is a 32-byte secret` : 'its opening can\'t be found');
+      else if (few) say('weak', `its opening has too few values to be a secret (${few.from}${few.path || ''}${few.cut ? ', cut down to a small number' : ''})`);
+      else if (!v.length || odd) say('unsure', odd && odd.o !== 'private' ? odd.why : odd ? `the type of ${odd.from}${odd.path || ''} doesn't say that it is a 32-byte secret` : 'its opening can\'t be found');
       else {
-        for (const a of v) if (a.from) openings.add(a.from);
+        openings.push(...real);
         // An opening worked out from a secret is no secret when the contract publishes it, or all it is made from.
-        const seen = Math.max(...v.map((a) => (a.form ? fo.readable(a, out) : 0)));
+        const seen = Math.max(...real.map((a) => (a.form ? fo.readable(a, out) : 0)));
         if (seen === 2) say('weak', `its opening (${short(opening)}) is a value the contract publishes, or is made only from such values`);
+        else if (real.some((a) => fo.tied(a))) say('unsure', `the contract compares its opening (${short(opening)}) with a value others know or can try, so a call that lands can give it away`);
         else if (seen) say('unsure', `its opening (${short(opening)}) could be a value the contract publishes`);
-        const key = fo.same(opening, c.sc, w.ctx), val = fo.same(what, c.sc, w.ctx);
-        if (key.length > 1 && val.includes(key) && fo.leaves(inside).every((a) => a.from === v[0].from || a.o === 'const' || a.o === 'public')) say('unsure', 'its opening is the same value that is sealed');
-        const root = w.root, k = `${c.sc.circuit.file}|${root}|${key}`, chain = [c.sc.path]; for (let x = w; x && x.call; x = x.more) chain.push(x.call.sc.path);
-        const path = chain.flat(), list = uses.get(k) || [];
-        const twice = list.find((u) => u.val !== val && !u.path.some(([id, side]) => path.some(([i2, s2]) => i2 === id && s2 !== side)));
-        if (twice) say('unsure', `the same opening (${short(opening)}) seals another value too${twice.line === c.e.line ? '' : `, on line ${twice.line}`}: equal values then look equal`);
-        list.push({ val, path, line: c.e.line }); uses.set(k, list);
+        const secrets = fo.leaves(inside).filter((a) => a.o !== 'const' && a.o !== 'public');
+        if (secrets.length && secrets.every((a) => real.some((y) => fo.alike(a, y) === 2))) say('unsure', 'its opening is the same value that is sealed');
         if (fo.steps > MAX_STEPS) say('unsure', 'the contract is too large to follow it to the end');
         const inLoop = c.sc.loop + fo.outer(w.ctx), lp = fo.loopOf(opening, c.sc, w.ctx), lv = fo.loopOf(what, c.sc, w.ctx);
-        if (inLoop && !lp.fresh && lp.deepest < inLoop && (lv.fresh || lv.deepest > lp.deepest)) say('unsure', `the same opening (${short(opening)}) is used on every turn of a loop: equal values then look equal`);
+        if (real.some((a) => a.again) || (inLoop && !lp.fresh && lp.deepest < inLoop && (lv.fresh || lv.deepest > lp.deepest))) say('unsure', `the same opening (${short(opening)}) is used on every turn of a loop: equal values then look equal`);
       }
     }
     const worst = ['weak', 'unsure'].find((x) => found.some((f) => f.verdict === x));
@@ -781,9 +902,24 @@ export function readContract(files) {
   const discloses = fo.discloses.map((d) => {
     const reached = fo.reached(d.sc.circuit), ways = reached || [{ ctx: null }];
     const v = ways.flatMap((w) => d.e.args.flatMap((a) => fo.leaves(fo.value(a, d.sc, w.ctx)))), open = (a) => a.o !== 'const' && a.o !== 'public';
-    return { ...at(d), text: short(d.e), inHash: d.inHash, known: !!reached && v.length > 0 && !v.some(open), sealed: !!reached && v.length > 0 && v.every((a) => !open(a) || a.sealed),
+    return { ...at(d), opens: v.some((a) => a.o === 'private' && !a.form && openings.some((y) => y.o === 'private' && !y.form && fo.alike(a, y) > 0)), text: short(d.e), inHash: d.inHash, known: !!reached && v.length > 0 && !v.some(open), sealed: !!reached && v.length > 0 && v.every((a) => !open(a) || a.sealed),
       own: v.some((a) => a.own), src: fo.srcOf(v), ways: ways.length, yesNo: d.e.args.length === 1 && yesNo(d.e.args[0], d.sc) };
   });
+  // assert(amount == price): a call that lands says so to everybody, and the compiler asks for no disclose().
+  // Compared with 0 it says "nothing yet", which is a note like a limit (<=, >=).
+  const told = [], nought = (a) => a.o === 'const' && /^(0|0x0+|false|default\b.*)$/.test(String(a.what));
+  const shown = out.filter((a) => a.o === 'private'), open = (a) => a.o === 'const' || a.o === 'public' || a.o === 'shown';
+  const { sure, maybe } = fo.held();
+  for (const { l, r, c } of fo.compared()) if (sure.has(c.e) || maybe.has(c.e)) for (const [p, q] of [[l, r], [r, l]]) if (q.every(open)) {
+    // A number, or worked out from numbers alone. What the contract publishes anyway is no news.
+    const news = p.filter((a) => !a.sealed && !a.pick && !a.yesNo && (a.o === 'private' ? fo.number(a) && !shown.some((x) => fo.alike(a, x) === 2) : a.o === 'other' && (a.sum || a.few) && (a.fresh || []).some((x) => !shown.some((y) => fo.alike(x, y) === 2))));
+    if (news.length) told.push({ ...at(c), sure: sure.has(c.e) && !(q.every((a) => a.o === 'const') && new Set(fo.fresh(news).map((a) => `${a.from}${a.path}`)).size > 1), text: short(c.e), side: p === l ? c.e.op : ({ '<': '>', '<=': '>=', '>': '<', '>=': '<=' })[c.e.op] || c.e.op, with: short(p === l ? c.e.r : c.e.l), nought: q.every(nought), names: [...new Set(fo.srcOf(news).map((x) => x.replace(/\[(\d+|\*)\]/g, '[]')))] });
+  }
+  // Held from both sides by the same value it is that value.
+  for (const t of told) t.exact = !t.nought && t.sure && (/^[=!]=$/.test(t.side) || told.some((u) => u !== t && u.circuit === t.circuit && u.with === t.with && u.names.join() === t.names.join() && u.sure && u.side[0] !== t.side[0] && /^[<>]/.test(u.side)));
   const ownKey = fo.ownKey.filter((x) => (fo.reached(x.sc.circuit) || [{ ctx: null }]).some((w) => fo.leaves(fo.value(x.e, x.sc, w.ctx)).some((a) => a.own))).map(at);
-  return { gaps, seals, discloses, openings: [...openings], ownKey };
+  // What each ledger write puts there: only seals and public data, or something else?
+  const writes = fo.ownKey.map((x) => ({ file: x.sc.circuit.file, line: x.line, sealed: (fo.reached(x.sc.circuit) || [{ ctx: null }]).every((w) => fo.leaves(fo.value(x.e, x.sc, w.ctx)).every((a) => a.o === 'const' || a.o === 'public' || a.sealed)) }));
+  const rest = [...new Set(openings.flatMap((a) => (a.form ? fo.sources(a.form) : [`${a.from}${a.path || ''}`])))].sort();
+  return { gaps, seals, discloses, openings: rest, ownKey, writes, told };
 }

@@ -1,12 +1,14 @@
 // Held-out tests: the offline guarantee, checked from outside the checker.
-// covers: GF-14@f354d3
+// covers: GF-14@96ca31
+// Fifteenth review: GF-14 (96ca31) adds "in a folder given with --contract, the .compact files in it", so there are runs with
+// --contract too. The folder also holds files that must not be opened, and folders that must not be entered.
 //
 // 1. It runs with an empty environment and gives the same answer.
 // 2. Run from an empty working directory, it leaves that directory (and the design's folder) empty
 //    apart from the files given.
 // 3. Under a preload (--import) that records every fs open/write, network, DNS, fetch, child-process
 //    and worker call, it reads only the files given, writes none, and calls none of the others.
-import { readdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
+import { readdirSync, mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
@@ -24,18 +26,26 @@ const dPath = join(work, 'design.json'); writeFileSync(dPath, JSON.stringify(des
 const sPath = join(work, 'shield.json'); writeFileSync(sPath, JSON.stringify(shieldDoc));
 const cPath = join(work, 'SPEC.md'); writeFileSync(cPath, cardDoc);
 const given = new Set([dPath, sPath, cPath]);
+// the contract folder: two .compact files to read, and beside them what is not to be read
+const code = join(tmp(), 'contracts');
+const RICE = 'pragma language_version >= 0.28;\nimport CompactStandardLibrary;\nexport ledger c: Bytes<32>;\n';
+const codeFiles = ['r.compact', 'more/s.compact'], leftAlone = ['notes.txt', 'r.compact.bak', 'keys.json', 'node_modules/dep/d.compact', '.hidden/h.compact', 'more/node_modules/e.compact'];
+for (const p of [...codeFiles, ...leftAlone]) { mkdirSync(dirname(join(code, p)), { recursive: true }); writeFileSync(join(code, p), RICE); }
+for (const p of ['', ...codeFiles, 'more']) given.add(join(code, p));
 
 const invocations = [
   ['text', dPath, []],
   ['json', dPath, ['--format', 'json']],
   ['spec', dPath, ['--format', 'spec']],
   ['shield', dPath, ['--shield', sPath, '--format', 'json']],
+  ['shield and contract folder', dPath, ['--shield', sPath, '--contract', code, '--format', 'json']],
+  ['shield and contract file', dPath, ['--shield', sPath, '--contract', join(code, 'r.compact')]],
   ['card', cPath, ['--format', 'json']],
   ['bad input', join(work, 'missing.json'), []],
 ];
 
 // ---- 1. empty environment: same stdout and exit code as with the normal environment
-for (const [label, p, a] of invocations.slice(0, 5)) {
+for (const [label, p, a] of invocations.slice(0, -1)) {
   const normal = run(p, a);
   const empty = run(p, a, { env: {} });
   ok(empty.code === normal.code && empty.stdout === normal.stdout, `GF-14 empty environment gives the same result (${label})`,
@@ -47,6 +57,7 @@ for (const [label, p, a] of invocations.slice(0, 5)) {
   const cwd = tmp();
   for (const [, p, a] of invocations) run(p, a, { cwd, env: {} });
   ok(readdirSync(cwd).length === 0, 'GF-14 working directory still empty after every kind of run', readdirSync(cwd));
+  ok(readdirSync(code, { recursive: true }).filter(p => !/^(more|node_modules|node_modules\/dep|\.hidden|more\/node_modules)$/.test(p)).sort().join() === [...codeFiles, ...leftAlone].sort().join(), 'GF-14 the contract folder holds what it held', readdirSync(code, { recursive: true }));
   ok(readdirSync(work).sort().join(',') === 'SPEC.md,design.json,shield.json', 'GF-14 design folder holds only the given files', readdirSync(work));
 }
 
@@ -115,6 +126,7 @@ for (const [label, p, a] of invocations) {
   ok(proc.length === 0, `GF-14 ${label}: no child process or worker`, proc);
   ok(writes.length === 0, `GF-14 ${label}: no file written, created, moved or removed`, writes);
   ok(reads.length === 0, `GF-14 ${label}: reads only the files it is given`, reads);
+  if (label === 'shield and contract folder') ok(codeFiles.every(f => events.some(e => e.kind.startsWith('read:') && e.what === join(code, f))), 'GF-14 (setup) the recorder sees both .compact files being read', events);
 }
 
 finish('offline');
