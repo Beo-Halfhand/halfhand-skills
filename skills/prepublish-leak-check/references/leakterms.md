@@ -28,7 +28,7 @@ Good candidates: your real name and its variants, other handles, every hostname 
 - between two parts, write `[^a-z]*`: nothing, a space, a hyphen, a dot or a code all fit;
 - a page may say "Photos by First D.": if you must not appear at all, give the first name a line too, `\bfirst\b`;
 - give the last name a line of its own if it is rare enough. If it is also an ordinary word, use `\bname\b`;
-- **accents:** with `--served` a term is found with and without them, whichever way you or the page wrote it (such a hit says `(accents aside)`). In a repo check it isn't: write both, `dole[zž]al`.
+- **accents:** with `--served` a term is found with and without them, whichever way you or the page wrote it (such a hit says `(accents aside)`). In a repo check it isn't: write both, `dole[zž]al`. A short name can then also be an ordinary word without its accent (`josé` finds San Jose): give such a one company, `josé[^a-z]*lastname`.
 
 Then test it with the spelling your files use, not only the plain one: a photo's file name, the credit line on your about page.
 

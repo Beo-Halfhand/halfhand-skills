@@ -58,7 +58,7 @@ Skip links you know can't be checked (sites that block every bot) with `links.sk
 
 ## Runway
 
-For each runway it asks for today, `warnDays` days ahead, and two days nobody made: one in 1970 and one ten years from now. It asks with `HEAD`, and once more with `GET` where the server refuses that or says the file is missing; an unclear answer gets one more try. If today's is missing it also looks back 45 days for the last one. So 17 requests on a good day with the defaults, and up to about 120 on the day it has run out. The files are only asked for, never read.
+For each runway it asks for today, `warnDays` days ahead, and two days nobody made: one in 1970 and one ten years from now. It asks with `HEAD`, and once more with `GET` where the server refuses that or says the file is missing (so always for the two); an unclear answer gets one more try. If today's is missing it also looks back 45 days for the last one. So 19 requests on a good day with the defaults, and up to about 120 on the day it has run out. The files are only asked for, never read.
 
 | What it finds | Report |
 |---|---|
@@ -66,7 +66,7 @@ For each runway it asks for today, `warnDays` days ahead, and two days nobody ma
 | `failDays` or fewer days in a row, today included | **runway** problem, with the last day and your `fix` words |
 | `warnDays` or fewer | a note |
 | a gap, with more made after it | the count stops at the gap, and the line says where it goes on |
-| an answer that is neither 2xx nor in `missing` (a 500, a timeout) | **runway** problem: that day was not checked. What is known up to that day is still said. A server that is down is not "missing" |
+| an answer that is neither 2xx nor in `missing` (a 500, a timeout) | **runway** problem: that day was not checked. What is known up to that day is still said ("checked only through …"). A server that is down is not "missing" |
 | the server says 2xx for the day in 1970, or for the one ten years on (a "coming soon" page) | **runway** problem: it says "there" to any date, so a missing day can't be seen. Common with single-page apps that answer every address with the same page: make it answer 404, or point the runway at the data file |
 
 ## Fit (optional)

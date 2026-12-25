@@ -210,24 +210,26 @@ function servedPhrases(text) {
   for (const m of text.matchAll(TAG)) for (const v of m[0].matchAll(/"[^"]{40,}"|'[^']{40,}'/g)) if (phraseLines(v[0]).length) at.push(text.slice(0, m.index + v.index).split('\n').length);
   return at;
 }
-const INVISIBLE = /\p{Cf}/gu, ENTITY = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', ensp: ' ', emsp: ' ', thinsp: ' ', commat: '@', sol: '/', bsol: '\\', colon: ':', period: '.', comma: ',', lowbar: '_', equals: '=', num: '#', percnt: '%', plus: '+', dash: '-', hyphen: '-', shy: '', zwj: '', zwnj: '', tab: ' ', newline: ' ' };
-const char = (m, c) => (c > 0x10ffff || c === 10 || c === 13 ? m : String.fromCodePoint(c));
+const INVISIBLE = /\p{Cf}/gu, ENTITY = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', ensp: ' ', emsp: ' ', thinsp: ' ', commat: '@', sol: '/', bsol: '\\', colon: ':', period: '.', comma: ',', lowbar: '_', equals: '=', num: '#', percnt: '%', plus: '+', dash: '-', hyphen: '-', shy: '', zwj: '', zwnj: '', tab: ' ', newline: ' ', nobreak: '', zerowidthspace: '' };
+const char = (m, c) => (c > 0x10ffff ? m : c < 32 ? ' ' : String.fromCodePoint(c));
 /** One line as a reader gets it: HTML character codes, \u, \x and CSS escapes, escaped quotes, slashes and line ends, %-codes; invisible characters dropped. */
 export function decoded(line) {
   return line
     .replace(/&#x0*([0-9a-f]{1,6});?/gi, (m, h) => char(m, parseInt(h, 16))).replace(/&#0*(\d{1,7});?/g, (m, d) => char(m, Number(d)))
-    .replace(/&([a-z]{2,7});/gi, (m, n) => ENTITY[n.toLowerCase()] ?? m)
+    .replace(/&([a-z]{2,16});/gi, (m, n) => ENTITY[n.toLowerCase()] ?? m)
     .replace(/\\u\{0*([0-9a-f]{1,6})\}|\\u([0-9a-f]{4})|\\x([0-9a-f]{2})/gi, (m, b, u, x) => char(m, parseInt(b ?? u ?? x, 16)))
     .replace(/\\0{0,4}([2-7][0-9a-f])(?![0-9a-f]) ?/gi, (m, h) => char(m, parseInt(h, 16)))   // CSS: \40 is @
-    .replace(/\\[nrtbf]/g, ' ').replace(/\\(["'/])/g, '$1')                                    // a line end written in a string separates words
+    .replace(/\\(?:[nrtbfv]|0(?!\d))/g, ' ').replace(/\\(["'/])/g, '$1')                                    // a line end written in a string separates words
     .replace(/(?:%[0-9a-f]{2})+/gi, (m) => { try { return decodeURIComponent(m).replace(/[\r\n]/g, ' '); } catch { return m; } })
     .replace(INVISIBLE, '').replace(/[\u00a0\u2000-\u200a\u202f]/g, ' ');
 }
-// A very long line (a bundle, a packed blob) is looked at in pieces that overlap, cut where a word ends: some rules take a
-// thousand times longer on a line a thousand times as long squared, and one small .gz can hold such a line.
+// Three rules take four times as long on a run of letters twice as long, and one small .gz can hold a run of millions. So on a
+// line with such a run, those three (and only those) look at pieces that overlap, cut where a word ends. NEEDS: a piece without
+// this can't match, which is quick to see. Every other rule, and your own terms, always get the whole line.
+const RUN = /[\w.%+-]{2000}/, NEEDS = { email: /@/, 'machine name': /s-Mac|\.local/i, 'secret assignment': /[=:]/ };
 const PIECE = 4096, OVER = 512, CUT = /[\s"'`,;<>(){}|]/;
 export function pieces(line) {
-  if (line.length <= PIECE * 2) return [line];
+  if (line.length <= PIECE * 2 || !RUN.test(line)) return [line];
   const out = []; let s = 0;
   for (;;) {
     let e = Math.min(s + PIECE, line.length);
@@ -240,7 +242,7 @@ export function pieces(line) {
 export const bare = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').replace(/[łŁøØđĐıßæÆœŒ]/g, (c) => ({ ł: 'l', Ł: 'L', ø: 'o', Ø: 'O', đ: 'd', Đ: 'D', ı: 'i', ß: 'ss', æ: 'ae', Æ: 'AE', œ: 'oe', Œ: 'OE' })[c]);
 export const BACKUP = /(?:^|\/)(?:[^/]*\.(?:bak\d*(?:[-._][^/]*)?|(?:orig|old|save)\d*(?:[-._]\d[^/]*)?|sw[a-p])|[^/]*~|\.DS_Store|Thumbs\.db)$|\.(?:bak|orig|old)\//i;
 const VCS = /^\.(?:git|svn|hg)$/;
-const SERVED_BINARY = /\.(?:zst|prover|verifier|bzkir|docx|xlsx|pptx|odt|ods|odp|epub|apk|ipa|sqlite|db)$/i;   // + zstd, offices' zipped files, and the key and circuit files a Midnight page serves; only when the content is binary too
+const SERVED_BINARY = /\.(?:zst|prover|verifier|bzkir|docx|xlsx|pptx|odt|ods|odp|epub|apk|ipa)$/i;   // + zstd, offices' zipped files, and the key and circuit files a Midnight page serves; only when the content is binary too
 const PACKED = /\.(?:gz|br|svgz)$/i, UNPACK_MAX = 1 << 26;
 
 /** Everything in a served folder: files (dot-folders and node_modules too), links that lead out of it, version-control folders. */
@@ -280,7 +282,8 @@ export function readAllow(file) {
   });
 }
 // "Alone": nothing before or after it that would make it a longer address. For a path or a host, a longer path is another one too.
-const cutAlone = (rule) => (line, s) => line.replace(new RegExp(`(?<![A-Za-z0-9._%+-])${s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9_%+-]|\\.[A-Za-z0-9]${rule === 'email' ? '' : '|[/\\\\]'}${rule === 'home-built path' ? '|["\'`]?\\s*[,+]\\s*["\'`]' : ''})`, 'g'), ' ');
+const LONGER = { email: '', '64-hex value': '', 'home-built path': '|["\'`]?\\s*(?:[/\\\\]|[,+]\\s*["\'`])', 'synced folder': '|\\s*[/\\\\]|\\s\\(' };
+const cutAlone = (rule) => (line, s) => line.replace(new RegExp(`(?<![A-Za-z0-9._%+-])${s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9_%+-]|\\.[A-Za-z0-9]${LONGER[rule] ?? '|[/\\\\]'})`, 'g'), ' ');
 const allows = (allow, rel, rule, re, line, at) => allow.some((a) => {
   if (a.rule !== rule || !(a.file === rel || (a.file.endsWith('/') && rel.startsWith(a.file)))) return false;
   if (a.strings !== 'any' && re.test(a.strings.reduce(cutAlone(rule), line))) return false;
@@ -294,8 +297,8 @@ function mapSources(text) {
   if (!maps.some((x) => Array.isArray(x?.sources))) return null;
   return maps.flatMap((x) => (Array.isArray(x?.sourcesContent) ? x.sourcesContent : []).map((t, i) => ({ name: String(x.sources?.[i] ?? `source ${i + 1}`), text: t }))).filter((x) => typeof x.text === 'string');
 }
-const INLINE_MAP = /sourceMappingURL=data:application\/json([^,\s]*),([^\s"'*]+)/g;
-const inlineMap = (kind, body) => { try { return mapSources(/;base64/i.test(kind) ? Buffer.from(body, 'base64').toString('utf8') : decodeURIComponent(body)); } catch { return null; } };
+const INLINE_MAP = /sourceMappingURL=data:application\/json[^,\s]*?(?:;base64,([A-Za-z0-9+/=]+)|,((?:%7B|\{)(?:(?!\*\/)[^\s"])+))/gi;   // not one that code puts together: `…;base64,${x}`
+const inlineMap = (b64, codes) => { try { return mapSources(b64 ? Buffer.from(b64, 'base64').toString('utf8') : decodeURIComponent(codes)); } catch { return null; } };
 const LIKE_A_MAP = /"mappings"\s*:/;
 
 /** The check on a built folder. The test-fake marker counts for nothing here: what is served is never a test file. */
@@ -311,26 +314,27 @@ export function checkServed(root, { terms = [], allow = [], minFiles = 1, skip =
   for (const v of vcs) hits.push({ where: v, rule: 'version-control folder (it holds every old version of your files)' });
   for (const d of shut) hits.push({ where: `${d}/`, rule: 'folder that could not be read, so it was not checked' });
   const nameHits = (f) => { for (const [k, [n, re]] of terms.entries()) if (re.test(f) || bareTerms[k][1].test(bare(decoded(f)))) hits.push({ where: f, rule: `${n} in a file or folder name` }); };
-  for (const n of names) nameHits(n);
+  for (const n of names) { nameHits(n); if (BACKUP.test(n)) hits.push({ where: n, rule: 'backup or system file (an old copy, or a list of file names)' }); }
   const id = (f) => { try { const st = fs.statSync(f); return `${st.dev}:${st.ino}`; } catch { return null; } }, tf = termsFile ? id(termsFile) : null;
   const scan = (rel, where, text) => {
     const lines = text.split('\n');
     lines.forEach((line, i) => {
-      const plain = decoded(line), at = `${where}:${i + 1}`, raw = pieces(line), read = plain === line ? null : pieces(plain);
+      const plain = decoded(line), at = `${where}:${i + 1}`, raw = [line], read = plain === line ? null : [plain], cutRaw = pieces(line), cutRead = read && pieces(plain);
       const look = (rule, re, list, tag) => {
-        const hit = list.filter((p) => re.test(p)); if (!hit.length) return false;
+        const need = NEEDS[rule], hit = list.filter((p) => (!need || need.test(p)) && re.test(p)); if (!hit.length) return false;
         if (hit.every((p) => allows(allow, rel, rule, re, p, at))) { passed.add(`${at} ${rule}`); return false; }
         hits.push({ where: at, rule: rule + tag }); return true;
       };
-      for (const [rule, re] of rules) if (!look(rule, re, raw, '') && read) look(rule, re, read, ' (encoded)');
-      const odd = /[^\x00-\x7f]/.test(plain), b = odd ? pieces(bare(plain)) : read ?? raw, has = (re, list) => list?.some((p) => re.test(p));
+      for (const [rule, re] of rules) { const slow = rule in NEEDS; if (!look(rule, re, slow ? cutRaw : raw, '') && read) look(rule, re, slow ? cutRead : read, ' (encoded)'); }
+      const odd = /[^\x00-\x7f]/.test(plain), b = odd ? [bare(plain)] : read ?? raw, has = (re, list) => list?.some((p) => re.test(p));
       terms.forEach(([n, re], k) => { if ((odd || bareTerms[k][1].source !== re.source) && !has(re, raw) && !has(re, read) && has(bareTerms[k][1], b)) hits.push({ where: at, rule: `${n} (accents aside)` }); });
     });
     for (const n of servedPhrases(lines.map(decoded).join('\n'))) hits.push({ where: `${where}:${n}`, rule: 'seed phrase (any layout)' });
   };
   const sources = (rel, where, list) => { list.forEach((x, i) => {   // a source's own path can hold a home folder or a name: then it is a finding, and is not printed
-    const own = rules.find(([, re]) => re.test(x.name) || re.test(decoded(x.name))) ?? terms.find((t, k) => bareTerms[k][1].test(bare(decoded(x.name))));
-    if (own) hits.push({ where: `${where} > source ${i + 1}`, rule: `${own[0]} in the path of a source` });
+    const own = rules.find(([, re]) => re.test(x.name) || re.test(decoded(x.name))) ?? terms.find((t, k) => bareTerms[k][1].test(bare(decoded(x.name)))) ?? (servedPhrases(decoded(x.name)).length ? ['seed phrase'] : undefined);
+    if (own?.[1] && allows(allow, rel, own[0], own[1], x.name, `${where} > ${i + 1}`)) passed.add(`${where} > ${i + 1}`);
+    else if (own) hits.push({ where: `${where} > source ${i + 1}`, rule: `${own[0]} in the path of a source` });
     scan(rel, `${where} > ${own ? `source ${i + 1}` : x.name.replace(/[^\x20-\x7e]/g, '?').slice(0, 200)}`, x.text);
   }); };
   for (const f of files) {

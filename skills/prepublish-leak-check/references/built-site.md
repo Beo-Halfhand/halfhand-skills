@@ -42,7 +42,7 @@ One secret can give two hits (in the map as text, and in the source it carries).
 
 ## What it can't see
 
-- Text in pictures, fonts, PDFs, office files, archives, WebAssembly (`.wasm`) and a Midnight page's key files. The summary counts the files it did not read. Compiled WebAssembly often holds the folder paths of the machine that built it: `strings app.wasm | grep -E '/Users/|/home/'` shows them. Look at the pictures yourself, and take out what a photo says about itself (its author, its place).
+- Text in pictures, fonts, PDFs, office files, archives, WebAssembly (`.wasm`) and a Midnight page's key files. The summary counts the files it did not read. A folder path in it is common: compiled WebAssembly often holds the folder paths of the machine that built it: `strings app.wasm | grep -E '/Users/|/home/'` shows them. Look at the pictures yourself, and take out what a photo says about itself (its author, its place).
 - Text a script puts together while it runs (`'al' + 'ice'`), text that is encrypted or in base64 (other than a source map), and what your server or an API sends later.
 - A code inside a code (`&amp;#64;`), a term split over two lines or by a tag in the middle (`Al<b>ice</b>`).
 - Phrases that aren't BIP39 English. Electrum's are found only when the words stand in one line.

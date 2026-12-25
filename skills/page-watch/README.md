@@ -10,14 +10,14 @@ From this folder, into a new one of its own:
 mkdir -p ~/page-watch-run && cp -R scripts/. ~/page-watch-run/ && cd ~/page-watch-run
 npm ci --ignore-scripts                               # playwright-core 1.65.1, exactly as locked
 npx playwright-core install chromium-headless-shell   # once (on Linux, first `npx playwright-core install-deps chromium-headless-shell` as root)
-node selftest.mjs                                     # selftest: 132 ok, 0 failed (a small site on 127.0.0.1)
+node selftest.mjs                                     # selftest: 134 ok, 0 failed (a small site on 127.0.0.1)
 cp example.page-watch.config.json page-watch.config.json   # then put your pages in it
 node watch.mjs --check-config && node watch.mjs --now --print
 ```
 
 Skip `npm ci` and it says "run npm install" instead of crashing. Scheduling (cron, launchd, systemd, GitHub Actions) is in `references/schedule.md`.
 
-**Runs on:** playwright-core 1.65.1 with Chrome Headless Shell 159 (revision 1255), Node 26.15.1, macOS arm64, measured 2026-12-25 (self-test 132/132). Its record: [`built-against.json`](built-against.json).
+**Runs on:** playwright-core 1.65.1 with Chrome Headless Shell 159 (revision 1255), Node 26.15.1, macOS arm64, measured 2026-12-25 (self-test 134/134). Its record: [`built-against.json`](built-against.json).
 
 | File | For |
 |---|---|
@@ -29,7 +29,7 @@ Skip `npm ci` and it says "run npm install" instead of crashing. Scheduling (cro
 | `scripts/card.mjs` | The link card check |
 | `scripts/fresh.js` | For your site: makes a live-data page say how fresh it is, and hides a part that is too old |
 | `scripts/example.page-watch.config.json` | A config to copy |
-| `scripts/selftest.mjs` | 132 checks, a third of them against a small site it serves on 127.0.0.1 (`--offline`: 91 without a browser) |
+| `scripts/selftest.mjs` | 134 checks, a third of them against a small site it serves on 127.0.0.1 (`--offline`: 93 without a browser) |
 | `scripts/package.json` | The pinned playwright-core |
 | `references/config.md` | Every config field |
 | `references/freshness.md` | The heartbeat, the meta tags and fresh.js |

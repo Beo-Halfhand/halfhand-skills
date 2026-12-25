@@ -20,6 +20,7 @@ export function probeParts(selector) {
 /** Pure: what is wrong with the parts a page drew. say: { ago(ms), at(date) }, the report's own words for times. */
 export function judgeParts(list, conf, now, say) {
   const c = { ...PARTS, ...(conf === true ? {} : conf) }, problems = [], notes = [];
+  const met = new Map(); list = list.map((p) => { const n = (met.get(p.name) ?? 0) + 1; met.set(p.name, n); return { ...p, key: n > 1 ? `${p.name} #${n}` : p.name }; });   // two parts with one name keep their own "since"
   const shown = list.filter((p) => p.shown), hidden = list.length - shown.length, named = (p) => (p.name ? `"${p.name}"` : 'a part with no words');
   const undated = [], noMax = [], maxOf = (p) => (p.maxAge === null || p.maxAge === '' ? c.maxAgeMinutes : Number(p.maxAge));
   const goneOld = list.filter((p) => !p.shown && (now - Date.parse(p.updated ?? '')) / 60000 > (maxOf(p) || Infinity));
@@ -28,11 +29,11 @@ export function judgeParts(list, conf, now, say) {
     if (!Number.isFinite(t)) { undated.push(p); continue; }
     if (!(max > 0)) { noMax.push(p); continue; }
     const min = (now - t) / 60000;
-    if (min < -5) problems.push({ kind: 'stale', key: p.name, detail: `the part ${named(p)} has a time in the future (${p.updated}): a clock or time zone is wrong where it is written` });
-    else if (min > max + 1) problems.push({ kind: 'stale', key: p.name, detail: `an old part still shows as live: ${named(p)} (from ${say.at(t)}, ${say.ago(now - t)} ago, max ${say.ago(max * 60000)})`, since: new Date(t).toISOString() });
+    if (min < -5) problems.push({ kind: 'stale', key: p.key, detail: `the part ${named(p)} has a time in the future (${p.updated}): a clock or time zone is wrong where it is written` });
+    else if (min > max + 1) problems.push({ kind: 'stale', key: p.key, detail: `an old part still shows as live: ${named(p)} (from ${say.at(t)}, ${say.ago(now - t)} ago, max ${say.ago(max * 60000)})`, since: new Date(t).toISOString() });
   }
   const told = c.hiddenOld === 'problem' ? goneOld : [];
-  for (const p of told) { const t = Date.parse(p.updated); problems.push({ kind: 'stale', key: p.name, detail: `a part is hidden because it is too old: ${named(p)} (from ${say.at(t)}, ${say.ago(now - t)} ago, max ${say.ago(maxOf(p) * 60000)}): has its source stopped?`, since: new Date(t).toISOString() }); }
+  for (const p of told) { const t = Date.parse(p.updated); problems.push({ kind: 'stale', key: p.key, detail: `a part is hidden because it is too old: ${named(p)} (from ${say.at(t)}, ${say.ago(now - t)} ago, max ${say.ago(maxOf(p) * 60000)}): has its source stopped?`, since: new Date(t).toISOString() }); }
   if (undated.length) problems.push({ kind: 'stale', detail: `parts on the page don't say when they are from (${undated.length} of ${shown.length}, e.g. ${named(undated[0])}): each needs data-updated` });
   if (noMax.length) problems.push({ kind: 'config', detail: `parts on the page have no max age (${noMax.length} of ${shown.length}, e.g. ${named(noMax[0])}): give each data-max-age, or set parts.maxAgeMinutes` });
   if (shown.length + told.length < c.atLeast) problems.push({ kind: 'stale', detail: `the page shows too few parts (${shown.length}, at least ${c.atLeast} expected; ${list.length ? `${hidden} hidden, ${goneOld.length} of them too old` : `nothing matches ${c.selector}`})` });

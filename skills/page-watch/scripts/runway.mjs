@@ -41,9 +41,10 @@ export async function checkRunway(rw, { now = Date.now(), fetchFn = fetch, ua = 
 
   const first = ahead.findIndex((s) => !there(s)), left = first === -1 ? ahead.length : first;   // days made in a row, today first
   // An unclear answer hides only what lies behind it: what is known up to there is still said.
-  const cut = firstOdd !== -1 && firstOdd === first;
-  if (unclear.length) P(`${cut || odd(never) || odd(later) ? 'the runway was not checked' : 'one or more days were not checked'}: the server's answer is neither "there" nor "missing" (${unclear.length} of ${probes.length} days, e.g. ${unclear[0][1]}: ${asked(unclear[0][0])})`);
-  if (cut || odd(never) || odd(later)) return r;
+  const blind = odd(never) || odd(later) || firstOdd === 0, cut = !blind && firstOdd !== -1 && firstOdd === first;
+  if (unclear.length) P(`${blind ? 'the runway was not checked' : cut ? `the runway was checked only through ${days[left - 1]} (${left} day${left === 1 ? '' : 's'} made, today included)` : 'one or more days were not checked'}: the server's answer is neither "there" nor "missing" (${unclear.length} of ${probes.length} days, e.g. ${unclear[0][1]}: ${asked(unclear[0][0])})`);
+  if (cut) r.data = `at least ${left} day${left === 1 ? '' : 's'} left`;
+  if (blind || cut) return r;
   const next = first === -1 ? -1 : ahead.findIndex((s, k) => k > first && there(s)), gap = next === -1 ? '' : `; made again from ${days[next]}`;
   if (!left) {
     const back = Array.from({ length: LOOK_BACK }, (_, k) => plus(today, -k - 1)), was = (await ask(back)).findIndex(there);
