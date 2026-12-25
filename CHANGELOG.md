@@ -2,6 +2,51 @@
 
 What changed in each release of the `halfhand` plugin and its skills. Versions follow the plugin version in `.claude-plugin/plugin.json`. Releases are tagged from `v0.7.0` on.
 
+## 0.21.0 (2026-12-25)
+
+**Three more skills are tested, and one is retired.** On 24 December 2026 fresh agents, each with nothing but the skill's folder, did the skill's own task. Most of those runs found something wrong in the pages. All of it is on record in each skill's `built-against.json`, the runs that weren't clean included.
+
+| Skill | Was | Is | Why |
+|---|---|---|---|
+| ground-fault | in development | **tested** | the third run that day found nothing wrong |
+| dust-wallet | in development | **tested** | the sixth run found nothing wrong, up to the faucet; the part with tNIGHT and tDUST was run on 21 December, with 0.2.0 |
+| agent-memory-vault | in development | **tested** | the nineteenth run found nothing wrong; macOS only |
+| pup-patrol-starter | in development | **retired** | the race has ended |
+| breaker-box | in development | in development | three runs on a contract that holds money, none of them clean yet |
+| city-driver-starter | in development | in development | waits on a 24-hour run on a live agent |
+| pig-chase-starter | in development | in development | waits on a practice run a fresh agent does alone |
+| nightgate-anchor | in development | in development | waits on ODATANO's next NIGHTGATE release and a key |
+
+### Added
+
+- **A fourth status word, `retired`.** A retired skill stays in the repo to read, isn't kept up to date, and has a note that says why. `CONTRIBUTING.md` has the rule and `tools/check.mjs` checks it. `tools/freshness.mjs` lists a retired skill and doesn't compare it.
+- **"Try it, and tell us what broke."** Every skill's README ends with a link to a short issue form.
+- **`CONTRIBUTING.md`: what `tested` asks for.** One clean run by a fresh agent that gets only the skill's folder. Only a test that needs a person's hands can keep a label waiting after that, and it is done once.
+
+### Changed
+
+- **pup-patrol-starter is retired.** The race by kwigbo has ended, so nobody can finish its test any more. The code stays to read. It finished 2 of 14 practice runs, and anybody is welcome to pick it up. If the race comes back, so does the skill.
+- **breaker-box: a better guide**, with a real run in its examples, and the gaps three fresh agents found in it filled in.
+- **ground-fault: what to do when a design has something the settings file has no key for** (`references/settings.md`).
+
+### Known
+
+- **capped-cage: anybody can hold up a payout of the `match` example** by adding one unit to the pot just before it. A breaker-box run found it. The contract hasn't been changed, and `references/match.md` says so, with a way out nobody has built yet. Don't use that example for real money.
+
+### Fixed
+
+- **A release gets its page again when a long test wasn't due.** 0.20.2 passed its tests and got no release page on GitHub: a skipped sweep made GitHub skip the page too. The page is made whenever the last job, `check`, has passed on the tag, and never after a failure or in a cancelled run. `tools/ci-plan.mjs --self-check` refuses a workflow that says otherwise.
+- **agent-memory-vault: the checker said "clean" about a vault it hadn't read.** If the path you gave it was a link, which synced folders often are, it looked at 0 files. The same happened when the system refused to open the folder. Now it follows the link, and never says "clean" about something it couldn't open. It also finds more: a key written as `API key: …`, `x-api-key: …` or `private key: …`, 64-hex keys with `0x` in front, keys and seed phrases in JSON, in quotes or in bold, keys in UTF-16 files, more of the known key beginnings, bearer tokens in lowercase, and keys in web addresses under more names. Its last line says when it skipped a file it can't read. It is still a net and not a wall: `references/secrets.md` lists what gets through. **If you have a vault, run the new checker once.**
+- **agent-memory-vault: files named `prod.env` or `wallet.dat` could get into git.** The template's `.gitignore` covers them now. In a vault you already have, add `*.env`, `*.jks` and `*wallet*.dat` to it.
+- **agent-memory-vault: the notes contradicted each other in places** about who writes what. They agree now.
+- **dust-wallet 0.2.2: a refused transaction now shows the ledger's own number**, such as `Custom error: 170`. The script left it out, so you couldn't look up why. When and how often it sends hasn't changed.
+- **dust-wallet 0.2.2: a connection the node closes with code 1013 no longer counts as sent.** The script now looks for the transaction on the chain and warns that it may still land, as it does for any other lost answer. We haven't seen this happen.
+- **dust-wallet: the pages say what a restored wallet forgets.** The seed brings back the money, but not the record of which jobs a bot already paid. They also say when a bot should stop retrying, and when it reads its settings.
+- **city-driver-starter: wrong sentences in its pages.** The Windows steps downloaded one version and opened the folder of another. The pages also had it wrong which food the driver buys, and left quests and crafting out. No code changed.
+- **Small wrong sentences in capped-cage, sealed-count-proof and prepublish-leak-check,** found by the breaker-box runs. The leak check's last line now counts commits with marked lines; it counted files.
+- **agent-memory-vault: a secret in the name of a file or a folder** is found, and hidden in what the checker prints.
+- **dust-wallet: `references/errors.md` explains about twenty more messages,** and says what an exit code does and doesn't tell a bot.
+
 ## 0.20.2 (2026-12-24)
 
 How this repo tests itself. No skill changes.
