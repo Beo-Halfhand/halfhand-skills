@@ -144,9 +144,11 @@ console.log('schedule');
 // ---------- 5. runways and times in a feed (a small server on 127.0.0.1, no browser)
 console.log('runways and feed times');
 {
-  const day = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
+  // Which days are made is asked over and over, by this test and by the watcher. In this time zone it is about noon now, so no midnight passes in between
+  const h = new Date().getUTCHours(), NOON = h === 12 ? 'UTC' : `Etc/GMT${h > 12 ? '+' : '-'}${Math.abs(h - 12)}`;
+  const day = (n) => new Intl.DateTimeFormat('en-CA', { timeZone: NOON, year: 'numeric', month: '2-digit', day: '2-digit' }).format(Date.now() + n * 864e5);
   let made = new Set(), missing = 404, any = false, noHead = false;
-  const t0 = Date.now(), iso = (min) => new Date(t0 - min * 60000).toISOString();
+  let t0 = Date.now(); const iso = (min) => new Date(t0 - min * 60000).toISOString();
   const srv = http.createServer((q, a) => {
     const m = /^\/daily-(\d{4}-\d\d-\d\d)\.json$/.exec(q.url), s = /^\/split\/(\d{4})\/(\d\d)\/(\d\d)\/$/.exec(q.url);
     if (q.url === '/feed.json') { a.writeHead(200, { 'content-type': 'application/json' }); return a.end(JSON.stringify({ at: iso(5), old: iso(300), secs: Math.floor(Date.now() / 1000) - 60, ms: t0 - 300 * 60000, msok: t0 - 5 * 60000, ahead: iso(-60), nearly: iso(-4), word: 'soon' })); }
@@ -157,7 +159,7 @@ console.log('runways and feed times');
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${srv.address().port}`, out = path.join(tmp, 'rw-report');
   const go = async (runway, services = []) => {
-    const f = writeCfg('rw.json', { report: { dir: out, timeZone: 'UTC' }, state: { dir: path.join(tmp, 'rw-state') }, pages: [{ url: 'https://example.com/', name: 'x' }], services, runways: runway ? [{ url: `${base}/daily-{date}.json`, name: 'Daily', warnDays: 10, failDays: 3, fix: 'run make-daily', ...runway }] : [] });
+    const f = writeCfg('rw.json', { report: { dir: out, timeZone: 'UTC' }, state: { dir: path.join(tmp, 'rw-state') }, pages: [{ url: 'https://example.com/', name: 'x' }], services, runways: runway ? [{ url: `${base}/daily-{date}.json`, name: 'Daily', timeZone: NOON, warnDays: 10, failDays: 3, fix: 'run make-daily', ...runway }] : [] });
     fs.rmSync(path.join(out, 'partial.md'), { force: true });
     const r = await runAsync(['--now', '--only', base, '--config', f]);   // --only leaves the page out, so this needs no browser
     return { ...r, md: fs.existsSync(path.join(out, 'partial.md')) ? fs.readFileSync(path.join(out, 'partial.md'), 'utf8') : r.out };
@@ -200,11 +202,12 @@ console.log('runways and feed times');
   check('atLeast 2: one part is too few, two are enough', judge([part({ maxAge: '90' })], { atLeast: 2 }).length === 1 && !judge([part({ maxAge: '90' }), part({ maxAge: '90' })], { atLeast: 2 }).length);
   { const two = judge([part({ maxAge: '5' }), part({ maxAge: '5' })], {}).map((p) => p.key); check('two old parts with the same name keep a "since" each', two.join() === 'A,A #2', two.join()); }
   const feed = (p, extra = {}) => ({ url: `${base}/feed.json`, name: `Feed ${p}`, path: p, maxAgeMinutes: 60, say: `feed ${p}`, ...extra });
+  t0 = Date.now();   // the ages below count from here, not from before the runs above
   r = await go(null, ['at', 'secs', 'msok', 'nearly', 'old', 'ms', 'ahead', 'word', 'none'].map((p) => feed(p)));
   const row = (n) => r.md.split('\n').find((l) => l.startsWith(`| [Feed ${n}](`)) || '';
   const since = (min) => new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }).format(new Date(t0 - min * 60000));
   check('a feed\'s own time, as text, seconds or milliseconds, within its max age passes; a clock 4 minutes ahead too', /updated \d+ min ago \(max 60 min\) \| ✓/.test(row('at')) && ['secs', 'msok', 'nearly'].every((n) => /updated \d+ min ago .*✓/.test(row(n))), r.md);
-  check('a feed time that is too old is a problem, dated from that time', ['old', 'ms'].every((n) => r.md.includes(`- **service:** feed ${n}: ${n} is too old (${since(300)}, 5.0 h ago, max 60 min) · since ${since(300)}`)), r.md);
+  check('a feed time that is too old is a problem, dated from that time', ['old', 'ms'].every((n) => new RegExp(`^- \\*\\*service:\\*\\* feed ${n}: ${n} is too old \\(${since(300)}, 5\\.\\d h ago, max 60 min\\) · since ${since(300)}$`, 'm').test(r.md)), r.md);
   check('a feed time in the future, or no time at all, is a problem', /- \*\*service:\*\* feed ahead: ahead is in the future/.test(r.md) && /- \*\*service:\*\* feed word: word is not a time \("soon"\)/.test(r.md) && /- \*\*service:\*\* feed none: none is not a time \(null\)/.test(r.md), r.md);
   srv.close();
   const ok1 = { url: 'https://a.example/', name: 'a' };
@@ -277,7 +280,8 @@ if (!offline) {
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${server.address().port}`;
   const out = path.join(tmp, 'report'), state = path.join(tmp, 'state');
-  const f = writeCfg('site.json', { report: { dir: out, timeZone: 'UTC', footer: 'Selftest footer.' }, state: { dir: state }, userAgent: 'page-watch-selftest', pages: [
+  const dayStarts = new Date(Date.now() - 12 * 3600e3).toISOString().slice(11, 16);   // today began 12 hours ago, so no new day begins between a run and the --auto after it
+  const f = writeCfg('site.json', { report: { dir: out, timeZone: 'UTC', dayStarts, footer: 'Selftest footer.' }, state: { dir: state }, userAgent: 'page-watch-selftest', pages: [
     { url: `${base}/fresh.html`, name: 'Fresh', maxAgeMinutes: 30 },
     { url: `${base}/stale.html`, name: 'Stale', maxAgeMinutes: 30 },
     { url: `${base}/mismatch.html`, name: 'Mismatch', maxAgeMinutes: 30 },
@@ -320,10 +324,10 @@ if (!offline) {
     check('a service reading the wrong value is a problem, with the reason', /API not healthy: status is "degraded", not "ok" \(db slow\)/.test(md));
     check('a card image too small for a large card is a problem', /Tiny card\*\* .*\n- \*\*link-card:\*\* link card image doesn't load: .*64×64: too small/.test(md));
     check('a data time in the future is a problem', /Future\*\* .*\n- \*\*stale:\*\* the page's data time .* in the future/.test(md) && /in the future \(/.test(row('Future')));
-    check('a part that is too old and still shows is a problem, named, though its page loads fine', /Live parts\*\* .*\n(?:- .*\n)*- \*\*stale:\*\* an old part still shows as live: "Weather" \(from .* 2\.0 h ago, max 30 min\) · since /.test(md) && md.split('\n').find((l) => /shows as live: "Weather"/.test(l))?.endsWith(`since ${new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }).format(new Date(old))}`), md);
+    check('a part that is too old and still shows is a problem, named, though its page loads fine', /Live parts\*\* .*\n(?:- .*\n)*- \*\*stale:\*\* an old part still shows as live: "Weather" \(from .* 2\.\d h ago, max 30 min\) · since /.test(md) && md.split('\n').find((l) => /shows as live: "Weather"/.test(l))?.endsWith(`since ${new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }).format(new Date(old))}`), md);
     check('a part that does not say when it is from is a problem', /- \*\*stale:\*\* parts on the page don't say when they are from \(1 of 5, e\.g\. "Stock"\)/.test(md));
     check('a part with no max age, or with a time in the future, is a problem', /- \*\*config:\*\* parts on the page have no max age \(1 of 5, e\.g\. "Wind"\)/.test(md) && /- \*\*stale:\*\* the part "Moon" has a time in the future/.test(md));
-    check('a part hidden for its age is a problem of its own: named, and dated from its own time', md.split('\n').some((l) => /^- \*\*stale:\*\* a part is hidden because it is too old: "Tides" \(from .* 2\.0 h ago, max 30 min\): has its source stopped\? · since /.test(l) && l.endsWith(new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }).format(new Date(old)))) && /Live parts: 5 part\(s\) shown, 1 hidden \(1 too old\)/.test(md));
+    check('a part hidden for its age is a problem of its own: named, and dated from its own time', md.split('\n').some((l) => /^- \*\*stale:\*\* a part is hidden because it is too old: "Tides" \(from .* 2\.\d h ago, max 30 min\): has its source stopped\? · since /.test(l) && l.endsWith(new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }).format(new Date(old)))) && /Live parts: 5 part\(s\) shown, 1 hidden \(1 too old\)/.test(md));
     check('fresh.js hides an old part, one drawn later too, and brings one back when its data is new again', /✓ \|$/.test(row('Kept parts')) && /Kept parts: 2 part\(s\) shown, 1 hidden \(1 too old\)/.test(md), row('Kept parts') + md);
     check('a page with every part too old is a problem', /Emptied parts\*\* .*\n- \*\*stale:\*\* a part is hidden because it is too old: "Weather"/.test(md) && /Emptied, too few\*\* .*\n- \*\*stale:\*\* the page shows too few parts \(0, at least 1 expected; 1 hidden, 1 of them too old\)/.test(md));
     check('a part that is invisible, see-through or has no size counts as hidden, with your own selector', /✓ \|$/.test(row('Unseen tiles')) && /Unseen tiles: 1 part\(s\) shown, 3 hidden/.test(md), row('Unseen tiles') + md);
@@ -355,11 +359,11 @@ if (!offline) {
     const again = await runAsync(['--auto', '--config', f]);
     check('--auto after a FAILED run does the full run again', /--auto: a full run: the last run FAILED/.test(again.out) && /^status: problems$/m.test(fs.readFileSync(path.join(out, 'latest.md'), 'utf8')), again.out);
   }
-  // a page left open: the browser's own clock is moved, so half an hour takes no time
+  // a page left open: the browser's own clock is moved, so half an hour takes no time. It stands still in between, so a slow machine adds nothing
   try {
     const { chromium } = await import('playwright-core'), { newestHeadlessShell } = await import('./watch.mjs');
     const own = process.env.PAGE_WATCH_CHROMIUM, b = await chromium.launch(own ? { executablePath: own } : {}).catch(() => chromium.launch({ executablePath: newestHeadlessShell() }));
-    const p = await b.newPage(); await p.clock.install({ time: new Date(now) }); await p.goto(`${base}/open.html`); await p.clock.runFor(200);
+    const p = await b.newPage(); await p.clock.install({ time: new Date(now) }); await p.clock.pauseAt(new Date(Date.parse(now) + 20e3)); await p.goto(`${base}/open.html`); await p.clock.runFor(200);
     const see = () => p.evaluate(() => { const e = document.getElementById('p'); return `${getComputedStyle(e).display} ${e.querySelector('small').textContent}`; });
     const s1 = await see(); await p.clock.runFor(12 * 60000); const s2 = await see(); await p.clock.runFor(20 * 60000); const s3 = await see();
     // drawn again with innerHTML, as many pages do every minute: is the old card ever on screen, in any frame?
@@ -367,7 +371,7 @@ if (!offline) {
     check('fresh.js: an old card drawn again is hidden before the browser can paint it', flash === 0, String(flash));
     const changes = await p.evaluate(() => { window.n = 0; new MutationObserver((l) => { window.n += l.length; }).observe(document.documentElement, { childList: true, subtree: true, attributes: true }); document.getElementById('p').setAttribute('data-updated', new Date().toISOString()); });
     await p.clock.runFor(5000); const s4 = await see(), n = await p.evaluate(() => window.n);
-    check('fresh.js, a page left open: the part says its age, is hidden once it is too old, and comes back with new data', /^flex updated just now$/.test(s1) && /^flex updated 1[12] min ago$/.test(s2) && /^none /.test(s3) && /^flex updated just now$/.test(s4), [s1, s2, s3, s4].join(' | '));
+    check('fresh.js, a page left open: the part says its age, is hidden once it is too old, and comes back with new data', /^flex updated just now$/.test(s1) && /^flex updated 12 min ago$/.test(s2) && /^none /.test(s3) && /^flex updated just now$/.test(s4), [s1, s2, s3, s4].join(' | '));
     const odd = await p.evaluate(async (o) => {
       const box = document.createElement('div'), part = (t, inner = '', id = '') => `<article id="${id}" class="c" data-fresh="part" data-updated="${t}" data-max-age="30">x <small data-fresh="age"></small>${inner}</article>`, vis = (e) => getComputedStyle(e).display !== 'none', tick = () => new Promise((r) => setTimeout(r, 0));
       document.body.append(box); box.innerHTML = part(o, '', 'a') + part(new Date(Date.now() + 864e5).toISOString(), '', 'f') + part(new Date().toISOString(), part(new Date(Date.now() - 6e5).toISOString()), 'n'); await Promise.resolve();

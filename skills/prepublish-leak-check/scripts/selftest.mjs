@@ -2,7 +2,7 @@
 // selftest.mjs: plants fake secrets and setup details in a temporary git repo, then checks leak-check.mjs finds each
 // one, finds nothing in clean files, and finds a fake that only lives in an old commit with --history.
 // The fakes are assembled at run time, so this file itself holds none.
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -502,8 +502,11 @@ try {
     { const G = j('Zeb', 'edee'); fresh(); for (const n of [`${G}_studio.txt`, `photo_${G}.txt`, `${G}2.txt`, `${G}studio.txt`]) put(n, 'fine'); const plain = scan([], named(`${G}\n`)), part = scan([], named(`(^|[^a-z])${G}([^a-z]|$)\n`)); named('zebulon\n'); const n = (r) => (r.out.match(/private term 1 in a file or folder name/g) || []).length; t('a first name in a file name: the plain word finds four spellings, the careful pattern three', n(plain) === 4 && n(part) === 3, plain.out + part.out); }
     fresh(); fs.mkdirSync(path.join(dist, 'v1')); fs.symlinkSync('v1', path.join(dist, 'site.bak')); t('--served: a folder link named like a backup', only(scan(), /^site\.bak\/: backup or system file/m));
     fresh(); put('app.js.map', JSON.stringify({ version: 3, sources: [`../${P.join('-')}.js`], sourcesContent: [src], mappings: '' })); { const r = scan(); t('--served: a phrase in a source\'s own name is not printed', /source 1: seed phrase in the path of a source/.test(r.out) && quiet(r) && r.code === 1, r.out); }
-    // no line, however long, may hang the run: each of these took over 15 seconds, or never ended. (It takes 2 or 3 now. The limit is 45 for a busy machine: before, the packed one alone ran for minutes)
-    fresh(); ['a', 'a-', '%25', 'SECRET', 'eyJ'].forEach((x, i) => put(`${i}.js`, x.repeat(Math.ceil(1.5e5 / x.length)))); put('big.js.gz', zlib.gzipSync('a'.repeat(2e7))); put('end.js', `${'x;'.repeat(1e5)}"${mail}"${';y'.repeat(1e5)}`); { const t0 = Date.now(), r = scan(), ms = Date.now() - t0; t('--served: very long lines are read through, quickly, and what is in the middle is found', only(r, /end\.js:1: email/) && ms < 45000, `${ms} ms ${r.out}`); }
+    // no line, however long, may hang the run: each of these took over 15 seconds, or never ended. (It takes 2 or 3 now; before, the packed one alone ran for minutes)
+    fresh(); ['a', 'a-', '%25', 'SECRET', 'eyJ'].forEach((x, i) => put(`${i}.js`, x.repeat(Math.ceil(1.5e5 / x.length)))); put('big.js.gz', zlib.gzipSync('a'.repeat(2e7))); put('end.js', `${'x;'.repeat(1e5)}"${mail}"${';y'.repeat(1e5)}`); {
+      // 45 seconds of processor time, not of the clock: ulimit stops it there, and a machine that is busy or stands still for a while changes nothing
+      const x = spawnSync('sh', ['-c', 'ulimit -t 45; exec "$0" "$@"', process.execPath, CHECK, dist, '--served'], { encoding: 'utf8', env: { ...process.env, ...NO_CI_REF, LEAK_TERMS: '' } }), r = { code: x.status, out: x.stdout };
+      t('--served: very long lines are read through, quickly, and what is in the middle is found', only(r, /end\.js:1: email/), `${x.status ?? x.signal} ${r.out}`); }
     { const { pieces } = await import('./leak-check.mjs'), mark = `to = "${mail}" + b`; let lost = 0; for (let k = 0; k < 9000; k += 37) if (!pieces(`${'x '.repeat(4000).slice(0, k)}${mark}${' y'.repeat(6000)}`).some((p) => p.includes(mark))) lost++; t('long lines: whatever the place, no text is cut in two', lost === 0, String(lost)); }
 
     fresh(); { const r = scan(['--min-files', '5']); t('--min-files: a build with too few files stops, never clean', r.code === 2 && /1 file\(s\) in this folder, fewer than the 5 expected/.test(r.out) && !/leak-check: clean/.test(r.out), r.out); t('--min-files: enough files pass', scan(['--min-files=1']).code === 0); }
