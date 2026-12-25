@@ -47,7 +47,7 @@
       "rule": "GF-L17",
       "variant": "all",
       "severity": "narrows",
-      "why": "A shift where every mover moved the full 2000 cases, or nothing at all, would show it; that's rare here, and it says nothing about who moved what."
+      "why": "A shift where every mover moved the full 2000 cases the same way would show it; that's rare here, and it says nothing about who moved what."
     },
     {
       "rule": "GF-L17",

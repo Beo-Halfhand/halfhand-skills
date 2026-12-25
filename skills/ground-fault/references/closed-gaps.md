@@ -1,6 +1,6 @@
 # What earlier versions missed
 
-Each case below was a design that leaked and passed, or failed on something that can't happen, and each is now a test. The first six are from an outside review of 0.2.0 after it shipped, closed in 0.2.1; the others are from the reviews of 0.1.0 and of 0.2.0 before it shipped.
+Each case below was a design that leaked and passed, or failed on something that can't happen, and each is now a test. The first seven are from the outside reviews of 0.2.0 after it shipped, closed in 0.2.1; the others are from the reviews of 0.1.0 and of 0.2.0 before it shipped.
 
 | Gap | Now |
 |---|---|

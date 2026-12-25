@@ -54,7 +54,7 @@ node scripts/ground-fault.mjs examples/warehouse-counts-fixed.json   # after the
 
 Then copy an example, describe your own design in it (`references/settings.md` explains each key) and run it again. **Set `amounts.max` in the smallest step people really pay in:** if everyone pays whole dollars, use dollars. Only the owner knows that step, so ask. In cents the same design looks safer than it is, because the tool then counts amounts nobody would pay.
 
-To test the checker itself: `node scripts/selftest.mjs`, every rule against a planted leak. It takes a few minutes (3 to 8 on our computer, depending on what else it does), needs up to 2 GB of memory (in a box with 1 GB it is stopped halfway), and prints one line at the end. Checking a design needs far less: the examples take under a second and less than 100 MB each.
+To test the checker itself: `node scripts/selftest.mjs`, every rule against a planted leak. It takes a few minutes (2 to 8 on our computer, depending on what else it does), needs up to 2 GB of memory (in a box with 1 GB it is stopped halfway), and prints one line at the end. Checking a design needs far less: the examples take under a second and less than 100 MB each.
 
 When a finding is fine for your use, accept it in the settings with a reason:
 
@@ -224,7 +224,7 @@ Still open:
 
 It works alone. In a house's electrical panel this would be **the outlet that trips when current leaks**.
 
-- **Takes in:** a design, as a settings file or a SPEC card. With `--shield` and `--contract`, midnight-shield's map of the real contract and its code too.
+- **Takes in:** a design, as a settings file or a SPEC card. With a settings file it can also take midnight-shield's map of the real contract and its code (`--shield` and `--contract`); with a SPEC card it can't, and says so.
 - **Hands on:** exit 0 (nothing open), 1 (findings not accepted) or 2 (it couldn't read the design), a line that starts with `Result:`, the same as JSON, and the "Accepted leaks" section for a SPEC card. **Exit 0 with NOT A FULL CHECK in that line (`not_counted` or `shield_unchecked` in the JSON) is not a pass.**
 - **Doesn't cover:** whether the contract does what the design says, and the designs under [Known limits](#known-limits).
 
@@ -254,7 +254,7 @@ Reads the design file and, with `--shield`, one JSON file and the `.compact` fil
 | `It isn't certain that a commitment … hides anything` (GF-S04, `opening`) | Take the opening straight from a witness. If you leave it, check by hand that nobody else can know it, then accept it with what you checked. |
 | `The card doesn't say what goes into …` (GF-L19) | Say what the field is under Accepted leaks, or describe the design in a settings file. |
 | `SPEC card: the header … under "Circuits" doesn't fit` | Use the columns it prints, in that order: cells are read by place. |
-| `--shield: expected the JSON from midnight-shield` | Run midnight-shield with `--print disclosures --format json`; the file must start `{ "tool": "midnight-shield"`. |
+| `--shield: expected the JSON from midnight-shield` | Run midnight-shield with `--print disclosures --format json`; the file must start `{ "tool": "midnight-shield"`. It has a list `disclosures`; each entry names the `circuit`, the `file`, the place (`loc`: `line`, `col`), the `snippet`, how it gets out (`via`), what it is made of (`sources`, like `witness:amount`) and its `protection`. `scripts/shield/` has 24 such maps with their contracts. |
 | `SPEC card: needs "Public ledger fields" and "Circuits" sections` | The card isn't in the midnight-examples format; describe the design in a settings file instead. |
 | `SPEC card: a second "Circuits" heading` (or "Public ledger fields", "Accepted leaks") | Keep one section of each. Sub-headings inside it (`### Owner only`) and several tables are fine. A `### Circuits` under "Test-only contracts" or another section counts too: name that sub-heading after the contract ("### demo-token"). |
 | `SPEC card: the first table under "Circuits" has no rule row (\|---\|) under its header row` (or "Public ledger fields") | The table starts without a header and rule row, or has a blank line between them, or a code fence with `\|` lines in it comes first. Write the header row, then `\|---\|---\|`, then one row per item, with no blank line between them; put examples after the table. |

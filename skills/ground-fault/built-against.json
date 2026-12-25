@@ -1,17 +1,24 @@
 {
   "_what": "What this skill was last measured on. tools/freshness.mjs compares it with what is current; update it after every measured run.",
   "skill": "ground-fault",
-  "version": "0.2.0",
-  "measured": "2026-12-23",
+  "version": "0.2.1",
+  "measured": "2026-12-25",
   "platform": "macOS arm64 (Darwin 27.2)",
   "freshAgentRun": {
-    "date": "2026-12-24",
-    "result": "clean",
-    "where": "macOS arm64, a fresh agent (no memory, project files, skills or connectors; the harness shows a model the account's e-mail and the system) given only this folder, 0.2.0 with its corrected documentation",
-    "task": "check a made-up design for a person who doesn't program (farms that bring oil in weekly rounds, a goal, take-backs), change it until its amounts stay hidden, and list what stays open; the quick start, a raffle and the self-test",
-    "found": "Task done: the quick start as written, the design from 7 findings to 5 with the rest left to the owner, the raffle's two faults found, self-test 917 of 917 in 195 s. Every command worked, and no wrong statement was found. What it had to guess were things only the design's owner knows, and remarks on wording."
+    "date": "2026-12-25",
+    "result": "not clean",
+    "where": "macOS arm64, a fresh agent (no memory, project files, skills or connectors; the harness shows a model the account's e-mail and the system) given only this folder, 0.2.1",
+    "task": "check a made-up design for a person who doesn't program (farms that bring grain in weekly rounds, a goal, take-backs), change it until its amounts stay hidden, and list what stays open; an honest and a faulty SPEC card; a contract with a private and one with a fixed opening for --shield and --contract; the quick start and the self-test",
+    "found": "All five tasks done, every command worked, self-test 1631 of 1631 in 171 s. Three small wrong statements: the self-test's shortest time, an example's reason that called a shift without any move an extreme, and which rows of closed-gaps.md belong to 0.2.0. Corrected. The docs didn't describe an entry of midnight-shield's map, or say that --shield doesn't take a SPEC card. Added. midnight-shield itself was not run: the maps were made by hand."
   },
   "earlierRuns": [
+    {
+      "date": "2026-12-24",
+      "result": "clean",
+      "where": "macOS arm64, a fresh agent (no memory, project files, skills or connectors; the harness shows a model the account's e-mail and the system) given only this folder, 0.2.0 with its corrected documentation",
+      "task": "check a made-up design for a person who doesn't program (farms that bring oil in weekly rounds, a goal, take-backs), change it until its amounts stay hidden, and list what stays open; the quick start, a raffle and the self-test",
+      "found": "Task done: the quick start as written, the design from 7 findings to 5 with the rest left to the owner, the raffle's two faults found, self-test 917 of 917 in 195 s. Every command worked, and no wrong statement was found. What it had to guess were things only the design's owner knows, and remarks on wording."
+    },
     {
       "date": "2026-12-24",
       "result": "not clean",
@@ -42,13 +49,13 @@
   "other": {
     "compact": "the rules cite Compact language 0.29 / compiler 0.37.0 docs: Counter increment and decrement take Uint<16> (compiled again on 0.37.0 on 2026-12-06: 65535 compiles, 65536 is refused); ledger operation arguments are public; circuit names are public through the indexer",
     "midnight-examples": "the SPEC card format and two real cards were read at the commit above on 2026-11-29; on 2026-12-20 (0.1.1) the three example cards and the card template at the same commit were run again, and the format's own lint (packages/mnkit/src/lib/spec-lint.mjs) was read for how it splits sections and skips HTML comments",
-    "midnight-shield": "run at 0.6.1 from npm on 2026-12-23 on the 24 contracts in scripts/shield/, which compile with Compact 0.37.0 (--skip-zk); its analyzer's source was read for what it lists and what it leaves out"
+    "midnight-shield": "run at 0.6.1 from npm on 2026-12-23 on the 24 contracts in scripts/shield/, which compile with Compact 0.37.0 (--skip-zk); on 2026-12-25 also on the contracts behind scripts/seals-cases.json (0.6.1, in a box without a network); its analyzer's source was read for what it lists and what it leaves out"
   },
   "tests": [
     {
       "run": "node scripts/selftest.mjs",
-      "passed": 917,
-      "total": 917
+      "passed": 1631,
+      "total": 1631
     },
     {
       "run": "node scripts/mutants.mjs (527 planted bugs; the other 7 are listed as changing nothing; 473 in one full sweep, then the 54 new ones and the older ones for the parts that changed)",
