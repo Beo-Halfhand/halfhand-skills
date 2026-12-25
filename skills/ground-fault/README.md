@@ -53,7 +53,7 @@ node scripts/ground-fault.mjs examples/warehouse-counts-fixed.json   # after the
 
 Then copy an example, describe your own design in it (`references/settings.md` explains each key) and run it again. **Set `amounts.max` in the smallest step people really pay in:** if everyone pays whole dollars, use dollars. Only the owner knows that step, so ask. In cents the same design looks safer than it is, because the tool then counts amounts nobody would pay.
 
-To test the checker itself: `node scripts/selftest.mjs`, every rule against a planted leak. It takes a few minutes (3 to 8 on our computer, depending on what else it does), needs about @MEM@ MB of memory, and prints one line at the end. A check of your own design takes about 50 MB and well under a second.
+To test the checker itself: `node scripts/selftest.mjs`, every rule against a planted leak. It takes a few minutes (3 to 8 on our computer, depending on what else it does), needs up to 2 GB of memory (in a box with 1 GB it is stopped halfway), and prints one line at the end. Checking a design needs far less: the examples take under a second and about 50 MB each.
 
 When a finding is fine for your use, accept it in the settings with a reason:
 
