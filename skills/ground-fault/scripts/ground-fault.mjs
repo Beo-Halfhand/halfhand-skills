@@ -824,9 +824,11 @@ function heldType(type) {
 const PLAIN_TYPES = new Set(['Bytes', 'Boolean', 'Opaque', 'ContractAddress', 'ZswapCoinPublicKey', 'UserAddress', 'MerkleTreeDigest', 'JubjubPoint', 'Either', 'Maybe', 'Vector', 'List', 'Set', 'Map', 'MerkleTree', 'HistoricMerkleTree']);
 // Words that say what a number is when it isn't an amount, as a whole word of a name (closeAt, castCount, nextId). A word of
 // AMOUNTISH beside it takes that back (totalCount, coinCount).
-const BENIGN = new Set(('at by until when time times date dates day days hour hours deadline start starts started end ends ended ending close closes closed opens opened expiry expires expiration '
-  + 'height round rounds epoch phase stage step version id ids index idx seq sequence nonce count counts counter counted turnout votes voters yes no abstain enrolled joined '
-  + 'state status answer answers goal target cap limit max min threshold quorum slot slots seat seats place places').split(' '));
+const BENIGN = new Set(('at,by,until,when,time,times,date,dates,day,days,hour,hours,deadline,start,starts,started,end,ends,ended,ending,'
+  + 'close,closes,closed,opens,opened,expiry,expires,expiration,height,round,rounds,epoch,phase,stage,step,version,id,'
+  + 'ids,index,idx,seq,sequence,nonce,count,counts,counter,counted,turnout,votes,voters,yes,no,abstain,enrolled,'
+  + 'joined,state,status,answer,answers,goal,target,cap,limit,max,min,threshold,quorum,slot,slots,seat,seats,place,'
+  + 'places').split(','));
 // Circuit names are split into words (camelCase, snake_case, digits) and a name counts as an add or a remove when one
 // of its words starts with one of these, so "addFunds" and "withdraw_all" match but "transferOwnership" doesn't.
 const ADD_WORDS = ['add', 'deposit', 'contribute', 'tip', 'mint', 'increment', 'credit', 'fund', 'pay', 'give', 'donate', 'stock', 'receive', 'put', 'buy'];

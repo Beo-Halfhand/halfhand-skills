@@ -238,7 +238,7 @@ const tmp = (name, text) => { const f = path.join(TMP, `${++nTmp}-${name}`); fs.
   t('GF-11 json output carries the findings', j.tool === 'ground-fault' && Array.isArray(j.findings) && j.failing === 5);
 }
 
-// covers: GF-65@8f6f2d, GF-66@35286c
+// covers: GF-65@38841f, GF-66@83dd09
 // scripts/shield/*.json are midnight-shield 0.6.1's own output for the contracts beside them (they compile with Compact
 // 0.37.0): `midnight-shield shield/<name>.compact --print disclosures --format json`. The first five are the contracts
 // that every version up to 0.1.1 passed in silence.
@@ -310,7 +310,7 @@ const tmp = (name, text) => { const f = path.join(TMP, `${++nTmp}-${name}`); fs.
   t('GF-26 a disclosure that is not an object → a usage error', (() => { try { see(map('x')); return false; } catch (x) { return /must be an object/.test(x.message); } })());
 }
 
-// covers: GF-66@35286c
+// covers: GF-66@83dd09, GF-68@9aae1a
 // --contract: what the map can't say, read from the code (seals.mjs). seals-cases.json holds small contracts that compile,
 // each with midnight-shield's own map: weak openings by every way in we know, and honest ones that must stay quiet.
 {
@@ -411,6 +411,8 @@ const tmp = (name, text) => { const f = path.join(TMP, `${++nTmp}-${name}`); fs.
   t('GF-13 a 2-letter name in backticks accepts', !has(C(card('| `no` | `Counter` | `deposit` | shown |', deposit, '- `no` shows each amount.')), 'GF-L07'));
   const order = (a, b) => { try { C(`# S\n\n## Public ledger fields\n\n${a}\n\n## Circuits\n\n${b}\n\n## Accepted leaks\n\n- None.\n`); return ''; } catch (x) { return x.message; } };
   const F0 = '| Field | Type | Written by | Why |\n|---|---|---|---|\n| `m` | `Map<Bytes<32>, Uint<64>>` | `add` | x |', C0 = '| Circuit | Caller | Args | Effect |\n|---|---|---|---|\n| `add` | anyone | `n: Uint<64>` | adds |';
+  t('GF-13 the example card passes, and without its Accepted leaks it doesn\'t', (() => { const c = fs.readFileSync(path.join(EXAMPLES, 'SPEC-shared-shelf.md'), 'utf8'), bare = tmp('bare-card.md', c.slice(0, c.indexOf('## Accepted leaks')) + '## Accepted leaks\n\nNone.\n'); return cli([path.join(EXAMPLES, 'SPEC-shared-shelf.md')]).status === 0 && cli([bare]).status === 1; })());
+  // covers: GF-69@1fe434
   // What a card doesn't say is no pass (GF-L19): the outside review's ways for a public total to get through.
   const said = (field, circuit, acc) => { const x = C(card(field, circuit, acc)); return `${x.exit} ${x.findings.filter((f) => f.severity !== 'note' && !f.accepted).map((f) => f.code).join()}`; };
   const T = (type = 'Uint<64>', name = 'total', why = 'shown') => `| \`${name}\` | \`${type}\` | \`deposit\` | ${why} |`, D = (args, effect = 'adds') => `| \`deposit\` | anyone | ${args} | ${effect} | — |`;
@@ -742,7 +744,7 @@ const tmp = (name, text) => { const f = path.join(TMP, `${++nTmp}-${name}`); fs.
   t('GF-38 no range → no bound finding', !run().findings.some((f) => f.variant === 'bound'));
 }
 
-// covers: GF-39@5031f7
+// covers: GF-39@a948c5
 {
   const head = '| Field | Type | Written by | Why public |\n|---|---|---|---|';
   const chead = '| Circuit | Caller | Args | Effect | Asserts |\n|---|---|---|---|---|';
@@ -2039,6 +2041,7 @@ const plain = (N, M, k, pub, extra = {}) => ({ settings: 'disclosure-kit/0', hol
     const line = kind(run(small(3, 3, 100, [goalF(1, { when: 'every_change' }), { fact: 'total', when: 'round_end' }])), 'GF-L13', 'member_ceiling');   // rounds of 3 only (round 10: rounds of 4 hidden amounts at amounts to 100 are past the count, and the bound decides)
     t('L4: right at the 1-in-100 line the figure has a third digit (1.01%, a LEAK)', line?.severity === 'leak' && /about 1\.01% of the times/.test(line.why) && !/\(1 in 101\)/.test(line.why) && /Later answers and totals in the round/.test(line.why));
     const rangeF = { fact: 'in_range', when: 'once', bounds_set: 'before', asks: 1, low: 1, high: 4 }, totalF = { fact: 'total', when: 'round_end' }, l18 = (pub, more = {}) => run((s) => { s.rounds = { min_per_round: 3 }; s.public = pub; Object.assign(s, more); });
+    // covers: GF-70@8db783
     t('GF-L18 (range): in_range beside a total, a goal or a cap is not counted together, and the last line says so; either alone is', [totalF, { fact: 'at_least_goal', when: 'round_end', goal_set: 'before', asks: 1, value: 20 }, { fact: 'at_most_cap', when: 'round_end', goal_set: 'before', asks: 1, value: 20 }].every((f) => { const both = l18([rangeF, f]), is = (x) => x.code === 'GF-L18' && x.variant === 'range'; return both.findings.some(is) && /NOT A FULL CHECK/.test(gf.formatText(both).split('\n').at(-1)) && !l18([f]).findings.some(is) && !l18([rangeF]).findings.some(is); }));
     t('GF-N13: "per_action" with rounds gets a note that one person can fill a round; without rounds, or with "per_round", none', (() => { const n = (r) => r.findings.filter((f) => f.code === 'GF-N13').map((f) => f.severity).join(); return n(l18([totalF], { ids: 'per_action' })) === 'note' && n(l18([totalF], { ids: 'per_round' })) === '' && n(run((s) => { s.ids = 'per_action'; delete s.rounds; s.public = []; })) === ''; })());
     t('M2: in_range and "everyone paid" in one design → GF-N09; either alone → none', has(run((s) => { s.public = [paidF(), { fact: 'in_range', when: 'once', bounds_set: 'before', asks: 1 }]; }), 'GF-N09') && !has(run((s) => { s.public = [paidF()]; }), 'GF-N09'));
@@ -2067,7 +2070,7 @@ const plain = (N, M, k, pub, extra = {}) => ({ settings: 'disclosure-kit/0', hol
   t('four billion holders, nearly all revealed, "everyone paid" and a cap after every change → an answer within 5 seconds', hugeR.status === 1 && Date.now() - t0 < 5000);
 }
 
-// covers: GF-14@f354d3
+// covers: GF-14@96ca31
 {
   const src = ['ground-fault.mjs', 'span.mjs', 'bounds.mjs', 'seals.mjs'].map((f) => fs.readFileSync(path.join(dir, f), 'utf8')).join('\n');
   const imports = [...src.matchAll(/^import .* from '([^']+)';$/gm)].map((m) => m[1]).sort();
