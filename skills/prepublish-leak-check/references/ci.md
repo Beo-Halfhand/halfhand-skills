@@ -50,29 +50,31 @@ Run it on the folder the build made, as the last step before the upload, on the 
 }
 ```
 
-`&&` is what stops the deploy: exit 1 is a finding, exit 2 means it could not check. The build starts from an empty folder: over an old `dist` a broken build looks complete. `20` stands for the number of files your build makes, counted after you have cleaned up, or a little under it if that changes from day to day: every file under it is one that can go missing unseen. `check-files.mjs`, below, holds the files you can't do without. The `grep` after it names every page that has no `</html>` and stops there: such a page was cut off (leave it out if your build drops that tag, as some do). The leak check itself only counts files; it doesn't know which ones matter or whether one is whole. Leave `--allow` out if you have nothing to allow. More: [built-site.md](built-site.md).
+gitleaks has to be on the `PATH` of the shell that deploys; without it the deploy stops (exit 127). `&&` is what stops the deploy: exit 1 is a finding, exit 2 means it could not check. The build starts from an empty folder: over an old `dist` a broken build looks complete. `20` stands for the number of files your build makes, counted after you have cleaned up, or a little under it if that changes from day to day: every file under it is one that can go missing unseen. `check-files.mjs`, below, holds the files you can't do without. The `grep` after it names every page that has no `</html>` and stops there: such a page was cut off (leave it out if your build drops that tag, as some do). The leak check itself only counts files; it doesn't know which ones matter or whether one is whole. Leave `--allow` out if you have nothing to allow. More: [built-site.md](built-site.md).
 
-`tools/check-files.mjs` is yours to fill in: one line for each file that has to be there, with what makes it whole. It says only the file's name, never what is in it.
+`tools/check-files.mjs` is yours to fill in: one line for each file that has to be there, with a text only the whole file has, best one near its end. An ending alone isn't enough: `<html></html>` has one too. It says only the file's name, never what is in it.
 
 ```js
 import fs from 'node:fs';
-import { execFileSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 
-const page = (f) => /<\/html>/i.test(fs.readFileSync(f, 'utf8'));
-const script = (f) => fs.statSync(f).size > 0 && !!execFileSync(process.execPath, ['--check', f], { stdio: 'pipe' });   // throws on one that is cut off mid-way
-const list = (least) => (f) => JSON.parse(fs.readFileSync(f, 'utf8')).length >= least;                              // for a JSON file that holds a list
+const read = (f) => fs.readFileSync(f, 'utf8');
+const parses = (code, type) => spawnSync(process.execPath, ['--check', `--input-type=${type}`, '-'], { input: code }).status === 0;
+const page = (text) => (f) => read(f).includes(text) && /<\/html>/i.test(read(f));
+const script = (text) => (f) => read(f).includes(text) && (parses(read(f), 'module') || parses(read(f), 'commonjs'));   // cut off mid-way, it is neither
+const list = (least) => (f) => JSON.parse(read(f)).length >= least;   // a JSON file that holds a list
 const some = (f) => fs.statSync(f).size > 0;
 
 const MUST = {
-  'index.html': page,
-  'app.js': script,
+  'index.html': page('Opening hours'),
+  'app.js': script('addEventListener'),
   'data/prices.json': list(10),
   'img/logo.png': some,
 };
 
 let bad = 0;
 for (const [name, whole] of Object.entries(MUST)) {
-  let ok = false; try { ok = whole(`dist/${name}`); } catch { /* missing, or cut off */ }
+  let ok = false; try { ok = whole(`dist/${name}`); } catch { /* missing, or not readable as what it should be */ }
   if (!ok) { bad++; console.error(`missing, empty or cut off: dist/${name}`); }
 }
 process.exit(bad ? 1 : 0);

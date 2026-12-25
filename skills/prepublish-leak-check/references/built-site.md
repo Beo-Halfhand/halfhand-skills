@@ -51,7 +51,7 @@ Comments are the usual place for a name or a folder path. Strip them from what y
 
 ## What you publish on purpose: the allow file
 
-A contact address on a contact page is a hit, and so is every transaction hash. Name those in a JSON file **outside** the served folder, and pass it with `--allow <file>`. Keep it out of the repo too, next to your terms file: the repo check has no allow file, so there the address in it is a hit. (So is the same address in your site's source. If that repo is public too, let the build fill the address in from a setting that isn't in the repo.)
+A contact address on a contact page is a hit, and so is every transaction hash. Name those in a JSON file **outside** the served folder, and pass it with `--allow <file>`. Keep it out of the repo too, next to your terms file: the repo check has no allow file, so there the address in it is a hit. (So is the same address in your site's source. If that repo is public too, let the build fill the address in from a setting that isn't in the repo. Published hashes in the source are hits there as well: let the build fetch or copy them from outside the repo.)
 
 ```json
 [

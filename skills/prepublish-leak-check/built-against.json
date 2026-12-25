@@ -82,6 +82,13 @@
       "where": "Debian 12 container (node:22-slim), Node 22, a fresh agent given only this folder and a made-up site",
       "task": "check a made-up shop's built site before it goes online, say what was found, clean it up, and make the deploy stop on a bad build",
       "found": "Fourth run, after those fixes. Finished all four, no step it could not get past. Wrong: the advice for a first name (a word between \\b) misses it in a file name such as first_studio.jpg. Missing: checks for a script that is cut off and for a data file with no records. All fixed."
+    },
+    {
+      "date": "2026-12-25",
+      "result": "not clean",
+      "where": "Debian 12 container (node:22-slim), Node 22, a fresh agent given only this folder and a made-up site",
+      "task": "check a made-up shop's built site before it goes online, say what was found, clean it up, and make the deploy stop on a bad build",
+      "found": "Fifth run, after those fixes. Finished all four, no step it could not get past, every planted secret found. Wrong, in the deploy example: a module script that is cut off passed node --check on Node 22. Missing there: a check that a page holds its own text, not only its ending. Both fixed and tested on Node 22 and 26; no fresh run since."
     }
   ]
 }
