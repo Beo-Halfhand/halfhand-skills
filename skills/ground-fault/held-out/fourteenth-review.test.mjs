@@ -36,6 +36,7 @@
 //    label is still `(weak commitment)`: both are checked;
 //  - GF-N12 now says what stays on trust and lists the files that were read; the last line no longer names a note.
 // The imports of book, bookline, calls, flags, lookalike and setupbook aren't in their maps, so those runs are never a pass.
+// Sixteenth review: read again at a78941 (GF-66) and 38f8de (GF-68), nothing here changed; what they add is in sixteenth-review.test.mjs.
 // What b463ac, b4db9c and 7af20c add (openings the constructor publishes, asserts, other inputs in the map) is tested in
 // fifteenth-review.test.mjs; the asserts in the contracts here are about public fields only.
 // covers: GF-10@3e9ebd
@@ -44,9 +45,9 @@
 // covers: GF-24@6dbe32
 // covers: GF-26@efbf44
 // covers: GF-65@b463ac
-// covers: GF-66@b4db9c
+// covers: GF-66@a78941
 // covers: GF-67@22193b
-// covers: GF-68@7af20c
+// covers: GF-68@38f8de
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, dirname, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';

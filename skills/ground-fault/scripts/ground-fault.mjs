@@ -548,13 +548,13 @@ function readCode(map, files) {
   // The line can be the same while what it publishes isn't: then the code and the map name different inputs.
   const bare = (x) => x.replace(/[.[].*$/, '');
   for (const d of code.discloses) {
-    const l = (entries.get(`${d.file}:${d.line}:${d.col}`) || []), named = l.flatMap((e) => (Array.isArray(e.sources) ? e.sources : [])).map(bare), from = d.src.map(bare), witness = (x) => x.startsWith('witness:') || (d.top && x.startsWith('param:'));   // in a helper the map gives an argument the helper's own name
+    const l = (entries.get(`${d.file}:${d.line}:${d.col}`) || []), named = l.flatMap((e) => (Array.isArray(e.sources) ? e.sources : [])).map(bare), from = d.src.map(bare), witness = (x) => x.startsWith('witness:') || (d.top && x.startsWith('param:')), outer = named.some((y) => y.startsWith('param:') && d.all.map(bare).includes(y));   // in a helper the map gives an argument the helper's own name
     if (!named.length || l.every(hidden) || old.has(d.file)) continue;
     const said = (x) => x.startsWith('param:') && code.discloses.some((y) => y !== d && y.file === d.file && y.circuit === d.circuit && y.plain && y.src.includes(x));   // published by itself already: the map doesn't name it again
     const all = (is) => l.every((e) => is(e)), hash = all((e) => e.protection === 'hash');
     // Other inputs, no hash any more, a hash that lost one of its inputs, or a number where the map has a yes/no.
     if ((from.length && !from.some((x) => named.includes(x))) || (hash && d.plain && from.length) || (hash && named.some((x) => witness(x) && !d.all.map(bare).includes(x))) || (all((e) => e.secretBits === 1) && d.wide && !d.yesNo)) old.set(d.file, [...(old.get(d.file) || []), d.line]);
-    else if (!hash && d.ways === 1) for (const x of new Set(from.filter((y) => witness(y) && !said(y) && !named.includes(y)))) limit(`${d.file}: ${x} in ${d.circuit}`, `The code publishes something made from ${x} at ${d.file}:${d.line} (\`${d.text}\`), and midnight-shield's map doesn't name it there.`,
+    else if (d.ways === 1) for (const x of new Set((hash ? d.fresh.map(bare) : from).filter((y) => (witness(y) || (outer && y.startsWith('param:'))) && !said(y) && !named.includes(y)))) limit(`${d.file}: ${x} in ${d.circuit}`, `The code publishes something made from ${x} at ${d.file}:${d.line} (\`${d.text}\`), and midnight-shield's map doesn't name it there.`,
       'The map was made from another text of the code, or midnight-shield didn\'t follow this value.', 'Run midnight-shield again on the files as they are now. If it still leaves the input out, look at what is published there yourself.');
   }
   for (const [f, l] of old) limit(`${f}: another text`, `The map was made from another text of ${f}: what it says about line ${some(l, 4)} isn\'t what the code says.`, 'The map then says nothing about this code.', 'Run midnight-shield again on the files as they are now.');
@@ -892,6 +892,11 @@ function about(effect, field, fields) {
   }
   return parts.filter((p) => inIt(p).includes(field)).join(' ; ');
 }
+// Does an effect say that it changes this field? "adds `seal` to `notes`" changes notes: seal is what goes in.
+function writesTo(effect, name) {
+  const n = `[\`*]*\\b${name.replace(/\$/g, '\\$')}\\b[\`*]*(?![\`*])`, on = '(?!(?:(?:,| and|, and) [`*]*\\w+[`*]*)*\\s+(?:to|into|in|on)\\b)', gap = '(?:(?!\\b(?:when|until|if|unless|as|at|by|with|after|before|from|than|for|of)\\b)[^,;.])*?';
+  return new RegExp(`\\b(?:adds?|increments?|decrements?|(?:over)?writes?|sets?|updates?|raises?|lowers?|moves?|changes?|increases?|decreases?|resets?|clears?|empties)\\b${gap}(?:[\`*]*\\w+[\`*]*, )*${n}${on}|\\b(?:goes|go|added|put|puts|stores?|stored|records?|recorded|moved|written|paid|adds?|writes?|moves?)\\b[^;.]*?\\b(?:to|into|in)\\s+(?:the\\s+)?${n}|\\b(?:takes?|taken|removes?|removed|subtracts?|moves?|pays?|paid)\\b[^;.]*?\\bfrom\\s+${n}|${n}\\s*(?:[+-]=|=(?!=)|(?:goes|go) (?:up|down)|rises|grows|falls|increases|decreases|is (?:set|written|updated|raised|lowered)\\b)`, 'i').test(effect);
+}
 // "Written by" that says the constructor, and nothing else: the setup, which is public anyway.
 const onlySetup = (cell) => /\bconstructor\b|\bdeploy/i.test(cell) && !strip(cell).replace(/\b(?:the|only|just|at|on|in|by|once|never|again|after|set|sets|up|setup|constructor|deploy(?:s|ed|ment)?|then|fixed|sealed|time|changes?|changed)\b/gi, ' ').match(/[A-Za-z_]\w*/);
 // "Why public" says that a type of the card's own holds no amount.
@@ -954,7 +959,7 @@ export function cardFindings(md) {
       `If it is an amount, or a sum of them, store a commitment instead. If it isn't, name \`${each[0] || field}\` under Accepted leaks and say what it is. A settings file checks it exactly.`, { fields: each.length ? each : [field] }));
     // "Written by" that names no circuit of the card: then nobody knows what goes in, unless it is the constructor alone.
     const nobody = () => {
-      const by = onlySetup(r[2] ?? '') ? [...circuits].find(([w, c]) => !/^(?:constructor|deploy)/i.test(w) && each.some((f) => new RegExp(`\\b(?:adds?|increments?|decrements?|writes?|sets?|updates?|raises?|lowers?|moves?|changes?)\\b(?:(?!\\b(?:when|until|if|unless|as|at|by|with|after|before|from|than|for)\\b)[^,;.])*\\b${f}\\b(?!\\W*\\b(?:to|into|in)\\b)`, 'i').test(c.effect))) : null;
+      const by = onlySetup(r[2] ?? '') ? [...circuits].find(([w, c]) => !/^(?:constructor|deploy)/i.test(w) && each.some((f) => writesTo(c.effect, f))) : null;
       if (by) unsaid(`"Written by" says the constructor alone, and the Effect of ${by[0]} writes it`, 'Every ledger field is public. What a call puts in is public with that call.');
       else if (!onlySetup(r[2] ?? '')) unsaid(`"Written by" names no circuit in the Circuits table (${strip(r[2] ?? '').slice(0, 60) || 'it is empty'})`, 'Every ledger field is public. Without the circuit that writes it, its arguments can\'t be looked at.');
     };
@@ -983,7 +988,7 @@ export function cardFindings(md) {
     if (!NUMBER.test(held)) {
       const own = (held.replace(/"[^"]*"/g, '').match(/[A-Za-z_]\w*/g) || []).filter((w) => !PLAIN_TYPES.has(w));
       const small = /\bBytes\s*<\s*(\d+)\s*>/.exec(held), packed = small && Number(small[1]) < 16 && (amountish(field) || amountish(why));   // a number, packed
-      const said = !own.length && !/\b(?:Boolean|Set|MerkleTreeDigest)\b/.test(held) && amountish(why) && !words(field).some((w) => /^(?:colou?r|type|memo|label|unit|root|mark|marker)s?$/.test(w))
+      const said = !own.length && !/\b(?:Boolean|Set|MerkleTreeDigest)\b/.test(held) && amountish(why) && !/^(?:the )?(?:tree's )?root\b|\broot of (?:the|a) [^,;.]*tree\b/i.test(why) && !words(field).some((w) => /^(?:colou?r|type|memo|label|unit|root|mark|marker)s?$/.test(w))
         && !/\b(?:commit\w*|hash\w*|seal\w*|encrypt\w*|nullifiers?|hidden|names?|keys?|address\w*|ids?|label|unit|marks?|markers?|text of|kind of|which|what .* (?:is|was|are) for)\b/i.test(why.replace(/\b(?:for|per|by) (?:each|every) \w+/gi, ''));   // the card's own words: an amount, as bytes or as text
       if (!own.length && held && !packed && !said) continue;   // hashes, keys, yes/no
       if (!called.length) { nobody(); continue; }
@@ -1016,13 +1021,20 @@ export function cardFindings(md) {
   for (const [key, lines] of sec) {
     const mine = sectionOf(key), rows = mine === 'accepted leaks' ? [] : mine ? lines.filter((l) => !read.has(l) && (/\bUint\s*(?:<|&lt;)|\bCounter\b|`[^`]*\b(?:Field|u?int\d+|u\d+)\b[^`]*`/.test(l))) : lines.filter((l, i) => PIPE.test(l) && RULE.test(lines[i + 1] || '') && /\bfield/i.test(l) && /\btype/i.test(l));
     // "- `pot`: `Uint<64>`, public" in a section of its own, or in a cell: a field without a row.
-    for (const l of lines) for (const [, n] of l.matchAll(/`([A-Za-z_]\w*)`[^`|]{0,40}`?(?:Uint\s*<|Counter\b|Map\s*<|Field\b|u?int\d+|u\d+)/g)) if (!rows.includes(l) && /\bpublic\b|\bledger\b|\bwritten by\b/i.test(l) && !/\bwitness|\bprivate\b|(?:\bnever|\bnot|n't)\s+(?:\w+\s+){0,3}(?:public|ledger|written)\b/i.test(l) && !/\bprivate|\bwitness/i.test(key) && ![fieldNames, allArgs, circuits].some((x) => x.has(n))) loose.push({ key, l: l.trim().slice(0, 90), said: [n] });
+    if (!/\bwitness|\bprivate\b(?!.*\bpublic\b)/i.test(key) || /\bnot\b/i.test(key)) for (const [i, l] of lines.entries()) {
+      if (rows.includes(l) || RULE.test(lines[i + 1] || '') || !/\bpublic\b|\bledger\b|\bwritten by\b/i.test(l)) continue;
+      const all = [...l.matchAll(/`([A-Za-z_]\w*)`(?=[^`]{0,40}`?(?:Uint\s*<|Counter\b|Map\s*<|Field\b|u?int\d+|u\d+))/g)], any = [...l.matchAll(/`(?!(?:Uint|Counter|Map|Field|List|Set|Bytes|u?int\d+|u\d+)\b)[A-Za-z_]\w*`/g)];
+      for (const m of all) {
+        const next = any.find((x) => x.index > m.index), of = l.slice(0, any[0].index) + l.slice(m.index, next ? next.index : l.length);   // what is said of this name, up to the next one
+        if (!/\bwitness|\bprivate\b|(?:\bnever|\bnot|n't)\s+(?:\w+\s+){0,3}(?:public|ledger|written)\b/i.test(of) && ![fieldNames, allArgs, circuits].some((x) => x.has(m[1]))) loose.push({ key, l: l.trim().slice(0, 90), said: [m[1]] });
+      }
+    }
     for (const l of rows) { const said = names((l.match(/`[^`]+`/g) || []).join(' ')).filter((x) => !circuits.has(x) && !/^(?:Uint|Counter|Map|Field|List|Set|Bytes|u?int\d+|u\d+)\b/.test(x)); if (!mine || !said.length || said.some((x) => !fieldNames.has(x) && !allArgs.has(x))) loose.push({ key, l: l.trim().slice(0, 90), said }); }
   }
   // "adds the amount to `pot`", and no row for pot.
   const nowhere = new Map();
   // "adds `seal` to `notes`": what goes in is a value of the circuit's own, where it goes is a field.
-  for (const r of table(circT, 'Circuits')) for (const [, n] of String(r[3] ?? '').matchAll(/(?:\b(?:to|into|in|increments?|decrements?|writes?|sets?|updates?|adds?)|\b(?:takes?|removes?|subtracts?|moves?|pays?)\b[^,;.]*\bfrom)\s+`([A-Za-z_]\w*)`(?!(?:(?:,| and|, and) `\w+`)*\s+(?:to|into|in|on)\b)/gi)) if (!fieldNames.has(n) && !allArgs.has(n) && !circuits.has(n)) nowhere.set(n, names(r[0])[0]);
+  for (const r of table(circT, 'Circuits')) for (const [, n] of String(r[3] ?? '').matchAll(/`([A-Za-z_]\w*)`/g)) if (!fieldNames.has(n) && !allArgs.has(n) && !circuits.has(n) && writesTo(r[3], n)) nowhere.set(n, names(r[0])[0]);
   for (const [n, c] of nowhere) out.push(F('GF-L19', 'limit', `"${c}" writes "${n}", by its Effect, and "Public ledger fields" has no row for it, so it isn't checked.`, 'Every ledger field is public.', `Add a row for \`${n}\`: its type, who writes it and what it holds.`, { fields: [n] }));
   for (const { key, l, said } of loose) out.push(F('GF-L19', 'limit', `The card says something outside its tables, under "${key}", and it isn't checked: "${l}".`, 'Only the rows of the tables under "Public ledger fields" and "Circuits" are read.', 'Put it in the table there, one row per field or circuit.', { fields: said.length ? said : [l] }));
   const adds = [...circuits.keys()].filter((c) => ADD.test(c)), removes = [...circuits.keys()].filter((c) => REMOVE.test(c) && !ADD.test(c));

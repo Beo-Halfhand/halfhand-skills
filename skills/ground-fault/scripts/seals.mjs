@@ -372,8 +372,8 @@ const short = (e) => { const t = text(e); return t.length > 60 ? `${t.slice(0, 5
 
 // Two inputs written with their fields ("witness:mine.amount"): can they be, or hold, the same value?
 const overlap = (x, y) => { const [a, b] = [x, y].map((z) => z.split(/(?=[.[])/)); for (let i = 0; i < Math.min(a.length, b.length); i++) if (a[i] !== b[i] && ![a[i], b[i]].some((z) => /\*/.test(z))) return false; return true; };
-// What changes a ledger field when it is called on it.
-const MOVES = new Set('increment decrement insert insertDefault insertHash insertIndex insertHashIndex insertIndexDefault insertCoin pushFront pushFrontCoin popFront remove'.split(' '));
+// What only reads a ledger field. Anything else that is called on one can change it.
+const READS = new Set('read lessThan lookup member isEmpty isFull size length head root checkRoot firstFree findPathForLeaf pathForLeaf history'.split(' '));
 // What holds when a comparison doesn't.
 const SIGNS = { '==': '!=', '!=': '==', '<': '>=', '<=': '>', '>': '<=', '>=': '<' };
 class Follower {
@@ -407,7 +407,7 @@ class Follower {
       else if (s.s === 'if') { this.expr(s.test, here); const t = { e: s.test, sc: here }, tests = [0, 1].map((side) => [...here.tests, { ...t, side }]); this.stmts(s.then, this.inner(here, { tests: tests[0], path: [...here.path, [s.id, 0, t]] })); this.stmts(s.other, this.inner(here, { tests: tests[1], path: [...here.path, [s.id, 1, t]] })); }
       else if (s.s === 'for') { this.expr(s.e, here); const range = s.e.e === 'binary' && s.e.op === '..', ends = range && [s.e.l, s.e.r].map((x) => (x.e === 'num' ? Number(x.v) : NaN));
         const loop = { from: ends ? ends[0] : NaN, to: ends ? ends[1] : NaN }, n = this.inner(here, { loops: [...here.loops, loop] }); this.bind(n, { name: s.name }, range ? { b: 'count', loop } : { b: 'each', e: s.e, at: here, loop }); this.stmts(s.body, n); }
-      else if (s.s === 'return') { if (s.e) { this.expr(s.e, here); if (here.lambda) here.lambda.rets.push({ e: s.e, sc: here }); else (sc.circuit.returns ||= []).push({ e: s.e, sc: here }); } }
+      else if (s.s === 'return') { if (here.path.length && !here.lambda) sc.circuit.leaves = true; if (s.e) { this.expr(s.e, here); if (here.lambda) here.lambda.rets.push({ e: s.e, sc: here }); else (sc.circuit.returns ||= []).push({ e: s.e, sc: here }); } }
       else if (s.s === 'set') { this.expr(s.target, here); this.expr(s.e, here); if (this.isLedger(s.target, here)) { this.moves.push({ field: this.field(s.target, here), sc: here, e: s.e }); this.ownKey.push({ e: s.e, sc: here, line: s.target.line }); } }
       else this.expr(s.e, here);
     }
@@ -439,7 +439,7 @@ class Follower {
         const name = e.f.e === 'id' && !this.find(sc, e.f.name) ? e.f.name : null, std = name && this.std(sc.scope, name);
         if (std === 'disclose') { this.discloses.push({ e, sc, inHash }); }
         // assert(a != b): that two values differ gives nothing away. Anywhere else a "!=" can be turned round.
-        if (std === 'assert') { this.asserts.push({ e: e.args[0], sc }); const side = (x) => { if (x && ['call', 'id', 'member', 'index'].includes(x.e) && text(x) !== 'false') { x.must = { e: 'binary', op: '==', l: x, r: { e: 'id', name: 'true', line: x.line, col: x.col }, line: x.line, col: x.col, bare: true }; this.compares.push({ e: x.must, sc }); } if (x && x.e === 'binary' && x.op === '&&') { side(x.l); side(x.r); } else if (x && x.e === 'binary' && x.op === '!=') { x.plain = true; this.apartBy.push({ e: x, sc }); } }; side(e.args[0]); }
+        if (std === 'assert') { this.asserts.push({ e: e.args[0], sc }); const side = (x) => { if (x && ['call', 'id', 'member', 'index'].includes(x.e) && text(x) !== 'false') { x.must = { e: 'binary', op: '==', l: x, r: { e: 'id', name: 'true', line: x.line, col: x.col }, line: x.line, col: x.col, bare: true }; this.compares.push({ e: x.must, sc }); } if (x && x.e === 'binary' && x.op === '&&') { side(x.l); side(x.r); } else if (x && x.e === 'binary' && ['!=', '<', '>'].includes(x.op)) { if (x.op === '!=') x.plain = true; this.apartBy.push({ e: x, sc }); } else if (x && x.e === 'unary' && x.op === '!' && x.x.e === 'binary' && x.x.op === '==') this.apartBy.push({ e: x.x, sc }); }; side(e.args[0]); }
         if (COMMITS.has(std)) this.commits.push({ e, sc });
         if (name) for (const x of this.look(sc.scope, name) || []) if (x.decl.d === 'circuit') this.push(this.calls, x.decl, { args: e.args.map((a) => ({ e: a, sc })), sc, at: this.where(e, sc) });
         if (!name && e.f.e === 'lambda') this.lambda(e.f, sc, e.args.map((x) => ({ b: 'expr', e: x, at: sc })));
@@ -452,7 +452,7 @@ class Follower {
           else if (each && a.e === 'id' && !this.find(sc, a.name) && (this.look(sc.scope, a.name) || []).length) { for (const x of this.look(sc.scope, a.name)) if (x.decl.d === 'circuit') { const loop = {}; this.push(this.calls, x.decl, { args: each.map((b) => ({ bind: { ...b, loop } })), sc: this.inner(sc, { loops: [...sc.loops, loop] }), at: this.where(e, sc) }); } }
           else this.expr(a, sc, HASHES.has(std) || COMMITS.has(std) ? std : null);
         });
-        if (e.f.e === 'member' && this.isLedger(e.f, sc) && MOVES.has(e.f.name)) this.moves.push({ field: this.field(e.f, sc), sc, by: e.f.name, arg: e.args[0], on: e.f.x });
+        if (e.f.e === 'member' && this.isLedger(e.f, sc) && !READS.has(e.f.name)) this.moves.push({ field: this.field(e.f, sc), sc, by: e.f.name, arg: e.args[0], on: e.f.x });
         if (e.f.e === 'member' && this.isLedger(e.f, sc)) for (const a of e.args) this.ownKey.push({ e: a, sc, line: e.line });
         return;
       }
@@ -543,7 +543,7 @@ class Follower {
       case 'member': return this.take(go(e.x), { field: e.name });
       case 'index': return e.n.e === 'num' ? this.take(go(e.x), { index: Number(e.n.v) }) : this.picked(this.take(go(e.x), { index: null, spot: this.spots(e.n, sc, ctx) }), [{ e: e.n, sc }], ctx, depth);
       case 'several': return go(e.items.at(-1));
-      case 'cast': return go(e.x).map((a) => (a.o === 'private' && this.width(e.type, sc.scope) !== 'wide' ? { ...a, width: a.width === 'short' ? 'short' : this.width(e.type, sc.scope), cut: true } : a.o === 'good' && this.width(e.type, sc.scope) !== 'wide' ? { ...a, o: 'other', why: `"${short(e)}" keeps only part of it` } : a));
+      case 'cast': return go(e.x).map((a) => (a.o === 'private' && this.width(e.type, sc.scope) !== 'wide' ? { ...a, width: a.width === 'short' ? 'short' : this.width(e.type, sc.scope), cut: true } : a.o === 'shown' && this.width(e.type, sc.scope) !== 'wide' ? { ...a, cut: true } : a.o === 'good' && this.width(e.type, sc.scope) !== 'wide' ? { ...a, o: 'other', why: `"${short(e)}" keeps only part of it` } : a));
       case 'cond': return this.picked(this.merge([go(e.a, e.sa), go(e.b, e.sb)]), [{ e: e.test, sc }], ctx, depth);
       case 'unary': return this.mix([go(e.x)], e);
       case 'binary': {
@@ -594,7 +594,7 @@ class Follower {
       const k = e && `${how}|${not}|${id(e)}|${id(sc.circuit)}`;
       if (!e || lit(e) !== null || seen.has(k) || seen.size > 20000) return;
       seen.add(k);
-      if (e.must) put(e.must, how !== 'sure' ? 'maybe' : not ? '!=' : '==');
+      if (e.must) put(e.must, how === 'sure' ? '==' : 'maybe');
       const all = (l, h = how, n = false) => l.forEach((x) => go(x, sc, h, n));
       // Of the ways to come to this answer, the one that is left has to be it.
       const ways = (l) => { const can = l.filter((x) => lit(x.e) !== not); for (const x of can) { for (const t of x.tests) go(t.e, t.sc, can.length === 1 ? how : 'maybe', t.side === 1); go(x.e, x.sc, x.soft && can.length > 1 ? 'maybe' : how, not); } };
@@ -702,7 +702,7 @@ class Follower {
       const only = l.length === 1 && l[0].o === 'parts' ? group(l[0]) : null;
       return only && only.form && only.form.seq ? only.form.seq : [l.map((a) => (a.o === 'parts' ? group(a) : a))];
     });
-    const key = `${fn}(${seq.map((alts) => alts.map((a) => (a.form ? a.form.key : `${a.o}:${a.from || a.what || (a.src || []).join('+')}${a.path || ''}`)).join('|')).join()})`;
+    const key = `${fn}(${seq.map((alts) => alts.map((a) => (a.form ? a.form.key : `${a.o}:${a.from || a.what || (a.src || []).join('+')}${a.path || ''}${a.turns && a.spot ? `#${[...a.spot]}` : ''}`)).join('|')).join()})`;
     return key.length > 3000 ? { fn, seq: null, key: `${fn}(…${++this.serial})` } : { fn, seq, key };
   }
   hashed(lists, e, fn) { const form = this.form(fn, lists); return this.judged(lists, e, form).map((a) => (a.o === 'good' || a.o === 'other' || a.o === 'private' ? { ...a, form } : a)); }
@@ -728,7 +728,7 @@ class Follower {
     const hits = this.look(sc.scope, e.f.name) || [];
     // When a name can mean several declarations, all of them count, so the worst one decides.
     if (hits.length && !COMMITS.has(this.std(sc.scope, e.f.name))) {
-      for (let c = ctx, n = 0; c; c = c.up) if (++n > 40) return this.other('circuits that call each other too deep');
+      for (let c = ctx, n = 0; c; c = c.up) if (++n > 40) { this.deep ||= this.where(e, sc); return this.other('circuits that call each other too deep'); }
       return this.merge(hits.map(({ decl: d, home }) => {
         if (d.d === 'witness') return this.one({ o: 'private', from: `witness:${e.f.name}`, who: `${d.file}:${d.line}:${d.name}`, site: this.site(e, sc, ctx), type: d.type, scope: home, width: this.width(d.type, home) });
         if (d.d !== 'circuit' || d.params.length !== e.args.length) return this.other(`"${e.f.name}" is called in a way this reader can't match`);
@@ -780,7 +780,7 @@ class Follower {
     if ((a === 'const' || a === 'public') && (b === 'const' || b === 'public')) return a === b && x.what === y.what ? 2 : 1;
     return 0;   // a secret is no public value, and a hash is neither
   }
-  sources(form) { return form.seq ? [...new Set(form.seq.flat().flatMap((a) => (a.form ? this.sources(a.form) : a.from ? [`${a.from}${a.path || ''}`] : a.src || [])))] : []; }
+  sources(form, fresh = false) { return form.seq ? [...new Set(form.seq.flat().flatMap((a) => (fresh && a.o === 'shown' ? [] : a.form ? this.sources(a.form, fresh) : a.from ? [`${a.from}${a.path || ''}`] : a.src || [])))] : []; }
   sameForm(f, g) {
     if (f.key === g.key) return f.seq ? 2 : 1;
     if (++this.steps > MAX_STEPS) return 1;
@@ -914,7 +914,7 @@ class Follower {
     const i = sc.loops.indexOf(loop), runs = (l) => l.every((x) => x.to - x.from >= 1);
     if (i >= 0) return [runs(sc.loops.slice(i + 1)) && !sc.path.some(([, , t]) => t.sc.loops.includes(loop))];
     if (seen.has(sc.circuit)) return [];
-    const mine = !sc.path.length && runs(sc.loops) && !(sc.circuit.returns || []).some((x) => x.sc.path.length);
+    const mine = !sc.path.length && runs(sc.loops) && !sc.circuit.leaves;
     return (this.calls.get(sc.circuit) || []).flatMap((c) => this.within(c.sc, loop, new Set(seen).add(sc.circuit)).map((x) => x && mine));
   }
 
@@ -988,7 +988,7 @@ class Follower {
   // Values side by side, in a hash or a list: new when one of them surely is. Another place in a list of secrets counts only when no
   // other secret stays: beside one that does, it may be a name or a mark that comes twice.
   beside(list, sc, ctx, n) {
-    const all = list.map((x) => ({ t: this.turns(x, sc, ctx, [], n + 1), secret: this.leaves(this.value(x, sc, ctx)).some((a) => a.o === 'good' || (a.o === 'private' && a.width === 'wide')) })), out = new Map();
+    const all = list.map((x) => ({ t: this.turns(x, sc, ctx, [], n + 1), secret: this.leaves(this.value(x, sc, ctx)).some((a) => a.o === 'good' || [a, ...(a.fresh || [])].some((y) => y.o === 'private' && y.width === 'wide')) })), out = new Map();
     for (const { t } of all) for (const [l, how] of t) if (how === 'sure' || (!out.has(l) && all.every((x) => !x.secret || x.t.has(l)))) out.set(l, how);
     return out;
   }
@@ -1082,14 +1082,14 @@ class Follower {
   }
   // assert(a != b), on every call: the two differ.
   differ(x, y) {
-    const it = (a) => (a.o === 'private' && !a.form ? `${a.who || a.from}${a.path || ''}@${a.site || ''}` : a.o === 'shown' && (a.src || []).length === 1 && a.src[0].startsWith('param:') ? `${a.src[0]}@` : null), [p, q] = [it(x), it(y)];
+    const it = (a) => (a.cut ? null : a.o === 'private' && !a.form ? `${a.who || a.from}${a.path || ''}@${a.site || ''}` : a.o === 'shown' && (a.src || []).length === 1 && a.src[0].startsWith('param:') ? `${a.src[0]}@` : null), [p, q] = [it(x), it(y)];
     return !!p && !!q && p !== q && !/\*/.test(p + q) && (this.unlike || []).some(([a, b]) => (a === p && b === q) || (a === q && b === p));
   }
   // What the asserts of one exported circuit say to be different, when they are passed on every call.
   enter(circuit, w) {
-    const root = (c, x) => { while (x && x.call) { c = x.call.sc.circuit; x = x.more; } return c; }, top = root(circuit, w), plain = (sc) => !sc.path.length && !sc.loops.length && !(sc.circuit.returns || []).some((x) => x.sc.path.length);
+    const root = (c, x) => { while (x && x.call) { c = x.call.sc.circuit; x = x.more; } return c; }, top = root(circuit, w), plain = (sc) => !sc.path.length && !sc.loops.length && !sc.circuit.leaves;
     const always = (sc, x) => { if (!plain(sc)) return false; for (; x && x.call; x = x.more) if (!plain(x.call.sc)) return false; return true; };
-    const it = (l) => (l.length === 1 && !l[0].form && ['private', 'shown'].includes(l[0].o) ? `${l[0].o === 'private' ? `${l[0].who || l[0].from}${l[0].path || ''}` : (l[0].src || []).join()}@${l[0].site || ''}` : null);
+    const it = (l) => (l.length === 1 && !l[0].form && !l[0].cut && ['private', 'shown'].includes(l[0].o) ? `${l[0].o === 'private' ? `${l[0].who || l[0].from}${l[0].path || ''}` : (l[0].src || []).join()}@${l[0].site || ''}` : null);
     top.unlike ||= this.apartBy.flatMap(({ e, sc }) => (this.reached(sc.circuit) || []).filter((x) => root(sc.circuit, x) === top && always(sc, x)).map((x) => [e.l, e.r].map((y) => it(this.leaves(this.value(y, sc, x.ctx)))))).filter(([a, b]) => a && b);
     this.unlike = top.unlike;
   }
@@ -1113,6 +1113,10 @@ class Follower {
  *  ownKey    where the caller's own key is written to the ledger
  *  openings  the inputs that open a commitment, as midnight-shield names them ("witness:nonce") */
 export function readContract(files) {
+  try { return follow(files); }
+  catch (e) { if (!(e instanceof RangeError)) throw e; return { gaps: [{ kind: 'large', file: slash([...files.keys()][0]), line: 1 }], seals: [], discloses: [], openings: [], ownKey: [], writes: [], told: [] }; }   // nested deeper than this program can go
+}
+function follow(files) {
   const read = new Map(), gaps = [];
   for (const [name, src] of files) {
     const file = slash(name);
@@ -1154,11 +1158,13 @@ export function readContract(files) {
   // change while the opening stays.
   const either = (u, v) => u.path.some(([k, side, ways]) => v.path.some(([k2, s2]) => k2 === k && s2 !== side) && [...ways].every((l) => u.fresh.has(l) && v.fresh.has(l)));
   // v[place] under k[place]: whatever the place is, one opening goes with one value. The two lists, when they stay the same.
+  // list itself: [o, o] holds one opening at two places.
   const paired = (what, opening, sc, ctx) => {
+    const one = (v) => v.length === 1 && (v[0].o === 'private' || v[0].o === 'public');
     const l = [what, opening].map((e) => {
       let s = sc, c = ctx;
       for (let n = 0; e.e === 'id' && n < 40; n++) { const b = fo.find(s, e.name), a = b && b.b === 'param' && !b.take && c && c.args[b.i]; if (b && b.b === 'expr' && !b.take) [e, s] = [b.e, b.at]; else if (a && a.e) [e, s, c] = [a.e, a.sc, c.up]; else return null; }
-      return e.e === 'index' && !fo.changes(e.x, s, c).size ? { list: fo.same(e.x, s, c), place: fo.same(e.n, s, c) } : null;
+      return e.e === 'index' && fo.changes(e.n, s, c).size && !fo.changes(e.x, s, c).size && one(fo.value(e.x, s, c)) ? { list: fo.same(e.x, s, c), place: fo.same(e.n, s, c) } : null;
     });
     return l[0] && l[1] && l[0].place === l[1].place ? l.map((x) => `${x.list}[=]`) : null;
   };
@@ -1224,7 +1230,7 @@ export function readContract(files) {
     // The openings in it, each with its field: "witness:note.r" also when the whole note is published.
     const opens = [...new Set(v.flatMap((a) => (a.o === 'private' && !a.form ? openings.filter((y) => y.o === 'private' && !y.form && fo.alike(a, y) > 0).map((y) => `${a.from}${(y.path || '').length > (a.path || '').length ? y.path : a.path || ''}`) : [])))].sort();
     return { ...at(d), opens: opens.length ? opens : null, text: short(d.e), inHash: d.inHash, known: !!reached && v.length > 0 && !v.some(open), sealed: !!reached && v.length > 0 && v.every((a) => !open(a) || a.sealed),
-      own: v.some((a) => a.own), src: fo.srcOf(v), all: [...new Set([...fo.srcOf(v), ...v.flatMap((a) => (a.form ? fo.sources(a.form) : []))])], ways: ways.length, top: ways.every((w) => !w.call),
+      own: v.some((a) => a.own), src: fo.srcOf(v), all: [...new Set([...fo.srcOf(v), ...v.flatMap((a) => (a.form ? fo.sources(a.form) : []))])], fresh: [...new Set(v.flatMap((a) => (a.o === 'shown' ? [] : a.form ? fo.sources(a.form, true) : fo.srcOf([a]))))], ways: ways.length, top: ways.every((w) => !w.call),
       // For the map: is it, as far as the code shows, the input itself (no hash), and is it a number?
       plain: v.length > 0 && v.every((a) => !open(a) || (a.o === 'private' && !a.form)), wide: v.some((a) => a.o === 'private' && !a.form && fo.number(a) && !fo.bit(a) && !fo.named(a)), yesNo: d.e.args.length === 1 && yesNo(d.e.args[0], d.sc) };
   });

@@ -1,8 +1,9 @@
-// covers: GF-39@2f7449
+// covers: GF-39@2edf4d
 // Fifteenth review: GF-39 (a948c5) added that rows without outer `|` are read; no check here said otherwise. 435e82 adds that a
 // Counter whose "Written by" names no circuit is reported (GF-L19), so "does not name deposit" is now checked as: no GF-L07, which
 // would need the circuit, but that GF-L19. 2f7449 adds that an Effect that writes a backticked name without a row is reported: STORE's
-// effect no longer names tally, so tally is only mentioned when its own row was read. The rest of the new part is tested in fifteenth-review.test.mjs.
+// effect no longer names tally, so tally is only mentioned when its own row was read. 2edf4d adds a field "Written by" the constructor alone that an Effect writes, and a public number in a sentence outside the
+// tables: no card here has either, so nothing changed. The new parts are tested in fifteenth-review.test.mjs and sixteenth-review.test.mjs.
 // Held-out tests: how a SPEC card's sections are read (0.1.1).
 // Written from README.md (GF-39, Troubleshooting rows on SPEC cards), SKILL.md step 2 and
 // references/rules.md "SPEC cards" only; the checker is run as a black box.

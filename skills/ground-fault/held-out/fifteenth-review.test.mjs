@@ -1,16 +1,16 @@
 // Held-out tests, fifteenth review (0.2.1): the promises 0.2.1 reworded or added.
 //  - GF-14 (96ca31), new part: in a folder given with --contract it reads the .compact files, and nothing else;
-//  - GF-39 (2f7449), new parts: a table row without outer `|` is a row like any other; a line outside the table that names a
+//  - GF-39 (2edf4d), new parts: a table row without outer `|` is a row like any other; a line outside the table that names a
 //    number type, a table of fields under another heading, a "Written by" that names no circuit, and a name an Effect writes that has
 //    no row are reported;
 //  - GF-65 (b463ac): what midnight-shield's file shows going public; an opening that is published is named as one, also when the
 //    constructor publishes it;
-//  - GF-66 (b4db9c): what neither the file nor the code settles is a LIMIT finding (GF-S04), never a pass; so is a private number
+//  - GF-66 (a78941): what neither the file nor the code settles is a LIMIT finding (GF-S04), never a pass; so is a private number
 //    that an assert compares for equality with a public or fixed one (rules.md, "What an assert tells"; limits are GF-N14);
-//  - GF-68 (7af20c): the opening of every persistentCommit and transientCommit is followed through the code
+//  - GF-68 (38f8de): the opening of every persistentCommit and transientCommit is followed through the code
 //    (first written against 9aae1a; the later text moved one opening for two values from a LEAK to GF-S04, and added published hashes,
 //    numbers cut down to a small range, and openings compared with a public value);
-//  - GF-69 (1b2ebe): a public number, Counter or own type in a SPEC card is a finding unless the card says it is no amount, and
+//  - GF-69 (314d39): a public number, Counter or own type in a SPEC card is a finding unless the card says it is no amount, and
 //    where a number argument goes in, that argument's name must say so too;
 //  - GF-70 (8db783): in_range beside a total, goal or cap is not fully counted; per_action with rounds gets a note.
 // Written from README.md, SKILL.md and references/ alone; the checker is run as a black box. For every way in a promise
@@ -19,13 +19,14 @@
 // be read. To compile them yourself: GF15_WRITE=<empty folder> node held-out/fifteenth-review.test.mjs writes them out.
 // The maps are made by hand in midnight-shield 0.6.1's shape (see shield-contracts/*.json); no weak commitment is marked
 // MS004 in them, so what is found about an opening was found in the code.
-// Eight checks are left failing, marked KNOWN FAILING: there the checker doesn't do what the README (or rules.md) says.
+// Sixteenth review: read again against the texts named above. The eight checks that were left failing pass now, so their marks are
+// gone. What those texts add is tested in sixteenth-review.test.mjs.
 // covers: GF-14@96ca31
-// covers: GF-39@2f7449
+// covers: GF-39@2edf4d
 // covers: GF-65@b463ac
-// covers: GF-66@b4db9c
-// covers: GF-68@7af20c
-// covers: GF-69@1b2ebe
+// covers: GF-66@a78941
+// covers: GF-68@38f8de
+// covers: GF-69@314d39
 // covers: GF-70@8db783
 import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
@@ -104,8 +105,8 @@ const seal = (circuit = 'add', needle = 'c = ') => W(circuit, needle, 'c', ['wit
 const LEAK = 'leak', QUIET = 'quiet', OPENING = 'opening';
 const add = body => `export circuit add(): [] {\n${body}\n}\n`;
 // Loops around a seal. amounts(), keys(): eight of each. rules.md: "Places in a list are worked out (`k[2 * i]` and
-// `k[2 * i + 1]` never meet, `k[i]` and `k[i + 1]` do), also in a loop in a loop; an opening made with a ledger number is new on
-// each turn only if the loop moves that number".
+// `k[2 * i + 1]` never meet, `k[i]` and `k[i + 1]` do), also in a loop in a loop"; a hash with a ledger number is new
+// on each turn only if the loop moves that number one way on every turn.
 const ROWS = 'export ledger seals: List<Bytes<32>>;\nexport ledger round: Counter;\nexport ledger step: Counter;\nwitness amounts(): Vector<8, Uint<64>>;\nwitness keys(): Vector<8, Bytes<32>>;\n';
 const push = (v, r) => `seals.pushFront(persistentCommit<Uint<64>>(${v}, ${r}));`;
 const VK = '  const v = amounts();\n  const k = keys();\n', withRound = 'persistentHash<Vector<2, Bytes<32>>>([(round as Field) as Bytes<32>, r])';
@@ -125,8 +126,7 @@ const LOOPS = [
   ['places 2 * i and 2 * i + 1', `${VK}  for (const i of 0..4) {\n    ${push('v[2 * i]', 'k[2 * i]')}\n    ${push('v[2 * i + 1]', 'k[2 * i + 1]')}\n  }`, 'quiet'],
   ['places i and i + 1, the amounts from two witnesses', `${VK}  for (const i of 0..4) {\n    ${push('v[i]', 'k[i]')}\n    ${push('price()', 'k[i + 1]')}\n  }`, 'opening'],
   ['places i and i + 1, each place with its own amount', `${VK}  for (const i of 0..4) {\n    ${push('v[i]', 'k[i]')}\n    ${push('v[i + 1]', 'k[i + 1]')}\n  }`, 'quiet'],
-  // KNOWN FAILING (these two, two checks each): turn 0 seals v[1] with k[1] and turn 1 seals v[2] with k[1] (in the second v[0] and
-  // v[1]). The checker finds this when the amounts come from two witnesses (above), not when both are places in one list
+  // turn 0 seals v[0] with k[1] and turn 1 seals v[1] with k[1]; in the second, v[1] and v[2]
   ['v[i] under k[i] and under k[i + 1]', `${VK}  for (const i of 0..4) {\n    ${push('v[i]', 'k[i]')}\n    ${push('v[i]', 'k[i + 1]')}\n  }`, 'opening'],
   ['places i and i + 1', `${VK}  for (const i of 0..4) {\n    ${push('v[2 * i]', 'k[i]')}\n    ${push('v[2 * i + 1]', 'k[i + 1]')}\n  }`, 'opening'],
   ['places 0 and 1, no loop', `${VK}  ${push('v[0]', 'k[0]')}\n  ${push('v[1]', 'k[1]')}`, 'quiet'],
@@ -567,7 +567,7 @@ witness side(): Boolean;
     ['a vote == a public yes/no', 'witness choice(): Boolean;\n' + add('  assert(choice() == f, "no");'), VALUE, ['choice']],
     ['a vote == another vote', 'witness choice(): Boolean;\n' + add('  assert(choice() == side(), "no");'), SILENT],
     ['a vote == true', 'witness choice(): Boolean;\n' + add('  assert(choice() == true, "no");'), NOTE],
-    // KNOWN FAILING: rules.md lists "a yes/no that has to be yes" in the note; written like this there is no note
+    // rules.md: "a yes/no that has to be yes (`assert(choice)`)"
     ['a vote that has to be yes', 'witness choice(): Boolean;\n' + add('  assert(choice(), "no");'), NOTE],
     ['a vote == one fixed answer of an enum', 'enum Answer { yes, no }\nwitness choice(): Answer;\n' + add('  assert(choice() == Answer.yes, "no");'), VALUE, ['choice']],
     ['a list of amounts == a public list', 'export ledger wanted: Vector<3, Uint<8>>;\nwitness list(): Vector<3, Uint<8>>;\n' + add('  assert(list() == wanted, "no");'), VALUE, ['list']],
@@ -613,8 +613,7 @@ witness side(): Boolean;
     for (const [label, src, e, want] of [
       ['published in the same circuit', E + add('  const p = cost();\n  a = disclose(p);\n  assert(amount() == p, "no");'), [cost('add')], true],
       ['published after the assert, by a helper', `${E}circuit tell(p: Uint<64>): [] { a = disclose(p); }\n${add('  const p = cost();\n  assert(amount() == p, "no");\n  tell(p);')}`, [cost('add')], true],
-      // KNOWN FAILING: "or that the contract publishes anywhere". The docs also say that a witness asked for twice is taken to give
-      // two values, which would make this a pass; for an opening the checker does take the two calls as one (GF-65 above)
+      // rules.md: "another call of the same witness counts as the same answer here"
       ['published by another circuit', `${E}export circuit post(p: Uint<64>): [] { a = disclose(cost()); }\n${add('  assert(amount() == cost(), "no");')}`, [cost('post')], true],
       ['published by nobody, while another value is', `${E}witness fee(): Uint<64>;\n${add('  a = disclose(fee());\n  assert(amount() == cost(), "no");')}`, [D('add', 'disclose(', ['witness:fee'])], false],
     ]) {
@@ -747,7 +746,7 @@ const F4 = '| Field | Type | Written by | Why public |\n|---|---|---|---|', C5 =
   // "a line elsewhere that gives a name in backticks with a number type and calls it public"
   const elsewhere = line => onCard({ fields: OWNER, circuits: STORE, accepted: `- Nothing yet.\n\n## Notes\n\n${line}` });
   for (const line of ['- `pot`: `Uint<64>`, public', '- `pot` (`Counter`): public']) l19(`"${line}" under "## Notes"`, elsewhere(line), 'pot');
-  // KNOWN FAILING (both): the name, the type and "public" are there, in another order
+  // the name, the type and "public", in another order
   for (const t of ['Uint<64>', 'Counter']) l19(`"\`pot\` is a public \`${t}\`" under "## Notes"`, elsewhere(`\`pot\` is a public \`${t}\`.`), 'pot');
   clean('a public `Bytes<32>` under "## Notes"', elsewhere('`mark` is a public `Bytes<32>`.'));
   clean('a number under "## Notes" that isn\'t called public', elsewhere('`weigh` returns a `Uint<64>` to its caller.'));
