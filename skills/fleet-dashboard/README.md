@@ -23,7 +23,7 @@ node scripts/deck.mjs --demo        # a made-up fleet → http://localhost:7700
 
 Then copy `scripts/fleet.example.json` to `fleet.json`, put in your own agents (`references/adapters.md`), and run `node scripts/deck.mjs --config fleet.json --check`: it reads each agent once and writes nothing. Then `--config fleet.json` without `--check`.
 
-**Runs on:** Node 26.15.1, macOS arm64, measured 2026-12-24 (self-test 290/290; in about 30 runs on 2026-11-28 and 11-29, two first runs showed one timing check failing once, and it passed on the next run). Also tested on Node 22, Debian 12 (fresh-agent test). The Midnight City adapter's City skill version was not written down, so the freshness check calls it unknown. Its record: [`built-against.json`](built-against.json).
+**Runs on:** Node 26.15.1, macOS arm64, measured 2026-12-24 (self-test 290/290). Until 0.3.0 the self-test could fail about once in 100 runs with nothing wrong: one check counted readings from a moving moment. It is fixed, and three more checks no longer depend on how busy the machine is. Also tested on Node 22, Debian 12 (fresh-agent test). The Midnight City adapter's City skill version was not written down, so the freshness check calls it unknown. Its record: [`built-against.json`](built-against.json).
 
 | File | For |
 |---|---|

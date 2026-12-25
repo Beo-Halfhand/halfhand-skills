@@ -36,6 +36,8 @@ const tmp = (p) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), p)); TEMPS.
 let ok = 0, failed = 0;
 const check = (name, cond, extra = '') => { cond ? ok++ : failed++; console.log(`${cond ? 'ok  ' : 'FAIL'} ${name}${cond || !extra ? '' : `  (${extra})`}`); };
 const MIN = 60_000, NOW = Date.UTC(2026, 10, 17, 12, 7);
+// How much work it is, in ms of this process's own processor time: a busy machine makes it wait longer, not work more
+const work = (f) => { const c = process.cpuUsage(); f(); const u = process.cpuUsage(c); return Math.round((u.user + u.system) / 1000); };
 const cfg = (agents, extra = {}) => parseConfig({ agents, ...extra }, path.join(os.tmpdir(), 'x', 'fleet.json'), ADAPTERS);
 
 // ── config ──
@@ -117,7 +119,8 @@ const cfg = (agents, extra = {}) => parseConfig({ agents, ...extra }, path.join(
   const lf = logFacts({ log: f, warnPattern: /WARN/, logCounters: { coins: /coins=(\d+)/ } }, NOW);
   {   // a log rewritten in place within one mtime tick (Linux's mtime clock is coarse), lines of the same length
     const g = path.join(d, 'same.log'), A = '[2026-11-17T08:00:00Z] state A\n', B = '[2026-11-17T08:00:00Z] state B\n';
-    const t0 = new Date(Math.floor(Date.now() / 1000) * 1000);   // a whole second, so both writes really share one mtime
+    // a whole second, so both writes really share one mtime; a minute ahead, so the file still counts as "just written" (under 2 s) after a pause
+    const t0 = new Date(Math.floor(Date.now() / 1000) * 1000 + MIN);
     fs.writeFileSync(g, A); fs.utimesSync(g, t0, t0); logFacts({ log: g }, NOW);
     fs.writeFileSync(g, B); fs.utimesSync(g, t0, t0);
     check('log cache: a same-size rewrite with the same mtime is read again, not served stale', logFacts({ log: g }, NOW).lines.at(-1).endsWith('state B'));
@@ -493,7 +496,7 @@ console.log(JSON.stringify({ skills: { hacking: { xp: 1200, level: 3 }, mining: 
   check('tabs: other tools\' questions: (y), (yes/no)?, [Y/n]? and a plain question; a shell line that ends in ? is not one', ['Ok to proceed? (y) ', 'Go on (yes/no)?', 'Continue [Y/n]? ', 'Which file should I open?'].every((l) => st([l], { command: 'node' }) === 'waiting') && st(['what now?', 'me@box ~ %'], { command: 'zsh' }) === 'ready');
   check('tabs: a shell that runs a script is running, and its question waits on you', st(['step 50 of 100'], { command: 'bash', busy: true }) === 'running' && st(['Which folder should I use?'], { command: 'bash', busy: true }) === 'waiting' && st(['Which folder should I use?'], { command: 'bash' }) === 'ready');
   check('tabs: a script is told from a bare shell by how it was started', ['bash longjob.sh', '/bin/bash ./x', 'sh -c while true; do date; done', 'zsh -lc make', 'bash -x y.sh'].every(runsScript) && !['-zsh', '/bin/zsh -l', 'bash', '-bash', 'bash --rcfile /x/y -i', 'zsh -o vi', 'bash -O globstar', 'fish -C clear'].some(runsScript));
-  { const t0 = Date.now(); runsScript(`zsh -${'c'.repeat(90_000)}1`); check('tabs: a very long flag costs nothing', Date.now() - t0 < 200); }
+  { const ms = work(() => runsScript(`zsh -${'c'.repeat(90_000)}1`)); check('tabs: a very long flag costs nothing', ms < 200, `${ms} ms of work`); }
   check('tabs: the question itself is what the card shows', S(['⏺ Old text?', '', 'Do you want to make this edit to a.md?', '❯ 1. Yes']).text === 'Do you want to make this edit to a.md?');
   check('tabs: a finished answer is ready for an hour, then idle; one that ends in a question waits', st(['⏺ All done.', '', '✻ Worked for 3m', ...box]) === 'ready' && st(['⏺ All done.', ...box], { changedAt: NOW - 2 * 60 * MIN }) === 'idle' && st(['⏺ Shall I push it?', '', '✻ Worked for 3m', ...box]) === 'waiting');
   check('tabs: a grey suggestion in the prompt box is not a question', S(['⏺ All done.', ...box]).state === 'ready');
@@ -506,7 +509,7 @@ console.log(JSON.stringify({ skills: { hacking: { xp: 1200, level: 3 }, mining: 
   check('tabs: passwords in NAME=value, in an address, in ?key= and after curl -u are masked; plain words stay', !envs.includes(pw) && !/hunter2x|abcd1234|two words|zz11yy/.test(envs) && /page=2/.test(envs) && plain === 'built 14 pages in 3 s, monkey 5, tests=42', envs);
   const h = ['hunter', '2x'].join(''), named = [`db_password: ${h}`, `API_TOKEN: ${h}`, `"client_secret": "${h}"`, `redis://:${h}@db:6379`, `DB_PASS=abc&${h}`, `PASSPHRASE => ${h}`].map((x) => screenText(x));
   check('tabs: "name: value", an address with a password and no name, and a "&" inside a password are masked; a test count stays', named.every((x) => !x.includes(h)) && screenText('pass: 12, fail: 0') === 'pass: 12, fail: 0', named.join(' | '));
-  { const t0 = Date.now(); S(Array(200).fill('::::::'.repeat(80))); screenText('pass'.repeat(20_000)); S([('a@' + 'a.'.repeat(40_000)), '✻ ' + 'A'.repeat(90_000), '('.repeat(90_000)]); screenText('a.'.repeat(90_000)); check('tabs: a very long line costs nothing', Date.now() - t0 < 2_000, `${Date.now() - t0} ms`); }
+  { const ms = work(() => { S(Array(200).fill('::::::'.repeat(80))); screenText('pass'.repeat(20_000)); S([('a@' + 'a.'.repeat(40_000)), '✻ ' + 'A'.repeat(90_000), '('.repeat(90_000)]); screenText('a.'.repeat(90_000)); }); check('tabs: a very long line costs nothing', ms < 2_000, `${ms} ms of work`); }
 
   const dir = tmp('fd-tabs-'), calls = path.join(dir, 'calls'), fake = path.join(dir, 'tmux'), tabs = (extra = {}) => parseTabs({ from: 'tmux', tmux: fake, ...extra }, (p) => p).tabs;
   const sh = (body) => fs.writeFileSync(fake, `#!/bin/sh\necho "$*" >> '${calls}'\n${body}\n`, { mode: 0o755 });
@@ -527,8 +530,17 @@ console.log(JSON.stringify({ skills: { hacking: { xp: 1200, level: 3 }, mining: 
 // ── the demo, the server and the pages ──
 {
   const d = tmp('fd-demo-');
-  const port = await new Promise((res) => { const s = net.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); }); });
+  const freePort = () => new Promise((res) => { const s = net.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); }); });
+  let port = await freePort();
   const { config, file } = await buildDemo(d, { port });
+  // Each server gets a port of its own, picked right before it starts. When another program takes it in between, the next one: that says nothing about the dashboard
+  const serve = async (c) => {
+    for (let left = 5; ; left--) {
+      port = await freePort(); const s = createServer({ config: { ...c, port }, records: makeReader(config.dataDir), version: 'test' });
+      const err = await new Promise((res) => { s.once('error', res); s.listen(port, '127.0.0.1', () => res(null)); });
+      if (!err) return s; if (err.code !== 'EADDRINUSE' || !left) throw err;
+    }
+  };
   const f = buildFleet(config, makeReader(config.dataDir), 'test', 2);
   check('demo: 8 made-up agents, 5 green, 2 yellow, 1 red', f.agents.length === 8 && f.totals.green === 5 && f.totals.yellow === 2 && f.totals.red === 1, JSON.stringify(f.totals));
   const by = Object.fromEntries(f.agents.map((x) => [x.key, x.strip.bins]));
@@ -540,8 +552,7 @@ console.log(JSON.stringify({ skills: { hacking: { xp: 1200, level: 3 }, mining: 
     check('demo: the agent that went offline early has a last thing done at any time of day (04:32 UTC)', lastDidOf(bl, c2.agents.find((x) => x.key === 'basil').lastDid, timeOf)?.text?.startsWith('sold '), JSON.stringify(bl.slice(-2))); }
   check('demo: 2 open asks', listAsks(config.asksDir, config.agents.map((x) => x.key)).asks.filter((x) => x.open).length === 2);
 
-  const server = createServer({ config, records: makeReader(config.dataDir), version: 'test' });
-  await new Promise((res) => server.listen(port, '127.0.0.1', res));
+  const server = await serve(config);
   const req = (method, p, { headers = {}, body } = {}) => new Promise((resolve, reject) => {
     const r = http.request({ host: '127.0.0.1', port, method, path: p, headers: { host: `127.0.0.1:${port}`, ...headers } }, (res) => {
       let t = ''; res.on('data', (c) => { t += c; }); res.on('end', () => resolve({ code: res.statusCode, headers: res.headers, text: t, json: () => JSON.parse(t) }));
@@ -583,8 +594,7 @@ console.log(JSON.stringify({ skills: { hacking: { xp: 1200, level: 3 }, mining: 
 
   // the same server behind a private proxy host with a login header
   const proxied = { ...config, access: { hosts: ['deck.example.net'], loginHeader: 'x-login', allowLogins: ['me@example.com'] } };
-  const s2 = createServer({ config: proxied, records: makeReader(config.dataDir), version: 'test' });
-  await new Promise((res) => s2.listen(port, '127.0.0.1', res));
+  const s2 = await serve(proxied);
   check('proxy host: no login header → 403', (await req('GET', '/api/health', { headers: { host: 'deck.example.net' } })).code === 403);
   check('proxy host: a login not on the list → 403', (await req('GET', '/api/health', { headers: { host: 'deck.example.net', 'x-login': 'other@example.com' } })).code === 403);
   check('proxy host: an allowed login → 200', (await req('GET', '/api/health', { headers: { host: 'deck.example.net', 'x-login': 'ME@example.com' } })).code === 200);
@@ -592,8 +602,7 @@ console.log(JSON.stringify({ skills: { hacking: { xp: 1200, level: 3 }, mining: 
   check('proxy host: it may look, but a button and "on" → 403; "off" always works', (await req('POST', '/api/command', { body: cmd, headers: ph })).code === 403 && (await req('GET', '/api/agent/wren', { headers: ph })).json().commands.allowed === false && (await sw(false, ph)).code === 200 && (await sw(true, ph)).code === 403 && readSwitch(config.dataDir) === false);
   check('a proxy that hides the real Host is still not "this machine", for a button either', (await req('POST', '/api/command', { body: cmd, headers: { 'x-deck': '1', via: '1.1 box' } })).code === 403 && (await sw(true, { 'x-deck': '1', 'x-forwarded-for': '192.0.2.7' })).code === 403 && (await sw(true, { 'x-deck': '1', via: '1.1 box' })).code === 403 && (await sw(true, { 'x-deck': '1', 'x-real-ip': '192.0.2.7' })).code === 403 && (await sw(true, { 'x-deck': '1', 'x-login': 'anyone' })).code === 403 && readSwitch(config.dataDir) === false);
   s2.close();
-  const s3 = createServer({ config: { ...proxied, access: { ...proxied.access, commands: true }, tabs: null }, records: makeReader(config.dataDir), version: 'test' });
-  await new Promise((res) => s3.listen(port, '127.0.0.1', res));
+  const s3 = await serve({ ...proxied, access: { ...proxied.access, commands: true }, tabs: null });
   check('proxy host with access.commands: true → the switch works there too', (await sw(true, ph)).code === 200 && readSwitch(config.dataDir) === true);
   check('no "tabs" in the config → /api/tabs says 404', (await req('GET', '/api/tabs')).code === 404);
   s3.close();
@@ -613,9 +622,11 @@ console.log(JSON.stringify({ skills: { hacking: { xp: 1200, level: 3 }, mining: 
     check('deck.mjs --check: says when an agent has no limits against false jumps', /note: no "xpGuard"/.test(await say({})) && !/xpGuard/.test(await say({ xpGuard: { maxStep: 50 } }))); }
   check('deck.mjs --check: names the buttons and counts the tabs', /✓ 3 button\(s\): Fishing for 30 minutes/.test(ck.out) && /✓ Tab Board: 4 tab/.test(ck.out), ck.out.slice(0, 900));
   check('deck.mjs --agents: 0, 11 or without --demo is refused', (await Promise.all([['--demo', '--agents', '0'], ['--demo', '--agents', '11'], ['--config', file, '--agents', '3']].map(run))).every((r) => r.code === 2 && /1 to 10/.test(r.out)));
-  const before = makeReader(config.dataDir)(Date.now() - 3_600_000).length;
-  const once = await run(['--config', file, '--once']);
-  check('deck.mjs --once: appends one round and exits', once.code === 0 && makeReader(config.dataDir)(Date.now() - 3_600_000).length === before + 1, once.out);
+  // Both readings start at the same moment. "The last hour", asked twice, starts 2 seconds later the second time: when a five-minute mark went by
+  // in between, the oldest round fell out and hid the new one (GitHub, 2026-12-25, twice)
+  const since = Date.now() - 3_600_000, rounds = () => makeReader(config.dataDir)(since), before = rounds();
+  const once = await run(['--config', file, '--once']), after = rounds();
+  check('deck.mjs --once: appends one round and exits', once.code === 0 && after.length === before.length + 1 && before.every((r, i) => r.t === after[i].t) && Object.keys(after.at(-1).a).join() === activeAgents(config).map((a) => a.key).join(), `exit ${once.code}, rounds ${before.length} → ${after.length}, the last one has ${Object.keys(after.at(-1)?.a ?? {}).length} agents: ${once.out}`);
   {   // --check names the jobs file, prefers its job, and flags a number whose skill or counter isn't in the reading
     const jf = path.join(d, 'jobs.json'); fs.writeFileSync(jf, JSON.stringify({ agents: { wren: { title: 'Mending nets' }, ghost: { title: 'Nobody' } } }));
     const raw = JSON.parse(fs.readFileSync(file, 'utf8')); raw.jobsFile = './jobs.json';
