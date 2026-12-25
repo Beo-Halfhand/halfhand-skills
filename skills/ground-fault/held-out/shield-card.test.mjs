@@ -4,7 +4,7 @@
 // covers: GF-24@6dbe32
 // covers: GF-29@ef68c6
 // covers: GF-32@5e8389
-// covers: GF-66@e28ac3
+// covers: GF-66@b4db9c
 //
 // The --shield input follows midnight-shield's `--print disclosures --format json` output:
 // { "tool": "midnight-shield", "disclosures": [ { file, circuit, loc, via, target, sources, protection, snippet, findings } ] }
@@ -16,7 +16,7 @@
 // checks stand. Values that did go through disclose() (GF-65) are in fourteenth-review.test.mjs.
 // Fifteenth review: GF-66 (83dd09) makes --shield without --contract never a pass. The checks here ask which GF-S01/S02 a map
 // gives, so they stand without code; the one that asks for exit 0 now has a contract behind it (shield-contracts/bare), and
-// one more says that the made-up map alone never passes. Read again at e28ac3: bare.compact has no assert and no disclose(), so
+// one more says that the made-up map alone never passes. Read again at b4db9c: bare.compact has no assert and no disclose(), so
 // what that text adds changes nothing here.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';

@@ -1,15 +1,16 @@
 // Held-out tests, fifteenth review (0.2.1): the promises 0.2.1 reworded or added.
 //  - GF-14 (96ca31), new part: in a folder given with --contract it reads the .compact files, and nothing else;
-//  - GF-39 (435e82), new parts: a table row without outer `|` is a row like any other; a line outside the table that names a
-//    number type, a table of fields under another heading, and a "Written by" that names no circuit are reported;
+//  - GF-39 (2f7449), new parts: a table row without outer `|` is a row like any other; a line outside the table that names a
+//    number type, a table of fields under another heading, a "Written by" that names no circuit, and a name an Effect writes that has
+//    no row are reported;
 //  - GF-65 (b463ac): what midnight-shield's file shows going public; an opening that is published is named as one, also when the
 //    constructor publishes it;
-//  - GF-66 (e28ac3): what neither the file nor the code settles is a LIMIT finding (GF-S04), never a pass; so is a private number
+//  - GF-66 (b4db9c): what neither the file nor the code settles is a LIMIT finding (GF-S04), never a pass; so is a private number
 //    that an assert compares for equality with a public or fixed one (rules.md, "What an assert tells"; limits are GF-N14);
-//  - GF-68 (c65ac2): the opening of every persistentCommit and transientCommit is followed through the code
+//  - GF-68 (7af20c): the opening of every persistentCommit and transientCommit is followed through the code
 //    (first written against 9aae1a; the later text moved one opening for two values from a LEAK to GF-S04, and added published hashes,
 //    numbers cut down to a small range, and openings compared with a public value);
-//  - GF-69 (6fed40): a public number, Counter or own type in a SPEC card is a finding unless the card says it is no amount, and
+//  - GF-69 (1b2ebe): a public number, Counter or own type in a SPEC card is a finding unless the card says it is no amount, and
 //    where a number argument goes in, that argument's name must say so too;
 //  - GF-70 (8db783): in_range beside a total, goal or cap is not fully counted; per_action with rounds gets a note.
 // Written from README.md, SKILL.md and references/ alone; the checker is run as a black box. For every way in a promise
@@ -18,13 +19,13 @@
 // be read. To compile them yourself: GF15_WRITE=<empty folder> node held-out/fifteenth-review.test.mjs writes them out.
 // The maps are made by hand in midnight-shield 0.6.1's shape (see shield-contracts/*.json); no weak commitment is marked
 // MS004 in them, so what is found about an opening was found in the code.
-// Three checks are left failing, marked KNOWN FAILING: there the checker doesn't do what the README (or rules.md) says.
+// Eight checks are left failing, marked KNOWN FAILING: there the checker doesn't do what the README (or rules.md) says.
 // covers: GF-14@96ca31
-// covers: GF-39@435e82
+// covers: GF-39@2f7449
 // covers: GF-65@b463ac
-// covers: GF-66@e28ac3
-// covers: GF-68@c65ac2
-// covers: GF-69@6fed40
+// covers: GF-66@b4db9c
+// covers: GF-68@7af20c
+// covers: GF-69@1b2ebe
 // covers: GF-70@8db783
 import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
@@ -102,6 +103,40 @@ const limit = (label, r, kind) => {
 const seal = (circuit = 'add', needle = 'c = ') => W(circuit, needle, 'c', ['witness:amount']);
 const LEAK = 'leak', QUIET = 'quiet', OPENING = 'opening';
 const add = body => `export circuit add(): [] {\n${body}\n}\n`;
+// Loops around a seal. amounts(), keys(): eight of each. rules.md: "Places in a list are worked out (`k[2 * i]` and
+// `k[2 * i + 1]` never meet, `k[i]` and `k[i + 1]` do), also in a loop in a loop; an opening made with a ledger number is new on
+// each turn only if the loop moves that number".
+const ROWS = 'export ledger seals: List<Bytes<32>>;\nexport ledger round: Counter;\nexport ledger step: Counter;\nwitness amounts(): Vector<8, Uint<64>>;\nwitness keys(): Vector<8, Bytes<32>>;\n';
+const push = (v, r) => `seals.pushFront(persistentCommit<Uint<64>>(${v}, ${r}));`;
+const VK = '  const v = amounts();\n  const k = keys();\n', withRound = 'persistentHash<Vector<2, Bytes<32>>>([(round as Field) as Bytes<32>, r])';
+const twice = body => `  for (const i of 0..2) {\n    for (const j of 0..2) {\n      ${body}\n    }\n  }`;
+const LOOPS = [
+  ['one opening on every turn of a loop', `  const v = amounts();\n  const r = opening();\n  for (const i of 0..4) { ${push('v[i]', 'r')} }`, 'opening'],
+  ['a new opening on every turn', `  const v = amounts();\n  for (const i of 0..4) { ${push('v[i]', 'opening()')} }`, 'quiet'],
+  ['a new opening on every turn, kept in a const', `  const v = amounts();\n  for (const i of 0..4) {\n    const r = opening();\n    ${push('v[i]', 'r')}\n  }`, 'quiet'],
+  ['one opening for each outer turn, on every inner turn', `  const v = amounts();\n  for (const i of 0..2) {\n    const r = opening();\n    for (const j of 0..2) { ${push('v[2 * i + j]', 'r')} }\n  }`, 'opening'],
+  ['an opening by the inner place only', VK + twice(push('v[2 * i + j]', 'k[j]')), 'opening'],
+  ['an opening by the outer place only', VK + twice(push('v[2 * i + j]', 'k[i]')), 'opening'],
+  ['places i + j, which meet', VK + twice(push('v[2 * i + j]', 'k[i + j]')), 'opening'],
+  ['places 2 * i + j, which don\'t meet', VK + twice(push('v[2 * i + j]', 'k[2 * i + j]')), 'quiet'],
+  ['a new opening on every inner turn', `  const v = amounts();\n${twice(push('v[2 * i + j]', 'opening()'))}`, 'quiet'],
+  ['the opening at its own place', `${VK}  for (const i of 0..8) { ${push('v[i]', 'k[i]')} }`, 'quiet'],
+  ['the opening always at place 0', `${VK}  for (const i of 0..8) { ${push('v[i]', 'k[0]')} }`, 'opening'],
+  ['places 2 * i and 2 * i + 1', `${VK}  for (const i of 0..4) {\n    ${push('v[2 * i]', 'k[2 * i]')}\n    ${push('v[2 * i + 1]', 'k[2 * i + 1]')}\n  }`, 'quiet'],
+  ['places i and i + 1, the amounts from two witnesses', `${VK}  for (const i of 0..4) {\n    ${push('v[i]', 'k[i]')}\n    ${push('price()', 'k[i + 1]')}\n  }`, 'opening'],
+  ['places i and i + 1, each place with its own amount', `${VK}  for (const i of 0..4) {\n    ${push('v[i]', 'k[i]')}\n    ${push('v[i + 1]', 'k[i + 1]')}\n  }`, 'quiet'],
+  // KNOWN FAILING (these two, two checks each): turn 0 seals v[1] with k[1] and turn 1 seals v[2] with k[1] (in the second v[0] and
+  // v[1]). The checker finds this when the amounts come from two witnesses (above), not when both are places in one list
+  ['v[i] under k[i] and under k[i + 1]', `${VK}  for (const i of 0..4) {\n    ${push('v[i]', 'k[i]')}\n    ${push('v[i]', 'k[i + 1]')}\n  }`, 'opening'],
+  ['places i and i + 1', `${VK}  for (const i of 0..4) {\n    ${push('v[2 * i]', 'k[i]')}\n    ${push('v[2 * i + 1]', 'k[i + 1]')}\n  }`, 'opening'],
+  ['places 0 and 1, no loop', `${VK}  ${push('v[0]', 'k[0]')}\n  ${push('v[1]', 'k[1]')}`, 'quiet'],
+  ['place 1 twice, no loop', `${VK}  ${push('v[0]', 'k[1]')}\n  ${push('v[1]', 'k[1]')}`, 'opening'],
+  ['a hash with a ledger number that the loop moves', `  const v = amounts();\n  const r = opening();\n  for (const i of 0..4) {\n    round.increment(1);\n    ${push('v[i]', withRound)}\n  }`, 'quiet'],
+  ['a hash with a ledger number that nothing moves', `  const v = amounts();\n  const r = opening();\n  for (const i of 0..4) { ${push('v[i]', withRound)} }`, 'opening'],
+  ['a hash with a ledger number moved before the loop', `  const v = amounts();\n  const r = opening();\n  round.increment(1);\n  for (const i of 0..4) { ${push('v[i]', withRound)} }`, 'opening'],
+  ['a hash with a ledger number, and the loop moves another one', `  const v = amounts();\n  const r = opening();\n  for (const i of 0..4) {\n    step.increment(1);\n    ${push('v[i]', withRound)}\n  }`, 'opening'],
+  ['a hash with a ledger number that only the outer loop moves', `  const v = amounts();\n  const r = opening();\n  for (const i of 0..2) {\n    round.increment(1);\n    for (const j of 0..2) { ${push('v[2 * i + j]', withRound)} }\n  }`, 'opening'],
+];
 const CASES = [
   // a fixed value
   ['a fixed opening', add('  c = persistentCommit<Uint<64>>(amount(), pad(32, "rice"));'), LEAK],
@@ -206,6 +241,17 @@ const CASES = [
   ['a hash of the opening compared with a public one', 'export ledger h: Bytes<32>;\n' + add('  const r = opening();\n  assert(persistentHash<Bytes<32>>(r) == h, "no");\n  c = persistentCommit<Uint<64>>(amount(), r);'), QUIET],
   ['an opening that must differ from a public value', 'export ledger salt: Bytes<32>;\n' + add('  const r = opening();\n  assert(r != salt, "no");\n  c = persistentCommit<Uint<64>>(amount(), r);'), QUIET],
   ['an opening compared with another private value only', 'witness other(): Bytes<32>;\n' + add('  const r = opening();\n  assert(r == other(), "no");\n  c = persistentCommit<Uint<64>>(amount(), r);'), QUIET],
+  // the same goes for every secret in a hash
+  ['a hash whose secret is compared with a public value', 'export ledger salt: Bytes<32>;\n' + add('  const r = opening();\n  assert(r == salt, "no");\n  c = persistentCommit<Uint<64>>(amount(), persistentHash<Vector<2, Bytes<32>>>([pad(32, "seal"), r]));'), OPENING],
+  ['a hash whose secret is compared with nothing', 'export ledger salt: Bytes<32>;\n' + add('  const r = opening();\n  assert(d == salt, "no");\n  c = persistentCommit<Uint<64>>(amount(), persistentHash<Vector<2, Bytes<32>>>([pad(32, "seal"), r]));'), QUIET],
+  // one opening on two turns of a loop: outer, inner, map
+  ...LOOPS.map(([label, body, want]) => [label, ROWS + add(body), want, W('add', 'seals.', 'seals', ['witness:amounts', 'witness:opening'])]),
+  ['one opening for a whole list, by map', `witness amounts(): Vector<4, Uint<64>>;\nexport ledger all: Vector<4, Bytes<32>>;\n${add('  const r = opening();\n  all = map((v) => persistentCommit<Uint<64>>(v, r), amounts());')}`, OPENING, W('add', 'all = ', 'all', ['witness:amounts', 'witness:opening'])],
+  ['a list of openings for a list, by map', `witness amounts(): Vector<4, Uint<64>>;\nwitness keys(): Vector<4, Bytes<32>>;\nexport ledger all: Vector<4, Bytes<32>>;\n${add('  all = map((v, r) => persistentCommit<Uint<64>>(v, r), amounts(), keys());')}`, QUIET, W('add', 'all = ', 'all', ['witness:amounts', 'witness:keys'])],
+  // "The two sides of one `if` count as one seal"
+  ['one opening on the two sides of one if', 'export ledger flag: Boolean;\n' + add('  const r = opening();\n  if (flag) { c = persistentCommit<Uint<64>>(amount(), r); } else { c = persistentCommit<Uint<64>>(price(), r); }'), QUIET, seal()],
+  ['one opening in two ifs', 'export ledger flag: Boolean;\nexport ledger late: Boolean;\n' + add('  const r = opening();\n  if (flag) { c = persistentCommit<Uint<64>>(amount(), r); }\n  if (late) { d = persistentCommit<Uint<64>>(price(), r); }'), OPENING, seal(), W('add', 'd = ', 'd', ['witness:price', 'witness:opening'])],
+  ['one opening on one side of an if and after it', 'export ledger flag: Boolean;\n' + add('  const r = opening();\n  if (flag) { c = persistentCommit<Uint<64>>(amount(), r); } else { }\n  d = persistentCommit<Uint<64>>(price(), r);'), OPENING, seal(), W('add', 'd = ', 'd', ['witness:price', 'witness:opening'])],
   // the constructor: "every persistentCommit", so also this one
   ['a fixed opening in the constructor', 'constructor() { c = persistentCommit<Uint<64>>(amount(), pad(32, "rice")); }\nexport circuit look(): [] { assert(true, "fine"); }\n', LEAK, seal('constructor')],
   ['a private opening in the constructor', 'constructor() { c = persistentCommit<Uint<64>>(amount(), opening()); }\nexport circuit look(): [] { assert(true, "fine"); }\n', QUIET, seal('constructor')],
@@ -245,6 +291,40 @@ for (const [label, body, want, ...entries] of CASES) {
   ok(r.code === 1 && open(r).some(f => f.code === 'GF-S03' || (f.code === 'GF-S04' && f.variant === 'opening')), 'GF-68 an opening that is sometimes fixed -> GF-S03 or GF-S04 opening, never a pass', show(r));
   // its neighbour: rules.md, "a choice between such values" is good
   quiet('GF-68 a private choice between two private openings', one('a private choice between two private openings', `${DECL}witness side(): Boolean;\nwitness other(): Bytes<32>;\n${add('  c = persistentCommit<Uint<64>>(amount(), side() ? opening() : other());')}`, [seal()]));
+}
+{
+  // "a hash made only of values it publishes and numbers that can be tried (`hash([id, amount])` with a public `id`)"
+  const PID = `${DECL}export ledger id: Bytes<32>;\nwitness who(): Bytes<32>;\n`;
+  const pub = (circuit, needle = 'disclose(') => D(circuit, needle, ['witness:who'], { secretBits: 256 });
+  const mix = 'persistentHash<[Bytes<32>, Uint<64>]>([w, price()])', mix3 = 'persistentHash<[Bytes<32>, Uint<64>, Bytes<32>]>([w, price(), opening()])';
+  const body = (h, more = '') => add(`  const w = who();\n${more}  c = persistentCommit<Uint<64>>(amount(), ${h});`);
+  const bad = one('hash of a published id and an amount', PID + body(mix, '  id = disclose(w);\n'), [pub('add'), seal()]);
+  leak('GF-68 a hash of an id the contract publishes and an amount', bad);
+  ok(bad.find('GF-S03').some(f => /: opening /.test(f.about)), 'GF-68 a hash of an id the contract publishes and an amount -> a finding about the opening itself', show(bad));
+  const src = PID + body(mix3, '  id = disclose(w);\n'), e = [pub('add'), seal()], good = one('hash of a published id, an amount and a secret', src, e);
+  ok(good.code === 1 && open(good).length === 1 && /witness:who \(256-bit\)/.test(open(good)[0].about), 'GF-68 the same with a private 32 bytes in the hash -> only the id is reported', show(good));
+  quiet('GF-68 the same, the id accepted', one(null, src, e, accepting(...open(good).map(f => acc(f)))));
+  quiet('GF-68 a hash of an id nobody publishes and an amount', one('hash of a private id and an amount', PID + body(mix), [seal()]));
+  // the seal's own secret published elsewhere: rules.md, good only "when the contract publishes neither that hash nor the secret in it"
+  const far = one('hash of an id the constructor publishes', `${DECL}export ledger id: Bytes<32>;\nconstructor(w: Bytes<32>) {\n  id = disclose(w);\n  c = persistentCommit<Uint<64>>(amount(), persistentHash<[Bytes<32>, Uint<64>]>([w, price()]));\n}\nexport circuit look(): [] { assert(true, "fine"); }\n`, [D('constructor', 'disclose(', ['param:w'], { secretBits: 256 }), seal('constructor')]);
+  leak('GF-68 the same, published by the constructor', far);
+}
+{
+  // Library functions under another name, in one module only
+  const main = more => `${HEAD}import "Seals" prefix S_;\n${more}export ledger c: Bytes<32>;\nwitness amount(): Uint<64>;\nwitness opening(): Bytes<32>;\n`;
+  const lib = (names, body) => `pragma language_version >= 0.28;\nmodule Seals {\n  import { ${names} } from CompactStandardLibrary;\n  export circuit hide(v: Uint<64>, r: Bytes<32>): Bytes<32> { return ${body}; }\n}\n`;
+  const own = 'circuit seal(v: Uint<64>, r: Bytes<32>): Bytes<32> { return persistentHash<Bytes<32>>(r); }\n';
+  const S = '  c = S_hide(amount(), opening());';
+  for (const [label, files, want] of [
+    ['persistentCommit renamed in a module, a fixed opening', { 'rice.compact': main('') + add(S), 'Seals.compact': lib('persistentCommit as seal', 'seal<Uint<64>>(v, pad(32, "rice"))') }, LEAK],
+    ['persistentCommit renamed in a module, the opening it gets', { 'rice.compact': main('') + add(S), 'Seals.compact': lib('persistentCommit as seal', 'seal<Uint<64>>(v, r)') }, QUIET],
+    ['persistentCommit under the name persistentHash in a module, a fixed opening', { 'rice.compact': main('') + add(S), 'Seals.compact': lib('persistentCommit as persistentHash', 'persistentHash<Uint<64>>(v, pad(32, "rice"))') }, LEAK],
+    ['the module\'s name for it is a harmless circuit in the main file', { 'rice.compact': main(own) + add(`${S}\n  assert(seal(3, pad(32, "x")) != c, "no");`), 'Seals.compact': lib('persistentCommit as seal', 'seal<Uint<64>>(v, r)') }, QUIET],
+    ['renamed in a module, and the main file seals under the old name with a fixed opening', { 'rice.compact': main('export ledger d: Bytes<32>;\nwitness price(): Uint<64>;\n') + add(`${S}\n  d = persistentCommit<Uint<64>>(price(), pad(32, "rice"));`), 'Seals.compact': lib('persistentCommit as seal', 'seal<Uint<64>>(v, r)') }, LEAK],
+  ]) {
+    const r = see(mapOf(files, [['rice.compact', W('add', 'c = ', 'c', ['witness:amount', 'witness:opening'])]]), [folder(files, label)]);
+    (want === LEAK ? leak : quiet)(`GF-68 ${label}`, r);
+  }
 }
 {
   // Through an import and an include: the opening is in another file
@@ -313,7 +393,7 @@ witness opening(): Bytes<32>;
     ok(r.code === 1 && r.find('GF-S03').some(f => f.about === 'rice.compact: witness:note.r (an opening) in add'), 'GF-65 an opening published, a field of a struct -> "witness:note.r (an opening)"', show(r));
     const a = one('published struct', NOTE + body('all = disclose(n);'), [w, D('add', 'disclose(', ['witness:note'], { secretBits: 264 })]);
     ok(a.code === 1 && a.find('GF-S03').some(f => /^rice\.compact: witness:note\b.*\(an opening\) in add$/.test(f.about)), 'GF-65 an opening published inside its struct -> "(an opening)"', show(a));
-    // KNOWN FAILING: "named as one, with its field"; when the whole struct goes public the checker leaves out the field r
+    // "named as one, with its field", also when the whole struct goes public
     ok(a.find('GF-S03').some(f => /\br\b/.test(f.about.replace('rice.compact', ''))), 'GF-65 an opening published inside its struct -> named with its field r', show(a));
     // its neighbour: the other field published is an ordinary value
     const v = one('published other field', NOTE + body('a = disclose(n.v);'), [w, D('add', 'disclose(', ['witness:note'], { secretBits: 8 })]);
@@ -479,6 +559,24 @@ witness side(): Boolean;
     ['the comparison kept in a const first', add('  const same = amount() == price;\n  assert(same, "no");'), VALUE],
     ['a hash of the amount == a public hash', add('  assert(persistentHash<Uint<64>>(amount()) == h, "no");'), VALUE],
     ['amount equal to another amount, and that one to price', add('  const v = amount();\n  const w = extra();\n  assert(v == w, "no");\n  assert(w == price, "no");'), VALUE, ['extra']],
+    // "0", but as a difference: rules.md, `amount - price == 0`; and "if (amount != price) { assert(false, ...); }"
+    ['amount - price == 0', add('  assert((amount() as Field) - (price as Field) == (0 as Field), "no");'), VALUE],
+    ['if amount isn\'t price, assert(false)', add('  if (amount() != price) { assert(false, "no"); }'), VALUE],
+    ['if a isn\'t price, assert(false)', add('  if (a != price) { assert(false, "no"); }'), SILENT],
+    // "A vote (`choice == flag`), a list, and a `Field` or `Bytes` under 16 bytes count like a number"
+    ['a vote == a public yes/no', 'witness choice(): Boolean;\n' + add('  assert(choice() == f, "no");'), VALUE, ['choice']],
+    ['a vote == another vote', 'witness choice(): Boolean;\n' + add('  assert(choice() == side(), "no");'), SILENT],
+    ['a vote == true', 'witness choice(): Boolean;\n' + add('  assert(choice() == true, "no");'), NOTE],
+    // KNOWN FAILING: rules.md lists "a yes/no that has to be yes" in the note; written like this there is no note
+    ['a vote that has to be yes', 'witness choice(): Boolean;\n' + add('  assert(choice(), "no");'), NOTE],
+    ['a vote == one fixed answer of an enum', 'enum Answer { yes, no }\nwitness choice(): Answer;\n' + add('  assert(choice() == Answer.yes, "no");'), VALUE, ['choice']],
+    ['a list of amounts == a public list', 'export ledger wanted: Vector<3, Uint<8>>;\nwitness list(): Vector<3, Uint<8>>;\n' + add('  assert(list() == wanted, "no");'), VALUE, ['list']],
+    ['a list of amounts == a private list', 'witness list(): Vector<3, Uint<8>>;\nwitness other(): Vector<3, Uint<8>>;\n' + add('  assert(list() == other(), "no");'), SILENT],
+    ['one place of a list == a public price', 'witness list(): Vector<3, Uint<64>>;\n' + add('  assert(list()[1] == price, "no");'), VALUE, ['list']],
+    ['one place of a list <= a public price', 'witness list(): Vector<3, Uint<64>>;\n' + add('  assert(list()[1] <= price, "no");'), NOTE],
+    ['a private Field == a public one', 'export ledger t: Field;\nwitness num(): Field;\n' + add('  assert(num() == t, "no");'), VALUE, ['num']],
+    ['a private Bytes<8> == a public one', 'export ledger t: Bytes<8>;\nwitness num(): Bytes<8>;\n' + add('  assert(num() == t, "no");'), VALUE, ['num']],
+    ['strict limits that meet (documented as a note)', add('  const v = amount();\n  const p = price;\n  assert(v < p + 1, "no");\n  assert(v + 1 > p, "no");'), NOTE],
     // limits, 0, one of several ways, several values against a fixed number: the note
     ['amount <= price', add('  assert(amount() <= price, "no");'), NOTE],
     ['amount < a fixed number', add('  assert(amount() < 1000, "no");'), NOTE],
@@ -505,8 +603,28 @@ witness side(): Boolean;
     }
   }
   {
-    // != can't give an amount away; the texts don't say if it is worth a note
-    quiet('GF-66 assert: amount != price', one('assert differs', `${A}${add('  assert(amount() != price, "no");')}`, []));
+    // != can't give an amount away: rules.md, "`!=` isn't listed"
+    const ne = one('assert differs', `${A}${add('  assert(amount() != price, "no");')}`, []);
+    quiet('GF-66 assert: amount != price', ne);
+    ok(ne.find('GF-N14').length === 0, 'GF-N14 assert: amount != price -> no note', ne.find('GF-N14').map(f => f.why));
+    // "or that the contract publishes anywhere": the other side is private, but goes public in this circuit or in another
+    const E = `${A}witness cost(): Uint<64>;\n`, cost = c => D(c, 'disclose(', ['witness:cost']);
+    const value = r => r.find('GF-S04').filter(f => f.variant === 'value' && /witness:amount/.test(f.about));
+    for (const [label, src, e, want] of [
+      ['published in the same circuit', E + add('  const p = cost();\n  a = disclose(p);\n  assert(amount() == p, "no");'), [cost('add')], true],
+      ['published after the assert, by a helper', `${E}circuit tell(p: Uint<64>): [] { a = disclose(p); }\n${add('  const p = cost();\n  assert(amount() == p, "no");\n  tell(p);')}`, [cost('add')], true],
+      // KNOWN FAILING: "or that the contract publishes anywhere". The docs also say that a witness asked for twice is taken to give
+      // two values, which would make this a pass; for an opening the checker does take the two calls as one (GF-65 above)
+      ['published by another circuit', `${E}export circuit post(p: Uint<64>): [] { a = disclose(cost()); }\n${add('  assert(amount() == cost(), "no");')}`, [cost('post')], true],
+      ['published by nobody, while another value is', `${E}witness fee(): Uint<64>;\n${add('  a = disclose(fee());\n  assert(amount() == cost(), "no");')}`, [D('add', 'disclose(', ['witness:fee'])], false],
+    ]) {
+      const r = one(`assert against a value ${label}`, src, e);
+      if (want) ok(r.code === 1 && value(r).length > 0 && value(r).every(f => f.severity === 'limit') && r.json?.shield_unchecked === true, `GF-66 assert: amount == a value ${label} -> GF-S04 value naming amount`, show(r));
+      else {
+        ok(r.code === 1 && open(r).length === 1 && open(r)[0].code === 'GF-S03' && /witness:fee/.test(open(r)[0].about), `GF-66 assert: amount == a value ${label} -> only the published one is reported`, show(r));
+        quiet(`GF-66 assert: amount == a value ${label}, that one accepted`, one(null, src, e, accepting(...open(r).map(f => acc(f)))));
+      }
+    }
     // "What the contract publishes anyway isn't repeated"
     const d = one('assert published anyway', `${A}${add('  const v = amount();\n  a = disclose(v);\n  assert(v == price, "no");')}`, [D('add', 'disclose(', ['witness:amount'])]);
     ok(d.code === 1 && open(d).length === 1 && open(d)[0].code === 'GF-S03' && d.find('GF-N14').length === 0, 'rules.md assert: an amount the contract publishes anyway -> only its GF-S03', show(d));
@@ -516,6 +634,24 @@ witness side(): Boolean;
     // accepted by hand: a full check again
     const src = A + add('  assert(amount() == price, "no");'), v = one(null, src, []).find('GF-S04');
     quiet('GF-66 a GF-S04 value about an assert, accepted', one(null, src, [], accepting(...v.map(x => acc(x)))));
+  }
+  {
+    // An older map: "doesn't fit the code at a disclose() (other inputs, one witness more in the code, a hash or a yes/no that isn't
+    // one any more)". The map is what an earlier text of that line would have given; beside each, the map of the line as it is
+    const now = (label, line, old, entry, form) => {
+      const src = `${A}export ledger k: Bytes<32>;\n${add(`  ${line}`)}`;
+      limit(`GF-66 an older map: ${label}`, one(`older map ${label}`, src, [old]), 'code');
+      const r = one(null, src, [entry]);
+      ok(r.code === 1 && open(r).length > 0 && open(r).every(f => f.code === 'GF-S03' && f.about.includes(`(${form})`)) && r.json?.shield_unchecked === false, `GF-66 an older map: ${label}, its neighbour: the map of this text -> only GF-S03 (${form})`, show(r));
+    };
+    const raw = D('add', 'disclose(', ['witness:amount']), hash = D('add', 'disclose(', ['witness:amount'], { protection: 'hash' }), yes = D('add', 'disclose(', ['witness:amount'], { secretBits: 1 });
+    now('a hash that is the amount itself now', 'a = disclose(amount());', hash, raw, '64-bit');
+    now('a yes/no that is the amount itself now', 'a = disclose(amount());', yes, raw, '64-bit');
+    now('one witness more in the code', 'a = disclose((amount() + extra()) as Uint<64>);', raw, D('add', 'disclose(', ['witness:amount', 'witness:extra']), '64-bit');
+    for (const [label, line, e, form] of [['a hash that still is one', 'k = disclose(persistentHash<Uint<64>>(amount()));', hash, 'hash'], ['a yes/no that still is one', 'f = disclose(amount() > 9);', yes, 'yes/no']]) {
+      const r = one(`older map ${label}`, `${A}export ledger k: Bytes<32>;\n${add(`  ${line}`)}`, [e]);
+      ok(r.code === 1 && open(r).length === 1 && open(r)[0].about === `rice.compact: witness:amount (${form}) in add` && r.json?.shield_unchecked === false, `GF-66 ${label} -> only its GF-S03`, show(r));
+    }
   }
   {
     // "or names other inputs for a disclose() than the code does"
@@ -531,6 +667,9 @@ witness side(): Boolean;
   for (const [n, c] of [['a lone carriage return', '\r'], ['U+0085', '\u0085'], ['U+2028', '\u2028']]) {
     limit(`rules.md: ${n} in a comment`, one(`line end ${n}`, `${DECL}${add(`  // tidy${c}  c = persistentCommit<Uint<64>>(amount(), opening());`)}`, [seal()]), 'code');
   }
+  // "wherever it stands": no comment in sight
+  limit('rules.md: a lone carriage return between two lines of code', one('line end in code', `${DECL}${add('  const r = opening();\r  c = persistentCommit<Uint<64>>(amount(), r);')}`, [seal('add', 'c = ')]), 'code');
+  limit('rules.md: U+2028 in a text', one('line end in a text', `${DECL}${add('  assert(d != c, "no\u2028");\n  c = persistentCommit<Uint<64>>(amount(), opening());')}`, [seal('add', 'c = p')]), 'code');
   const crlf = body => one(`crlf ${body.length}`, (DECL + add(`  // tidy\n  c = persistentCommit<Uint<64>>(amount(), ${body});`)).replace(/\n/g, '\r\n'), []);
   quiet('rules.md: CRLF line ends', crlf('opening()'));
   leak('rules.md: CRLF line ends, a fixed opening', crlf('pad(32, "rice")'));
@@ -598,16 +737,27 @@ const F4 = '| Field | Type | Written by | Why public |\n|---|---|---|---|', C5 =
   l19('held in a list before the table', onCard({ fields: `- \`held\`: \`Uint<64>\`\n\n${OWNER}`, circuits: STORE }), 'held');
   clean('held, a Uint<64>, in an HTML comment', onCard({ fields: `${OWNER}\n\n<!-- - \`held\`: \`Uint<64>\` -->`, circuits: STORE }));
   clean('a line of text that names no type', onCard({ fields: `${OWNER}\n\n> Every field is public.`, circuits: STORE }));
-  // KNOWN FAILING (both): rules.md counts Field and uint64 as numbers; the checker says nothing about the line
-  for (const t of ['Field', 'uint64']) l19(`held, a ${t}, in a list`, onCard({ fields: `${OWNER}\n\n- \`held\`: \`${t}\``, circuits: STORE }), 'held');
+  for (const t of ['Field', 'uint64', 'u64']) l19(`held, a ${t}, in a list`, onCard({ fields: `${OWNER}\n\n- \`held\`: \`${t}\``, circuits: STORE }), 'held');
   clean('that line, held named under Accepted leaks', onCard({ fields: `${OWNER}\n\n- \`held\`: \`Uint<64>\``, circuits: STORE, accepted: '- `held` is public on purpose.' }));
+  // "an Effect cell that writes a backticked name without a row of its own"; its neighbours have the row, or write no name
+  const effect = (e, rows = OWNER) => onCard({ fields: rows, circuits: `${C5}\n| \`store\` | anyone | \`k: Bytes<32>\` | ${e} | none |` });
+  for (const e of ['adds the amount to `pot`', 'writes `pot`']) l19(`the Effect "${e}", and no row for pot`, effect(e), 'pot');
+  clean('the Effect writes a field that has a row', effect('writes `label`', `${OWNER}\n| \`label\` | \`Bytes<32>\` | \`store\` | needed |`));
+  clean('the Effect names nothing', effect('adds the amount to the pot'));
+  // "a line elsewhere that gives a name in backticks with a number type and calls it public"
+  const elsewhere = line => onCard({ fields: OWNER, circuits: STORE, accepted: `- Nothing yet.\n\n## Notes\n\n${line}` });
+  for (const line of ['- `pot`: `Uint<64>`, public', '- `pot` (`Counter`): public']) l19(`"${line}" under "## Notes"`, elsewhere(line), 'pot');
+  // KNOWN FAILING (both): the name, the type and "public" are there, in another order
+  for (const t of ['Uint<64>', 'Counter']) l19(`"\`pot\` is a public \`${t}\`" under "## Notes"`, elsewhere(`\`pot\` is a public \`${t}\`.`), 'pot');
+  clean('a public `Bytes<32>` under "## Notes"', elsewhere('`mark` is a public `Bytes<32>`.'));
+  clean('a number under "## Notes" that isn\'t called public', elsewhere('`weigh` returns a `Uint<64>` to its caller.'));
   // "a table of fields under another heading"
   const other = body => onCard({ fields: OWNER, circuits: STORE, accepted: `- Nothing yet.\n\n## State\n\n${body}` });
   ok(open(other(`${F4}\n| \`held\` | \`Counter\` | \`store\` | needed |`)).some(f => f.code === 'GF-L19'), 'GF-39 a table of fields under "## State" -> GF-L19');
   clean('a table about something else under "## State"', other('| Step | What |\n|---|---|\n| one | open the shelf |'));
   // "whose "Written by" names no circuit of the card and isn't the constructor alone"
   const by = (w, t = 'Uint<64>', name = 'held', why = 'needed') => onCard({ fields: `${F4}\n| \`${name}\` | \`${t}\` | ${w} | ${why} |`, circuits: STORE });
-  for (const w of ['the app', '`restock`', '', '—', 'constructor and the app']) for (const t of ['Uint<64>', 'Counter', 'Slot']) l19(`a ${t} written by "${w}"`, by(w, t), 'held');
+  for (const w of ['the app', 'the deployer', '`restock`', '', '—', 'constructor and the app']) for (const t of ['Uint<64>', 'Counter', 'Slot']) l19(`a ${t} written by "${w}"`, by(w, t), 'held');
   l19('a Counter called round written by "the app": its name doesn\'t help', by('the app', 'Counter', 'round'), 'round');
   l19('"Why public" doesn\'t help either', by('the app', 'Uint<64>', 'held', 'When the shelf closes'), 'held');
   for (const w of ['constructor', '`constructor`', 'the constructor']) clean(`a Uint<64> written by "${w}"`, by(w));
@@ -629,6 +779,15 @@ const F4 = '| Field | Type | Written by | Why public |\n|---|---|---|---|', C5 =
     ['a public number of another name, from a number argument', 'held', field('held', 'Uint<64>'), store('`n: Uint<64>`'), WITHOUT],
     ['a public number of another name, from a coin argument', 'held', field('held', 'Uint<128>'), store('`coin: ShieldedCoinInfo`'), WITHOUT],
     ['a uint64', 'held', field('held', 'uint64'), store(), WITHOUT],
+    ['a u64', 'held', field('held', 'u64'), store(), WITHOUT],
+    ['a bigint', 'held', field('held', 'bigint'), store(), WITHOUT],
+    ['32 bytes that are an amount', 'held', field('held', 'Bytes<32>', 'The amount on the shelf'), store(), WITHOUT],
+    ['32 bytes that are a commitment to an amount', 'held', field('held', 'Bytes<32>', 'A commitment to the amount on the shelf'), store(), []],
+    ['text that is an amount', 'held', field('held', 'Opaque<"string">', 'The amount on the shelf'), store(), WITHOUT],
+    ['text that is a label', 'held', field('held', 'Opaque<"string">', 'The name of the shelf'), store(), []],
+    // "a name alone isn't enough when the effect adds to the field"
+    ['a count that the effect adds cases to', 'caseCount', field('caseCount', 'Uint<64>'), store('none', 'adds the cases the witness gives to `caseCount`'), WITHOUT],
+    ['a count that goes up by 1', 'caseCount', field('caseCount', 'Uint<64>'), store('none', 'adds 1 to `caseCount`'), []],
     ['a Bytes<8> that is an amount', 'held', field('held', 'Bytes<8>', 'The amount on the shelf'), store(), WITHOUT],
     ['a Bytes<8> that is a label', 'held', field('held', 'Bytes<8>', 'A short label'), store(), []],
     // "Where a number argument goes in, that argument's name must say so too"
@@ -659,7 +818,12 @@ const F4 = '| Field | Type | Written by | Why public |\n|---|---|---|---|', C5 =
     ['"Why public" starts with "When"', 'held', field('held', 'Uint<64>', 'When the shelf closes'), store(), []],
     // rules.md: "not "how many": how many sacks are on a shelf is an amount"
     ['"Why public" starts with "How many"', 'held', field('held', 'Uint<64>', 'How many sacks are on the shelf'), store(), WITHOUT],
-    ['an own type that is a state', 'phase', field('phase', 'Phase', 'A state: open or closed'), store(), []],
+    // "(an answer, a phase, a commitment; not "state" or "outcome", which can hold anything, and not "without the total")"
+    ['an own type that is a phase', 'phase', field('phase', 'Phase', 'A phase: open or closed'), store(), []],
+    ['an own type that is an answer', 'vote', field('vote', 'Vote', 'An answer: yes or no'), store(), []],
+    ['an own type that is a state', 'shelf', field('shelf', 'Shelf', 'The state of the shelf'), store(), WITHOUT],
+    ['an own type that is an outcome', 'shelf', field('shelf', 'Shelf', 'The outcome of the shift'), store(), WITHOUT],
+    ['an own type "without the total"', 'shelf', field('shelf', 'Shelf', 'Each slot, without the total'), store(), WITHOUT],
     ['an own type with no amount in it', 'shelf', field('shelf', 'Shelf', 'No amount is in it, only who sealed it'), store(), []],
     ['an own type with amounts in it', 'shelf', field('shelf', 'Shelf', 'The amount in each slot'), store(), WITHOUT],
     ['"Why public" has "when" further on', 'held', field('held', 'Uint<64>', 'Cases on the shelf when it closes'), store(), WITHOUT],

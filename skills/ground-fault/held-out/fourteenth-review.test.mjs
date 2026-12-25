@@ -27,7 +27,7 @@
 // Where a check needs "the same contract with one place fewer", entries are taken out of such a map. Two kinds of
 // check change an entry by hand and say so: the malformed ones (GF-26), and "fixed or public data although the file does name
 // a private input" (GF-66), for which I found no contract that makes 0.6.1 write it.
-// Fifteenth review: GF-65 (now b463ac) and GF-66 (now e28ac3) were reworded for 0.2.1. What changed for the checks here:
+// Fifteenth review: GF-65 (now b463ac) and GF-66 (now b4db9c) were reworded for 0.2.1. What changed for the checks here:
 //  - --shield without --contract is never a pass (GF-S04, kind code), so every map now comes with its contract: see() writes
 //    the .compact text beside the map and passes the folder. Where a check takes entries out of a map, the same lines are
 //    taken out of the contract, since a disclose() that only the code has is a GF-S04 of its own;
@@ -36,7 +36,7 @@
 //    label is still `(weak commitment)`: both are checked;
 //  - GF-N12 now says what stays on trust and lists the files that were read; the last line no longer names a note.
 // The imports of book, bookline, calls, flags, lookalike and setupbook aren't in their maps, so those runs are never a pass.
-// What b463ac, e28ac3 and c65ac2 add (openings the constructor publishes, asserts, other inputs in the map) is tested in
+// What b463ac, b4db9c and 7af20c add (openings the constructor publishes, asserts, other inputs in the map) is tested in
 // fifteenth-review.test.mjs; the asserts in the contracts here are about public fields only.
 // covers: GF-10@3e9ebd
 // covers: GF-12@8ae732
@@ -44,9 +44,9 @@
 // covers: GF-24@6dbe32
 // covers: GF-26@efbf44
 // covers: GF-65@b463ac
-// covers: GF-66@e28ac3
+// covers: GF-66@b4db9c
 // covers: GF-67@22193b
-// covers: GF-68@c65ac2
+// covers: GF-68@7af20c
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, dirname, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';

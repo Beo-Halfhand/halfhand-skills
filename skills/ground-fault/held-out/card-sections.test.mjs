@@ -1,7 +1,8 @@
-// covers: GF-39@435e82
+// covers: GF-39@2f7449
 // Fifteenth review: GF-39 (a948c5) added that rows without outer `|` are read; no check here said otherwise. 435e82 adds that a
 // Counter whose "Written by" names no circuit is reported (GF-L19), so "does not name deposit" is now checked as: no GF-L07, which
-// would need the circuit, but that GF-L19. The rest of the new part is tested in fifteenth-review.test.mjs.
+// would need the circuit, but that GF-L19. 2f7449 adds that an Effect that writes a backticked name without a row is reported: STORE's
+// effect no longer names tally, so tally is only mentioned when its own row was read. The rest of the new part is tested in fifteenth-review.test.mjs.
 // Held-out tests: how a SPEC card's sections are read (0.1.1).
 // Written from README.md (GF-39, Troubleshooting rows on SPEC cards), SKILL.md step 2 and
 // references/rules.md "SPEC cards" only; the checker is run as a black box.
@@ -18,7 +19,7 @@ const cRow = (n, a, e) => `| \`${n}\` | anyone | ${a} | ${e} | — |`;
 // add-like and remove-like circuits (GF-L06).
 const TALLY = fRow('tally', 'Counter', '`store` (increment)');
 const OWNER = fRow('owner', 'Bytes<32>', 'constructor');
-const STORE = cRow('store', '`sacks: Uint<16>`', 'adds to `tally`');
+const STORE = cRow('store', '`sacks: Uint<16>`', 'adds the sacks');
 const ADD = cRow('addSacks', '`k: Bytes<32>`', 'stores');
 const REMOVE = cRow('remove_sacks', '`k: Bytes<32>`', 'removes');
 const LABEL = cRow('setLabel', '`label: Bytes<32>`', 'sets a label');
