@@ -2,6 +2,28 @@
 
 What changed in each release of the `halfhand` plugin and its skills. Versions follow the plugin version in `.claude-plugin/plugin.json`. Releases are tagged from `v0.7.0` on.
 
+## 0.22.0 (2026-12-25)
+
+**Fleet Dashboard 0.3.0: more of what you want to know about your agents, on one page.** It works for one agent and for ten. Everything new is off until you put it in `fleet.json`, except the Skills panel and the guard. Your old `fleet.json` and your history work as they are.
+
+### Added
+
+- **Skills panel** on every agent's Details page: level, XP to the next one, what it gained in 6 hours, its pace, and how long the next level takes at that pace. Skills it isn't working on are folded away. The levels come from the game's own answers. For a source without levels, set `levelXp`.
+- **Route page.** Write down your own stops ("mining to level 20, then smithing to 50,000 XP"), and `/route` shows how far each one is.
+- **Command box.** Up to 8 buttons per agent, each with a request you wrote, such as "Mine for 30 minutes". A button leaves a file; the agent's own program reads it and may refuse. The switch starts off, each press takes two taps, and there is no button for trading, spending, giving or speaking. city-driver-starter 0.6.0 and newer read these files already. For your own agent there is a small reader to copy, `command-reader.mjs`.
+- **Tab Board.** `/tabs` shows which of your terminal tabs is waiting for an answer, from tmux or from mirrored-workspace's snapshots. It tells a running shell script from a bare prompt, too. It only looks: it can't type into a tab.
+- **The demo runs with 1 to 10 agents:** `node deck.mjs --demo --agents 1`.
+- **Portside and the Eastern Wilderness** on the Midnight City map, with Portside's two hacker houses.
+
+### Fixed
+
+- **fleet-dashboard: a change of scale no longer counts as work.** When a game rescales its XP, or a counter starts again, the graph used to show one absurd bar. Now that step is left out, and the graph says what was left out and when. An agent on a `command` or `file` adapter can count anything, so a lone jump counts there until you set `xpGuard` for it; `--check` says when it is missing.
+- **fleet-dashboard: three names on the map ran out of their boxes** on very small and on medium-wide screens.
+- **mirrored-workspace: a full-screen program left no trace in the log** while it ran. Now its rows reach the log, masked, with every snapshot. Rows that look like a secret only together with their neighbours are left out. `MW_LOG_SCREEN=0` turns this off.
+- **fleet-experiment-kit: `xk.mjs` did nothing when you started it through a linked folder.** It runs now.
+- **fleet-dashboard: the service file keeps working after a Homebrew upgrade of Node.** It named a folder that the upgrade deletes. If you made yours before, make it again with `install.mjs`.
+- **fleet-dashboard and mirrored-workspace: their self-tests could fail with nothing wrong,** when a run crossed a five-minute mark (fleet-dashboard) or midnight (mirrored-workspace). Neither depends on the clock now, and fleet-dashboard's no longer depends on how busy the machine is.
+
 ## 0.21.0 (2026-12-25)
 
 **Three more skills are tested, and one is retired.** On 24 December 2026 fresh agents, each with nothing but the skill's folder, did the skill's own task. Most of those runs found something wrong in the pages. All of it is on record in each skill's `built-against.json`, the runs that weren't clean included.
