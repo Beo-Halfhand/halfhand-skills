@@ -8,10 +8,17 @@
     "date": "2026-12-25",
     "result": "not clean",
     "where": "macOS arm64, a fresh agent (no memory, project files, skills or connectors; the harness shows a model the account's e-mail and the system) given only this folder, 0.2.1 with the corrected texts",
-    "task": "check a made-up design for a person who doesn't program (households that bring firewood in weekly rounds, a goal, take-backs), change it until its amounts stay hidden, and list what stays open; an honest and a faulty SPEC card; a contract with a private and one with a fixed opening for --shield and --contract; the quick start and the self-test",
-    "found": "All five tasks done, every command worked, self-test 1642 of 1642 in 179 s. One missed finding: a card with save and withdraw as two circuits passed, because the list of words for adding and taking out was short and nowhere in the docs. The list is longer, and printed in references/rules.md. One wrong statement in references/settings.md, where the README had it right. Corrected."
+    "task": "check a made-up design for a person who doesn't program (gardeners that bring seed in weekly rounds, a goal, take-backs), change it until its amounts stay hidden, and list what stays open; an honest and a faulty SPEC card; a contract with a private and one with a fixed opening for --shield and --contract; the quick start and the self-test",
+    "found": "All five tasks done, every command worked, self-test 1646 of 1646 in 172 s. One wrong statement, on the safe side: a card that says \"None.\" beside an empty table of fields was refused, and the docs said it is read. It is read now."
   },
   "earlierRuns": [
+    {
+      "date": "2026-12-25",
+      "result": "not clean",
+      "where": "macOS arm64, a fresh agent (no memory, project files, skills or connectors; the harness shows a model the account's e-mail and the system) given only this folder, 0.2.1 with the corrected texts",
+      "task": "check a made-up design for a person who doesn't program (households that bring firewood in weekly rounds, a goal, take-backs), change it until its amounts stay hidden, and list what stays open; an honest and a faulty SPEC card; a contract with a private and one with a fixed opening for --shield and --contract; the quick start and the self-test",
+      "found": "All five tasks done, every command worked, self-test 1642 of 1642 in 179 s. One missed finding: a card with save and withdraw as two circuits passed, because the list of words for adding and taking out was short and nowhere in the docs. The list is longer, and printed in references/rules.md. One wrong statement in references/settings.md, where the README had it right. Corrected."
+    },
     {
       "date": "2026-12-25",
       "result": "not clean",
@@ -68,8 +75,8 @@
   "tests": [
     {
       "run": "node scripts/selftest.mjs",
-      "passed": 1646,
-      "total": 1646
+      "passed": 1649,
+      "total": 1649
     },
     {
       "run": "node scripts/mutants.mjs (527 planted bugs; the other 7 are listed as changing nothing; 473 in one full sweep, then the 54 new ones and the older ones for the parts that changed)",

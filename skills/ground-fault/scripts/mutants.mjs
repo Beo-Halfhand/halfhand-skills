@@ -277,7 +277,7 @@ export const MUTANTS = [
   [G, 'card headings matched with a backtracking pattern', "const h = /^(#{2,4})\\s+/.exec(line), text = h ? line.slice(h[0].length).trim() : '';", "const h = /^(#{2,4})\\s+(.+?)\\s*$/.exec(line), text = h ? h[2] : '';"],
   [G, 'card empty Circuits passes', "if (!table(circT, 'Circuits', read).length) bad(", "if (false) bad("],
   [G, 'card empty fields pass', "if (!table(fieldsT, 'Public ledger fields', read).length &&", "if (false &&"],
-  [G, 'card fields "None." refused', " && !/^none\\.?$/i.test(fieldsT.join('\\n').trim())) bad(", ') bad('],
+  [G, 'card fields "None." refused', "&& !/^none\\.?$/i.test(fieldsT.filter(", "&& !/^nothing$/i.test(fieldsT.filter("],
   [B, "round 9: no start factor (conditional odds decide)", "let start = p.start || win.aside || (p.total && least === 0) ? 1 : p.chain ? p.chance : 1 / span;", "let start = 1;"],
   [B, "round 9: a chain start taken as certain", "let start = p.start || win.aside || (p.total && least === 0) ? 1 : p.chain ? p.chance : 1 / span;", "let start = p.start || win.aside || (p.total && least === 0) ? 1 : p.chain ? 1 : 1 / span;"],
   [B, "round 9: chains never named", "const named = (r) => r && r.likely && r.likely.cond >= LIKELY;", "const named = () => false;"],
@@ -815,6 +815,7 @@ export const MUTANTS = [
   [G, "0.2.1: one circuit for both ways is a pair", " && !(removes.length === 1 && removes[0] === c)", ""],
   [G, "0.2.1: save is no add", "'buy', 'save',", "'buy',"],
   [G, "0.2.1: reclaim is no remove", "'payout', 'reclaim',", "'payout',"],
+  [G, "0.2.1: None. beside an empty table is refused", "fieldsT.filter((l) => !PIPE.test(l) && !RULE.test(l)).join", "fieldsT.join"],
 ];
 
 // Mutants no test can tell apart from the checker, each with why. They still run: one a test catches is counted as caught;

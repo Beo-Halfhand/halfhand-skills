@@ -915,6 +915,9 @@ const tmp = (name, text) => { const f = path.join(TMP, `${++nTmp}-${name}`); fs.
   t('GF-39 an empty Circuits table exits 2', refused(doc(...F, '## Circuits', '', chead, '', ...A), /"Circuits" section has no table rows/));
   t('GF-39 Circuits with "None." exits 2', refused(doc(...F, '## Circuits', '', 'None.', '', ...A), /"Circuits" section has no table rows/));
   t('GF-39 an empty Public ledger fields table exits 2', refused(doc('## Public ledger fields', '', head, '', '## Circuits', '', chead, tip, '', ...A), /"Public ledger fields" section has no table rows/));
+  { const none = (...l) => doc('## Public ledger fields', '', ...l, '', '## Circuits', '', '| Circuit | Caller | Args | Effect |', '|---|---|---|---|', '| `vote` | anyone | none | x |', '', ...A), H = ['| Field | Type | Written by | Why public |', '|---|---|---|---|'];
+    for (const [n, l] of [['under an empty table', [...H, '', 'None.']], ['above one', ['None.', '', ...H]]]) t(`GF-39 "None." ${n} is read`, (() => { try { gf.check(none(...l)); return true; } catch { return false; } })());
+    t('GF-39 "None" and more words is refused, and so is an empty table alone', refused(none('None but `pot`.'), /no other text/) && refused(none(...H), /no table rows/)); }
   t('GF-39 Public ledger fields "None." is read: add and remove circuits still fail', (() => { const r = gf.check(doc('## Public ledger fields', '', 'None.', '', '## Circuits', '', chead, tip, wd, '', ...A)); return r.exit === 1 && has(r, 'GF-L06'); })());
   t('GF-39 a table row inside an HTML comment is not read', !has(gf.check(doc('## Public ledger fields', '', '<!--', head, pot, '-->', head, '| `owner` | `Bytes<32>` | constructor | auth |', '', '## Circuits', '', chead, tip, '', ...A)), 'GF-L07'));
   t('GF-39 a heading inside an HTML comment is not a second one', gf.check(doc(...F, '## Circuits', '', chead, tip, wd, '', '<!-- ## Circuits -->', ...A)).exit === 1);

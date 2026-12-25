@@ -914,7 +914,7 @@ export function cardFindings(md) {
   // it can't say that of circuits.
   const read = new Set();
   if (!table(circT, 'Circuits', read).length) bad('SPEC card: the "Circuits" section has no table rows; add one row per exported circuit');
-  if (!table(fieldsT, 'Public ledger fields', read).length && !/^none\.?$/i.test(fieldsT.join('\n').trim())) bad('SPEC card: the "Public ledger fields" section has no table rows; add one row per field, or write "None."');
+  if (!table(fieldsT, 'Public ledger fields', read).length && !/^none\.?$/i.test(fieldsT.filter((l) => !PIPE.test(l) && !RULE.test(l)).join('\n').trim())) bad('SPEC card: the "Public ledger fields" section has no table rows; add one row per field, or write "None." and no other text there');
   // A circuit named in more than one row (a notes sub-table, a row repeated) keeps what every row says: the args and
   // effects are joined, so a later row can't hide the number argument of an earlier one.
   const circuits = new Map();

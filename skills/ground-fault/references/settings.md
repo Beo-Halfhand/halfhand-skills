@@ -44,7 +44,7 @@ One JSON object (a `.json` file that holds anything else, a string or a list, is
 
 ## Facts in `public`
 
-Each fact at most once.
+Each fact at most once, with all its extra keys, except those the table calls optional and the goal's or cap's `value`.
 
 | `fact` | Extra keys | Means |
 |---|---|---|
@@ -52,7 +52,7 @@ Each fact at most once.
 | `count` | `when` | How many changes |
 | `at_least_goal` | `when`, `goal_set` (`before`/`after`), `asks` (1+), `value` (the goal or cap itself; without it the design gets a DESIGN finding, GF-D03, since nothing can be checked) | Yes/no: total ≥ goal. `goal_set: after` means the goal can be chosen once amounts are in; `asks` is how many times the question is answered (above 1, ground-fault takes it that an answer can come after any change, GF-55); `value` is the goal itself, used to check what one answer says about one actor (GF-L13) |
 | `at_most_cap` | same as above | Yes/no: total ≤ cap. With both a goal and a cap, give both values (GF-D02) |
-| `in_range` | `when`, `bounds_set`, `asks`, `low` and `high` (optional, both or neither: the range itself, 0 <= low <= high <= amounts.max) | Yes/no per holder: their amount is between two bounds. Reported as a bound on each holder (GF-L05 `bound`); with `low` and `high` it is checked for an answer that leaves one value |
+| `in_range` | `when`, `bounds_set` (`before`/`after`), `asks`, `low` and `high` (optional, both or neither: the range itself, 0 <= low <= high <= amounts.max) | Yes/no per holder: their amount is between two bounds. Reported as a bound on each holder (GF-L05 `bound`); with `low` and `high` it is checked for an answer that leaves one value |
 | `everyone_paid` | `when`, `per_slot` (true/false) | Yes/no: every holder paid, where "paid" means an amount of 1 or more. A yes therefore says every amount behind it is at least 1 (GF-L09 `floor`). `per_slot: true` publishes it per holder: each slot's "not paid" is then that actor's 0 (GF-L09 `floor`, GF-42) |
 | `amount` | `holders` (`"all"` or a number) | That many holders' single amounts are made public on purpose |
 
