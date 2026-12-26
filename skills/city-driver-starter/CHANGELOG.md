@@ -1,5 +1,40 @@
 # Changelog: city-driver-starter
 
+## 0.7.0 (2026-12-25, in halfhand 0.23.0)
+
+**Pieces: a skill from another file gets the agent for a turn, inside limits you set.** With no piece switched on, the driver does what 0.6.0 does, apart from the fixes below.
+
+- **The turn** (DRV-47). A piece asks, gets the agent for some minutes, and gives it back. The driver ends the turn when the time is up, when you say so, or when somebody else needs the agent.
+- **Its own room and breaker** (DRV-50). A piece that crashes, hangs or breaks the rules is switched off. The driver and the other pieces go on.
+- **The price list** (DRV-48, DRV-49). 21 of the City's commands, each with how its price is worked out. Everything else is refused. The driver reads the price itself and counts it before it sends.
+- **`stocker`**, a small piece to try and to copy: it keeps salves in the bag and waits for a good price. `piece-try.mjs` shows what one changed setting does, on a made-up City, without the agent.
+- Commands: `pieces`, `piece <name> watch|live|off|crystal|minutes|set|now|score|reset`, `block add piece <name> <minutes>`.
+- `update --undo` to 0.6.0 is refused while the plan has a block for a piece, and says what to type. 0.6.0 passes over `"pieces"` in the settings.
+- `update` brings the driver's own files. It never touches the folder `pieces/`. `piece <name> get` fetches a piece you don't have (DRV-52), so also `stocker` after an update from 0.6.0.
+- **A piece has its own number** (DRV-51). `piece <name> update` brings one newer piece without a new driver, `undo` goes back. Your settings and its memory stay, and files your AI changed are left alone.
+- **`standing-orders`, trading by your own rules, is a piece like any other.** `piece standing-orders get` fetches it, `update` keeps it new.
+- **Small things that went wrong with our own agents, now fixed here too.** Each is played again in `scripts/quirks.selftest.mjs`:
+  - A focus or a block on a spot that closed gives way after 5 minutes and says why (DRV-54). It stood there for as long as you had said.
+  - A meal the City refused comes off the day's count after about half an hour, when no such food came in (DRV-32). One day gives back at most one day's limits, and only when the driver kept looking at the bag. A shop that said no for an hour left the agent hungry until midnight UTC.
+  - A Node upgrade while the driver runs no longer stops it (DRV-55). Every City call failed until somebody restarted it.
+  - A piece whose memory file is broken goes on with a copy, or stands still and says so (DRV-53). It started again as if it had never been anywhere.
+- `quirks.selftest.mjs` also plays four that are not fixed yet, and says so.
+- `piece <name> set`, `watch` and `live` say it when the piece can't run on its settings.
+- **The slot:** `left()` also says `hour`, the seconds the piece has in every hour, and `waiting`, when somebody else needs the agent. A City that hangs no longer trips a piece.
+- The fake City has sources and quests that open at a level. `piece-bench.mjs` plays a piece on it in seconds.
+- Corrected in `references/gotchas.md`: a quiet conversation stays open for about an hour, not "soon after the last message".
+- An outside reader went over these fixes on 2026-12-24 and found 13 gaps, now closed. The four that matter: a `get` that broke off could not be repaired by any command; a shop that said no all day let far more meals out than the limit; a refused meal was forgotten during a pause, when nobody looked at the bag; and old, far too high offers on the board made a slip in a buying price look normal. Then blind tests, written from the pages only, found one more: a pause right after the City refused a meal was missed. And the outside reader's second look: a long turn of a piece counted as such a pause, so the refused meal stayed on the count for the day. The driver now looks at the bag in a turn too, once a minute, while a refused meal waits.
+- DRV-32 and DRV-37 now start with "With no piece on". New: DRV-46 to DRV-55. DRV-32 and DRV-40 say when a refused meal comes off the count.
+- An outside review (2026-12-22) broke the first version in seven ways, all put right before any release: a no from the City counts as spent, so a piece can't spend past its amount on trades that land late; a turn counts as one minute at least; a piece cancels only its own offers; calls after "wait" are not logged one by one, and a piece that goes on is stopped; an offer that is still open no longer hides a cost; and the page says when a turn ends late and on which day an offer counts.
+- A second one (2026-12-23) found two of the seven not quite closed, and three more ways. All fixed: a piece can no longer cancel your own offer by opening its twin; an honest piece is not switched off when a refused trade lands late; a cancelled offer hides no cost; the minutes of a turn count when the driver is killed in it; an offer of yesterday that is still open counts in your own day too.
+- The same reviewer's third look (2026-12-23) found that this last fix could keep a hungry agent from its meal for a day. The driver now looks whether yesterday's offer is still open, and an offer whose answer was lost gets its number from the City's list.
+- Two small gaps its last look left are closed. An offer that was taken today kept its crystal aside until midnight, so an agent short of crystal could go without a meal: the driver now looks at the City's list as long as any offer is open, and lets go when the offer is off it. And an offer that was taken explained missing crystal until the end of the next day, so it could hide a charge of its own size: now it explains nothing once a bag read after that look is in. The amount stays on the count of the day, as before.
+- A fresh outside look at these two (2026-12-23) found small faults in the fix itself, all put right but one: a City that doesn't answer at the end of a turn never switches an honest piece off by itself; an offer hides one charge at most, however small; a new offer the list does not show yet stays open for its first 3 minutes, also over midnight. The one that is left is on the page: with two offers open and no answer from the City, the wrong one can be used up, and the piece may stop at the next one that is taken.
+- Going back to 0.6.0 (`update --undo`) and then to 0.7 again on the same day gives each piece its own `crystalPerDay` anew: 0.6.0 does not keep that part of `.spend.json`. Your own `spend.crystalPerDay` holds.
+- **On a live agent:** `stocker` ran on one of ours for 3 hours on 2026-12-24 and 3 hours on 2026-12-25, only on `watch`. It looked, asked for turns, said what it would buy, sent nothing and spent no crystal. The second run had all the small fixes above in it: 25 checks passed, none failed, one was skipped (no meal was needed).
+- **Not proven yet:** no piece has bought, sold or sent anything on a live agent, and `standing-orders` has not run on one at all. That was tested on the fake City only.
+- The self-test for spending no longer depends on when it runs: it could fail when it ran across 00:00 UTC.
+
 ## 0.6.0 (2026-12-23, in halfhand 0.17.0)
 
 One plain command for each everyday change, so an owner hardly ever edits `driver.json` by hand (a few settings still have no command, such as how much food it never sells, `keepFood`): the plan, what to keep, selling, "do this now", pauses and holds, crafts, quests, tools and spending limits. A 0.5.x `driver.json` works as it is. Stop the driver with `Ctrl+C`, then `node driver.mjs update`; `node driver.mjs help` lists the new commands. It also has the fix of 0.5.1: a trade whose answer was lost is not sent twice (DRV-40), with the two fixes from 0.5.1's outside review: a meal counts as seen only when crystal goes down, and a refusal (an error 4xx other than 408) is never held as maybe sent, whatever its words.

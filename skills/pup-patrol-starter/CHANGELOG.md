@@ -1,5 +1,10 @@
 # Changelog: pup-patrol-starter
 
+## 0.3.4 (2026-12-25, in halfhand 0.23.0)
+
+- Takes city-driver-starter 0.7.x too. Its race kit is the one of 0.6.0, with a new version line. Still retired: only so that the self-test fits the newest driver.
+- One check of the self-test measured the clock on the wall and could fail on a busy computer. It now adds up the runner's own waits.
+
 ## 2026-12-24: retired
 
 The race, Tail the Pup Patrol by kwigbo, ended on 16 December 2026. The label is now "retired": the code stays here to read, and nobody keeps it up to date. No code changed and the version stays 0.3.3. The race's site no longer serves the rules file the runner needs, so a real start stops before it connects. If the race comes back, the label goes back to in development.

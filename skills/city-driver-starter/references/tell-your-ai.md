@@ -69,6 +69,15 @@ Give your AI this page, the [README](../README.md) and your `driver.json`. Never
 - **One meal costs at most 200 crystal** unless you change it with `spend meal`. On 2026-12-21 the dearest food in the shops cost 174.
 - **No crystal, no food.** Crystal comes from selling. With `sell never`, the agent can run out of crystal and then it can't buy food.
 
+## Pieces (from 0.7.0)
+
+A piece is an extra skill in `pieces/<name>/`. Read its `AGENTS.md` before you answer a question about it.
+
+- "Try it without risk": `node driver.mjs piece stocker watch`. "Let it work": `piece stocker live`. "Off": `piece stocker off`. "How is it doing?": `piece stocker score`.
+- It buys nothing until the owner sets an amount: `piece stocker crystal 50`. Never choose or raise that amount yourself. The same goes for `minutes`, `live` and everything under `spend`. Say what you suggest and why, and let the owner decide.
+- Its own settings (`piece stocker set …`) are yours to try, one at a time.
+- `tripped` means that it broke a rule and was switched off. Tell the owner why (`pieces` says it) before you type `reset`.
+
 ## Words that can mislead
 
 - `keep` means "never sell". It does not go and get anything.

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // chase.mjs: a first Pig Chase runner for your own Midnight City agent. It finds the pig in the City's own live feed (the spectator
 // socket, one change a tick; the race's public feed when the socket can't answer), reads the race's schedule from the race's feed, and
-// sends your agent toward the pig through the City's own direct-control helper. It sits on city-driver-starter 0.3.x, 0.4.x, 0.5.x or 0.6.x: its race-kit.mjs
+// sends your agent toward the pig through the City's own direct-control helper. It sits on city-driver-starter 0.3.x, 0.4.x, 0.5.x, 0.6.x or 0.7.x: its race-kit.mjs
 // (the loop, the socket, replay) and driver.mjs (connect, pause and disconnect rules, the rotating log). No other dependencies; Node 20+.
 //
 //   node chase.mjs --config chase.json --minutes N            chase for N minutes, then hand control back
@@ -18,12 +18,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-export const VERSION = '0.3.4';
-/** The pinned dependency: city-driver-starter 0.3.x, 0.4.x, 0.5.x or 0.6.x, for its driver.mjs and race-kit.mjs (0.4.0 added setup and update, 0.5.0 the field fixes, 0.6.0 plain commands and named holds; none changed the race kit's rules). */
+export const VERSION = '0.3.5';
+/** The pinned dependency: city-driver-starter 0.3.x, 0.4.x, 0.5.x, 0.6.x or 0.7.x, for its driver.mjs and race-kit.mjs (0.4.0 added setup and update, 0.5.0 the field fixes, 0.6.0 plain commands and named holds; none changed the race kit's rules). */
 export const REQUIRES = {
-  drivers: ['0.3', '0.4', '0.5', '0.6'],
-  driverText: '0.3.x, 0.4.x, 0.5.x or 0.6.x',
-  driverVersion: '0.6.0',
+  drivers: ['0.3', '0.4', '0.5', '0.6', '0.7'],
+  driverText: '0.3.x, 0.4.x, 0.5.x, 0.6.x or 0.7.x',
+  driverVersion: '0.7.0',
   installUrl: 'https://github.com/Beo-Halfhand/halfhand-skills/tree/main/skills/city-driver-starter',
   installCmd: 'git clone --depth 1 https://github.com/Beo-Halfhand/halfhand-skills',
 };
@@ -43,7 +43,7 @@ export const GATE_WAIT_MAX_MS = 10 * 60_000, SOCKET_STALE_MS = 10_000;
 /** Our limits: how long before the gate time the runner goes to your gate, and from when it reads the race's schedule every tick to see the start. */
 export const GATE_LEAD_MS = 15 * 60_000, START_WATCH_MS = 60_000;
 
-// ---------- the dependency: city-driver-starter 0.3.x, 0.4.x, 0.5.x or 0.6.x (race-kit.mjs, which brings driver.mjs). Missing or wrong = a clear stop ----------
+// ---------- the dependency: city-driver-starter 0.3.x, 0.4.x, 0.5.x, 0.6.x or 0.7.x (race-kit.mjs, which brings driver.mjs). Missing or wrong = a clear stop ----------
 async function loadKit() {
   const candidates = [process.env.CITY_RACE_KIT_FILE, path.join(here, 'race-kit.mjs'), path.join(here, '..', '..', 'city-driver-starter', 'scripts', 'race-kit.mjs')].filter(Boolean);
   const how = `Install city-driver-starter ${REQUIRES.driverVersion} (any ${REQUIRES.driverText}): ${REQUIRES.installCmd} , then copy skills/city-driver-starter/scripts/driver.mjs AND race-kit.mjs next to chase.mjs (or keep the repo layout, or set CITY_RACE_KIT_FILE to race-kit.mjs, with driver.mjs beside it). Source: ${REQUIRES.installUrl}`;

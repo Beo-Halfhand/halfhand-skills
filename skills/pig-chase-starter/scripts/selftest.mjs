@@ -346,8 +346,10 @@ const setupFull = (name, cfg) => { const d = setup(name, cfg); fs.copyFileSync(p
   mk({ connectJunk: true }); dir = setup('junk'); r = await GO(dir, RUN);
   ok(r.code === 1 && calls().includes('disconnect') && load().me.connected === false && evs(dir).includes('connect_unclear') && !calls().includes('move-tile'), 'H2 a connect whose answer cannot be read (it took control, then printed junk) is handed back at once and nothing is sent', calls().join(','));
   // M1: --minutes is not overrun by a long tickSeconds
-  mk(); dir = setup('longtick', { tickSeconds: 3600 }); const t0 = Date.now(); r = await GO(dir, ['--minutes', '0.05']);
-  ok(r.code === 0 && Date.now() - t0 < 20_000, 'M1 --minutes 0.05 with tickSeconds 3600 ends in seconds, not an hour', `${Date.now() - t0} ms`);
+  mk(); dir = setup('longtick', { tickSeconds: 3600 }); // how long it slept, by its own timers that went off: the clock on the wall also counts what a busy machine adds
+  const slept = path.join(dir, 'slept.txt'), timers = `data:text/javascript,${encodeURIComponent("import fs from 'node:fs'; const was = globalThis.setTimeout; let ms = 0; globalThis.setTimeout = (f, t, ...a) => was((...x) => { ms += Number(t) || 0; return f(...x); }, t, ...a); process.on('exit', () => fs.writeFileSync(process.env.SLEPT, String(ms)));")}`;
+  r = await GO(dir, ['--minutes', '0.05'], { NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --import=${timers}`.trim(), SLEPT: slept });
+  { const ms = fs.existsSync(slept) ? Number(fs.readFileSync(slept, 'utf8')) : NaN; ok(r.code === 0 && ms > 0 && ms < 20_000, 'M1 --minutes 0.05 with tickSeconds 3600 ends in seconds, not an hour', `code ${r.code}, slept ${ms} ms`); }
   // M4: web addresses are https (or this computer), and a redirect is an error
   for (const bad of ['http://example.com/api/live', 'file:///etc/hosts', 'https://u:p@example.com/x']) { mk(); dir = setup(`url-${bad.length}`, { feedUrl: bad }); r = await GO(dir, RUN); ok(r.code === 2 && !calls().includes('connect'), `M4 feedUrl ${bad} is refused before anything connects`); }
   mk(); dir = setup('url2'); r = await GO(dir, RUN, { PIG_FEED_URL: 'http://example.com/x' }); ok(r.code === 2 && !calls().includes('connect'), 'M4 the environment override is checked the same way');

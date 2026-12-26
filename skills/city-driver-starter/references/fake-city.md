@@ -1,10 +1,12 @@
 # The fake City
 
-[`scripts/fake-city.mjs`](../scripts/fake-city.mjs) answers the commands the driver uses, with the same JSON fields as the City's helper (see [the-city.md](the-city.md)), from a world file you can edit. It's for testing your decisions before your agent sees them. A walk is only a number of reads; there is no time and there are no other agents.
+[`scripts/fake-city.mjs`](../scripts/fake-city.mjs) answers the commands the driver uses, with the same JSON fields as the City's helper (see [the-city.md](the-city.md)), from a world file you can edit. It's for testing your decisions before your agent sees them. A walk is only a number of reads; there is no time, and other agents only stand there.
 
 ## Try your own driver.json against it
 
-First set `"agentId": "agent-test-1"` in your `driver.json` (put your real id back afterwards). Then:
+No `driver.json` yet? Make the world file below first. Then, in one window, `export CITY_STARTER_TEST=1 MCITY_HELPER=$PWD/fake-city.mjs FAKE_CITY_STATE=$PWD/world.json` and `node driver.mjs setup`: it asks its questions about the made-up City. Close that window before anything real.
+
+With a `driver.json`: first set `"agentId": "agent-test-1"` in it (put your real id back afterwards). Then:
 
 ```sh
 cp <this skill>/scripts/fake-city.mjs .
@@ -93,6 +95,19 @@ For `focus`, `go`, `sell-now` and holds (0.6.0), all only with `CITY_STARTER_TES
 | `pendingDoes` | a forced `pending` still does the work, as the City since 2026-12-09: the completion event comes late, the items arrive |
 | `hiddenSources` | sources `gather` accepts but `progression` leaves out of its list (a spot not shown to this agent right now) |
 | `foodItemIds` | what `inventory` answers as the City's own food list |
+| `people` | 0.7.0: `[{"id": "a-2", "name": "Moth", "canSpeak": true, "isOpenToTalk": true}]`: what `agents` lists. `speak` and `shout` add to the world's `said`: `[{"to": "a-2", "text": "…"}]`. `repliesTo`: `{"a-2": "hi"}` answers in the thread (`threads`, `thread t-a-2`) |
+| `tradeOffers` | 0.7.0: `[{"offerId": "o-9", "makerAgentId": "a-2", "giveItemId": "iron_ore", "giveQuantity": 5, "wantItemId": "crystal", "wantQuantity": 40}]`: what `trade-offers` answers as `{"offers": [...]}`. `accept-trade`, `offer-trade` (`outcome.offerId` is `o-1`, `o-2`, …) and `cancel-trade` change it. The trading piece `standing-orders` is stricter and says nothing about an offer that lacks something. It needs an agent id like `user-agent-ab12cd34` for yours and for the maker, an `offerId` of 8 letters or more, `takerReceives`, `makerReceives`, and `createdAtMs` and `expiresAtMs` in milliseconds. `"takerAgentId": "<your agent's id>"` makes it an offer to you; without it the offer is public. So that it reads a made-up public board too, set it up with a practice City: see "Try it without the City" in [standing-orders](../../standing-orders/SKILL.md). Nobody accepts your own offers, unless `ownOffersTaken` is set: `2` means that somebody takes them all at the second read of `trade-offers`, just before its answer |
+| `priceSteps` | 0.7.0: `{"Salve Stand": {"steps": [10, 14, 8], "everyReads": 4}}`: that shop's `acceptsQuantity` takes the next number after that many reads of `merchants`, round and round |
+| `health`, `maxHealth`, `heals` | 0.7.0: shown in `progression.capabilities`. `heals`: `{"aegis_reagent_salve": 25}`: what one `use-item` gives back |
+| `rateLimitReads` | a number: that many of the next reads answer `429 Too Many Requests` |
+| `FAKE_CITY_SLOW_MS` (an environment variable, not in the world) | 0.7.0: the read `merchants` takes this many milliseconds longer |
+| `talkFee` | 0.7.0: `speak` takes this much crystal, which no real City does: to see that the driver notices a price it did not know |
+| `enemies` | 0.7.0: `[{"enemyId": "e-1", "areaId": "forest", "health": 30, "hitsBack": 5, "loot": {"hide": 1}}]`. One `attack … melee` takes 10, and the agent loses `hitsBack`. At 0 health the agent dies: full health, in `central`, and what it carried (not its crystal, unless `graveCrystal` says how much) in `capabilities.death.recovery`; `graveFee` is what `recover-items grave` costs |
+| `equippable`, `equipped` | 0.7.0: `{"iron_sword": "weapon"}` and `{"weapon": "iron_sword"}` |
+| `skills` | 0.7.0: `{"farming": {"level": 1, "xp": 0}}`: the agent's levels, shown in `progression` |
+| `opensAt`, `sources[].xp` | on a source or a quest, `{"skill": "farming", "level": 2}`: closed until the agent has that level in `skills` · what one gather there brings: at the next level the City opens what waited for it |
+| `overAt` | carrying this many other items makes `load.state` `overburdened`, at a third of the work speed |
+| `sentAway` | 0.7.0: crystal that left through `send-crystal`, which no driver and no piece may send: a test sees here that it never came |
 | `skillInstalled`, `skillLatest`, `noSkillVersion` | what `context` says in `latestSkillVersion` (installed, newest, and `updateAvailable` when the newest is later); `noSkillVersion` leaves the field out |
 
 `claimable` answers `{ "agentIds": [...] }`: `agent.id`, then `otherAgents`.
@@ -104,3 +119,19 @@ For `focus`, `go`, `sell-now` and holds (0.6.0), all only with `CITY_STARTER_TES
 **Four things it does more simply than the City.** It takes no 3 % fee on a sale, so a bit more crystal comes in than the driver says to expect. `work` puts nothing in the bag. Hunger doesn't come back by itself: edit `hunger` in `world.json` while the driver runs (the fake City writes that file too, so read it, change that one value and write it back at once, just after a tick). And a `gather` doesn't end a `work` job, so after a work block the agent gathers once and then waits: set `agent.isPerformingJob` to `false` yourself, or test the two blocks apart.
 
 **For your real agent, start in a new folder.** The folder you tried this in remembers what was spent today (`.spend.json`), and that would count against your real agent's daily limit.
+
+## A piece on it, in seconds (0.7.0)
+
+`scripts/piece-bench.mjs` puts a piece into the driver's real slot, on a made-up City inside the same program, with a clock that jumps over every wait. A turn of 20 minutes takes a tenth of a second.
+
+```js
+const { bench } = await import('./piece-bench.mjs');          // before anything else that looks at the clock
+const b = bench({ agent: { id: 'a-1' }, items: { crystal: 600 } }, { stocker: { crystalPerDay: 50 } });
+await b.pass(120);            // two minutes go by; the pieces look around
+const turn = await b.turn();  // the piece that asked gets the agent: its line of turns.jsonl, or null when nobody asked
+b.says(); b.sent; b.world;    // its lines in the log, every command that went out, the world now
+b.city.world.health = 5;      // change the world, also from read/send below
+b.close();
+```
+
+`b.turn('stocker', 20)` is a turn of 20 minutes from the plan. `bench(world, pieces, { read, send })`: two functions `(b, [command, ...arguments])` that may answer for the City (`null` = let it answer). `b.stop = 'hold'` ends the turn, `b.ownerWaits = true` means that somebody waits, `b.restart()` is a new start of the driver, `b.memory('stocker')` is what the piece remembers, `b.trips()` says why a breaker tripped.

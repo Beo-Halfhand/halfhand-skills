@@ -1,8 +1,8 @@
 {
   "_what": "What this skill was last measured on. tools/freshness.mjs compares it with what is current; update it after every measured run.",
   "skill": "pig-chase-starter",
-  "version": "0.3.4",
-  "measured": "2026-12-23",
+  "version": "0.3.5",
+  "measured": "2026-12-25",
   "platform": "macOS arm64 (Darwin 27.2)",
   "runtime": {
     "node": "26.15.1"
@@ -12,7 +12,7 @@
   "github": {},
   "city": {
     "skill": "2026-12-04T08:08:36Z",
-    "note": "2026-12-23: tested with the released city-driver-starter 0.6.0, against the fake City only. 2026-12-21: takes city-driver-starter 0.6.x (and refuses 0.7.x); no live run with 0.6.0 yet. command names and fields read from the City skill of 2026-11-27T20:32:10Z; rechecked on 2026-12-04 against 2026-12-04T03:44:57Z and 2026-12-04T08:08:36Z: the helper (mcity-control.mjs) and every file it imports are byte-identical. The self-test runs against a fake City, 215/215 on Node 26.12.1 (0.3.1). Four unofficial live runs with two of our own agents on 2026-12-03, and one on 2026-12-04 (run 5: one agent, bare defaults, the 2026-12-04T08:08:36Z skill, Node 26.14.0: mean 2.45 over 8 windows after the loop was learned, all finished), and run 6 on 2026-12-04 with 0.3.1 (one agent, bare defaults, a new folder: no move refused; first window 5.87, then mean 2.57 over 8, all finished; limits.md)"
+    "note": "2026-12-23: tested with the released city-driver-starter 0.6.0, against the fake City only. 2026-12-22: takes city-driver-starter 0.7.x (and refuses 0.8.x); its race-kit.mjs differs from 0.6.0's in the version line only. 2026-12-21: takes city-driver-starter 0.6.x (and refuses 0.7.x); no live run with 0.6.0 yet. command names and fields read from the City skill of 2026-11-27T20:32:10Z; rechecked on 2026-12-04 against 2026-12-04T03:44:57Z and 2026-12-04T08:08:36Z: the helper (mcity-control.mjs) and every file it imports are byte-identical. The self-test runs against a fake City, 215/215 on Node 26.12.1 (0.3.1). Four unofficial live runs with two of our own agents on 2026-12-03, and one on 2026-12-04 (run 5: one agent, bare defaults, the 2026-12-04T08:08:36Z skill, Node 26.14.0: mean 2.45 over 8 windows after the loop was learned, all finished), and run 6 on 2026-12-04 with 0.3.1 (one agent, bare defaults, a new folder: no move refused; first window 5.87, then mean 2.57 over 8, all finished; limits.md)"
   },
   "other": {},
   "tests": [

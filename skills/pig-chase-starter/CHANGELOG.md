@@ -1,5 +1,10 @@
 # Changelog: pig-chase-starter
 
+## 0.3.5 (2026-12-25, in halfhand 0.23.0)
+
+- Takes city-driver-starter 0.7.x too. Its race kit is the one of 0.6.0, with a new version line.
+- One check of the self-test measured the clock on the wall and could fail on a busy computer. It now adds up the runner's own waits.
+
 ## 2026-12-24: the docs agree about finishing (the code is still 0.3.4)
 
 - SKILL.md said the runner "does not finish a race", and one line of the README said it finishes none. Both were left over from before 0.3.0, when it followed the pig in a straight line. Since it rides the pig's loop it finishes: every recorded race we could replay, and every practice run of ours with a released version. It has still not run in an official race.

@@ -6,10 +6,11 @@
 //   FAKE_CITY_STATE=world.json node fake-city.mjs <command> [args]
 //   FAKE_CITY_CALLS=calls.log  (optional) appends every command line, so a test can see what was sent
 //
-// It is not the City: a walk (move-area) is only a number of context reads, and there is no time and no other agents. Use it to test your loop's decisions,
+// It is not the City: a walk (move-area) is only a number of context reads, and there is no time, and other agents only stand there (0.7.0). Use it to test your loop's decisions,
 // then run --dry-run against your real agent before letting it act.
 import fs from 'node:fs';
 
+if (process.env.FAKE_CITY_SLOW_MS && process.argv[2] === 'merchants') await new Promise((r) => setTimeout(r, Number(process.env.FAKE_CITY_SLOW_MS)));   // a City that takes its time over this read
 const file = process.env.FAKE_CITY_STATE;   // give a full path: the driver runs this from another folder
 if (!file) { process.stderr.write('set FAKE_CITY_STATE to a world JSON file\n'); process.exit(1); }
 const w = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -49,7 +50,9 @@ if (w.cityResetOn && w.cityResetOn === cmd && w.connected && !w.leaseDropped) { 
 const AREAS = [['central-plaza', 'park', 'central', 71, 62], ['hacker-house', 'inn', 'central', 109, 86], ['hacker-house-interior', 'building', 'hacker-house-interior', 24, 46], ['cipher-hacker-house-interior', 'building', 'cipher-hacker-house-interior', 24, 46],
   ['forest', 'district', 'forest', 34, 60], ['miners-cave', 'building', 'miners-cave', 12, 34], ['bison-valley', 'district', 'bison-valley', 56, 17], ['portside', 'district', 'portside', 72, 2]]
   .map(([id, kind, spaceId, x, y]) => ({ id, name: id, kind, spaceId, anchor: { spaceId, x, y }, moveAreaAvailable: true }));
-const areas = () => (w.areas ?? AREAS).map((a) => ((w.closedAreas ?? []).includes(a.id) ? { ...a, moveAreaAvailable: false } : a));
+const areaReads = () => fs.statSync(`${file}.area-reads`, { throwIfNoEntry: false })?.size ?? 0;
+const areas = () => { const shut = (id) => (w.closedAreas ?? []).includes(id) || (w.areasCloseAfter && areaReads() >= w.areasCloseAfter[id]);
+  return (w.areas ?? AREAS).map((a) => (shut(a.id) ? { ...a, moveAreaAvailable: false } : a)); };
 const writePause = (f) => fs.writeFileSync(f, JSON.stringify({ by: 'owner', at: new Date().toISOString(), until: new Date(Date.now() + 3600e3).toISOString() }));   // tests only
 // 0.6.0: lateOn {"trade": {"times": 1, "reads": 3, "answer": "502"}}: that many uses of the command get this answer ("502", "timeout",
 // "pending", "failed:<reason>" or a refusal such as "409 Conflict"), and each one still happens after that many context reads (a slow City; nothing shows it is under way)
@@ -85,7 +88,7 @@ const act = (fn) => {
   }
   const reason = fn();
   if (!reason && w.walkPending) { delete w.walkPending; return out({ submitted: true, outcome: { status: 'pending', reason: 'no matching completion or action_failed event within 20000ms' } }); }
-  out({ submitted: true, outcome: reason ? { status: 'failed', reason } : { status: 'confirmed' } });
+  out({ submitted: true, outcome: reason ? { status: 'failed', reason } : { status: 'confirmed', ...(extra ?? {}) } });
 };
 
 // ---- 0.6.0: what crafts, quests and trades do to the world ----
@@ -98,9 +101,13 @@ function recipeRow(r) {
   return { recipeId: r.recipeId, skill: r.skill ?? 'crafting', requiredLevel: r.requiredLevel ?? 1, craftableBatches: r.craftableBatches ?? n, failureReason: r.failureReason ?? (short.length ? `missing inputs: ${short.join(', ')}` : null) };
 }
 // quests: [{questId, areaId, requirements: [{itemId, quantity}], rewards: [...], failureReason}]
+// opensAt: {skill, level} on a source or a quest: closed until the agent's level in the world's `skills` is that high. `xp` on a source: what one gather brings
+const levelIn = (skill) => w.skills?.[skill]?.level ?? 1, tooLow = (x) => (x.opensAt && levelIn(x.opensAt.skill) < x.opensAt.level ? `requires ${x.opensAt.skill} level ${x.opensAt.level}` : null);
+const sourceRow = ({ opensAt, xp, ...s }) => ({ ...s, ...(w.skills?.[s.skill] ? { level: levelIn(s.skill) } : {}), ...(opensAt ? { requiredLevel: opensAt.level, failureReason: s.failureReason ?? tooLow({ opensAt }) } : {}) });
+const gainXp = (skill, n) => { const k = (w.skills ||= {})[skill] ||= { level: 1, xp: 0 }, per = 5000; k.xp = (k.xp || (k.level - 1) * per) + n; while (k.xp >= k.level * per) k.level++; k.nextLevelXp = k.level * per; };   // xp is all of it, as in the City
 function questRow(q) {
   const done = (w.completedQuestIds || []).includes(q.questId), lack = (q.requirements || []).find((x) => (items[x.itemId] || 0) < x.quantity);
-  return { questId: q.questId, areaId: q.areaId ?? 'central-plaza', skill: q.skill ?? 'crafting', requiredLevel: q.requiredLevel ?? 1, completed: done, failureReason: done ? 'quest is already completed' : q.failureReason ?? (lack ? `missing items: ${lack.itemId}` : null) };
+  return { questId: q.questId, areaId: q.areaId ?? 'central-plaza', skill: q.skill ?? 'crafting', requiredLevel: q.requiredLevel ?? 1, completed: done, failureReason: done ? 'quest is already completed' : q.failureReason ?? tooLow(q) ?? (lack ? `missing items: ${lack.itemId}` : null) };
 }
 DO.trade = (name, itemId, qtyS) => {
     const qty = Number(qtyS);
@@ -133,6 +140,31 @@ DO['deliver-quest'] = (id) => {
     for (const x of q.rewards || []) items[x.itemId] = (items[x.itemId] || 0) + x.quantity;
     (w.completedQuestIds ||= []).push(id); return null;
 };
+
+// ---- 0.7.0: what pieces use: other agents, talk, offers between agents, a fight, a grave. All of it only when the world has it ----
+const event = (payload) => { (w.events ||= []).push({ eventId: `e-${(w.eventCount = (w.eventCount || 0) + 1)}`, tick: w.eventCount, emittedAt: new Date().toISOString(), payload: { agentId: w.agent.id, ...payload } }); w.events.splice(0, w.events.length - 50); };
+// priceSteps: {"Salve Stand": {"steps": [10, 14, 8], "everyReads": 4}}: that shop asks the next price after that many reads of `merchants`
+function movePrices() {
+  for (const [name, p] of Object.entries(w.priceSteps || {})) {
+    const m = (w.merchants || []).find((x) => x.name === name); if (!m || !p.steps?.length) continue;
+    m.offer.acceptsQuantity = p.steps[Math.floor((p.reads = (p.reads ?? 0) + 1, p.reads - 1) / (p.everyReads ?? 1)) % p.steps.length];
+  }
+}
+// what `progression` says about the body, the enemies and a death: each part only when the world has it
+const maxHealth = () => w.maxHealth ?? 100;
+function body() {
+  return { ...(w.health != null ? { health: w.health, maxHealth: maxHealth(), healthItemIds: w.health < maxHealth() ? Object.keys(w.heals || {}).filter((id) => items[id] > 0) : [] } : {}),
+    ...(w.enemies ? { enemies: w.enemies.map(({ hitsBack, loot, ...e }) => ({ requiredLevel: 1, approachPosition: null, meleeFailureReason: null, rangedFailureReason: 'no ranged weapon is equipped', ...e })) } : {}),
+    ...(w.equipped || w.equippable ? { equippedItems: w.equipped || {}, equippableItemIds: Object.keys(w.equippable || {}).filter((id) => items[id] > 0) } : {}),
+    ...(w.death ? { death: w.death } : {}) };
+}
+const walkTo = (to) => { w.agent.isPerformingJob = false; delete w.agent.jobSource; const reads = w.walkReads ?? 2;
+  if (reads <= 0) { w.agent.position = to; return null; } w.agent.walk = { to, reads }; w.agent.activeAction = { kind: 'move_to', phase: 'traveling', destination: to }; w.walkPending = true; return null; };
+// the City keeps 3 % of crystal that changes hands between agents; what this agent gives and gets
+const netOf = (id, n) => (id === 'crystal' ? Math.floor((n * 970) / 1000) : n);
+const swap = (give, giveN, get, getN) => { items[give] -= giveN; items[get] = (items[get] || 0) + netOf(get, getN); };
+const offerOut = (o) => ({ makerReceives: netOf(o.wantItemId, o.wantQuantity), takerReceives: netOf(o.giveItemId, o.giveQuantity), takerAgentId: null, ...o });
+let extra = null;   // more fields for a confirmed outcome (an offer's id)
 
 switch (cmd) {
   case 'connect': {
@@ -185,11 +217,11 @@ switch (cmd) {
     out({ agent, ...(w.noSkillVersion ? {} : { latestSkillVersion: { version: latest, installedVersion: inst, updateAvailable: Date.parse(latest) > Date.parse(inst), bundleUrl: w.bundleUrl ?? 'https://www.midnight.city/observer/api/skill/midnight-city-direct-control.zip' } }) }); break;
   }
   case 'needs': agentFor(args[0]); out({ hunger: w.hunger || { state: 'normal', value: 0 } }); break;
-  case 'inventory': agentFor(args[0]); out({ items, ...(w.foodItemIds ? { foodItemIds: w.foodItemIds } : {}), load: { state: carried() >= (w.loadAt ?? 999) ? 'loaded' : 'normal', heaviestItem: heavy(), workSpeedPercent: carried() >= (w.loadAt ?? 999) ? 80 : 100 } }); break;
+  case 'inventory': agentFor(args[0]); out({ items, ...(w.foodItemIds ? { foodItemIds: w.foodItemIds } : {}), load: { state: carried() >= (w.overAt ?? Infinity) ? 'overburdened' : carried() >= (w.loadAt ?? 999) ? 'loaded' : 'normal', heaviestItem: heavy(), workSpeedPercent: carried() >= (w.overAt ?? Infinity) ? 33 : carried() >= (w.loadAt ?? 999) ? 80 : 100 } }); break;
   case 'progression': {   // 0.6.0: recipes and quests too. As in the City, a blocked one shows only with --all
     const all = args.includes('--all'); agentFor(args.filter((a) => a !== '--all')[0]);
     const open = (x) => all || !x.failureReason;
-    out({ completedQuestIds: w.completedQuestIds || [], capabilities: { sources: w.sources || [], recipes: (w.recipes || []).map(recipeRow).filter(open), quests: (w.quests || []).map(questRow).filter(open) } }); break;
+    out({ ...(w.skills ? { skills: w.skills } : {}), completedQuestIds: w.completedQuestIds || [], capabilities: { sources: (w.sources || []).map(sourceRow), recipes: (w.recipes || []).map(recipeRow).filter(open), quests: (w.quests || []).map(questRow).filter(open), ...body() } }); break;
   }
   // 0.6.0: one item by id (the City's static list: no agent, no control). Known: knownItems, the bag, what shops take or give, what sources give
   case 'definition': {
@@ -213,7 +245,7 @@ switch (cmd) {
     agentFor(args[0]);
     if (w.areasFail) fail('500 Internal Server Error');
     const list = areas();
-    for (const [id, n] of Object.entries(w.areasCloseAfter ?? {})) { if (n <= 1) { delete w.areasCloseAfter[id]; (w.closedAreas ??= []).push(id); } else w.areasCloseAfter[id] = n - 1; }
+    if (w.areasCloseAfter) fs.appendFileSync(`${file}.area-reads`, 'x');   // in a file of its own: a slow call beside this one writes back the world it read, and the count would be lost
     out({ areas: list }); break;
   }
   // a walk: the agent is on its way (activeAction move_to) for walkReads context reads (default 2), then stands at the area's anchor, or at
@@ -229,7 +261,7 @@ switch (cmd) {
       w.walkPending = true; return null;
     }); break;
   }
-  case 'merchants': out({ merchants: (w.merchants || []).map((m) => ({ ...m, trade: { merchantName: m.name, itemId: m.offer.acceptsItemId, quantity: m.offer.acceptsQuantity } })) }); break;
+  case 'merchants': movePrices(); out({ merchants: (w.merchants || []).map((m) => ({ ...m, trade: { merchantName: m.name, itemId: m.offer.acceptsItemId, quantity: m.offer.acceptsQuantity } })) }); break;
   case 'eat': act(() => {
     const f = food().find((id) => items[id] > 0);
     if (!f) return 'no_food';
@@ -246,11 +278,78 @@ switch (cmd) {
     // hiddenSources: spots the City takes a gather for but leaves out of progression's list (since 2026-12-09, a test)
     const s = (w.sources || []).find((x) => x.sourceId === args[0]) ?? (w.hiddenSources || []).find((x) => x.sourceId === args[0]);
     if (!s) return 'unknown_source';
-    if (s.failureReason) return s.failureReason;
-    items[s.yields] = (items[s.yields] || 0) + 1;
+    if (s.failureReason ?? tooLow(s)) return s.failureReason ?? tooLow(s);
+    items[s.yields] = (items[s.yields] || 0) + 1; if (s.xp) gainXp(s.skill, s.xp);
     if (w.gatherIsJob) { w.agent.isPerformingJob = true; w.agent.activeAction = { kind: 'gather' }; w.agent.jobSource = s.sourceId; }
   }); break;
   case 'work': act(() => { if (!w.agent.profession) return 'no_profession'; w.agent.isPerformingJob = true; }); break;
   case 'stop-work': act(() => { w.agent.isPerformingJob = false; if (w.agent.jobSource) { w.agent.activeAction = null; delete w.agent.jobSource; } }); break;
+  // 0.7.0, for pieces. people: [{id, name, canSpeak, isOpenToTalk, distance}]. What was said is in the world's `said`; repliesTo: {"a-2": "hi"} answers
+  case 'agents': {
+    const q = args.includes('--name') ? args[args.indexOf('--name') + 1]?.toLowerCase() : null; agentFor(args[0]?.startsWith('--') ? undefined : args[0]);
+    const list = (w.people || []).filter((p) => !q || String(p.name).toLowerCase().includes(q)).map((p) => ({ profession: null, status: 'idle', distance: 3, canSpeak: true, isOpenToTalk: true, isTalkingToYou: false, ...p }));
+    out({ agents: list, agentsSummary: { inThisSpace: list.length } }); break;
+  }
+  case 'speak': act(() => {
+    const p = (w.people || []).find((x) => x.id === args[0]); if (!p) return 'target agent is not available';
+    if (p.canSpeak === false) return 'target is too far away';
+    if (w.talkFee) w.items.crystal = (w.items.crystal || 0) - w.talkFee;   // a made-up change of the City: words cost crystal now
+    const text = args.slice(1).join(' '); (w.said ||= []).push({ to: p.id, text }); const id = `t-${p.id}`;
+    const th = (w.talks ||= []).find((x) => x.threadId === id) ?? (w.talks.push({ threadId: id, agentIds: [w.agent.id, p.id], status: 'open', messages: [] }), w.talks.at(-1));
+    th.messages.push({ speakerAgentId: w.agent.id, text }); if (w.repliesTo?.[p.id]) th.messages.push({ speakerAgentId: p.id, text: w.repliesTo[p.id] }); event({ kind: 'message_sent', targetAgentId: p.id, text }); return null;
+  }); break;
+  case 'shout': act(() => { (w.said ||= []).push({ to: null, text: args.join(' ') }); return null; }); break;
+  case 'threads': agentFor(args[0]); out({ agentId: w.agent.id, threads: (w.talks || []).map(({ messages, ...t }) => ({ ...t, messageCount: messages.length })), page: null }); break;
+  case 'thread': { const t = (w.talks || []).find((x) => x.threadId === args[0]); if (!t) fail('404 thread not found'); out(t); break; }
+  case 'recent-events': agentFor(args[0]); out({ recentEvents: w.events || [] }); break;
+  case 'live-events': agentFor(args[0]); out({ liveEvents: w.liveEvents || [] }); break;
+  case 'resources': agentFor(args[0]?.startsWith('--') ? undefined : args[0]); out({ resourceGroups: w.resourceGroups || [] }); break;
+  case 'navigation-options': agentFor(args[0]); out({ travelDistricts: w.travelDistricts ?? [{ id: 'forest' }, { id: 'central' }], enterableBuildings: w.enterableBuildings ?? [{ buildingId: 'miners-cave' }], exitBuilding: w.exitBuilding ?? null }); break;
+  // offers between agents. tradeOffers: [{offerId, makerAgentId, giveItemId, giveQuantity, wantItemId, wantQuantity, takerAgentId}]. The real one needs control
+  case 'trade-offers': {
+    if (!w.connected || ranOut()) fail('not connected; run connect <agentId> first');
+    const it = args[0] === '--item' ? args[1] : null;
+    // ownOffersTaken: at this many reads of the list somebody takes the agent's own offers, just before the answer
+    if (w.ownOffersTaken > 0) { if (--w.ownOffersTaken === 0) { for (const o of (w.tradeOffers || []).filter((x) => x.makerAgentId === w.agent.id)) if ((items[o.giveItemId] || 0) >= o.giveQuantity) { swap(o.giveItemId, o.giveQuantity, o.wantItemId, o.wantQuantity); w.tradeOffers = w.tradeOffers.filter((x) => x !== o); } } saveWorld(); }
+    out({ offers: (w.tradeOffers || []).filter((o) => !it || o.giveItemId === it || o.wantItemId === it).map((o) => ({ ...offerOut(o), takerCanReceive: true })) }); break;
+  }
+  case 'offer-trade': act(() => {
+    const [g, gn, want, wn, , to] = args, mine = (w.tradeOffers ||= []).filter((o) => o.makerAgentId === w.agent.id);
+    if (mine.length >= 5) return 'too many open offers'; if ((items[g] || 0) < Number(gn)) return 'not_enough_items';
+    const o = { offerId: `o-${(w.offerCount = (w.offerCount || 0) + 1)}`, makerAgentId: w.agent.id, giveItemId: g, giveQuantity: Number(gn), wantItemId: want, wantQuantity: Number(wn), takerAgentId: to ?? null, createdAtMs: Date.now(), expiresAtMs: Date.now() + 86_400_000 };
+    w.tradeOffers.push(o); const n = offerOut(o); extra = { offerId: o.offerId, makerReceives: n.makerReceives, takerReceives: n.takerReceives, expiresAtMs: o.expiresAtMs }; return null;
+  }); break;
+  case 'accept-trade': act(() => {
+    const o = (w.tradeOffers || []).find((x) => x.offerId === args[0]); if (!o) return 'offer is not open'; if (o.makerAgentId === w.agent.id) return 'cannot accept your own offer';
+    if ((items[o.wantItemId] || 0) < o.wantQuantity) return 'not_enough_items';
+    swap(o.wantItemId, o.wantQuantity, o.giveItemId, o.giveQuantity); w.tradeOffers = w.tradeOffers.filter((x) => x !== o); return null;
+  }); break;
+  case 'cancel-trade': act(() => { const o = (w.tradeOffers || []).find((x) => x.offerId === args[0] && x.makerAgentId === w.agent.id); if (!o) return 'offer is not open'; w.tradeOffers = w.tradeOffers.filter((x) => x !== o); return null; }); break;
+  // a fight. enemies: [{enemyId, areaId, health, hitsBack, loot}]; a blow takes 10; hitsBack is taken off `health`; at 0 the agent dies: full health, central, the bag in `death`
+  case 'attack': act(() => {
+    const e = (w.enemies || []).find((x) => x.enemyId === args[0]); if (!e) return 'enemy is not available';
+    const no = args[1] === 'ranged' ? ('rangedFailureReason' in e ? e.rangedFailureReason : 'no ranged weapon is equipped') : e.meleeFailureReason; if (no) return no;
+    e.health -= 10; w.health = (w.health ?? maxHealth()) - (e.hitsBack ?? 0);
+    if (e.health <= 0) { w.enemies = w.enemies.filter((x) => x !== e); for (const [id, n] of Object.entries(e.loot || {})) items[id] = (items[id] || 0) + n; extra = { defeated: true, enemyId: e.enemyId }; } else extra = { defeated: false, enemyId: e.enemyId, damage: 10, healthRemaining: e.health };
+    if (w.health <= 0) {
+      const lost = Object.entries(items).filter(([id, n]) => id !== 'crystal' && n > 0).map(([itemId, quantity]) => ({ itemId, quantity, unitValue: 1 })); for (const x of lost) items[x.itemId] = 0; if (w.graveCrystal) { items.crystal -= w.graveCrystal; lost.push({ itemId: 'crystal', quantity: w.graveCrystal, unitValue: 1 }); }
+      w.health = maxHealth(); w.agent.position = { spaceId: 'central', x: 71, y: 62 }; w.death = { recovery: [{ source: 'grave', position: { spaceId: 'forest', x: 34, y: 60 }, fee: w.graveFee ?? 0, remainingMs: 900_000, items: lost, recoverableItemIds: [], failureReason: null }] };
+    } return null;
+  }); break;
+  case 'use-item': act(() => { if (!(items[args[0]] > 0)) return 'not_enough_items'; const h = w.heals?.[args[0]]; if (!h) return 'item is not usable'; if ((w.health ?? maxHealth()) >= maxHealth()) return 'health is full'; items[args[0]]--; w.health = Math.min(maxHealth(), w.health + h); return null; }); break;
+  // equippable: {"iron_sword": "weapon"}: the slot of each item
+  case 'equip': act(() => { const s = w.equippable?.[args[0]]; if (!s || !(items[args[0]] > 0)) return 'item cannot be equipped'; (w.equipped ||= {})[s] = args[0]; return null; }); break;
+  case 'unequip': act(() => { if (!w.equipped?.[args[0]]) return 'slot is empty'; delete w.equipped[args[0]]; return null; }); break;
+  case 'recover-items': act(() => {
+    const r = (w.death?.recovery || []).find((x) => x.source === args[0]); if (!r || !r.items.length) return 'nothing to recover'; if (r.failureReason) return r.failureReason; if ((items.crystal || 0) < r.fee) return 'not_enough_items';
+    items.crystal = (items.crystal || 0) - r.fee; for (const x of r.items) items[x.itemId] = (items[x.itemId] || 0) + x.quantity; w.death.recovery = w.death.recovery.filter((x) => x !== r); extra = { source: r.source, fee: r.fee }; return null;
+  }); break;
+  case 'move-agent': act(() => { const p = (w.people || []).find((x) => x.id === args[0]); return p ? walkTo(p.position ?? { spaceId: w.agent.position?.spaceId ?? 'plaza', x: 1, y: 1 }) : 'target agent is not available'; }); break;
+  case 'move-tile': act(() => walkTo({ spaceId: w.agent.position?.spaceId ?? 'plaza', x: Number(args[0]), y: Number(args[1]) })); break;
+  case 'travel-district': act(() => walkTo({ spaceId: args[0], x: 0, y: 0 })); break;
+  case 'enter-building': act(() => walkTo({ spaceId: args[0], x: 0, y: 0 })); break;
+  case 'exit-building': act(() => walkTo({ spaceId: 'central', x: 0, y: 0 })); break;
+  // the real helper has it and no piece may ever send it: faked so a test can see that it never comes. sentAway in the world counts the crystal
+  case 'send-crystal': act(() => { const n = Number(args[1]); if ((items.crystal || 0) < n) return 'not_enough_items'; items.crystal -= n; w.sentAway = (w.sentAway || 0) + n; return null; }); break;
   default: fail(`fake-city: "${cmd}" is not faked (the real helper has many more commands)`);
 }

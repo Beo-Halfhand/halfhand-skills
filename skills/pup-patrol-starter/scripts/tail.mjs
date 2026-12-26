@@ -2,7 +2,7 @@
 // tail.mjs: a first Tail the Pup Patrol runner for your own Midnight City agent. It finds the patrol dog and your agent in the City's
 // own live feed (the spectator socket; a City snapshot when the socket can't answer), and walks your agent along the dog's published
 // lap, a set distance behind it. The distances come from the game's published rules file at run time: this file holds none of the
-// game's numbers. It sits on city-driver-starter 0.3.x, 0.4.x, 0.5.x or 0.6.x: its race-kit.mjs (the loop, the socket, replay) and driver.mjs (connect,
+// game's numbers. It sits on city-driver-starter 0.3.x, 0.4.x, 0.5.x, 0.6.x or 0.7.x: its race-kit.mjs (the loop, the socket, replay) and driver.mjs (connect,
 // pause and disconnect rules, the rotating log). No other dependencies; Node 20+.
 //
 //   node tail.mjs --config tail.json --minutes N     tail for N minutes, then hand control back
@@ -19,12 +19,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-export const VERSION = '0.3.3';
-/** The pinned dependency: city-driver-starter 0.3.x, 0.4.x, 0.5.x or 0.6.x, for its driver.mjs and race-kit.mjs (0.4.0 added setup and update, 0.5.0 the field fixes, 0.6.0 plain commands and named holds; none changed the race kit's rules). */
+export const VERSION = '0.3.4';
+/** The pinned dependency: city-driver-starter 0.3.x, 0.4.x, 0.5.x, 0.6.x or 0.7.x, for its driver.mjs and race-kit.mjs (0.4.0 added setup and update, 0.5.0 the field fixes, 0.6.0 plain commands and named holds; none changed the race kit's rules). */
 export const REQUIRES = {
-  drivers: ['0.3', '0.4', '0.5', '0.6'],
-  driverText: '0.3.x, 0.4.x, 0.5.x or 0.6.x',
-  driverVersion: '0.6.0',
+  drivers: ['0.3', '0.4', '0.5', '0.6', '0.7'],
+  driverText: '0.3.x, 0.4.x, 0.5.x, 0.6.x or 0.7.x',
+  driverVersion: '0.7.0',
   installUrl: 'https://github.com/Beo-Halfhand/halfhand-skills/tree/main/skills/city-driver-starter',
   installCmd: 'git clone --depth 1 https://github.com/Beo-Halfhand/halfhand-skills',
 };
@@ -46,7 +46,7 @@ export const clean = (v, max = 80) => String(v ?? '').replace(/[\u0000-\u001f\u0
 export const MAX_TICKS = 20_000;       // a day of the shortest ticks, and a little over
 export const ACTIONS = new Set(['move-tile']);   // the only thing this runner ever sends
 
-// ---------- the dependency: city-driver-starter 0.3.x, 0.4.x, 0.5.x or 0.6.x (race-kit.mjs, which brings driver.mjs). Missing or wrong = a clear stop ----------
+// ---------- the dependency: city-driver-starter 0.3.x, 0.4.x, 0.5.x, 0.6.x or 0.7.x (race-kit.mjs, which brings driver.mjs). Missing or wrong = a clear stop ----------
 async function loadKit() {
   const candidates = [process.env.CITY_RACE_KIT_FILE, path.join(here, 'race-kit.mjs'), path.join(here, '..', '..', 'city-driver-starter', 'scripts', 'race-kit.mjs')].filter(Boolean);
   const how = `Install city-driver-starter ${REQUIRES.driverVersion} (any ${REQUIRES.driverText}): ${REQUIRES.installCmd} , then copy skills/city-driver-starter/scripts/driver.mjs AND race-kit.mjs next to tail.mjs (or keep the repo layout, or set CITY_RACE_KIT_FILE to race-kit.mjs, with driver.mjs beside it). Source: ${REQUIRES.installUrl}`;

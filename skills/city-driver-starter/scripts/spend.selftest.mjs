@@ -38,13 +38,15 @@ const world = (over = {}) => ({ agent: { id: 'agent-test-1', profession: 'miner'
 const HUNGRY = { state: 'hungry', value: 60 };
 const CITY_READS = new Set(['context', 'needs', 'inventory', 'merchants', 'progression', 'areas', 'definition', 'lease-status', 'claimable']);
 
+/** The day in every folder below. The counts are per day (UTC), and this test runs for minutes: with the real date they'd start again when midnight UTC passes. */
+const DAY = '2026-12-16', day = (n = 0) => new Date(Date.parse(DAY) + n * 86_400_000).toISOString().slice(0, 10);
 /** A driver folder with a fake City and, after start(), a real driver process. */
 function folder({ cfg = { jobs: ['wheat'] }, w = world() } = {}) {
   const dir = tmp(), state = path.join(dir, 'world.json'), calls = path.join(dir, 'calls.log'), file = path.join(dir, 'driver.json');
   const put = (f, x) => { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(`${path.join(dir, f)}.t`, typeof x === 'string' ? x : JSON.stringify(x)); fs.renameSync(`${path.join(dir, f)}.t`, path.join(dir, f)); };
-  put('world.json', w); put('driver.json', { agentId: 'agent-test-1', tickSeconds: 5, ...cfg });
+  put('day', DAY); put('world.json', w); put('driver.json', { agentId: 'agent-test-1', tickSeconds: 5, ...cfg });
   const read = (f) => { try { return fs.readFileSync(path.join(dir, f), 'utf8'); } catch { return ''; } }, json = (f) => { try { return JSON.parse(read(f)); } catch { return null; } };
-  const env = { ...process.env, MCITY_HELPER: path.join(HERE, 'fake-city.mjs'), FAKE_CITY_STATE: state, FAKE_CITY_CALLS: calls, PAUSE_WAIT_SECONDS: '20' };
+  const env = { ...process.env, MCITY_HELPER: path.join(HERE, 'fake-city.mjs'), FAKE_CITY_STATE: state, FAKE_CITY_CALLS: calls, PAUSE_WAIT_SECONDS: '20', CITY_STARTER_DAY_FILE: path.join(dir, 'day') };
   const log = () => read('log.jsonl').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return {}; } });
   const acts = () => read('calls.log').split('\n').filter(Boolean).map((l) => l.split(' ')).filter((a) => !CITY_READS.has(a[0])).map((a) => a.join(' '));
   let kid = null, end = null, err = '', said = '';
@@ -70,7 +72,6 @@ const show = (r) => `${r.code} ${r.out.trim()} ${r.err.trim()}`;
 const trades = (f) => f.acts().filter((a) => a.startsWith('trade ')), buys = (f) => trades(f).filter((a) => / crystal \d+$/.test(a)), sold = (f) => trades(f).filter((a) => !/ crystal \d+$/.test(a));
 const crafts = (f) => f.acts().filter((a) => a.startsWith('craft ')), handed = (f) => f.acts().filter((a) => a.startsWith('deliver-quest '));
 const ledger = (f) => parseSpend(f.read('.spend.json'));
-const day = (n = 0) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
 const WAY = { CITY_STARTER_WAY_SECONDS: '60' };                      // what is on its way waits a minute (the real 3), also with --fast
 const ticks = (f, n = 4) => { const t = f.log().filter((e) => ['act', 'wait'].includes(e.event)).length; return until(() => f.log().filter((e) => ['act', 'wait'].includes(e.event)).length >= t + n, 15_000); };
 const hungry = (w, n = 1) => { w.hunger = HUNGRY; for (const k of Object.keys(FOODS)) delete w.items[k]; w.round = n; };
@@ -148,7 +149,7 @@ const GROUPS = {
       for (let i = 1; i <= 60; i++) { at(new Date(Date.UTC(2027, 2, i)).toISOString().slice(0, 10)); if (!may(s, 40)) twice.push(`day ${i} has no budget`); } s = sp({ countedBefore: true }); check('60 days in a row: each has its budget, and the file keeps 40 dates', twice.length === 3 && may(s, 40) && JSON.parse(fs.readFileSync(path.join(x, '.spend.json'), 'utf8')).later.length === 40, JSON.stringify(twice));
       at('2026-12-28'); check('a date older than the 40 it keeps counts as used up', !may(s, 1), JSON.stringify(s.today()));
     }
-    delete process.env.CITY_STARTER_DAY_FILE;
+    delete process.env.CITY_STARTER_DAY_FILE; { const a = new Date(), was = makeSpend(tmp(), { log: () => {}, wayMs: () => 0 }).today().day, z = new Date(); check('without that file it is the real day, in UTC', [a, z].some((t) => t.toISOString().slice(0, 10) === was), was); }
   },
   async 'meals: the best one, inside the limits'() {
     const f = folder({ w: world({ hunger: HUNGRY }) }); await f.start(); await until(() => buys(f).length); await ticks(f);
@@ -350,7 +351,8 @@ const GROUPS = {
     r = await f.run('spend day 50'); check('spend day 50: set, and it says that the cheapest food costs more', good(r) && f.json('driver.json').spend.crystalPerDay === 50 && /cheapest food costs 28 crystal|can't buy food/.test(r.last) === false || /cheapest food/.test(r.last), show(r));
     r = await f.run('spend day 20'); check('a limit below every meal: a warning', good(r) && /cheapest food costs 28/.test(r.last), show(r));
     f.put('driver.json', { ...f.json('driver.json'), tools: { buy: ['iron_pickaxe'], maxCrystal: 350 } }); r = await f.run('spend day 80'); check('a limit below a tool on the list: it says so', good(r) && /can't buy from your list: iron_pickaxe \(350 crystal\)/.test(r.last), show(r)); r = await f.run('spend'); check('...and spend too', /buys only one that costs at most that/.test(r.out), show(r));
-    f.put('.spend.json', JSON.stringify({ v: 1, day: day(), crystal: 755, food: 0, tools: 1, usedUp: false, way: [] })); r = await f.run('spend day 50'); const r2 = await f.run('spend'); check('a limit that today is already over: nothing more is bought before 00:00 UTC', /has spent 755 already.*before 00:00 UTC \(\d\d:\d\d(?: tomorrow)? here\), not even a meal/.test(r.last) && /limit of today is used up/.test(r2.out), `${show(r)} ${show(r2)}`); f.drop('.spend.json'); f.put('driver.json', { ...f.json('driver.json'), tools: undefined });
+    // here the real day: the answer says when it ends ("16:00 here", "tomorrow"). If midnight UTC passes in between, once more
+    f.drop('day'); const utc = () => new Date().toISOString().slice(0, 10); let r2; for (let d = ''; d !== utc();) { d = utc(); f.put('.spend.json', JSON.stringify({ v: 1, day: d, crystal: 755, food: 0, tools: 1, usedUp: false, way: [] })); r = await f.run('spend day 50'); r2 = await f.run('spend'); } f.put('day', DAY); check('a limit that today is already over: nothing more is bought before 00:00 UTC', /has spent 755 already.*before 00:00 UTC \(\d\d:\d\d(?: tomorrow)? here\), not even a meal/.test(r.last) && /limit of today is used up/.test(r2.out), `${show(r)} ${show(r2)}`); f.drop('.spend.json'); f.put('driver.json', { ...f.json('driver.json'), tools: undefined });
     r = await f.run('spend floor 500'); check('spend floor', good(r) && f.json('driver.json').spend.crystalFloor === 500); r = await f.run('spend food 3'); check('spend food', good(r) && f.json('driver.json').spend.foodPerDay === 3); r = await f.run('spend day off'); check('spend day off', good(r) && f.json('driver.json').spend.crystalPerDay === undefined, show(r));
     for (const line of ['spend 50', 'spend day', 'spend day -5', 'spend day x', 'spend food 1001', 'spend floor 1.5', 'spend much 5']) { const x = await f.run(line); check(`refused: ${line}`, no(x), show(x)); }
     const many = await Promise.all([f.run('spend day 60'), f.run('spend food 7'), f.run('spend floor 60'), f.run('quests auto')]), c = f.json('driver.json'); check('four windows at once: all four changes are in the file', many.every(good) && c.spend.crystalPerDay === 60 && c.spend.foodPerDay === 7 && c.spend.crystalFloor === 60 && c.quests === 'auto', JSON.stringify(c));
@@ -439,6 +441,26 @@ ${body}
 await import(${JSON.stringify(`file://${path.join(HERE, 'fake-city.mjs').replace(/ /g, '%20')}`)});\n`);
   return { MCITY_HELPER: file };
 }
+// covers: DRV-32@11e7aa, DRV-40@b9df24
+GROUPS['a refused meal'] = async () => {
+  const L = { spend: { crystalFloor: 0, crystalPerDay: 100, foodPerDay: 3, mealMax: 200 }, tools: { perDay: 9 } }, make = (d, o = {}) => makeSpend(d, { wayMs: () => 0, noMealMs: () => 300, ...o }), three = (s, inv) => { for (let i = 0; i < 3; i++) s.look(inv); }, F = { kind: 'food', id: 'smoothie', act: [], cost: 20, pieces: 1, had: { smoothie: 2, crystal: 90 } };
+  { const d = tmp(), o = { noMealMs: () => 1500 }; let s = make(d, o); for (let i = 0; i < 3; i++) { const w = s.begin(F); s.refused(w); three(s, { smoothie: 2, crystal: 90 }); } check('a meal refused three times: the day is full, at first', /limit is 3 pieces/.test(s.may(F, 90, L)) && s.today().crystal === 60, JSON.stringify(s.today()));
+    s = make(d, { ...o, countedBefore: true }); s.look({ smoothie: 2, crystal: 90 }); check('...also right after a restart', s.today().food === 3, JSON.stringify(s.today())); await sleep(1600); s.look({ smoothie: 2, crystal: 90 }); const t = s.today();
+    check('...and when none came in time, all three are off the count, their crystal too, and the words about a no go', t.food === 0 && t.crystal === 0 && !t.saidNo && s.may(F, 90, L) === null, JSON.stringify(t)); s = make(d, { countedBefore: true }); await sleep(350); s.look({ smoothie: 2 }); check('...once, not once more after the next restart', s.today().food === 0 && s.today().crystal === 0, JSON.stringify(s.today())); }
+  { const d = tmp(), s = make(d), w = s.begin(F); s.refused(w); three(s, { smoothie: 2 }); s.look({ smoothie: 3 }); s.look({ smoothie: 2 }); await sleep(350); s.look({ smoothie: 2 }); check('a refused meal that came after all, and was eaten, stays on the count', s.today().food === 1 && s.today().crystal === 20, JSON.stringify(s.today())); }
+  { const d = tmp(), s = make(d), w = s.begin(F); three(s, { smoothie: 2 }); await sleep(350); s.look({ smoothie: 2 }); check('a meal whose end nobody saw stays on the count: only a no comes off', s.today().food === 1, JSON.stringify(s.today())); s.refused(s.begin({ kind: 'tool', id: 'iron_pickaxe', cost: 10, had: { iron_pickaxe: 0 } })); three(s, {}); await sleep(350); s.look({}); check('a tool that was refused stays on it', s.today().tools === 1 && s.today().crystal === 30, JSON.stringify(s.today())); }
+  { const d = tmp(), s = make(d); s.refused(s.begin(F)); three(s, { smoothie: 2 }); const f = path.join(d, '.spend.json'), j = JSON.parse(fs.readFileSync(f, 'utf8')); for (const bad of [5, [{}], [{ ...j.noMeal[0], pieces: -3 }], [{ ...j.noMeal[0], leftMs: 'x' }]]) check(`a list of refused meals that is not one (${JSON.stringify(bad).slice(0, 30)}): the counts stay, nothing comes off`, (() => { const p = parseSpend(JSON.stringify({ ...j, noMeal: bad })); return p?.food === 1 && p.noMeal === undefined; })()); }
+  // the outside review of 0.7
+  { const d = tmp(), o = { noMealMs: () => 0, limits: () => L.spend }; let s = make(d, o), sent = 0; const day = () => { for (let i = 0; i < 12; i++) { if (s.may(F, 1000, L) === null) { sent++; s.refused(s.begin(F)); } three(s, { smoothie: 2 }); s.look({ smoothie: 2 }); } };
+    day(); check('a shop that says no all day: one day of limits comes back, not more', sent === 6 && s.today().food === 3, `${sent} meals, ${JSON.stringify(s.today())}`); s = make(d, { ...o, countedBefore: true }); day(); check('...also after a restart', sent === 6, `${sent} meals`); }
+  { const d = tmp(), s = make(d, { gapMs: () => 60, noMealMs: () => 100 }); s.refused(s.begin(F)); three(s, { smoothie: 2 }); await sleep(200); s.look({ smoothie: 2 }); await sleep(20); s.look({ smoothie: 2 }); check('nobody looked at the bag for a while: the refused meal may have come and been eaten, so it stays on the count', s.today().food === 1 && s.today().crystal === 20, JSON.stringify(s.today())); }
+  { const d = tmp(), o = { gapMs: () => 60, noMealMs: () => 100 }, s = make(d, o); check('no refused meal waits: nobody looks for one', s.mealWaits() === false); const w = s.begin(F); s.refused(w); check('a refused meal waits, from the no on', s.mealWaits() === true);
+    let n = 0; for (; n < 60 && s.today().food; n++) { s.look({ smoothie: 2 }, new Set(), 'food'); await sleep(15); } check('a turn of a piece, with looks for the meal only: it comes off as without one', s.today().food === 0 && !s.mealWaits(), JSON.stringify(s.today())); }
+  for (const again of [false, true]) { const d = tmp(), o = { gapMs: () => 60, noMealMs: () => 20 }; let s = make(d, o); s.refused(s.begin(F)); s.look({ smoothie: 2 }); await sleep(200); if (again) s = make(d, { ...o, countedBefore: true }); for (let i = 0; i < 6; i++) { s.look({ smoothie: 2 }); await sleep(15); }
+    check(`a gap right after the no, while the meal is still on its way (${again ? 'no driver ran' : 'a pause'}): it stays on the count`, s.today().food === 1 && s.today().crystal === 20, JSON.stringify(s.today())); }
+  { const d = tmp(), o = { gapMs: () => 60, noMealMs: () => 100 }; let s = make(d, o); s.refused(s.begin(F)); three(s, { smoothie: 2 }); await sleep(200); s = make(d, { ...o, countedBefore: true }); s.look({ smoothie: 2 }); check('...also when no driver ran in that time', s.today().food === 1 && !fs.readFileSync(path.join(d, '.spend.json'), 'utf8').includes('noMeal'), JSON.stringify(s.today())); }
+  check('a command that never left because Node is gone counts as never sent', neverSent({ error: 'x', noNode: true }, 'error') === true && neverSent({ error: '500 x' }, 'error') === false);
+};
 const names = Object.keys(GROUPS).filter((n) => n.includes(ONLY)), queue = [...names];
 await Promise.all(Array.from({ length: 3 }, async () => { while (queue.length) { const n = queue.shift(); try { await GROUPS[n](); } catch (e) { check(`${n}: the group ran to its end`, false, e.stack); } } }));
 console.log(`\nspend selftest: ${ok} ok, ${failed} failed`);

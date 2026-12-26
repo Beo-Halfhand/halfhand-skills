@@ -106,7 +106,7 @@ The City publishes no checksum or signature of its own, so "verified" for the Ci
 ### What it changes, and what it never touches
 
 - **The City's skill folder** is swapped whole, the way the City helper's own `update-skill` does it: the new files go into a temporary folder next to it (a dot folder, `.<name>-update-…`), everything at the top of your folder that isn't the City's (your `.env`, `notes.txt`, a folder of your own) is copied across, then the old folder is renamed out and the new one renamed in. The City's names are `SKILL.md`, `.env.example`, `.gitignore`, `references`, `scripts` and any other name at the top of the City's download: a file of yours **inside** `scripts/` or `references/` is not carried across (it is in the backup). The City's old files, without `.env`, are copied to `backups/<time>/city-skill/` before anything moves. If the second rename fails, the old folder is put back. Ctrl+C is held off between the two renames; if the computer stops there anyway, the next `update` finds the old folder (in the dot folder next to it) and puts it back. A linked skill folder is updated where it really is; the link stays. Files the new skill no longer has are gone.
-- **This starter**: `driver.mjs` and `pause.mjs`, `race-kit.mjs` only if it is already in the folder (the race starters use it), and any file of the release that those import from their own folder (none today). They are replaced in the folder that holds the `driver.mjs` you ran. The old ones go to `backups/<time>/starter/`. If a replace fails halfway, the files already replaced are put back.
+- **This starter**: `driver.mjs` and `pause.mjs`, `race-kit.mjs` only if it is already in the folder (the race starters use it), and any file of the release that those import from their own folder (today `pieces.mjs`, `piece-room.mjs`, `piece-prices.mjs` and `piece-update.mjs`). They are replaced in the folder that holds the `driver.mjs` you ran. The old ones go to `backups/<time>/starter/`. If a replace fails halfway, the files already replaced are put back.
 - **Never touched:** `driver.json`, `log.jsonl` (and its rotated copies), `status.json`, `PAUSE`, `RELEASED`, `journal.md`, the City skill's `.env`.
 - `backups/<time>/update.json` records what was updated. The newest 5 update folders are kept.
 
@@ -127,6 +127,10 @@ The City publishes no checksum or signature of its own, so "verified" for the Ci
 4. Type `node driver.mjs help` to see the new commands.
 
 A race runner in the same folder (`chase.mjs`, `tail.mjs`) must take 0.6.x first: pig-chase-starter 0.3.4 and pup-patrol-starter 0.3.3 do. Copy the new `chase.mjs` or `tail.mjs` in by hand, then run `update`. With an older runner, `update` leaves the driver as it is and says so.
+
+### Pieces
+
+`update` never touches the folder `pieces/`. Each piece has its own number and its own command: `node driver.mjs piece <name> update`, and `undo` to go back ([pieces.md](pieces.md#a-piece-has-its-own-number)).
 
 ### After an update
 

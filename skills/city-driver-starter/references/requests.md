@@ -32,7 +32,7 @@ When it is over, the driver writes `focus/<id>.result.json` and removes the requ
 | `done` | it ran to its end. For `sell-now`, `sold` lists `{"item", "quantity"}`, and `crystal` is what came in. For `craft`, `made` is the number of batches. For `hand-in`, `handedIn` is a list of quest ids |
 | `cancelled` | `back` ended it |
 | `interrupted` | a hold or a pause began, or the driver stopped |
-| `failed` | it could not be done: the walk never arrived, the place closed, the request was not valid |
+| `failed` | it could not be done: the walk never arrived, the place closed, every spot of a focus stayed closed to the agent for 5 minutes (from 0.7.0; `why` names the City's reason), the request was not valid |
 | `expired` | it waited 10 minutes and never started |
 
 `startedAt` is `null` when it never started. The driver keeps the newest 50 results. A request file it can't read is `failed`.

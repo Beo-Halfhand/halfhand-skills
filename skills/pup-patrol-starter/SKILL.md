@@ -23,10 +23,10 @@ Tail the Pup Patrol is [kwigbo's](https://tail.kwigbo.com/) game in Midnight Cit
 
 ### 1. The City's skill and an agent, and the starter driver
 
-Follow city-driver-starter's step 1 (the City's `midnight-city-direct-control` skill and an agent in your own control), then get **city-driver-starter 0.6.0** (any 0.3.x, 0.4.x, 0.5.x or 0.6.x). The runner refuses to run on any other version, and its self-test fails without it:
+Follow city-driver-starter's step 1 (the City's `midnight-city-direct-control` skill and an agent in your own control), then get **city-driver-starter 0.7.0** (any 0.3.x, 0.4.x, 0.5.x, 0.6.x or 0.7.x). The runner refuses to run on any other version, and its self-test fails without it:
 
 ```sh
-git clone --depth 1 https://github.com/Beo-Halfhand/halfhand-skills      # city-driver-starter 0.6.0 and this skill
+git clone --depth 1 https://github.com/Beo-Halfhand/halfhand-skills      # city-driver-starter 0.7.0 and this skill
 ```
 
 (Source: https://github.com/Beo-Halfhand/halfhand-skills/tree/main/skills/city-driver-starter .) Make a folder (say `~/my-driver`) and copy in three of its files: `scripts/driver.mjs`, `scripts/race-kit.mjs` and `scripts/pause.mjs`. `driver.mjs` and `race-kit.mjs` must sit side by side. In the repo layout (this skill's folder next to `city-driver-starter/`) you need no copy, and `CITY_RACE_KIT_FILE=<path to race-kit.mjs>` points the runner at one anywhere. `node tail.mjs --version` prints all three versions.
@@ -166,6 +166,6 @@ To try a pause at start, create the file first (`echo '{"by":"owner","until":"20
 
 ## Version and licence
 
-Version **0.3.3** (`node scripts/tail.mjs --version`). Needs city-driver-starter 0.3.x, 0.4.x, 0.5.x or 0.6.x (its `driver.mjs` and `race-kit.mjs`). Apache-2.0: see [LICENSE](LICENSE). What changed, and whose review it came from: [CHANGELOG.md](CHANGELOG.md). Trouble: [references/troubleshooting.md](references/troubleshooting.md).
+Version **0.3.4** (`node scripts/tail.mjs --version`). Needs city-driver-starter 0.3.x, 0.4.x, 0.5.x, 0.6.x or 0.7.x (its `driver.mjs` and `race-kit.mjs`). Apache-2.0: see [LICENSE](LICENSE). What changed, and whose review it came from: [CHANGELOG.md](CHANGELOG.md). Trouble: [references/troubleshooting.md](references/troubleshooting.md).
 
 **Status:** retired. The race ended on 16 December 2026, before this could finish it reliably. In seven practice runs of our own agents (14 agent runs) it finished 2, both on an earlier build, and 0 of 2 on this release. It never ran in an official run. The rest is measured in replays of every recorded run we hold, scored with the game's published judge: see [references/tuning.md](references/tuning.md) and [references/limits.md](references/limits.md). **For whoever picks it up:** the dead end near (99, 93), where the dog turns back, is where it got caught, so start there; the aim was to finish at least as often as the lowest regular in the field (64 %) over 6 live runs, and never be caught in lap 1. If the race comes back, the label goes back to in development.

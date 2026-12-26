@@ -24,7 +24,7 @@ import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 
-export const DRIVER_VERSION = '0.6.0';
+export const DRIVER_VERSION = '0.7.0';
 /** The City direct-control skill version this release was checked against (the City's published bundle, read 2026-12-09; its helper
  *  is byte for byte the one in 2026-12-04T08:08:36Z and 2026-11-27T20:32:10Z). */
 export const TESTED_SKILL_VERSION = '2026-12-12T12:10:42Z';
@@ -61,8 +61,8 @@ export function updateSkillLines(sv, bundleUrl, skillFolder) {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ACTIONS = new Set(['eat', 'trade', 'gather', 'work', 'stop-work', 'move-area', 'craft', 'deliver-quest']);   // move-area, craft and deliver-quest: only when the owner asked (checked again where each is sent)
 const DEFAULTS = { maxRunHours: 24, tickSeconds: 60, mode: 'gather', jobs: [], keep: [], food: [], sell: null, stuckMinutes: 15, words: { enabled: false } };
-/** The shape of the settings this driver knows; in status.json, so a command can tell when an older driver is still running (3: requests and holds; 4: spending, crafts, quests, tools, stop). */
-export const SETTINGS_SHAPE = 4;
+/** The shape of the settings this driver knows; in status.json, so a command can tell when an older driver is still running (3: requests and holds; 4: spending, crafts, quests, tools, stop; 5: pieces). */
+export const SETTINGS_SHAPE = 5;
 const HOLD_PENDING_TICKS = 3, FAILS_BEFORE_BACKOFF = 3, BACKOFF_TICKS = 10;
 /** What an owner can do about a refusal or an error, in plain words (0.5.0): for `status` and the log. */
 export function plainTodo(reason) {
@@ -180,7 +180,26 @@ export function checkConfig(raw) {
   cfg.takeback = cfg.takeback ?? true; if (typeof cfg.takeback !== 'boolean') throw new Error('takeback must be true or false (no quotes), or left out');
   if (cfg.stuckMinutes !== 0) strictNumber('stuckMinutes', cfg.stuckMinutes, { min: process.env.CITY_STARTER_TEST === '1' ? 0.001 : 5, max: 1440 });   // 0 turns the stuck check off
   cfg.schedule = checkSchedule(cfg.schedule);
+  { const pieces = checkPieces(raw.pieces); if (pieces) cfg.pieces = pieces; else delete cfg.pieces; }   // no piece named: everything below is as before 0.7.0
   return cfg;
+}
+/** "pieces": {"stocker": {"step": "watch"}} (0.7.0): what each piece may do. Returns { name: { step, minutesPerHour, crystalPerDay, settings, file? } } in the owner's order, or null. */
+export const PIECE_NAME = /^[a-z][a-z0-9-]{0,23}$/, PIECES_MAX = 8;
+export function checkPieces(v) {
+  if (v === undefined || v === null) return null;
+  if (!isMap(v)) throw new Error('pieces must look like {"stocker": {"step": "watch"}}, or be left out');
+  const names = Object.keys(v), out = Object.create(null); if (!names.length) return null;
+  if (names.length > PIECES_MAX) throw new Error(`pieces can hold at most ${PIECES_MAX} pieces, not ${names.length}`);
+  for (const n of names) {
+    if (!PIECE_NAME.test(n)) throw new Error(`pieces: ${JSON.stringify(n.slice(0, 40))} is not a piece's name: small letters, digits and -, a letter first, at most 24 long`);
+    const at = `pieces.${n}`, e = checkFields(at, v[n] ?? {}, ['step', 'minutesPerHour', 'crystalPerDay', 'settings', 'file']), { step = 'off', minutesPerHour = 10, crystalPerDay = 0, settings = {}, file } = e;
+    if (!['off', 'watch', 'live'].includes(step)) throw new Error(`${at}.step must be "off", "watch" or "live"`);
+    strictNumber(`${at}.minutesPerHour`, minutesPerHour, { min: 0, max: 60 }); strictNumber(`${at}.crystalPerDay`, crystalPerDay, { min: 0, max: 1_000_000_000, int: true });
+    if (!isMap(settings) || Object.keys(settings).length > 50 || JSON.stringify(settings).length > 20_000) throw new Error(`${at}.settings must be an object in { }, like {"carry": 5}`);
+    if (file !== undefined && (typeof file !== 'string' || !file.trim() || file.length > 1000 || /[\u0000-\u001f]/.test(file))) throw new Error(`${at}.file must be the path of the piece's program, or be left out`);
+    out[n] = { step, minutesPerHour, crystalPerDay, settings, ...(file !== undefined ? { file: home(file) } : {}) };
+  }
+  return out;
 }
 /**
  * The sell rule (0.5.0): "sell": {"over": 100} sells any item above 100 that is not crystal and not in "keep", in whole batches, to a
@@ -246,7 +265,7 @@ export function sellingChanged(file, cfg) {
 }
 
 /** Did the owner change what may be spent or given away since `cfg` was read? Looked at right before anything that costs something is sent. */
-const SPENDING = ['spend', 'tools', 'quests', 'keep', 'keepAtLeast', 'sell', 'food', 'schedule'];
+const SPENDING = ['spend', 'tools', 'quests', 'keep', 'keepAtLeast', 'sell', 'food', 'schedule', 'pieces'];
 export function spendingChanged(file, cfg) {
   try { const c = checkConfig(JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''))); return SPENDING.some((k) => JSON.stringify(c[k]) !== JSON.stringify(cfg[k])); } catch { return false; }
 }
@@ -267,11 +286,18 @@ export function checkSchedule(s) {
   const out = s.map((b, i) => {
     const at = `schedule block ${i + 1}`;
     if (!b || typeof b !== 'object' || Array.isArray(b)) throw new Error(`${at} must be an object like {"name":"hacking","mode":"gather","jobs":["crypto_terminal"],"minutes":20}`);
-    const extra = Object.keys(b).filter((k) => !['name', 'mode', 'jobs', 'recipe', 'minutes'].includes(k));
-    if (extra.length) throw new Error(`${at}: unknown field ${JSON.stringify(extra[0].slice(0, 40))} (a block has name, mode, jobs and minutes; a craft block has recipe in place of jobs)`);
+    const extra = Object.keys(b).filter((k) => !['name', 'mode', 'jobs', 'recipe', 'minutes', 'piece'].includes(k));
+    if (extra.length) throw new Error(`${at}: unknown field ${JSON.stringify(extra[0].slice(0, 40))} (a block has name, mode, jobs and minutes; a craft block has recipe in place of jobs, a piece block has piece)`);
     if (b.name !== undefined && !(typeof b.name === 'string' && /^[A-Za-z0-9][A-Za-z0-9 _.-]{0,39}$/.test(b.name))) throw new Error(`${at}: name must be a short plain name like "hacking"`);
     if (b.name !== undefined) { const k = b.name.toLowerCase(); if (names.has(k)) throw new Error(`${at}: two blocks are named "${b.name}"; give each its own name`); names.add(k); }
     const mode = b.mode ?? 'gather';
+    if (mode === 'piece') {                // a piece of yours gets the agent (0.7.0)
+      if (typeof b.piece !== 'string' || !PIECE_NAME.test(b.piece)) throw new Error(`${at}: a piece block needs "piece" with the piece's name, like {"mode":"piece","piece":"stocker","minutes":10}`);
+      if (b.recipe !== undefined || (b.jobs !== undefined && !(Array.isArray(b.jobs) && !b.jobs.length))) throw new Error(`${at}: a piece block has a piece, and no jobs or recipe`);
+      strictNumber(`${at} minutes`, b.minutes, { min: minMinutes, max: 24 * 60 });
+      return { ...(b.name !== undefined ? { name: b.name } : {}), mode, jobs: [], piece: b.piece, minutes: b.minutes };
+    }
+    if (b.piece !== undefined) throw new Error(`${at}: only a block with "mode": "piece" has a piece`);
     if (mode === 'craft') {
       if (!isPlainId(b.recipe)) throw new Error(`${at}: a craft block needs "recipe" with the City's recipe id, like {"name":"planks","mode":"craft","recipe":"saw_planks","minutes":20}`);
       if (b.jobs !== undefined && !(Array.isArray(b.jobs) && !b.jobs.length)) throw new Error(`${at}: a craft block has a recipe and no jobs`);
@@ -279,7 +305,7 @@ export function checkSchedule(s) {
       return { ...(b.name !== undefined ? { name: b.name } : {}), mode, jobs: [], recipe: b.recipe, minutes: b.minutes };
     }
     if (b.recipe !== undefined) throw new Error(`${at}: only a block with "mode": "craft" has a recipe`);
-    if (!['gather', 'work'].includes(mode)) throw new Error(`${at}: mode must be "gather", "work" or "craft", not ${JSON.stringify(String(mode).slice(0, 20))}`);
+    if (!['gather', 'work'].includes(mode)) throw new Error(`${at}: mode must be "gather", "work", "craft" or "piece", not ${JSON.stringify(String(mode).slice(0, 20))}`);
     const jobs = b.jobs ?? [];
     if (!Array.isArray(jobs) || jobs.length > 20 || jobs.some((x) => !isPlainId(x))) throw new Error(`${at}: jobs must be a list of source ids from progression, like ["crypto_terminal"]`);
     strictNumber(`${at} minutes`, b.minutes, { min: minMinutes, max: 24 * 60 });
@@ -289,9 +315,9 @@ export function checkSchedule(s) {
   out.forEach((b, i) => { const k = blockKey(b); if (keys.has(k)) throw new Error(`schedule block ${i + 1} has the same mode and jobs as an earlier block with no name: give each a "name"`); keys.add(k); });
   return out;
 }
-export const blockKey = (b) => (b.name !== undefined ? `name:${b.name.toLowerCase()}` : `${b.mode}:${b.mode === 'craft' ? b.recipe : b.jobs.join(',')}`);
-export const blockLabel = (b, i) => (b.name !== undefined ? `"${b.name}"` : `block ${i + 1}`) + ` (${b.mode === 'work' ? 'profession work' : b.mode === 'craft' ? `craft ${b.recipe}` : `gather ${b.jobs.length ? b.jobs.join(' or ') : 'the first open source'}`})`;
-const blockSig = (b) => JSON.stringify([b.mode, b.jobs, b.minutes, ...(b.recipe ? [b.recipe] : [])]);
+export const blockKey = (b) => (b.name !== undefined ? `name:${b.name.toLowerCase()}` : `${b.mode}:${b.mode === 'craft' ? b.recipe : b.mode === 'piece' ? b.piece : b.jobs.join(',')}`);
+export const blockLabel = (b, i) => (b.name !== undefined ? `"${b.name}"` : `block ${i + 1}`) + ` (${b.mode === 'work' ? 'profession work' : b.mode === 'craft' ? `craft ${b.recipe}` : b.mode === 'piece' ? `the piece ${b.piece}` : `gather ${b.jobs.length ? b.jobs.join(' or ') : 'the first open source'}`})`;
+const blockSig = (b) => JSON.stringify([b.mode, b.jobs, b.minutes, ...(b.recipe ? [b.recipe] : []), ...(b.piece ? [b.piece] : [])]);
 /**
  * Pure. Where are we in the schedule at `now`? prev is the last answer's `pos` (null at the start).
  * Returns { pos, block, index, endsAt, next, nextIndex, events }, pos = { i, key, sig, startedAt }; events are log lines to write.
@@ -321,7 +347,7 @@ export function scheduleStep(prev, schedule, now) {
     pos = { i: ni, key: blockKey(schedule[ni]), sig: blockSig(schedule[ni]), startedAt: end }; passed++;
   }
   const block = schedule[pos.i], nextIndex = (pos.i + 1) % schedule.length, endsAt = endOf(pos);
-  if (fresh || passed) events.push({ event: 'block_start', block: blockLabel(block, pos.i), index: pos.i + 1, of: schedule.length, mode: block.mode, jobs: block.jobs, ...(block.recipe ? { recipe: block.recipe } : {}), minutes: block.minutes, until: new Date(endsAt).toISOString(), ...(passed > 1 ? { passed: passed - 1, note: 'blocks went by while the driver was paused or busy' } : {}) });
+  if (fresh || passed) events.push({ event: 'block_start', block: blockLabel(block, pos.i), index: pos.i + 1, of: schedule.length, mode: block.mode, jobs: block.jobs, ...(block.recipe ? { recipe: block.recipe } : {}), ...(block.piece ? { piece: block.piece } : {}), minutes: block.minutes, until: new Date(endsAt).toISOString(), ...(passed > 1 ? { passed: passed - 1, note: 'blocks went by while the driver was paused or busy' } : {}) });
   return { pos, block, index: pos.i, endsAt, next: schedule[nextIndex], nextIndex, events };
 }
 
@@ -357,7 +383,7 @@ export function statusLines(dir, now = Date.now(), { alive = pidAlive } = {}) {
   const held = alive(st.pid) && Array.isArray(st.paused?.holds) ? st.paused.holds.filter((h) => !(Date.parse(h?.until) <= now)) : [];
   for (const h of held) L.push(`Held by "${plainOut(h.name, 60)}"${h.until ? ` until ${hhmm(Date.parse(h.until))}` : ''}. ${st.paused.released === true ? 'Control was handed back.' : st.paused.released === false ? 'The hand-back FAILED: do not connect by hand; the driver keeps trying.' : ''}`.trim());
   const w = st.state !== 'stopped' && alive(st.pid) ? st.want : null, b = st.block;
-  if (w) L.push(`What you asked for: ${w.kind === 'go' ? `go to ${plainOut(w.label, 40)}${w.phase === 'there' ? ', it is there' : ', it walks there now'}` : w.kind === 'craft' ? `make ${plainOut(w.label, 40)}: ${Number(w.made) || 0} of ${Number(w.batches) || 0} batches are made` : `focus on ${plainOut(w.label, 40)}`}${w.kind === 'craft' ? '' : w.endsAt ? `, ${span(Date.parse(w.endsAt) - now)} left (until ${hhmm(Date.parse(w.endsAt))})` : `, then it stays ${w.minutes} min`}. Then back to the plan.`);
+  if (w) L.push(`What you asked for: ${w.kind === 'go' ? `go to ${plainOut(w.label, 40)}${w.phase === 'there' ? ', it is there' : ', it walks there now'}` : w.kind === 'craft' ? `make ${plainOut(w.label, 40)}: ${Number(w.made) || 0} of ${Number(w.batches) || 0} batches are made` : w.kind === 'piece' ? `a turn for the piece ${plainOut(w.label, 40)}` : `focus on ${plainOut(w.label, 40)}`}${w.kind === 'craft' ? '' : w.endsAt ? `, ${span(Date.parse(w.endsAt) - now)} left (until ${hhmm(Date.parse(w.endsAt))})` : `, then it stays ${w.minutes} min`}. Then back to the plan.`);
   if (Array.isArray(st.waiting) && st.waiting.length && st.state !== 'stopped' && alive(st.pid)) L.push(`Waiting: ${st.waiting.map((q) => (q.kind === 'sell-now' || q.kind === 'hand-in' ? { 'sell-now': 'sell-now', 'hand-in': 'quests hand-in' }[q.kind] : `${plainOut(q.kind, 20)} ${plainOut(q.label, 40)}`)).join(', ')}.`);
   const q = st.lastRequest, qAt = Date.parse(q?.at);
   if (q && ['kind', 'label', 'state', 'why'].every((k) => typeof q[k] === 'string') && now - qAt < 86_400_000) L.push(`Your last request: ${q.kind === 'hand-in' ? 'quests hand-in' : q.kind === 'sell-now' ? 'sell-now' : `${plainOut(q.kind, 20)} ${plainOut(q.label, 40)}`}: ${q.state === 'done' ? '' : `${plainOut(q.state, 20)}, `}${plainOut(q.why, 500)} (${ago(qAt, now)}).`);
@@ -381,6 +407,7 @@ export function statusLines(dir, now = Date.now(), { alive = pidAlive } = {}) {
     if (Array.isArray(sp.buy) && sp.buy.length) L.push(`Tools it buys when the agent has none: ${sp.buy.map((x) => plainOut(x, 60)).join(', ')}.`);
   }
   if (st.state !== 'stopped' && isMap(st.quests)) { if (st.quests.ready > 0) L.push(`Quests: ${st.quests.ready} ready where the agent is. ${st.quests.mode === 'auto' ? 'The driver hands them in by itself, except what costs crystal or takes what you keep.' : 'To hand them in, type: node driver.mjs quests hand-in'}`); else if (st.quests.mode === 'auto') L.push('Quests: handed in by itself when one is ready.'); }
+  if (Array.isArray(st.pieces) && st.state !== 'stopped') for (const x of st.pieces.filter(isMap).slice(0, PIECES_MAX)) L.push(`Piece ${pieceLine(x)}`);
   // the last problem, in plain words, and what to do about it (0.5.0)
   const lp = st.lastProblem;
   if (lp && typeof lp === 'object' && Number.isFinite(Date.parse(lp.at))) { L.push(`Last problem (${ago(Date.parse(lp.at), now)}, ${hhmm(Date.parse(lp.at))}): ${lp.what}.`); if (lp.todo) L.push(`What to do: ${lp.todo}.`); }
@@ -393,9 +420,20 @@ export function errorLine(stderr, fallback) {
   const lines = String(stderr).split('\n').map((l) => l.trim()).filter((l) => l && !/^Node\.js v\d/.test(l) && !/^at /.test(l));
   return (lines.find((l) => /^\d{3} [A-Z]/.test(l)) || lines.find((l) => /\b\w*Error\b|error:/.test(l)) || lines.at(-1) || fallback).slice(0, 300);   // an HTTP status line first (driver review 2, L4)
 }
+/** The node program to start the City's helper with. Normally the one that runs this driver. An upgrade can remove that one while the driver goes on:
+ *  then the one under the name it was started by, the first in PATH, or in the usual places, when it is Node 20 or newer (0.7.0). null: there is none. */
+let otherNode = null, looked = -Infinity;
+export function nodeNow({ own = process.execPath, from = process.argv0, env = process.env, there = fs.existsSync, ask = (f) => execFileSync(f, ['-p', 'process.versions.node'], { encoding: 'utf8', timeout: 10_000, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }), again = false } = {}) {
+  if (inTest() && process.env.CITY_STARTER_TEST_NODE) return fs.existsSync(process.env.CITY_STARTER_TEST_NODE) ? process.env.CITY_STARTER_TEST_NODE : null;   // a self-test takes it away and brings it back
+  if (there(own)) return own; if (!again && otherNode && there(otherNode)) return otherNode; if (!again && performance.now() - looked < 30_000) return null;   // not a search at every call
+  const name = process.platform === 'win32' ? 'node.exe' : 'node', at = [...(path.isAbsolute(from ?? '') ? [from] : []), ...String(env.PATH ?? env.Path ?? '').split(path.delimiter).filter((d) => path.isAbsolute(d)).map((d) => path.join(d, name)), ...(process.platform === 'win32' ? [] : ['/opt/homebrew/bin/node', '/usr/local/bin/node', '/usr/bin/node'])];
+  otherNode = null; for (const f of new Set(at)) { if (!there(f)) continue; let v = ''; try { v = String(ask(f)).trim(); } catch { continue; } if (/^\d+\.\d+\.\d+/.test(v) && Number(v.split('.')[0]) >= 20) { otherNode = f; break; } }
+  looked = performance.now(); return otherNode;
+}
 export function makeCity({ helper, cwd, timeoutMs = 120_000 }) {
   const call = (...args) => new Promise((resolve) => {
-    execFile(process.execPath, [helper, ...args.map(String)], { cwd, timeout: timeoutMs, maxBuffer: 16 << 20 },
+    const node = nodeNow(); if (!node) return resolve({ error: 'the program "node" is gone from this computer (an upgrade?), so the City\'s helper can\'t start', noNode: true });   // nothing was sent
+    execFile(node, [helper, ...args.map(String)], { cwd, timeout: timeoutMs, maxBuffer: 16 << 20 },
       (err, stdout, stderr) => {
         // stopped on our own time limit (a caller that does not wait for the outcome): the action was sent or not, nothing more is known
         if (err?.killed && timeoutMs < 120_000) return resolve({ timedOut: true, error: `no answer within ${timeoutMs / 1000} s` });
@@ -507,7 +545,7 @@ export function cityRefused(r, result) {
 /** Never sent for sure: the driver held it back, or the helper found the lease gone or over, which it does before it sends anything (read in its
  *  code, 2026-12-23). Only this comes off the counts of the day (DRV-32). `failed` does not: the helper takes the first failure event that fits,
  *  and a trade can still land after it. A 4xx does not either. (Outside review of 0.7, H1: 20 crystal allowed, 180 gone.) */
-export const neverSent = (r, result) => r?.notSent === true || (result === 'error' && r?.submitted !== true && !fromCity(r) && !isTrouble(r) && (isLeaseGone(r) || isLeaseLost(r) || isControlLost(r)));
+export const neverSent = (r, result) => r?.notSent === true || r?.noNode === true || (result === 'error' && r?.submitted !== true && !fromCity(r) && !isTrouble(r) && (isLeaseGone(r) || isLeaseLost(r) || isControlLost(r)));
 /**
  * A read by agent id that the City won't serve without control: a 404 (as the helper prints it, "404 " with no body; seen by an outside
  * user on 2026-12-07 for an agent nobody held, while connect then context worked), or an answer that asks for control. A dry run and
@@ -648,16 +686,18 @@ const testSeconds = (name, ms) => (inTest() && /^\d+(\.\d+)?$/.test(process.env[
 const requestWaitMs = () => testSeconds('CITY_STARTER_REQUEST_SECONDS', 10 * 60_000), walkMs = () => testSeconds('CITY_STARTER_WALK_SECONDS', 10 * 60_000);
 export const REQUESTS_WAITING = 5, REQUEST_MINUTES = 120, RESULTS_KEPT = 50, CRAFT_BATCHES = 100;
 /** A `craft` that is not done after this long ends. */
+const closedMs = () => testSeconds('CITY_STARTER_CLOSED_SECONDS', 5 * 60_000);   // so long a focus or a block waits for a closed spot (0.7.0)
 const craftMs = () => testSeconds('CITY_STARTER_CRAFT_SECONDS', 120 * 60_000);
 const REQUEST_FILE = /^([A-Za-z0-9][A-Za-z0-9-]{0,63})\.json$/;
 const minutesFit = (n, max) => typeof n === 'number' && n <= max && (inTest() ? n >= 0.001 : Number.isInteger(n) && n >= 1);
 /** What is wrong with a request, or null. Other programs can write these files too, so the driver trusts nothing in them. */
 export function requestProblem(q) {
   if (!q || typeof q !== 'object' || Array.isArray(q)) return 'it is not a JSON object';
-  if (!['focus', 'go', 'sell-now', 'craft', 'hand-in', 'back'].includes(q.kind)) return 'its "kind" is not focus, go, sell-now, craft, hand-in or back';
+  if (!['focus', 'go', 'sell-now', 'craft', 'hand-in', 'back', 'piece'].includes(q.kind)) return 'its "kind" is not focus, go, sell-now, craft, hand-in, piece or back';
+  if (q.kind === 'piece' && !(typeof q.piece === 'string' && PIECE_NAME.test(q.piece))) return 'it needs "piece" with the name of one piece';
   if (q.kind === 'craft' && !isPlainId(q.recipe)) return 'it needs "recipe" with one recipe id';
   if (q.kind === 'craft' && !(Number.isInteger(q.batches) && q.batches >= 1 && q.batches <= CRAFT_BATCHES)) return `its "batches" is not a whole number from 1 to ${CRAFT_BATCHES}`;
-  if (['focus', 'go'].includes(q.kind) && !minutesFit(q.minutes, REQUEST_MINUTES)) return `its "minutes" is not a whole number from 1 to ${REQUEST_MINUTES}`;
+  if (['focus', 'go', 'piece'].includes(q.kind) && !minutesFit(q.minutes, REQUEST_MINUTES)) return `its "minutes" is not a whole number from 1 to ${REQUEST_MINUTES}`;
   if (q.kind === 'focus' && !(q.mode === 'work' && q.jobs === undefined) && !(q.mode === undefined && Array.isArray(q.jobs) && q.jobs.length === 1 && isPlainId(q.jobs[0]))) return 'it needs "jobs" with one source id, or "mode": "work"';
   if (q.kind === 'go' && !PLACES.some(([word]) => word === q.place)) return 'its "place" is not one of the places the driver knows';
   return null;
@@ -674,8 +714,8 @@ export function readRequests(dir, now = Date.now()) {
     bad ??= requestProblem(q);
     const at = Date.parse(q?.at), filedAt = Number.isFinite(at) && at <= now + 60_000 ? Math.min(at, now) : Math.min(mtime, now);   // a time in the future would never run out
     out.push(bad ? { id, kind: typeof q?.kind === 'string' ? plainOut(q.kind, 20) : 'unknown', filedAt, bad } : { id, kind: q.kind, filedAt, bad: null,
-      ...(q.kind === 'focus' ? { mode: q.mode ?? 'gather', jobs: q.jobs ?? [], minutes: q.minutes } : q.kind === 'go' ? { place: q.place, minutes: q.minutes } : q.kind === 'craft' ? { recipe: q.recipe, batches: q.batches } : {}),
-      label: plainOut(q.label, 40) || (q.kind === 'focus' ? q.jobs?.[0] ?? 'work' : q.kind === 'go' ? q.place : q.kind === 'craft' ? `${q.batches} ${q.recipe}` : q.kind) });
+      ...(q.kind === 'focus' ? { mode: q.mode ?? 'gather', jobs: q.jobs ?? [], minutes: q.minutes } : q.kind === 'go' ? { place: q.place, minutes: q.minutes } : q.kind === 'craft' ? { recipe: q.recipe, batches: q.batches } : q.kind === 'piece' ? { piece: q.piece, minutes: q.minutes } : {}),
+      label: plainOut(q.label, 40) || (q.kind === 'focus' ? q.jobs?.[0] ?? 'work' : q.kind === 'go' ? q.place : q.kind === 'craft' ? `${q.batches} ${q.recipe}` : q.kind === 'piece' ? q.piece : q.kind) });
   }
   return out.sort((a, b) => a.filedAt - b.filedAt || (a.id < b.id ? -1 : 1));
 }
@@ -720,14 +760,20 @@ export function parseSpend(text) {
   if (!isMap(o) || o.v !== 1 || !isDay(o.day)) return null;
   if (![o.crystal, o.food, o.tools].every(isCount) || typeof o.usedUp !== 'boolean' || !Array.isArray(o.way)) return null;
   if (!o.way.every((w) => isMap(w) && WAY_KINDS.includes(w.kind) && typeof w.id === 'string' && Array.isArray(w.act) && isCount(w.cost) && isCount(w.leftMs) && isMap(w.had))) return null;
-  if (o.later !== undefined && !(Array.isArray(o.later) && o.later.length <= LATER_MOST && o.later.every((d) => isMap(d) && isDay(d.day) && d.day !== o.day && [d.crystal, d.food, d.tools].every(isCount) && typeof d.usedUp === 'boolean'))) return null;
-  return { day: o.day, crystal: o.crystal, food: o.food, tools: o.tools, usedUp: o.usedUp, ...(o.back === true ? { back: true } : {}), ...(o.later?.length ? { later: o.later } : {}), ...(isMap(o.saidNo) && [o.saidNo.crystal, o.saidNo.food, o.saidNo.tools].every(isCount) ? { saidNo: o.saidNo } : {}), way: o.way };
+  if (o.later !== undefined && !(Array.isArray(o.later) && o.later.length <= LATER_MOST && o.later.every((d) => isMap(d) && isDay(d.day) && d.day !== o.day && [d.crystal, d.food, d.tools].every(isCount) && typeof d.usedUp === 'boolean' && (d.pieces === undefined || (isMap(d.pieces) && Object.values(d.pieces).every(isCount)))))) return null;
+  return { day: o.day, crystal: o.crystal, food: o.food, tools: o.tools, usedUp: o.usedUp, ...(o.back === true ? { back: true } : {}), ...(o.later?.length ? { later: o.later } : {}), ...(isMap(o.saidNo) && [o.saidNo.crystal, o.saidNo.food, o.saidNo.tools].every(isCount) ? { saidNo: o.saidNo } : {}), ...(isMap(o.mealBack) && [o.mealBack.crystal, o.mealBack.food].every(isCount) ? { mealBack: o.mealBack } : {}), ...(Array.isArray(o.noMeal) && o.noMeal.length <= 1000 && o.noMeal.every((x) => isMap(x) && typeof x.id === 'string' && [x.cost, x.pieces, x.had, x.leftMs].every(isCount) && isDay(x.day)) ? { noMeal: o.noMeal } : {}), way: o.way, ...(o.pieces !== undefined ? { pieces: pieceSpend(o.pieces) } : {}) };
 }
 /** What the counts of a day hold that the City said no to, in words, or '' (`spend` and `status`). */
 export function saidNoLine(n) {
   if (!isMap(n)) return '';
   const parts = [[n.crystal, `${n.crystal} crystal`], [n.food, `${n.food} piece${n.food === 1 ? '' : 's'} of food`], [n.tools, `${n.tools} tool${n.tools === 1 ? '' : 's'}`]].filter(([k]) => isCount(k) && k > 0).map(([, s]) => s);
-  return parts.length ? `The City said no to a part of that (${parts.join(', ')}). It counts all the same: what it refused can still go through late.` : '';
+  return parts.length ? `The City said no to a part of that (${parts.join(', ')}). It counts all the same: what it refused can still go through late. A meal can come off again after half an hour.` : '';
+}
+/** What pieces spent today, and what of theirs is on its way (0.7.0): { day: { name: crystal }, usedUp, way }, or 'broken'. A driver before 0.7.0 leaves it out. */
+function pieceSpend(p) {
+  const way = (w) => isMap(w) && typeof w.piece === 'string' && ['sent', 'done', 'offer'].includes(w.state) && typeof w.day === 'string' && Array.isArray(w.act) && isCount(w.cost) && isCount(w.leftMs) && isMap(w.had) && Array.isArray(w.goods) && w.goods.every((x) => typeof x?.itemId === 'string' && isCount(x.quantity));
+  return isMap(p) && typeof p.usedUp === 'boolean' && isMap(p.day) && Object.values(p.day).every(isCount) && Array.isArray(p.way) && p.way.every(way)
+    && (p.late === undefined || (Array.isArray(p.late) && p.late.every((x) => isMap(x) && isCount(x.cost) && isCount(x.told) && isDay(x.day)))) ? p : 'broken';
 }
 /** How many batches of the craft `w` the bag shows: what came in, or what was used up (the craft may have been cut short). */
 export function craftMade(w, inv) {
@@ -738,22 +784,48 @@ export function craftMade(w, inv) {
  * The one place that counts what is spent and says whether more may be. The count is written before the action is sent. A file that is broken, can't
  * be written, or is gone although a driver counted here before means: the limits of today are used up. It never means zero.
  */
-export function makeSpend(dir, { dryRun = false, wayMs = () => 180_000, countedBefore = false, log = () => {} } = {}) {
+export function makeSpend(dir, { dryRun = false, wayMs = () => 180_000, noMealMs = () => testSeconds('CITY_STARTER_NO_MEAL_SECONDS', 30 * 60_000), gapMs = () => Math.max(180_000, wayMs()), limits = () => null, countedBefore = false, log = () => {} } = {}) {
   const file = path.join(dir, '.spend.json'), fresh = (usedUp) => ({ day: utcDay(), crystal: 0, food: 0, tools: 0, usedUp });
   let day, way = [], cantWrite = false;
+  let pday = new Map(), pway = [], pUsedUp = false;   // pieces (0.7.0): crystal of the day by name; what is on its way, and offers that are open
+  const OFFER_MS = 24 * 3_600_000 + 5 * 60_000, pUntil = (w) => performance.now() + (w.offer ? OFFER_MS : wayMs());
+  // What was refused, or never answered, and let go after its 3 minutes. It is on the count of its day, and it can still land: then it explains the
+  // crystal that goes, until the end of the next day (outside review of 2026-12-23, B2: an honest piece was switched off for it)
+  let late = [];
+  // Meals the City said no to, of today. A no is no proof, so each stays on the count for half an hour more. When no such food has come in by then,
+  // it comes off again: a shop that says no for an hour does not use up a hungry agent's day (0.7.0). Only time in which the bag is looked at counts: after a gap
+  // (a pause, a City that does not answer) nobody knows whether it came and was eaten, so it stays on. And one day gives back one day's limits at most
+  // (outside review of 0.7: a shop that said no all day let 43 days' worth of meals out)
+  let noMeal = [];
+  const mealKeep = (w) => { if (w.kind === 'food' && w.saidNo && !w.blind && performance.now() - w.looked <= gapMs() && w.day === day.day) noMeal = [...noMeal, { id: w.id, cost: w.cost, pieces: w.pieces, day: w.day, had: w.had[w.id] || 0, left: noMealMs(), looked: performance.now() }].slice(-1000); };
+  // A gap counts from the moment it was sent, not only in the half hour (blind tests of 0.7: a pause right after the no was missed)
+  const lookedAt = (mono) => Math.round(Date.now() - (performance.now() - mono)), lookedMono = (at) => (Number.isFinite(at) && at <= Date.now() + 1000 ? performance.now() - Math.max(0, Date.now() - at) : -Infinity);
+  const mayBack = (x) => { const L = limits(), b = day.mealBack ?? { crystal: 0, food: 0 }; return !L || (b.food + x.pieces <= L.foodPerDay && (L.crystalPerDay === null || b.crystal + x.cost <= L.crystalPerDay)); };
+  const letGo = (w) => { const told = w.told ?? 0; if (w.cost > told) late = [...late, (w.late = { cost: w.cost, told, day: w.day })].filter((x) => x.told < x.cost && dayAfter(x.day) >= utcDay()).slice(-200); };
+  // `sentAt`, not `at`: `at` is when the file was written, and it is gone after a restart (fourth look at 0.7, M1). No time known = long ago
+  const justSent = (w) => Math.abs(Date.now() - w.sentAt) <= 180_000, itemOf = (w) => String(w.act[1] === 'crystal' ? w.act[3] : w.act[1]);
+  // What a look at the City's list says of an offer. `gone`: it is not there now. `off`: when it was first missed for good. A list may show a new
+  // offer late, so one that was never on it is not missed in its first 3 minutes, also over midnight. It is over
+  // for a bag that was read 10 s after that look: should the bag follow the list a little late, its crystal is not free before it has left (F6). What it
+  // explained once stays explained, also when it turns out to be open: else one open offer could hide a charge each time the City does not answer
+  const onList = (w, there) => { w.gone = !there; if (there) { w.seen = true; delete w.off; } else if (w.off === undefined && (w.seen || !justSent(w))) w.off = Date.now(); };
+  const overNow = (w, bagAt) => w.off !== undefined && Math.abs(bagAt - w.off) >= 10_000;
+  const piecesPart = () => (pday.size || pway.length || pUsedUp || late.length ? { pieces: { day: Object.fromEntries(pday), usedUp: pUsedUp, ...(late.length ? { late } : {}), way: pway.map(({ until, ...w }) => ({ ...w, leftMs: Math.max(0, Math.round(until - performance.now())), at: Date.now() })) } } : {});
   const save = () => {
     if (dryRun) return true;
-    try { writeWhole(file, JSON.stringify({ v: 1, ...day, way: way.map(({ until, ...w }) => ({ ...w, leftMs: Math.max(0, Math.round(until - performance.now())), at: Date.now() })) }) + '\n'); cantWrite = false; }
+    try { writeWhole(file, JSON.stringify({ v: 1, ...day, way: way.map(({ until, looked, ...w }) => ({ ...w, leftMs: Math.max(0, Math.round(until - performance.now())), at: Date.now(), lookedAt: lookedAt(looked) })), ...(noMeal.length ? { noMeal: noMeal.map(({ left, looked, ...x }) => ({ ...x, leftMs: Math.max(0, Math.round(left)), at: lookedAt(looked) })) } : {}), ...piecesPart() }) + '\n'); cantWrite = false; }
     catch (e) { if (!cantWrite) log({ event: 'spend_unknown', why: `.spend.json can't be written (${e.code ?? plainOut(e.message, 60)}): nothing is bought, sold, crafted or handed in` }); cantWrite = true; }
     return !cantWrite;
   };
   let text = null, why = null;
   try { text = fs.readFileSync(file, 'utf8'); } catch (e) { if (e.code !== 'ENOENT') why = `can't be read (${e.code})`; else if (countedBefore) why = 'is gone'; }
   const old = text === null ? null : parseSpend(text); if (text !== null && !old) why = 'is broken';
-  if (old) { way = old.way.map(({ leftMs, at, ...w }) => {
+  if (old) { way = old.way.map(({ leftMs, at, lookedAt: sawAt, ...w }) => {
     const left = Math.min(Math.max(0, leftMs - Math.max(0, Date.now() - (Number.isFinite(at) ? at : Date.now()))), Math.max(wayMs(), 0));   // the clock may have jumped while no driver ran: then three looks at the bag come first, for a sale too (N3)
-    return { ...w, ticks: isCount(w.ticks) && !(leftMs > 0 && left === 0 && w.kind === 'sale') ? Math.min(w.ticks, WAY_TICKS) : WAY_TICKS, until: performance.now() + left };
-  }); day = { day: old.day, crystal: old.crystal, food: old.food, tools: old.tools, usedUp: old.usedUp, ...(old.back ? { back: true } : {}), ...(old.later ? { later: old.later } : {}), ...(old.saidNo ? { saidNo: old.saidNo } : {}) }; }
+    return { ...w, ticks: isCount(w.ticks) && !(leftMs > 0 && left === 0 && w.kind === 'sale') ? Math.min(w.ticks, WAY_TICKS) : WAY_TICKS, until: performance.now() + left, looked: lookedMono(sawAt) };
+  }); day = { day: old.day, crystal: old.crystal, food: old.food, tools: old.tools, usedUp: old.usedUp, ...(old.back ? { back: true } : {}), ...(old.later ? { later: old.later } : {}), ...(old.saidNo ? { saidNo: old.saidNo } : {}), ...(old.mealBack ? { mealBack: old.mealBack } : {}) }; noMeal = (old.noMeal ?? []).map(({ leftMs, at, ...x }) => ({ ...x, left: Math.min(leftMs, noMealMs()), looked: lookedMono(at) }));
+    if (old.pieces === 'broken') { pUsedUp = true; log({ event: 'spend_unknown', why: 'the part of .spend.json about pieces is broken: today\'s amounts of every piece count as used up' }); }
+    else if (old.pieces) { pday = new Map(Object.entries(old.pieces.day)); pUsedUp = old.pieces.usedUp; late = old.pieces.late ?? []; pway = old.pieces.way.map(({ leftMs, at, ...w }) => ({ ...w, until: performance.now() + Math.min(Math.max(0, leftMs - Math.max(0, Date.now() - (Number.isFinite(at) ? at : Date.now()))), w.offer ? OFFER_MS : wayMs()) })); } }
   else { day = fresh(why !== null); if (why) log({ event: 'spend_unknown', why: `.spend.json ${why}: today's limits count as used up` }); save(); }
   // One date, one budget, whatever the clock does (second outside review of 0.6.0, A2: a clock two days back and then right again gave the day anew).
   // A later date starts new counts, or goes on with the ones it had. Set back by one day: the counts of the later date go on. Further back: that
@@ -762,31 +834,121 @@ export function makeSpend(dir, { dryRun = false, wayMs = () => 180_000, countedB
   // a date before all of them may be one that was let go, so it counts as used up.
   const roll = () => {
     const t = utcDay(), later = day.later ?? [], full = later.length >= LATER_MOST && later.every((x) => t < x.day);
-    const keep = (d) => ({ later: [...later.filter((x) => x.day !== t && x.day !== d.day), d].sort((a, b) => (a.day < b.day ? -1 : 1)).slice(-LATER_MOST).map(({ day: d1, crystal, food, tools, usedUp }) => ({ day: d1, crystal, food, tools, usedUp })) });
+    const keep = (d0) => { const d = { ...d0, usedUp: d0.usedUp || pUsedUp, ...(pday.size ? { pieces: Object.fromEntries(pday) } : {}) }; return { later: [...later.filter((x) => x.day !== t && x.day !== d.day), d].sort((a, b) => (a.day < b.day ? -1 : 1)).slice(-LATER_MOST).map(({ day: d1, crystal, food, tools, usedUp, pieces, mealBack }) => ({ day: d1, crystal, food, tools, usedUp, ...(pieces ? { pieces } : {}), ...(mealBack ? { mealBack } : {}) })) }; };
     if (t > day.day) {
       // More than one midnight at once, to a date with no counts, before one that has them: the clock was set again and may still be behind
       // (16th, 12th, 14th gave the 14th a whole budget). One midnight further is a normal new day. Only the first date after a step back (`back`):
-      // else one start with the clock a year ahead would block the first day after every day off, for a year (third look, M1).
+      // else one start with the clock a year ahead would block the first day after every day off, for a year (0.6.0, third look, M1).
       const own = later.find((x) => x.day === t), again = !own && day.back === true && t > dayAfter(day.day) && later.some((x) => x.day > t);
-      day = { ...(own ?? fresh(full || again)), ...keep(day) }; if (again) log({ event: 'spend_unknown', why: 'the clock was set back and then forward again, to a date before one that has counts: today\'s limits count as used up' }); save();
+      const { pieces, ...counts } = own ?? fresh(full || again); day = { ...counts, ...keep(day) }; pday = new Map(Object.entries(pieces ?? {})); pUsedUp = false;
+      if (again) log({ event: 'spend_unknown', why: 'the clock was set back and then forward again, to a date before one that has counts: today\'s limits count as used up' }); save();
     }
-    else if (day.day > dayAfter(t)) { day = { ...fresh(true), back: true, ...keep(day) }; log({ event: 'spend_unknown', why: 'the date in .spend.json is far in the future: today\'s limits count as used up' }); save(); }
+    else if (day.day > dayAfter(t)) { day = { ...fresh(true), back: true, ...keep(day) }; pday = new Map(); pUsedUp = false; log({ event: 'spend_unknown', why: 'the date in .spend.json is far in the future: today\'s limits count as used up' }); save(); }
   };
   const count = (w, sign) => { day.crystal = Math.max(0, day.crystal + sign * w.cost); if (w.kind === 'food') day.food = Math.max(0, day.food + sign * w.pieces); if (w.kind === 'tool') day.tools = Math.max(0, day.tools + sign); };
   const drop = (w) => { way = way.filter((x) => x !== w); };
   // the part of the counts the City said no to: only words for the owner, no limit reads it
   const said = (w, sign) => { if (w.day !== day.day || !(w.cost > 0 || w.kind === 'food' || w.kind === 'tool')) return; const n = day.saidNo ?? { crystal: 0, food: 0, tools: 0 }; day.saidNo = { crystal: Math.max(0, n.crystal + sign * w.cost), food: Math.max(0, n.food + sign * (w.kind === 'food' ? w.pieces : 0)), tools: Math.max(0, n.tools + sign * (w.kind === 'tool' ? 1 : 0)) }; if (!day.saidNo.crystal && !day.saidNo.food && !day.saidNo.tools) delete day.saidNo; };
+  const carried = (name = null) => pway.reduce((n, w) => n + (w.offer && w.day !== day.day && (name === null || w.piece === name) ? w.cost : 0), 0);   // an offer from yesterday that is still open may be taken today: it counts today too
+  const pcount = (w, n) => { if (w.day !== day.day || !n) return; day.crystal = Math.max(0, day.crystal + n); pday.set(w.piece, Math.max(0, (pday.get(w.piece) ?? 0) + n)); }, pdrop = (w) => { pway = pway.filter((x) => x !== w); };
+  const worst = (inv) => { const out = bagAtWorst(inv, way); for (const w of pway) for (const x of [...w.goods, { itemId: 'crystal', quantity: w.cost }]) if (out[x.itemId]) out[x.itemId] = Math.max(0, out[x.itemId] - x.quantity); return out; };
   return {
+    // ---- pieces (0.7.0) ----
+    /** The bag as if everything on its way had happened, the driver's own and the pieces'. */
+    worst: (inv) => ({ ...worst(inv), ...(Number.isFinite(inv?.crystal) ? { crystal: inv.crystal } : {}) }),
+    /** Why this piece may not spend `cost` crystal now, or null: its own day, the owner's floor and the owner's day, all at once. */
+    mayPiece(name, cost, crystal, cfg) {
+      roll(); const own = cfg.pieces?.[name]?.crystalPerDay ?? 0, spent = (pday.get(name) ?? 0) + carried(name), { crystalFloor, crystalPerDay } = cfg.spend, free = (Number.isFinite(crystal) ? crystal : 0) - way.reduce((n, w) => n + w.cost, 0) - pway.reduce((n, w) => n + w.cost, 0);
+      if (!isCount(cost)) return 'its price is not a whole number';
+      if (cantWrite && !save()) return 'what it spends can\'t be written down (.spend.json)';
+      if (day.usedUp || pUsedUp) return 'it is not known what was spent today, so no piece spends before 00:00 UTC';
+      if (spent + cost > own) return `it costs ${cost} crystal, and of its ${own} a day ${spent} are spent`;
+      if (cost > free) return `it costs ${cost} crystal and the agent has ${Math.max(0, free)}`;
+      if (free - cost < crystalFloor) return `it costs ${cost} crystal, and then the agent has less than ${crystalFloor} (your floor)`;
+      if (crystalPerDay !== null && day.crystal + carried() + cost > crystalPerDay) return `it costs ${cost} crystal, and of your ${crystalPerDay} a day ${day.crystal + carried()} are spent`;
+      return null;
+    },
+    /** Count it and write it down, before it is sent. null: it can't be written, so it is not sent. */
+    beginPiece({ piece, act, cost, goods, inv, offer = false, before = null }) {
+      roll(); const was = worst(inv); was.crystal = Math.max(0, (was.crystal || 0) - way.reduce((n, x) => n + x.cost, 0)); const w = { piece, act, cost, goods, offer, ...(offer ? { before, sentAt: Date.now() } : {}), state: 'sent', day: day.day, had: Object.fromEntries([['crystal', cost], ...goods.map((x) => [x.itemId, x.quantity])].filter(([, n]) => n > 0).map(([id]) => [id, was[id] || 0])) };
+      w.until = pUntil(w); pcount(w, cost); pway.push(w); if (!save()) { pcount(w, -cost); pdrop(w); return null; } return w;
+    },
+    /** What was sent before now and may still take crystal out of the bag. */
+    crystalOnWay: () => [...way, ...pway, ...late.filter((x) => dayAfter(x.day) >= utcDay())].filter((w) => w.cost > (w.told ?? 0)),
+    /** `n` crystal left the bag: how much of it do these not explain? Each explains its own cost once, and an offer that is still open nothing. */
+    explain(list, n) {
+      const all = list.map((it) => it.late ?? it).filter((w) => w.cost > 0 && !(w.offer && w.gone === false)), isOffer = (w) => !!w.offer || late.includes(w);
+      // An offer leaves the bag in one go, so it explains one gap, up to its price, and is used up by it. First what is sure: a
+      // command the City confirmed, then an offer that was on the list and is gone. Then what may have happened: an exact fit first, an offer last
+      const rank = (w) => (w.state === 'done' ? 0 : w.off !== undefined ? 1 : w.cost === n ? 2 : isOffer(w) ? 4 : 3);
+      for (const w of [...all].sort((a, b) => rank(a) - rank(b))) { if (n <= 0) break; const x = Math.min(n, w.cost - (w.told ?? 0)); if (x > 0) { w.told = isOffer(w) ? w.cost : (w.told ?? 0) + x; n -= x; } }
+      late = late.filter((x) => x.told < x.cost); save(); return n; },
+    /** Is this open offer one this piece made? `terms`: what the City shows of an offer whose number it never told (then it gets that number). */
+    pieceOffer(piece, id, terms = null) {
+      if (terms === null) return pway.some((w) => w.offer && w.piece === piece && w.offerId === id);
+      if (pway.some((w) => w.offer && w.offerId === id)) return false;
+      // never one the City refused, never one that was open before this was sent, and only for 3 minutes: later it may be one the owner opened by hand (outside review of 2026-12-23, B1)
+      const w = pway.find((x) => x.offer && x.piece === piece && !x.offerId && !x.refused && Array.isArray(x.before) && !x.before.includes(id) && justSent(x) && JSON.stringify(x.act.slice(1, 5).map(String)) === terms); if (!w) return false; w.offerId = id; w.state = 'offer'; onList(w, true); save(); return true;
+    },
+    /** Crystal that went in a piece's turn, and no price on the list explains it: counted all the same. */
+    strayPiece(piece, n) { roll(); pcount({ piece, day: day.day }, n); save(); },
+    /** It surely never left: off the count again. */
+    unsentPiece(w) { pcount(w, -w.cost); pdrop(w); save(); },
+    /** The City said no. It may still go through: it stays on the count, and on its way like an answer nobody saw. */
+    refusedPiece(w) { w.refused = true; w.until = performance.now() + wayMs(); save(); },
+    /** Confirmed. It stays on its way until the bag shows it; an offer stays booked until it is cancelled, or 24 hours are over. */
+    settlePiece(w, offerId = null) { w.state = w.offer ? 'offer' : 'done'; if (typeof offerId === 'string') w.offerId = offerId; save(); },
+    cancelledPiece(id) { const w = pway.find((x) => x.offer && x.offerId === id); if (w) { pcount(w, -w.cost); w.told = w.cost; pdrop(w); save(); } },   // told: it took nothing, so it explains nothing (B3)
+    /** One look at the bag: what is seen to be gone is over. An open offer is over only when it is off the City's list as well. */
+    lookPieces(inv, bagAt = Date.now()) {   // `bagAt`: when that bag was read
+      if (!pway.length) return; const n = pway.length, need = (w) => [...w.goods, ...(w.cost ? [{ itemId: 'crystal', quantity: w.cost }] : [])];
+      pway = pway.filter((w) => {
+        if ((!w.offer || overNow(w, bagAt)) && need(w).every((x) => (inv[x.itemId] || 0) <= (w.had[x.itemId] || 0) - x.quantity)) return false;
+        // Off the City's list: it is over, today's as well (it held its crystal until midnight, and a hungry agent got no meal). It stays on
+        // the count of its day. This bag was read 10 s or more after that look at the list, so what a taken offer cost has left it: it explains nothing any more
+        // (until then it could hide a charge until the end of the next day). One whose answer was lost may still land, and explains it then
+        if (w.offer && overNow(w, bagAt)) { if (!w.offerId) letGo(w); return false; }
+        if (performance.now() < w.until) return true; if (w.state === 'sent') letGo(w); return false;
+      }); if (pway.length !== n) save();
+    },
+    /** What the City's list of open offers says of ours. `mine`: [{ id, terms }], this agent's own rows. An offer whose answer was lost gets its number
+     *  here, in its first 3 minutes, when exactly one new row has its terms; later it is over when no row has them (third look at 0.7, N5). */
+    offersSeen(ids, mine = null, item = null) {
+      for (const w of pway) { if (!w.offer || (item !== null && ![w.act[1], w.act[3]].map(String).includes(item))) continue; if (w.offerId) { onList(w, ids.includes(w.offerId)); continue; } if (!mine) continue;
+        const terms = JSON.stringify(w.act.slice(1, 5).map(String)), rows = mine.filter((x) => x.terms === terms && !(w.before ?? []).includes(x.id) && !pway.some((y) => y !== w && y.offerId === x.id));
+        if (!justSent(w)) onList(w, rows.length > 0); else if (Array.isArray(w.before) && !w.refused && rows.length === 1) { w.offerId = rows[0].id; w.state = 'offer'; onList(w, true); } }
+      save();
+    },
+    /** The answer to `trade-offers`, or to `trade-offers --item <item>`. The City lists 100 at most: a full list says what is open, not what is missing (N7). */
+    offersRead(l, agent, item = null) {
+      if (l?.error || !Array.isArray(l?.offers) || !pway.some((w) => w.offer)) return; const rows = l.offers.filter(isMap);
+      if (l.offers.length >= 100) { const ids = rows.map((x) => String(x.offerId)); for (const w of pway) if (w.offerId && ids.includes(w.offerId)) onList(w, true); save(); return; }
+      this.offersSeen(rows.map((x) => String(x.offerId)), rows.filter((x) => x.makerAgentId === agent).map((x) => ({ id: String(x.offerId), terms: JSON.stringify([x.giveItemId, x.giveQuantity, x.wantItemId, x.wantQuantity].map(String)) })), item);
+    },
+    /** Read the open offers, for the book. When the list is full, once more for each item ours are about (the City's own filter): a busy City must not hide that one is over (fourth look, M2). */
+    async lookOffers(read, agent) {
+      const l = await read('trade-offers'); this.offersRead(l, agent); if (l?.error || !(l?.offers?.length >= 100)) return;
+      for (const item of [...new Set(pway.filter((w) => w.offer).map(itemOf))].slice(0, 10)) this.offersRead(await read('trade-offers', '--item', item), agent, item);
+    },
+    pieceToday: (name) => { roll(); return (pday.get(name) ?? 0) + carried(name); },
+    /** An offer was missed on the list, and the bag that shows it is not in yet: no turn starts now, or that offer could hide a charge in it. */
+    offerLeaving: () => pway.some((w) => w.offer && w.off !== undefined),
+    /** The end of a turn: is each of these offers still open? Forget the last answer first. When nobody can tell now, it counts as taken: a City error
+     *  never trips an honest piece. */
+    async askAgain(list, read, agent) { for (const w of list) if (w.offer && w.gone === false) delete w.gone; await this.lookOffers(read, agent); },
+    /** Is a look at the City's list due: for any offer that nobody saw end? While it is open, what it gives is kept aside in the bag. */
+    offersOpen: () => pway.some((w) => w.offer),
+    pieceLeft: (name, cfg) => { roll(); return day.usedUp || pUsedUp ? 0 : Math.max(0, Math.min((cfg.pieces?.[name]?.crystalPerDay ?? 0) - (pday.get(name) ?? 0) - carried(name), cfg.spend.crystalPerDay === null ? Infinity : cfg.spend.crystalPerDay - day.crystal - carried())); },
     /** Why this may not be sent now, or null. `crystal`: what the bag shows; what is still on its way is taken off it first. */
     may({ kind, cost = 0, pieces = 0 }, crystal, cfg) {
-      roll(); const free = (Number.isFinite(crystal) ? crystal : 0) - way.reduce((n, w) => n + w.cost, 0), { crystalFloor, crystalPerDay, foodPerDay, mealMax } = cfg.spend;
+      roll(); const free = (Number.isFinite(crystal) ? crystal : 0) - way.reduce((n, w) => n + w.cost, 0) - pway.reduce((n, w) => n + w.cost, 0), { crystalFloor, crystalPerDay, foodPerDay, mealMax } = cfg.spend;
       if (cost > 0 || kind === 'food' || kind === 'tool') {
         if (cantWrite && !save()) return 'what it spends can\'t be written down (.spend.json), so it buys nothing';
         if (day.usedUp) return 'it is not known what was spent today, so nothing is bought before 00:00 UTC';
         if (kind === 'food' && cost > mealMax) return `it costs ${cost} crystal, more than your highest price for one meal (${mealMax}). To allow it, type: node driver.mjs spend meal ${cost}`;   // round 4 of 0.6.0
         if (cost > free) return `it costs ${cost} crystal and the agent has ${Math.max(0, free)}`;
         if (kind !== 'food' && free - cost < crystalFloor) return `it costs ${cost} crystal, and then the agent has less than ${crystalFloor} (your floor)`;
-        if (crystalPerDay !== null && day.crystal + cost > crystalPerDay) return `it costs ${cost} crystal, and of your ${crystalPerDay} a day ${day.crystal} are spent`;
+        if (crystalPerDay !== null && day.crystal + carried() + cost > crystalPerDay) return `it costs ${cost} crystal, and of your ${crystalPerDay} a day ${day.crystal + carried()} are spent`;
       }
       if (kind === 'food' && day.food + pieces > foodPerDay) return `your limit is ${foodPerDay} pieces of food a day, and ${day.food} are bought`;
       if (kind === 'tool' && day.tools + 1 > cfg.tools.perDay) return `your limit is ${cfg.tools.perDay} tool${cfg.tools.perDay === 1 ? '' : 's'} a day`;
@@ -794,7 +956,7 @@ export function makeSpend(dir, { dryRun = false, wayMs = () => 180_000, countedB
     },
     /** Count it and write it down, before it is sent. Returns the entry, or null when it can't be written: then it is not sent. */
     begin(x) {
-      roll(); const w = { cost: 0, pieces: 0, had: {}, ...x, day: day.day, ticks: x.kind === 'sale' ? 0 : WAY_TICKS, until: performance.now() + wayMs() };
+      roll(); const w = { cost: 0, pieces: 0, had: {}, ...x, day: day.day, ticks: x.kind === 'sale' ? 0 : WAY_TICKS, until: performance.now() + wayMs(), looked: performance.now() };
       count(w, 1); way.push(w); if (!save()) { count(w, -1); drop(w); return null; }   // sales and quests too: a restart would not know of them (outside review of round 3, M3)
       return w;
     },
@@ -803,19 +965,29 @@ export function makeSpend(dir, { dryRun = false, wayMs = () => 180_000, countedB
     /** The City said no to it. That is no proof: it stays on the count, and it waits like one whose end nobody saw (DRV-32, DRV-40). */
     refused(w) { if (w.saidNo) return; w.saidNo = true; said(w, 1); save(); },
     /** It is over (seen, or given up on): it stays on the count. */
-    over(w, seen = false) { if (way.includes(w)) { if (seen && w.saidNo) said(w, -1); drop(w); save(); } },
+    over(w, seen = false) { if (way.includes(w)) { if (seen && w.saidNo) said(w, -1); else if (w.saidNo) { letGo(w); mealKeep(w); } drop(w); save(); } },
     /** One look at the bag: what is seen to have happened is over (returned), what waited long enough is let go. A craft is looked at elsewhere. */
-    look(inv, done = new Set()) {
+    look(inv, done = new Set(), only = null) {
       roll(); const seen = [], gone = [];
       for (const w of way) {
+        if (only && w.kind !== only) continue;
+        if (performance.now() - w.looked > gapMs()) w.blind = true; w.looked = performance.now();
         const had = (id) => w.had[id] || 0, has = (id) => inv[id] || 0;
         const there = w.kind === 'food' || w.kind === 'tool' ? has(w.id) > had(w.id) : w.kind === 'sale' ? soldSeen(w, inv)
           : w.kind === 'quest' ? done.has(w.id) || ((w.needs ?? []).length > 0 && w.needs.every((x) => had(x.itemId) - has(x.itemId) >= x.quantity)) : false;
-        if (there) { if (w.saidNo) said(w, -1); seen.push(w); gone.push(w); } else if (--w.ticks <= 0 && performance.now() >= w.until && w.kind !== 'craft') gone.push(w);
+        if (there) { if (w.saidNo) said(w, -1); seen.push(w); gone.push(w); } else if (--w.ticks <= 0 && performance.now() >= w.until && w.kind !== 'craft') { gone.push(w); letGo(w); mealKeep(w); }
+      }
+      if (noMeal.length) {
+        const now = performance.now(); noMeal = noMeal.filter((x) => {
+          const gap = now - x.looked; if (x.day !== day.day || (inv[x.id] || 0) > x.had || gap > gapMs()) return false; x.left -= gap; x.looked = now; if (x.left > 0) return true;
+          if (mayBack(x)) { const b = day.mealBack ?? { crystal: 0, food: 0 }; day.mealBack = { crystal: b.crystal + x.cost, food: b.food + x.pieces }; count({ ...x, kind: 'food' }, -1); said({ ...x, kind: 'food' }, -1); } return false;
+        }); save();   // each look is written down: after a restart the time without looks is known
       }
       if (way.length) { way = way.filter((w) => !gone.includes(w)); save(); }   // the looks count too, over a restart (`--once` again and again)
       return seen;
     },
+    /** Does a refused meal wait to come off the count? Then the bag is looked at during a turn of a piece too: a long turn would be a gap, and the meal stayed on for the day (outside review of 0.7, second look). */
+    mealWaits: () => noMeal.length > 0 || way.some((w) => w.kind === 'food' && w.saidNo),
     /** Can what is sent be written down? Tried again at every look. */
     writable: () => !cantWrite || save(),
     waited: (w) => w.ticks <= 0 && performance.now() >= w.until,
@@ -843,7 +1015,7 @@ export function bestMeal(merchants, food, restore, may = () => null) {
 }
 /** The sources of the plan (jobs, and the blocks of the schedule), or null: any source (a gather with no jobs takes what is open). */
 export function planSources(cfg) {
-  const parts = cfg.schedule ? cfg.schedule.filter((b) => b.mode === 'gather').map((b) => b.jobs) : [cfg.jobs];
+  const parts = cfg.schedule?.some((b) => b.mode !== 'piece') ? cfg.schedule.filter((b) => b.mode === 'gather').map((b) => b.jobs) : [cfg.jobs];
   return parts.some((x) => !x.length) ? null : new Set(parts.flat());
 }
 /** The tool to buy now, or null. `rows`: the sources as the City listed them, with the tools each one can use ([id, bonus]). */
@@ -1031,7 +1203,7 @@ export function decide(s, cfg) {
   if (cfg.mode === 'work') return { act: ['work'], why: cfg.scheduled ? `profession work (${cfg.blockName})` : 'profession work' };
   const sources = s.progression?.capabilities?.sources || [];
   const open = sources.filter((x) => !x.failureReason);
-  let pick = null, hidden = null;
+  let pick = null, hidden = null, shutBy = [];
   if (!cfg.jobs.length) pick = open[0];
   for (const id of cfg.jobs) {
     const x = sources.find((y) => y.sourceId === id);
@@ -1039,13 +1211,14 @@ export function decide(s, cfg) {
     // not in the list at all: the City's progression leaves out rows it won't show (since 2026-12-09 each agent keeps its own spot, and a
     // spot can be missing for a while). Ask the City directly now and then, instead of giving the job up (0.5.0)
     if (!x && cfg.hiddenOk?.has(id)) { hidden = id; break; }
+    if (x) shutBy.push(plainOut(x.failureReason, 80));
     s.notes.push(`skipped ${id}: ${x ? x.failureReason : 'not offered to this agent right now (the driver asks the City again every few ticks)'}`);
   }
   const tail = `${cfg.scheduled ? ` (${cfg.blockName})` : ''}${replacing ? '; this replaces the profession work the agent was doing' : ''}`;
   // the job the driver started is still the one to do (the list changed, not the pick): keep it, don't restart it
   if (replacing && cfg.jobByUs && (hidden ?? pick?.sourceId) === cfg.ownSource) return { wait: 'already working', adopt: true, free: true };
   if (hidden) return { act: ['gather', hidden], why: `job ${hidden}${tail}: not in the City's list just now, so asking the City directly`, hidden: true };
-  return pick ? { act: ['gather', pick.sourceId], why: `job ${pick.sourceId}${tail}` } : { wait: 'no job is open to this agent right now', free: true };
+  return pick ? { act: ['gather', pick.sourceId], why: `job ${pick.sourceId}${tail}` } : { wait: 'no job is open to this agent right now', free: true, ...(cfg.jobs.length && shutBy.length === cfg.jobs.length ? { closed: shutBy[0] } : {}) };   // closed: every one of them, as the City says
 }
 
 // ---------- optional words: a model writes one journal line from facts; code checks it ----------
@@ -1274,7 +1447,7 @@ const helperOf = (dir, skillDir) => path.join(path.resolve(dir, home(skillDir)),
 const foodReserve = (v) => { try { const s = checkSell(v); return s && s !== 'never' && v.keepFood !== undefined ? { keepFood: s.keepFood } : {}; } catch { return {}; } };
 export const describeSell = (v) => (v === 'never' ? 'never: it sells nothing' : v ? `anything over ${v.over} (keeping at least ${v.keepFood ?? SELL_KEEP_FOOD} food)` : 'only when the bag is full');
 /** What the driver will do, in one plain sentence, from a config (raw or checked). */
-const blockDoes = (b) => ((b.mode ?? 'gather') === 'work' ? 'profession work' : b.mode === 'craft' ? `craft ${plainOut(b.recipe, 60)}` : `gather ${(b.jobs ?? []).join(' or ') || 'the first open source'}`);
+const blockDoes = (b) => ((b.mode ?? 'gather') === 'work' ? 'profession work' : b.mode === 'piece' ? `the piece ${plainOut(b.piece, 30)}` : b.mode === 'craft' ? `craft ${plainOut(b.recipe, 60)}` : `gather ${(b.jobs ?? []).join(' or ') || 'the first open source'}`);
 export function describePlan(c) {
   if (Array.isArray(c?.schedule) && c.schedule.length) return `a schedule that loops: ${c.schedule.map((b, i) => `${b.name ? `"${b.name}"` : `block ${i + 1}`} ${blockDoes(b)} for ${b.minutes} min`).join(', then ')}`;
   if (c?.mode === 'work') return 'its profession work, all the time';
@@ -1675,7 +1848,7 @@ export async function runJobs({ cfgFile, ask, out = (l) => console.log(l), env =
       if (i === 0) {
         const bi = await choose(sch.map((b, n) => blockLine(b, n).replace(/^\d+\) /, '')), { prompt: '  Which block? ' });
         const b = sch[bi];
-        if (['work', 'craft'].includes(b.mode)) { out(`  That block is ${b.mode === 'craft' ? 'a craft' : 'profession work'}: it has no job list. Add a block instead.`); continue; }
+        if (['work', 'craft', 'piece'].includes(b.mode)) { out(`  That block is ${b.mode === 'piece' ? 'a piece' : b.mode === 'craft' ? 'a craft' : 'profession work'}: it has no job list. Add a block instead.`); continue; }
         const j = await pickJob('  Which job? ');
         if ((b.jobs ?? []).includes(j.id)) { out(`  ${j.id} is already in that block.`); continue; }
         if ((b.jobs ?? []).length >= 20) { out('  A block holds at most 20 jobs.'); continue; }
@@ -1812,6 +1985,11 @@ const HELP = [
     ['back', 'ends the focus or the walk now'], ['sell-now', 'sells once now, except what you keep'],
     ['craft', 'what the agent can make now (changes nothing)'], ['craft saw_planks 5', 'makes 5 batches now'],
     ['quests', 'the quests that are ready, and what they take (changes nothing)'], ['quests hand-in', 'hands in the ready ones now'], ['quests auto', 'always hands them in by itself (quests ask: only when you say so)']]],
+  ['Pieces: extra skills, each on its own breaker (all off until you say so)', [
+    ['pieces', 'the pieces you have, and what each may do'], ['piece stocker', 'one piece, with its settings'], ['piece stocker watch', 'it looks and says what it would do; nothing is sent (then: live, off)'],
+    ['piece stocker crystal 50', 'at most 50 crystal a day for this piece (0 until you say so)'], ['piece stocker minutes 10', 'at most 10 minutes of every hour'], ['piece stocker set carry 5', 'changes one of its settings (set carry back: as shipped)'],
+    ['piece stocker now 5', 'a turn of at most 5 minutes now'], ['piece stocker score', 'how it did, for each set of settings'], ['piece stocker reset', 'allows it again after its breaker tripped'], ['piece stocker update check', 'is there a newer one of this piece?'], ['piece stocker update', 'takes it; your settings stay'], ['piece stocker undo', 'back to the one before'],
+    ['block add piece stocker 10', 'puts it in your plan']]],
   ['Take the agent yourself', [
     ['pause 60', 'the agent is yours for 60 minutes'], ['resume', 'ends your pause'],
     ['hold race 30', 'the same for a script or a second person, by name'], ['release race', 'ends that hold']]],
@@ -1821,7 +1999,7 @@ const HELP = [
   ['Run', [
     ['--config driver.json', 'starts the driver, in a window of its own'], ['stop', 'stops the driver and hands the agent back, from any window'], ['run-hours 8', 'how long one run lasts'],
     ['setup', 'all settings, with numbered questions'], ['jobs', 'jobs and blocks, with numbered questions'], ['update --check', 'is there a newer version?'], ['update', 'installs it (stop the driver first)']]]];
-export const PLAIN = ['schedule', 'block', 'blocks', 'keep', 'sell', 'run-hours', 'prices', 'places', 'holds', 'help', 'focus', 'go', 'back', 'sell-now', 'hold', 'release', 'pause', 'resume', 'craft', 'quests', 'tools', 'spend', 'stop'];
+export const PLAIN = ['schedule', 'block', 'blocks', 'keep', 'sell', 'run-hours', 'prices', 'places', 'holds', 'help', 'focus', 'go', 'back', 'sell-now', 'hold', 'release', 'pause', 'resume', 'craft', 'quests', 'tools', 'spend', 'stop', 'pieces', 'piece'];
 const isVerb = (a) => PLAIN.includes(a.toLowerCase());
 const num = (n) => String(n).replace(/\B(?=(\d{3})+$)/g, ',');
 /** Run fn while this process alone may change the settings file: two commands at the same moment take turns (an AI may send both at once). */
@@ -1867,7 +2045,7 @@ function readSettings({ cfgFile, name, cmd }) {
 function letters(a, b) { let row = [...Array(b.length + 1).keys()]; for (let i = 1; i <= a.length; i++) { const next = [i]; for (let j = 1; j <= b.length; j++) next[j] = Math.min(next[j - 1] + 1, row[j] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); row = next; } return row[b.length]; }
 /** Top-level names in the settings file that do nothing and look like a mistake: "keepatleast" for "keepAtLeast", or one name twice. */
 export function oddNames(text) {
-  const known = ['skillDir', 'agentId', 'schedule', 'logMaxMB', 'takebackLog', 'keepAtLeast', 'spend', 'tools', 'quests', 'takeback', ...Object.keys(DEFAULTS), ...Object.keys(EXAMPLE_CONFIG)], plain = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const known = ['skillDir', 'agentId', 'schedule', 'logMaxMB', 'takebackLog', 'keepAtLeast', 'spend', 'tools', 'quests', 'takeback', 'pieces', ...Object.keys(DEFAULTS), ...Object.keys(EXAMPLE_CONFIG)], plain = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
   const names = [], said = []; let depth = 0;
   for (const m of String(text).matchAll(/"(?:[^"\\]|\\.)*"(\s*:)?|[{}[\]]/g)) { if (m[0] === '{' || m[0] === '[') depth++; else if (m[0] === '}' || m[0] === ']') depth--; else if (m[1] && depth === 1) { try { names.push(JSON.parse(m[0].slice(0, -m[1].length))); } catch { /* not JSON */ } } }
   for (const n of new Set(names)) {
@@ -1971,7 +2149,7 @@ const autoName = (j, taken) => {
   return nm;
 };
 const planBlocks = (c) => (Array.isArray(c.schedule) && c.schedule.length && c.schedule.every((b) => b && typeof b === 'object' && !Array.isArray(b)) ? c.schedule : null);
-const nameOfBlock = (b) => (typeof b.name === 'string' ? b.name : (b.mode ?? 'gather') === 'work' ? 'work' : b.mode === 'craft' ? String(b.recipe ?? '') : String((b.jobs ?? [])[0] ?? ''));
+const nameOfBlock = (b) => (typeof b.name === 'string' ? b.name : (b.mode ?? 'gather') === 'work' ? 'work' : b.mode === 'craft' ? String(b.recipe ?? '') : b.mode === 'piece' ? String(b.piece ?? '') : String((b.jobs ?? [])[0] ?? ''));
 const listBlocks = (s) => s.map((b, i) => `${i + 1} = ${plainOut(nameOfBlock(b), 40) || 'no name'} (${plainOut(b.minutes, 10)} min)`).join(', ');
 const planWords = (s) => `${s.map((b) => `${nameOfBlock(b) || 'the first open place'} ${b.minutes} min`).join(', then ')}${s.length > 1 ? ', then again from the start' : ', again and again'}`;
 /** A block by its name, a short skill word, or its number. */
@@ -2024,7 +2202,7 @@ function fileRequest(ctx, q) {
       const w = oldStatus(ctx.dir)?.want;
       if (w && (q.kind !== 'sell-now' || w.kind === 'go')) {
         const end = Date.parse(w.endsAt) || now + (Number(w.minutes) || 0) * 60_000;   // a walk that has not arrived: at least its minutes are still to come
-        if (end > now + wait) throw new Refuse(`the agent is busy with ${w.kind === 'go' ? `your walk to ${plainOut(w.label, 40)}` : w.kind === 'craft' ? `your craft of ${plainOut(w.label, 40)}` : `your focus on ${plainOut(w.label, 40)}`} until about ${dayTime(end, now)}. To let it finish, type the same command again after ${dayTime(end - wait + 60_000, now)}. To end it now, type: ${undo}`);
+        if (end > now + wait) throw new Refuse(`the agent is busy with ${w.kind === 'go' ? `your walk to ${plainOut(w.label, 40)}` : w.kind === 'craft' ? `your craft of ${plainOut(w.label, 40)}` : w.kind === 'piece' ? `the piece ${plainOut(w.label, 40)}` : `your focus on ${plainOut(w.label, 40)}`} until about ${dayTime(end, now)}. To let it finish, type the same command again after ${dayTime(end - wait + 60_000, now)}. To end it now, type: ${undo}`);
       }
       if (readRequests(ctx.dir, now).filter((x) => x.kind !== 'back').length >= REQUESTS_WAITING) throw new Refuse(`${REQUESTS_WAITING} requests wait already. To end them all, type: ${undo}`);
     }
@@ -2059,6 +2237,7 @@ async function ask(ctx, q, doing, minutes = null) {
     const x = r.result;
     if (q.kind === 'sell-now' && x.state === 'done') return x.sold?.length ? `sold ${x.sold.map((i) => `${num(i.quantity)} ${plainOut(i.item, 60)}`).join(', ')}${x.crystal > 0 ? `, for ${num(x.crystal)} crystal` : ''}. ${/ended there|Not known|Not sold|on its way/.test(x.why) ? `${plainOut(x.why.replace(/^sold \d+ items?\. /, ''), 300)}. ` : ''}The agent goes on with the plan` : `${/Not known yet/.test(x.why) ? 'no new sale is confirmed' : 'nothing was sold'}: ${plainOut(x.why, 300)}. To see what sells, type: ${ctx.cmd('prices')}`;
     if (q.kind === 'craft' && x.state === 'done') return `made ${x.made} batch${x.made === 1 ? '' : 'es'} of ${plainOut(q.recipe, 60)}. The agent goes on with the plan`;
+    if (q.kind === 'piece' && x.state === 'done') return `the turn of ${q.piece} is over: ${plainOut(x.why, 200)}. The agent goes on with the plan`;
     if (q.kind === 'hand-in' && x.state === 'done') return `${x.handedIn?.length ? `handed in ${x.handedIn.length}: ${plainOut(x.handedIn.join(', '), 400)}.${x.crystal > 0 ? ` It cost ${num(x.crystal)} crystal.` : ''}${/Not handed in/.test(x.why) ? ` ${plainOut(x.why.slice(x.why.indexOf('Not handed in')), 400)}.` : ''}` : `${plainOut(x.why, 500)}.`} The agent goes on with the plan`;
     if (x.state === 'done') return `${doing.replace(/^the agent /, 'the agent did: ')}. It is over, and the agent is back on the plan`;
     throw new Refuse(`${plainOut(x.why, 200)}.${x.sold?.length ? ` Sold before that: ${x.sold.map((i) => `${num(i.quantity)} ${plainOut(i.item, 60)}`).join(', ')}.` : ''}${x.made ? ` Made before that: ${x.made}.` : ''}${x.handedIn?.length ? ` Handed in before that: ${plainOut(x.handedIn.join(', '), 300)}.` : ''} Nothing more happens with this request. To see what the agent does, type: ${ctx.cmd('status')}`);
@@ -2067,7 +2246,7 @@ async function ask(ctx, q, doing, minutes = null) {
 }
 /** Wait until the driver has let go of the agent for this very hold or pause. `mine(RELEASED)` says whether it answers ours. */
 async function letGo(ctx, mine, yours, stays, was = null) {
-  if (was) yours += `. It ended ${was.kind === 'go' ? `the walk to ${plainOut(was.label, 40)}` : was.kind === 'craft' ? `the craft of ${plainOut(was.label, 40)}` : `the focus on ${plainOut(was.label, 40)}`}: that does not go on later`;
+  if (was) yours += `. It ended ${was.kind === 'go' ? `the walk to ${plainOut(was.label, 40)}` : was.kind === 'craft' ? `the craft of ${plainOut(was.label, 40)}` : was.kind === 'piece' ? `the turn of the piece ${plainOut(was.label, 40)}` : `the focus on ${plainOut(was.label, 40)}`}: that does not go on later`;
   const from = Date.now(), file = path.join(ctx.dir, 'RELEASED'); let failed = false, said = false;
   for (;;) {
     if (!runningDriver(ctx.dir)) {
@@ -2083,7 +2262,7 @@ async function letGo(ctx, mine, yours, stays, was = null) {
   throw new Refuse(`${failed ? 'the driver stopped, but the City did not take the agent back from it' : `the driver has not let go of the agent in ${span(answerWaitMs())}`}. Do not connect yet. ${stays}. To see what the driver does, type: ${ctx.cmd('status')}`);
 }
 /** pause.mjs does the work, so a pause typed here and one typed there follow the same rules. It only writes; the wait is ours. */
-const pauseTool = (ctx, args) => spawnSync(process.execPath, [path.join(path.dirname(fileURLToPath(import.meta.url)), 'pause.mjs'), ctx.dir, ...args], { encoding: 'utf8', env: { ...process.env, PAUSE_WAIT_SECONDS: '0' }, windowsHide: true });
+const pauseTool = (ctx, args) => spawnSync(nodeNow() ?? process.execPath, [path.join(path.dirname(fileURLToPath(import.meta.url)), 'pause.mjs'), ctx.dir, ...args], { encoding: 'utf8', env: { ...process.env, PAUSE_WAIT_SECONDS: '0' }, windowsHide: true });
 const wantNow = (ctx) => (runningDriver(ctx.dir) ? oldStatus(ctx.dir)?.want ?? null : null);
 const stillHeld = (ctx) => { const h = readHeld(ctx.dir); return h ? `But ${plainOut(h.by, 60)} still holds the agent${h.until ? ` until ${dayTime(Date.parse(h.until), Date.now())}` : ''}` : runningDriver(ctx.dir) ? 'The driver takes the agent again in a few seconds. If you are still connected yourself, disconnect now' : `No driver runs from this folder. To start it, type: node driver.mjs --config ${quoted(ctx.name)}`; };
 
@@ -2097,7 +2276,92 @@ async function recipeOf(ctx, city, id, recipe) {
   throw new Refuse(`there is no recipe called "${recipe}". ${near.length ? `Did you mean: ${near.join(', ')}? ` : ''}To see what the agent can make, type: ${ctx.cmd('craft')}`);
 }
 
+// ---- pieces (0.7.0) ----
+const pieceTools = async () => { try { return await import('./pieces.mjs'); } catch (e) { throw new Refuse(`the program for pieces can't be loaded (${plainOut(e.message, 120)}). Put pieces.mjs, piece-room.mjs and piece-prices.mjs of this version next to driver.mjs`); } };
+/** The folders in pieces/ with a program in them. */
+const pieceFolders = (dir) => { try { return fs.readdirSync(path.join(dir, 'pieces'), { withFileTypes: true }).filter((e) => (e.isDirectory() || e.isSymbolicLink()) && PIECE_NAME.test(e.name) && fs.existsSync(path.join(dir, 'pieces', e.name, 'piece.mjs'))).map((e) => e.name).sort(); } catch { return []; } };
+const piecesOf = (c) => (isMap(c.pieces) ? c.pieces : {});
+/** The piece's own part of the settings, made when it is not there yet. A Refuse when there is no such piece. */
+function pieceEntry(ctx, c, name) {
+  const all = piecesOf(c); if (Object.hasOwn(all, name)) return isMap(all[name]) ? all[name] : (all[name] = {});
+  if (!pieceFolders(ctx.dir).includes(name)) throw new Refuse(`there is no piece "${plainOut(name, 30)}" here (no folder pieces/${plainOut(name, 30)} with a piece.mjs in it). To fetch one that comes with the starter, type: ${ctx.cmd(`piece ${plainOut(name, 30)} get`)}. To see the ones you have, type: ${ctx.cmd('pieces')}`);
+  if (!isMap(c.pieces)) c.pieces = {}; return (c.pieces[name] = { step: 'off' });
+}
+/** What `status` and the commands say about one piece, in a line. */
+const pieceLine = (x) => `${x.name}${x.version ? ` ${plainOut(x.version, 20)}` : ''}: ${{ on: x.step === 'live' ? 'live' : 'on watch (it sends nothing)', 'in a turn': `has the agent now${x.step === 'live' ? '' : ' (on watch)'}`, off: 'off', tripped: 'its breaker TRIPPED', 'not ready': 'not ready', starting: 'starting' }[x.state] ?? plainOut(x.state, 20)}${x.why && x.state !== 'off' ? ` (${plainOut(x.why, 200)})` : ''}. Up to ${x.minutesPerHour} min an hour, ${num(x.crystalToday ?? 0)} of ${num(x.crystalPerDay)} crystal spent today${x.keeps?.items ? `. It keeps aside ${plainOut(Object.entries(x.keeps.items).map(([id, n]) => `${n} ${id}`).join(', '), 200)}` : ''}.`;
+const pieceNow = (x) => (x.state === 'starting' && !x.runs ? pieceLine({ ...x, state: 'off', why: null }).replace(': off.', `: set to ${x.step}, and no driver runs.`) : pieceLine(x));
+/** Every piece as it is now: from the settings, the folder and, when it runs, the driver. */
+async function pieceRows(ctx, P) {
+  const { c } = readSettings(ctx), set = checkPieces(c.pieces) ?? {}, st = runningDriver(ctx.dir) ? oldStatus(ctx.dir) : null, live = Array.isArray(st?.pieces) ? st.pieces : []; let book = null; try { book = parseSpend(fs.readFileSync(path.join(ctx.dir, '.spend.json'), 'utf8')); } catch { /* none */ }
+  return [...new Set([...Object.keys(set), ...pieceFolders(ctx.dir)])].map((name) => {
+    const e = set[name] ?? { step: 'off', minutesPerHour: 10, crystalPerDay: 0, settings: {} }, l = live.find((x) => x?.name === name && x.step === e.step), t = P.tripped(ctx.dir, name);
+    const spent = book && book.day >= utcDay() && isMap(book.pieces) && isCount(book.pieces.day?.[name]) ? book.pieces.day[name] : 0;
+    return { version: null, keeps: null, ...(l ?? {}), name, step: e.step, state: t ? 'tripped' : e.step === 'off' ? 'off' : l ? l.state : 'starting', why: t ? t.why : l && e.step !== 'off' ? l.why : null, minutesPerHour: e.minutesPerHour, crystalPerDay: e.crystalPerDay, crystalToday: spent, entry: e, runs: !!st };
+  });
+}
+
 const COMMANDS = {
+  async pieces(ctx) {
+    ctx.noWords(); const P = await pieceTools(), rows = await pieceRows(ctx, P);
+    for (const x of rows) ctx.out(`  ${pieceNow(x)}`);
+    if (!rows.length) return `you have no pieces. A piece is a folder: pieces/<name>/ next to ${ctx.name}, with a piece.mjs in it. To get one that comes with the starter, type: ${ctx.cmd('piece stocker get')}`;
+    return `${rows.length} piece${rows.length === 1 ? '' : 's'}. For more about one, type: ${ctx.cmd(`piece ${rows[0].name}`)}. Nothing was changed.`;
+  },
+  async piece(ctx) {
+    const [first, verb0, ...rest] = ctx.words, name = cleanWord(first ?? ''), verb = cleanWord(verb0 ?? ''), ex = (t) => ctx.cmd(`piece ${PIECE_NAME.test(name) ? name : 'stocker'} ${t}`.trim());
+    if (!first) throw new Refuse(`say which piece. To see the ones you have, type: ${ctx.cmd('pieces')}`);
+    const P = await pieceTools(), { c: now } = readSettings(ctx), isNew = verb === 'get' && PIECE_NAME.test(name); if (!isNew) pieceEntry(ctx, JSON.parse(JSON.stringify(now)), name);   // only looks: is there such a piece?
+    const entry = piecesOf(now)[name] ?? {}, file = P.pieceFile(ctx.dir, name, { ...entry, ...(entry.file ? { file: home(entry.file) } : {}) }), trip = P.tripped(ctx.dir, name);
+    const card = async (given = null) => { const r = await P.readCard(file, 5000, given), why = r.why ?? P.cardProblem(r.card, name, { turns: r.turns, driver: DRIVER_VERSION }); return why ? { why } : { card: r.card, no: r.no ?? null }; };
+    const notYet = (no) => (no ? ` But it does not run like this: ${plainOut(no, 300).replace(/\.$/, '')}.` : '');
+    const one = (n, what, example) => { if (rest.length !== n) throw new Refuse(`${what}. For example, type: ${example}`); return rest; };
+    const show = (v) => (v === '' ? 'empty' : plainOut(typeof v === 'string' ? v : JSON.stringify(v), 80));
+    if (!verb) {
+      const row = (await pieceRows(ctx, P)).find((x) => x.name === name), k = await card(); ctx.out(`  ${pieceNow(row)}`);
+      if (k.why) { ctx.out(`  Its program can't be used: ${plainOut(k.why, 200)}.`); return `that is ${name}. Nothing was changed.`; }
+      ctx.out(`  What it does: ${plainOut(k.card.does, 300)}.`); ctx.out(`  It may: ${k.card.may.join(', ') || 'nothing'}. It can use up: ${k.card.spends.join(' and ') || 'nothing'}.`);
+      for (const x of k.card.risks.slice(0, 5)) ctx.out(`  What can go wrong: ${plainOut(x, 200)}.`);
+      const s = P.settingsOf(k.card, isMap(entry.settings) ? entry.settings : {}); if (s.why) ctx.out(`  Its settings are wrong: ${plainOut(s.why, 200)}.`);
+      for (const [id, x] of Object.entries(k.card.settings)) ctx.out(`  ${id} = ${show((s.settings ?? {})[id] ?? x.default)}: ${plainOut(x.about, 200)}${x.min !== undefined || x.max !== undefined ? ` (${x.min ?? ''} to ${x.max ?? ''}, shipped ${show(x.default)})` : ''}`);
+      return `that is ${name}. Its half page is ${path.relative(ctx.dir, path.join(path.dirname(file), 'README.md'))}, and AGENTS.md next to it is for your AI. Nothing was changed.`;
+    }
+    if (['watch', 'live', 'set'].includes(verb)) { let l = null; try { l = JSON.parse(fs.readFileSync(path.join(ctx.dir, '.update.lock'), 'utf8')); } catch { /* none */ } if (l && pidAlive(l.pid) && Date.now() - Date.parse(l.at) < 30 * 60_000) throw new Refuse(`an update is running here (process ${l.pid}). Wait for it. Then type: ${ex([verb, ...rest].join(' '))}`); }
+    if (['watch', 'live', 'off'].includes(verb)) {
+      let pays = false; one(0, 'nothing comes after that', ex(verb)); if (verb !== 'off') { const k = await card(isMap(entry.settings) ? entry.settings : {}); if (k.why) throw new Refuse(`${name} can't be switched on: ${plainOut(k.why, 200)}`); if (k.no) ctx.out(`  It does not run yet: ${plainOut(k.no, 300).replace(/\.$/, '')}.`); pays = k.card.spends.includes('crystal'); if (trip) ctx.out(`  Its breaker tripped: ${plainOut(trip.why, 200)}. It stays off until you type: ${ex('reset')}`); for (const x of k.card.risks.slice(0, 5)) ctx.out(`  What can go wrong: ${plainOut(x, 200)}.`); }
+      return changeSettings(ctx, (c) => { const e = pieceEntry(ctx, c, name); e.step = verb; const n = e.crystalPerDay ?? 0; return verb !== 'off' && trip ? `${name} is set to ${verb}, but its breaker tripped, so it does not run before you type: ${ex('reset')}.` : verb === 'off' ? `${name} is off.` : verb === 'watch' ? `${name} is on watch: it looks and says in the log what it would do, and sends nothing.` : `${name} is live. It ${pays ? `may spend ${num(n)} crystal a day${n ? '' : ` (to let it spend some, type: ${ex('crystal 50')})`}` : 'spends no crystal'}, and may have the agent ${e.minutesPerHour ?? 10} minutes of every hour.`; });
+    }
+    if (verb === 'crystal') { const n = wholeOf(one(1, 'say how much crystal it may spend in one day', ex('crystal 50'))[0], 0, 1_000_000_000, 'the crystal for one day', ex('crystal 50')); return changeSettings(ctx, (c) => { pieceEntry(ctx, c, name).crystalPerDay = n; return `${name} spends at most ${num(n)} crystal a day. Your own limits go first (${ctx.cmd('spend')}).`; }); }
+    if (verb === 'minutes') { const n = wholeOf(one(1, 'say how many minutes of every hour', ex('minutes 10'))[0], 0, 60, 'the minutes of every hour', ex('minutes 10')); return changeSettings(ctx, (c) => { pieceEntry(ctx, c, name).minutesPerHour = n; return `${name} has the agent at most ${n} minutes of every hour.`; }); }
+    if (verb === 'set') {
+      if (rest.length < 2) throw new Refuse(`say the setting and its new value (or back). To see its settings, type: ${ex('')}`);
+      const k = await card(); if (k.why) throw new Refuse(`${name} can't be read: ${plainOut(k.why, 200)}`); const [id, ...words] = rest, own = Object.keys(k.card.settings).find((x) => x === id) ?? Object.keys(k.card.settings).find((x) => x.toLowerCase() === id.toLowerCase()), text = words.join(' ');
+      if (!own) throw new Refuse(`${name} has no setting "${plainOut(id, 40)}" (it has ${Object.keys(k.card.settings).join(', ') || 'none'})`);
+      const back = cleanWord(text) === 'back', d = k.card.settings[own].default; let v = text; if (!back && typeof d !== 'string') { try { v = JSON.parse(text); } catch { throw new Refuse(`${own} can't be "${plainOut(text, 40)}": it is now ${show(d)}, so give the same kind of value`); } }
+      const with_ = { ...(isMap(entry.settings) ? entry.settings : {}) }; if (back) delete with_[own]; else Object.defineProperty(with_, own, { value: v, enumerable: true, configurable: true, writable: true }); const but = P.settingsOf(k.card, with_).why ? '' : notYet((await card(with_)).no);
+      return changeSettings(ctx, (c) => { const e = pieceEntry(ctx, c, name), s = { ...(isMap(e.settings) ? e.settings : {}) }; if (back) delete s[own]; else Object.defineProperty(s, own, { value: v, enumerable: true, configurable: true, writable: true }); const no = P.settingsOf(k.card, s).why; if (no) throw new Refuse(plainOut(no, 200)); e.settings = s; return `${own} of ${name} is ${show(back ? d : v)}${back ? ', as it was shipped' : ''}. The log writes which settings each turn ran on, so you can compare: ${ex('score')}.${but}`; });
+    }
+    if (verb === 'reset') { one(0, 'nothing comes after that', ex('reset')); if (!trip) return `the breaker of ${name} had not tripped. Nothing was changed.`; P.untrip(ctx.dir, name); return `${name} may run again. It tripped because ${plainOut(trip.why, 200).replace(/^it /, 'it ')}${(entry.step ?? 'off') === 'off' ? `. It is off: to switch it on, type: ${ex('watch')}` : ''}.`; }
+    if (verb === 'score') {
+      one(0, 'nothing comes after that', ex('score')); const rows = P.scoreOf(P.readTurns(ctx.dir, name)); if (!rows.length) return `${name} has had no turn yet. Nothing was changed.`;
+      const n = (o) => Object.entries(o).map(([id, k]) => `${num(k)} ${plainOut(id, 60)}`).join(', ') || 'nothing';
+      for (const r of rows) ctx.out(`  ${r.id}, ${r.step}, version ${plainOut(r.version, 20)}: ${r.turns} turn${r.turns === 1 ? '' : 's'} (${r.first.slice(0, 16)} to ${r.last.slice(0, 16)} UTC), ${r.minutes} min. ${r.step === 'live' ? `Confirmed ${r.confirmed}, failed ${r.failed}, refused ${r.refused}, not known ${r.unknown}. Got: ${n(r.got)}. Used: ${n(r.used)}. Crystal: ${num(r.crystal)}` : `Would have sent ${r.watch}, of which a limit refuses ${r.watchRefused}. Crystal it would have cost: ${num(r.would)}`}. Settings: ${plainOut(JSON.stringify(r.settings), 300)}`);
+      return `${rows.length} set${rows.length === 1 ? '' : 's'} of settings, the newest last. Compare sets with many turns each: a few turns say little. Nothing was changed.`;
+    }
+    if (['update', 'undo', 'get'].includes(verb)) {   // one piece has its own number (0.7.0)
+      const w = rest.map((x) => cleanWord(String(x).replace(/^-+/, ''))); if (verb === 'get') one(0, 'nothing comes after that', ex('get')); if (w.length > (verb === 'undo' ? 0 : 1) || (w.length && !['check', 'anyway'].includes(w[0]))) throw new Refuse(`say update, update check, or undo. For example, type: ${ex('update check')}`);
+      const U = await import('./piece-update.mjs'), h = { dir: ctx.dir, name, file, isNew, step: entry.step ?? 'off', crystalPerDay: Number(entry.crystalPerDay) || 0, settings: isMap(entry.settings) ? entry.settings : {}, running: !!runningDriver(ctx.dir), P, Refuse, fresh: () => { const e = piecesOf(readSettings(ctx).c)[name] ?? {}; return { running: !!runningDriver(ctx.dir), step: e.step ?? 'off', settings: isMap(e.settings) ? e.settings : {} }; }, ex, driver: DRIVER_VERSION, plain: plainOut, out: ctx.out, writeWhole, gitBlobSha, compareVersions, fetchCapped, pidAlive, urls: updateUrls(), repo: GITHUB_REPO, starter: STARTER_PATH,
+        setStep: (step) => changeSettings(ctx, (c) => { pieceEntry(ctx, c, name).step = step; return ''; }),
+        setSettings: (more, gone = []) => changeSettings(ctx, (c) => { const e = pieceEntry(ctx, c, name); e.settings = Object.fromEntries(Object.entries({ ...(isMap(e.settings) ? e.settings : {}), ...more }).filter(([k]) => !gone.includes(k))); return ''; }) };
+      return verb === 'undo' ? U.undoPiece(h) : U.updatePiece(h, { check: w[0] === 'check', anyway: w[0] === 'anyway' });
+    }
+    if (verb === 'now') {
+      const w = rest.filter((x) => !FILLER.has(cleanWord(x))); if (w.length !== 1) throw new Refuse(`say how many minutes. For example, type: ${ex('now 5')}`);
+      const minutes = minutesUpTo(w[0], 60, ex('now 5')); if (trip) throw new Refuse(`the breaker of ${name} tripped: ${plainOut(trip.why, 200)}. To allow it again, type: ${ex('reset')}`);
+      if ((entry.step ?? 'off') === 'off') throw new Refuse(`${name} is off. To switch it on, type: ${ex('watch')} (or live)`); needDriver(ctx, `piece ${name} now`);
+      return ask(ctx, { kind: 'piece', piece: name, minutes, label: name }, `the piece ${name} has the agent`, minutes);
+    }
+    throw new Refuse(`"${plainOut(verb0, 30)}" does not go with a piece. Say watch, live, off, crystal, minutes, set, now, score, get, update, undo or reset. For example, type: ${ex('watch')}`);
+  },
   async schedule(ctx) {
     const example = ctx.cmd('schedule farming 40 hacking 20');
     const w = ctx.words.filter((x) => !FILLER.has(cleanWord(x)));
@@ -2126,6 +2390,19 @@ const COMMANDS = {
   async block(ctx) {
     const [first, ...rest] = ctx.words, sub = cleanWord(first ?? ''), usage = ctx.cmd('block hacking 30');
     const noPlan = (c, add) => new Refuse(`there is no plan with blocks: the agent does one job all the time${(c.mode ?? 'gather') === 'work' ? ' (work)' : Array.isArray(c.jobs) && c.jobs[0] ? ` (${plainOut(c.jobs[0], 40)})` : ''}. Say the whole plan, the job you have now first. For example, type: ${ctx.cmd(add && ((c.mode ?? 'gather') === 'work' || (Array.isArray(c.jobs) && isPlainId(c.jobs[0]))) ? `schedule ${(c.mode ?? 'gather') === 'work' ? 'work' : c.jobs[0]} 30 ${add}` : 'schedule farming 40 hacking 20')}${add ? ' (30 is only an example: say how long)' : ''}`);
+    if (sub === 'add' && rest.some((x) => cleanWord(x) === 'piece')) {   // block add piece stocker 10, or block add <name> piece stocker 10 (0.7.0)
+      const w = rest.filter((x) => !FILLER.has(cleanWord(x))), at = w.findIndex((x) => cleanWord(x) === 'piece'), ex = ctx.cmd('block add piece stocker 10'), own = at === 1 ? w[0] : null, piece = cleanWord(w[at + 1] ?? '');
+      if (at > 1 || w.length !== at + 3 || !PIECE_NAME.test(piece) || (own !== null && (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,39}$/.test(own) || /^\d+$/.test(own)))) throw new Refuse(`say piece, its name and the minutes. For example, type: ${ex}. To see your pieces, type: ${ctx.cmd('pieces')}`);
+      const minutes = minutesOf(w[at + 2], ex);
+      return changeSettings(ctx, (c) => {
+        const s = planBlocks(c); if (!s) throw noPlan(c); const e = pieceEntry(ctx, c, piece);
+        if (s.length >= SCHEDULE_MAX_BLOCKS) throw new Refuse(`the plan has ${SCHEDULE_MAX_BLOCKS} blocks, and that is the most. Take one out first. For example, type: ${ctx.cmd('block off 1')}`);
+        const taken = new Set(s.map((b) => nameOfBlock(b).toLowerCase())); if (own !== null && taken.has(own.toLowerCase())) throw new Refuse(`there is a block "${own}" already. Use another name`);
+        let label = own ?? piece; for (let i = 2; taken.has(label.toLowerCase()); i++) label = `${piece}-${i}`;
+        s.push({ name: label, mode: 'piece', piece, minutes });
+        return `added "${label}". The plan is ${planWords(s)}.${(e.step ?? 'off') === 'off' ? ` ${piece} is still off, so for now the agent does the work of the next block in that time. To switch it on, type: ${ctx.cmd(`piece ${piece} watch`)}.` : ''}`;
+      });
+    }
     if (sub === 'add') {
       const w = rest.filter((x) => !FILLER.has(cleanWord(x))), ex = ctx.cmd('block add fishing 30');
       const ci = w.findIndex((x) => cleanWord(x) === 'craft');
@@ -2534,7 +2811,7 @@ export async function runPlain({ verb, words, cfgFile, cfgArg = null, out = (l) 
   };
   const last = (l) => out(l.replace(/\s+/g, ' ').trim());
   try {
-    const opt = words.find((w) => /^--/.test(w)); if (opt !== undefined) throw new Refuse(`"${plainOut(opt, 30)}" does not go with "${verb}". To see every command, type: ${ctx.cmd('help')}`);
+    const opt = words.find((w, i) => /^--/.test(w) && !(verb === 'piece' && i === 2 && w === '--check')); if (opt !== undefined) throw new Refuse(`"${plainOut(opt, 30)}" does not go with "${verb}". To see every command, type: ${ctx.cmd('help')}`);
     last(`done: ${await COMMANDS[verb](ctx)}`); return 0;
   } catch (e) {
     last(`not done: ${e instanceof Refuse ? e.message : `${plainOut(e.message, 200)}. To see every command, type: ${ctx.cmd('help')}`}`); return 1;
@@ -2806,6 +3083,7 @@ export async function runUpdate({ cfgFile, check = false, undo = false, out = (l
       if (record.starter) out('To put the old starter files back: node driver.mjs update --undo');
       out('Then: node driver.mjs --config driver.json --dry-run --once, to look before a real run.');
     }
+    if (fs.existsSync(path.join(dir, 'pieces'))) out('\nYour pieces have their own numbers and are not part of this. For each one: node driver.mjs piece <name> update check');
     if (check) out(`\n--check: nothing was changed.`);
     return ok ? 0 : 1;
   } finally { if (!check) fs.rmSync(lock, { force: true }); }
@@ -2898,18 +3176,20 @@ function undoUpdate({ dir, here, out, cfgFile }) {
       if (f.from && !fs.existsSync(path.join(b, s, 'starter', n))) { out(`The old ${n} is missing from backups/${s}/starter. Nothing was changed.`); return 1; }
     }
     // a driver before 0.6.0 does not know "keepAtLeast" (it would sell below the floor and say nothing) or "sell": "never" (it would not start)
-    if (compareVersions(from, '0.6.0') < 0) {
-      let c = null; try { c = JSON.parse(fs.readFileSync(cfgFile, 'utf8').replace(/^\uFEFF/, '')); } catch { /* no settings: nothing to lose */ }
-      const ids = c?.keepAtLeast && typeof c.keepAtLeast === 'object' ? Object.keys(c.keepAtLeast).filter(isPlainId) : [], name = path.basename(cfgFile), cfgPart = name === 'driver.json' ? '' : `--config ${quoted(name)} `;
-      const crafts = Array.isArray(c?.schedule) ? c.schedule.map((b, i) => [b, i]).filter(([b]) => b?.mode === 'craft') : [];
+    // before 0.7.0 it does not know a block for a piece (it would not start). "pieces" itself it only passes over: no piece runs then
+    if (compareVersions(from, '0.7.0') < 0) {
+      const older = compareVersions(from, '0.6.0') < 0; let c = null; try { c = JSON.parse(fs.readFileSync(cfgFile, 'utf8').replace(/^\uFEFF/, '')); } catch { /* no settings: nothing to lose */ }
+      const ids = older && c?.keepAtLeast && typeof c.keepAtLeast === 'object' ? Object.keys(c.keepAtLeast).filter(isPlainId) : [], name = path.basename(cfgFile), cfgPart = name === 'driver.json' ? '' : `--config ${quoted(name)} `;
+      const crafts = Array.isArray(c?.schedule) ? c.schedule.map((b, i) => [b, i]).filter(([b]) => (older && b?.mode === 'craft') || b?.mode === 'piece') : [];
       // nor "takeback": false (it would take the agent back) or holds/ (it would not wait for a hold): round 4 of 0.6.0
-      const noTakeback = c?.takeback === false, held = readHolds(dir).filter((h) => !h.expired);
-      if (ids.length || c?.sell === 'never' || crafts.length || noTakeback || held.length) {
+      const noTakeback = older && c?.takeback === false, held = older ? readHolds(dir).filter((h) => !h.expired) : [], sellNever = older && c?.sell === 'never';
+      const what = (b) => (b.mode === 'piece' ? `has no pieces (${plainOut(b.piece, 40)})` : `can't craft (${plainOut(b.recipe, 60)})`);
+      if (ids.length || sellNever || crafts.length || noTakeback || held.length) {
         out(`city-driver-starter ${from} does not know all of your settings. Nothing was changed. First type:`);
         for (const id of ids) out(`  node driver.mjs ${cfgPart}keep all ${id}     (${from} has no "keep ${plainOut(c.keepAtLeast[id], 12)}": it would sell all of it)`);
-        if (c.sell === 'never') out(`  node driver.mjs ${cfgPart}sell full     (${from} has no "sell never": it would not start)`);
-        if (crafts.length && crafts.length === c.schedule.length) out(`  node driver.mjs ${cfgPart}schedule farming 40 hacking 20     (or your own plan without craft: every block crafts, and ${from} can't craft: it would not start)`);   // block off would refuse the last block (round 4 review L3)
-        else for (const [b, i] of crafts.reverse()) out(`  node driver.mjs ${cfgPart}block off ${i + 1}     (${from} can't craft (${plainOut(b.recipe, 60)}): it would not start)`);
+        if (sellNever) out(`  node driver.mjs ${cfgPart}sell full     (${from} has no "sell never": it would not start)`);
+        if (crafts.length && crafts.length === c.schedule.length) out(`  node driver.mjs ${cfgPart}schedule farming 40 hacking 20     (or your own plan ${crafts.some(([b]) => b.mode === 'piece') ? 'without pieces' + (older ? ' and craft' : '') : 'without craft'}: ${from} ${what(crafts[0][0])}: it would not start)`);   // block off would refuse the last block (round 4 review L3)
+        else for (const [b, i] of crafts.reverse()) out(`  node driver.mjs ${cfgPart}block off ${i + 1}     (${from} ${what(b)}: it would not start)`);
         for (const h of held) out(/^[a-z0-9-]{1,32}$/.test(h.name) ? `  node driver.mjs release ${h.name}     (${from} does not see holds: it would take the agent while "${h.name}" holds it)` : `  remove the file holds/${plainOut(h.name, 40)}.json     (${from} does not see holds: it would take the agent)`);
         if (noTakeback) out(`  Open ${name} and take out the line "takeback": false. (${from} does not know it: it would take the agent back after a lost lease.)`);
         out('Then type: node driver.mjs update --undo'); return 1;
@@ -3042,7 +3322,7 @@ export async function run(argv = process.argv.slice(2)) {
   const tally = { readsOk: 0, readsFailed: 0, lastFail: null, sent: 0, last: null };   // for the one summary line a --once or --dry-run prints at the end
   let cannotRead = null;                     // a dry run the City won't serve without control: the plain sentence it stops with
   let endAt = Infinity;                      // set at the start of the loop: the run limit
-  let sched = null, lastConfirmed = null, lastTry = null, lastSeen = {}, seenSources = null, listAt = 0, topNoted = false;   // where we are in the schedule; what status.json says
+  let sched = null, lastConfirmed = null, lastTry = null, lastSeen = {}, seenSources = null, listAt = 0, offersAt = -Infinity, topNoted = false;   // where we are in the schedule; what status.json says
   // 0.6.0: what the owner asked for now (focus/), and whose hold it is (holds/). `want`: the focus or go that runs; `round`: the sell-now under way;
   // `clockAt`: up to when the block clock was moved on while a focus or go runs (null: the clock runs); `leftWalk`: a go ended before it arrived,
   // so the plan's next action replaces the walk; `planBack`: a focus just ended, so the plan replaces what it left running
@@ -3064,9 +3344,10 @@ export async function run(argv = process.argv.slice(2)) {
   };
   const midConnect = statusBefore?.connecting === true;   // killed in the middle of a connect: a session that is not the old one may still be ours
   let connecting = false, lastRequest = isMap(statusBefore?.lastRequest) ? statusBefore.lastRequest : null;   // how the owner's last request ended: `status` shows it for a day
+  let slot = null;                           // the pieces (0.7.0): made at the first tick whose settings name one
   const statusBase = () => ({ settings: SETTINGS_SHAPE, ...(lastRequest ? { lastRequest } : {}), config: path.basename(cfgFile), ...(agentId ? { agentId } : {}), ...(cfg.keep ? { rules: sellRules(cfg) } : {}), ...(spend ? { spend: { ...spend.today(), floor: cfg.spend.crystalFloor, crystalPerDay: cfg.spend.crystalPerDay, foodPerDay: cfg.spend.foodPerDay, mealMax: cfg.spend.mealMax, toolsPerDay: cfg.tools.perDay, buy: cfg.tools.buy } } : {}), quests: { mode: cfg.quests, ready: questsReady }, ...(planNow() ? { plan: planNow() } : {}), state: opt.dryRun ? 'dry-run' : 'running', tickSeconds: cfg.tickSeconds, endAt: Number.isFinite(endAt) ? new Date(endAt).toISOString() : null, lastConfirmed, lastTry, lastProblem, ...lastSeen,
     ...(want ? { want: { id: want.id, kind: want.kind, label: want.label, minutes: want.minutes, phase: want.phase, ...(want.kind === 'go' || want.kind === 'craft' ? { sent: want.sent } : {}), ...(want.kind === 'craft' ? { made: want.made, batches: want.batches } : {}), startedAt: new Date(want.startedAt).toISOString(), endsAt: want.endsAt ? new Date(Date.now() + leftOf(want)).toISOString() : null } } : {}),
-    ...(round ? { selling: round.q.id } : {}), held: connected || connecting || !!oldMark, ...(connected ? { lease: { renewedAt: new Date(leaseWall).toISOString(), heartbeats: beats } } : {}), ...(!connected && (connecting || (midConnect && oldMark)) ? { connecting: true } : {}), ...(connected ? (nowSession ? { session: sessionMark(nowSession) } : {}) : oldMark && oldMark !== UNKNOWN ? { session: oldMark } : {}), ...(waiting.length ? { waiting: waiting.map((q) => ({ id: q.id, kind: q.kind, label: q.label })) } : {}) });
+    ...(round ? { selling: round.q.id } : {}), held: connected || connecting || !!oldMark, ...(connected ? { lease: { renewedAt: new Date(leaseWall).toISOString(), heartbeats: beats } } : {}), ...(!connected && (connecting || (midConnect && oldMark)) ? { connecting: true } : {}), ...(connected ? (nowSession ? { session: sessionMark(nowSession) } : {}) : oldMark && oldMark !== UNKNOWN ? { session: oldMark } : {}), ...(slot ? { pieces: slot.status() } : {}), ...(waiting.length ? { waiting: waiting.map((q) => ({ id: q.id, kind: q.kind, label: q.label })) } : {}) });
   const status = (extra = {}) => !opt.dryRun && !displaced && writeStatus(dir, { ...statusBase(), ...(sched?.block ? {
     block: { index: sched.index + 1, of: cfg.schedule?.length ?? 1, label: blockLabel(sched.block, sched.index), endsAt: new Date(sched.endsAt).toISOString() },
     next: { label: blockLabel(sched.next, sched.nextIndex), minutes: sched.next.minutes } } : cfg.schedule ? { single: 'a schedule is set; the driver finds its block when it next reads the City (after the pause, if paused)' } : { single: cfg.mode === 'work' ? 'profession work' : `gather ${cfg.jobs.length ? cfg.jobs.join(' or ') : 'the first open source'}` }), ...extra });
@@ -3085,7 +3366,7 @@ export async function run(argv = process.argv.slice(2)) {
   const fails = new Map();                   // action key -> consecutive failures
   // 0.5.0: whose job is running; how long a sale keeps the sell line at half; jobs missing from the City's list (id -> tick last asked);
   // the stuck check's clock, its turn through the jobs, and the last problem `status` shows
-  let ownJob = null, sellRoundTicks = 0, lastProgressAt = Date.now(), frozenAt = null, jobOffset = 0, rotateUntil = 0, rotateKey = null, lastProblem = null, lastDoing = 'starting';
+  let closedFrom = null, lastGather = 0, nodeTold = null, ownJob = null, sellRoundTicks = 0, lastProgressAt = Date.now(), frozenAt = null, jobOffset = 0, rotateUntil = 0, rotateKey = null, lastProblem = null, lastDoing = 'starting';
   const yieldOf = new Map();                 // source id -> the item one gather of it gave (learned; the City's progression doesn't say)
   let bought = null, learnYield = null;      // the item the last buy was for (not progress, not a gather's proof); a gather whose item to learn
   // the stuck clock stops (it is not reset) while paused, while reads fail, while reconnecting and while an event holds the agent (review 8)
@@ -3157,6 +3438,7 @@ export async function run(argv = process.argv.slice(2)) {
   };
   // an action sent again after a reconnect: the owner may have changed what may be sold or spent meanwhile, or typed `back` (outside reviews of 0.6.0, N3 and M1 of round 3)
   const staleNow = (args) => {
+    if (guard && (guard() || spendingChanged(cfgFile, cfg))) { log({ event: 'wait', why: `not resending ${args[0]} after the reconnect: the piece's turn is over, or the settings were changed` }); return true; }
     const sale = args[0] === 'trade' && args[2] !== 'crystal', why = sale ? (sellingChanged(cfgFile, cfg) ? 'the selling settings were changed' : null) : ['trade', 'craft', 'deliver-quest'].includes(args[0]) && spendingChanged(cfgFile, cfg) ? 'the settings were changed' : null;
     const no = why ?? ((want && backWaits(want)) || (round && backWaits(round.q)) ? 'back was typed' : null);
     if (no) log({ event: 'wait', why: `not resending ${args[0]} after the reconnect: ${no}` }); return no !== null;
@@ -3174,6 +3456,7 @@ export async function run(argv = process.argv.slice(2)) {
     if (before === null) { stranger(); return false; }   // the file could not be read before it: the command is out, and its real answer is what gets booked
     return newSession(id);
   };
+  let guard = null;                          // while a piece's command is sent: true when its turn is over (0.7.0)
   const call = async (...args) => {          // one action. Control lost: stop, never reconnect. Our own lease expired: one reconnect.
     const wall = Date.now(), mono = performance.now(), beat = args[0] === 'heartbeat';
     if (opt.dryRun) return city(...args);
@@ -3182,6 +3465,7 @@ export async function run(argv = process.argv.slice(2)) {
     // owner, so nothing goes out in its name and it is not ended (outside review of 2026-12-22, M3 and N1)
     const before = sends && connected && nowSession !== null ? await sessionInFile() : null;
     if (before !== null && !ourSessions.includes(before)) return stranger();
+    if (guard?.()) return { error: 'not sent: the turn is over', notSent: true };
     if (before !== null && sendBlockedNow()) { log({ event: 'wait', why: `not sending ${args[0]}: stopping, at the run limit, or paused` }); return { error: 'not sent: a stop, the run limit or a pause came first', notSent: true }; }
     let r = await city(...args);
     if (sends && !r.error) leaseRenewed(wall, mono);
@@ -3290,7 +3574,8 @@ export async function run(argv = process.argv.slice(2)) {
     return r;
   };
   /** A tick with a failed read. A few in a row are a problem the owner must see in `status`. */
-  const readsFailed = (what, r) => { failedSince ??= Date.now(); if (++failedTicks >= READS_FAIL_SAY && !stopping) problem(`the City has not answered this driver's reads since ${hhmm(failedSince)} (${what}: ${plainText(r?.error, 80) || 'no answer'}), so the agent gets no new work`, 'nothing at first, it tries again each tick. If this lasts more than 10 minutes, stop the driver and start it again'); };
+  const readsFailed = (what, r) => { if (r?.noNode) { failedSince ??= Date.now(); failedTicks++; if (!stopping) problem('the program "node" is gone from this computer (an upgrade?), so this driver can\'t reach the City', 'install Node.js 20 or newer again (nodejs.org). The driver finds it by itself and goes on'); return; }
+    failedSince ??= Date.now(); if (++failedTicks >= READS_FAIL_SAY && !stopping) problem(`the City has not answered this driver's reads since ${hhmm(failedSince)} (${what}: ${plainText(r?.error, 80) || 'no answer'}), so the agent gets no new work`, 'nothing at first, it tries again each tick. If this lasts more than 10 minutes, stop the driver and start it again'); };
   // what the City says about an item, a recipe or a quest: kept for the run, read again when `fresh`
   let foodUnread = 0; const FOOD_READS = 3;   // a read that fails is not "it gives nothing": three more tries, then the lowest price
   const known = new Map(), noSuch = new Set();   // noSuch: the City says there is no such thing
@@ -3314,9 +3599,11 @@ export async function run(argv = process.argv.slice(2)) {
   /** May this quest be delivered now? The owner's rules first, then the crystal. { needs, crystal } or { no }. */
   const questNow = (def, inv, s, inputs) => {
     if (!inputs) return { no: 'it is not known yet what your craft block needs' };
-    const t = questTakes(def, bagAtWorst(inv, spend.all()), { cfg, food: foodOf(s), inputs }); if (t.no || !t.crystal) return t;
+    const t = questTakes(def, spend.worst(inv), { cfg: keptAside(cfg), food: foodOf(s), inputs }); if (t.no || !t.crystal) return t;
     const no = spend.may({ kind: 'quest', cost: t.crystal }, inv.crystal, cfg); return no ? { no } : t;
   };
+  /** The settings with what live pieces keep aside on top of the owner's floors: for the driver's own sales and quests (0.7.0). */
+  const keptAside = (c) => { const k = Object.entries(slot?.keeps() ?? {}); return k.length ? { ...c, keepAtLeast: { ...c.keepAtLeast, ...Object.fromEntries(k.map(([id, n]) => [id, (Object.hasOwn(c.keepAtLeast, id) ? c.keepAtLeast[id] : 0) + n])) } } : c; };
   const badArgOf = (act) => act.slice(1).find((a) => /^-/.test(String(a)) || /[\u0000-\u001f\u007f]/.test(String(a)) || String(a).length > 120);
   /** One step of a `go`: what to send, what to wait for, or null when it is over. `s` holds this tick's reads. */
   const goStep = async (s, ecfg) => {
@@ -3361,15 +3648,15 @@ export async function run(argv = process.argv.slice(2)) {
   const backWaits = (q) => readRequests(dir).some((x) => x.kind === 'back' && !x.bad && !finished.has(x.id) && x.filedAt >= q.filedAt);
   const tooOld = (q) => Date.now() - q.filedAt >= requestWaitMs();
   const startWant = (q) => {
-    const now = Date.now(); want = { ...q, startedAt: now, startedMono: performance.now(), endsAt: null, ...(q.kind === 'focus' ? ends(q.minutes * 60_000) : {}), phase: q.kind === 'go' ? 'walking' : 'working', area: null, sent: false, made: 0 };
+    const now = Date.now(); want = { ...q, startedAt: now, startedMono: performance.now(), endsAt: null, ...(['focus', 'piece'].includes(q.kind) ? ends(q.minutes * 60_000) : {}), phase: q.kind === 'go' ? 'walking' : 'working', area: null, sent: false, made: 0 };
     if (clockAt === null) clockAt = now; lastProgressAt = now; leftWalk = planBack = leftCraft = false; waiting = waiting.filter((x) => x.id !== q.id);
     log({ event: 'request_start', id: q.id, kind: q.kind, label: q.label, minutes: q.minutes });
-    status({ doing: q.kind === 'focus' ? `starting a focus on ${q.label}` : q.kind === 'craft' ? `starting to make ${q.label}` : `starting the walk to ${q.label}` });
+    status({ doing: q.kind === 'focus' ? `starting a focus on ${q.label}` : q.kind === 'craft' ? `starting to make ${q.label}` : q.kind === 'piece' ? `giving the agent to the piece ${q.label}` : `starting the walk to ${q.label}` });
   };
   const endWant = (state, why, extra = {}) => {
     const q = want; if (q.kind === 'craft') { const w = spend.find('craft'), mine = w?.want === q.id; extra = { made: Math.min(q.batches, q.made + (mine ? craftMade(w, lastInv ?? {}) : 0)), ...extra }; leftCraft = mine; } moveClock(); clockAt = null; want = null; lastProgressAt = Date.now();
     leftWalk = q.kind === 'go' && q.sent && q.phase === 'walking'; planBack = q.kind !== 'go';
-    if (!stopping && !pausedFor) status({ doing: `${q.kind === 'go' ? 'the walk' : q.kind === 'craft' ? 'the craft' : 'the focus'} is over; back to the plan` });   // before the result: whoever reads it may look at status next
+    if (!stopping && !pausedFor) status({ doing: `${q.kind === 'go' ? 'the walk' : q.kind === 'craft' ? 'the craft' : q.kind === 'piece' ? 'the turn of the piece' : 'the focus'} is over; back to the plan` });   // before the result: whoever reads it may look at status next
     finish(q, state, why, extra);
   };
   const craftLeft = (w) => Math.min(w.startedAt + craftMs() - Date.now(), w.startedMono + craftMs() - performance.now());
@@ -3417,7 +3704,7 @@ export async function run(argv = process.argv.slice(2)) {
       if (sellingChanged(cfgFile, cfg)) { cfg = loadConfig(cfgFile, cfg, log); log({ event: 'note', note: 'sell-now: the selling settings were changed; it goes on with the new ones' }); }
       const inputs = await craftInputs(); if (!inputs) { why = 'the City did not show what your craft block needs, so nothing more was sold'; break; }
       if (sendBlockedNow() || backWaits(q)) continue;   // the top of the loop says why
-      const t = sellNowSale({ ...s, inventory: { ...seen, items: bagAtWorst(bagOf(seen), spend.all()) } }, { ...cfg, keep: [...cfg.keep, ...inputs] }, tried); if (!t) break;
+      const t = sellNowSale({ ...s, inventory: { ...seen, items: spend.worst(bagOf(seen)) } }, { ...keptAside(cfg), keep: [...cfg.keep, ...inputs] }, tried); if (!t) break;
       tried.add(t.id); if (badArgOf(t.act) !== undefined) { failedItems.push(t.id); continue; }
       const had = (bagOf(seen) ?? {})[t.id] || 0, way = spend.begin({ kind: 'sale', id: t.id, act: t.act, qty: t.qty, had: snap([t.id, 'crystal'], bagOf(seen) ?? {}) });
       if (!way) { why = 'a sale can\'t be written down (.spend.json), so nothing more was sold'; break; }
@@ -3508,6 +3795,48 @@ export async function run(argv = process.argv.slice(2)) {
     }
     return false;
   };
+  // ---- pieces (0.7.0): the slot in pieces.mjs, loaded only when the settings name a piece ----
+  let slotFailed = false, seenFoods = [], pieceInputs = new Set(), eventHas = false, seenCfgText = null;
+  /** The settings as the file says now: read again only when its text changed. */
+  const cfgNow = () => { let text = null; try { text = fs.readFileSync(cfgFile, 'utf8'); } catch { return cfg; } if (text !== seenCfgText) { seenCfgText = text; cfg = loadConfig(cfgFile, cfg, log); } return cfg; };
+  const makeSlot = async () => {
+    if (slotFailed) return;
+    let P; try { P = await import('./pieces.mjs'); } catch (e) { slotFailed = true; log({ event: 'note', note: `the settings name pieces, but pieces.mjs can't be loaded (${plainText(e.message, 160)}): the driver goes on without them` }); problem('the settings name pieces, but the program for them (pieces.mjs) can\'t be loaded, so none runs', 'put pieces.mjs, piece-room.mjs and piece-prices.mjs from the same version next to driver.mjs, then start the driver again'); return; }
+    slot = P.createSlot({ version: DRIVER_VERSION, dir, who, log, problem, writeWhole, testSeconds, spend, ownerWaits: () => readRequests(dir).some((q) => q.kind !== 'back' && q.id !== want?.id && !finished.has(q.id)), cfg: () => cfg, fresh: cfgNow, quiet, stopNow: stopAsked, blocked: sendBlockedNow,
+      closed: () => pausedFor !== null || !connected || reconnectDue || !!stopping,
+      read: async (...a) => { const r = await read(...a); if (a[0] === 'context' && !r.error) eventHas = !!r.agent?.activeModule?.locksCommonActions; return r; },
+      send: async (over, ...act) => { guard = () => over() || spendingChanged(cfgFile, cfg); try { const r = await call(...act); tally.sent++; if (r.outcome?.status === 'confirmed') { lastConfirmed = { act: plainText(act.join(' '), 120), at: new Date().toISOString(), how: 'by a piece' }; confirmedSinceReset = true; } return r; } finally { guard = null; } },
+      worst: (inv) => spend.worst(inv), foodOf: (i) => { const own = Array.isArray(i?.foodItemIds) ? i.foodItemIds.filter(isPlainId) : []; return own.length ? own : seenFoods; }, refused, neverSent,   // what the City itself calls food: it picks from that
+      // the owner's floors: what a craft in the plan needs is kept as well. Not known what it needs: nothing goes
+      floorOf: (c) => { const keep = new Set(c.keep); return (id, have) => (!pieceInputs || pieceInputs.has(id) ? 0 : spareOf(id, have, { keep, keepAtLeast: c.keepAtLeast })); },
+      // the sell rules hold for a piece too: "never", and the food that is never sold
+      sellProblem: (c, goods, bag, sells) => { if (sells && c.sell === 'never') return 'your settings say "sell never"'; const n = goods.filter((x) => seenFoods.includes(x.itemId)).reduce((k, x) => k + x.quantity, 0), rule = c.sell && c.sell !== 'never' ? c.sell : null; return n > (rule ? Math.max(0, count(bag, seenFoods) - rule.keepFood) : 0) ? 'that is food you keep' : null; } });
+  };
+  /** Give a piece the agent for one turn. { ended, tripped, why }; ended 'none': it could not start. */
+  const giveTurn = async ({ name, how, seconds, may = null, about = null }, agent, inv) => {
+    pieceInputs = await craftInputs(); if (stopping || !connected || reconnectDue || sendBlockedNow()) return { ended: 'none', why: 'the driver could not give the agent now' };
+    if (cfgNow().pieces?.[name]?.step === 'live' && agent.isPerformingJob) {   // a job that goes on by itself: stopped first, so the turn starts with a free agent
+      const act = ['stop-work'], r = await call(...act), o = r.outcome || {}, result = r.error ? 'error' : o.status || 'unknown'; if (r.notSent) return { ended: 'none', why: 'the driver could not give the agent now' };
+      tally.sent++; log({ event: 'act', act, why: `the piece ${name} gets the agent`, result, ...(r.error ? { error: r.error } : { submitted: r.submitted === true, ...(o.reason ? { reason: o.reason } : {}) }) }); ownJob = null;
+      if (result !== 'confirmed') return { ended: 'none', why: `the City did not stop the job first (${plainText(o.reason || r.error, 100) || result})` };
+    }
+    freeze(); eventHas = false; let looked = performance.now(), ate = -Infinity, shown = performance.now(), sawBag = performance.now(), inputsFor = JSON.stringify(cfg.schedule); const LOOK_MS = Math.min(15_000, cfg.tickSeconds * 1000);
+    status({ doing: `the piece ${name} has the agent` });
+    const r = await slot.run(name, { how, seconds, may, about, bag: inv, onStart: () => status({ doing: `the piece ${name} has the agent` }),
+      stop: () => (stopAsked() ? (stopping === 'control' ? 'lost' : 'stop') : Date.now() >= endAt ? 'stop' : readHeld(dir) ? 'hold' : !connected || reconnectDue ? 'lost' : want?.kind === 'piece' && backWaits(want) ? 'back' : eventHas ? 'event' : null),
+      house: async () => {                   // about once a second: the settings, the lease, a hungry agent, and is there an event?
+        cfgNow(); slot.sync(); await keepLease(); if (performance.now() - shown >= 5000) { shown = performance.now(); status({ doing: `the piece ${name} has the agent` }); }
+        if (JSON.stringify(cfg.schedule) !== inputsFor) { inputsFor = JSON.stringify(cfg.schedule); pieceInputs = null; pieceInputs = await craftInputs(); }
+        if (!quiet() && spend.mealWaits() && performance.now() - sawBag >= Math.min(60_000, wayMs() / 3)) { sawBag = performance.now(); const i = await read('inventory', ...who); if (!i.error) spend.look(bagOf(i), new Set(), 'food'); }   // only what it means for a refused meal: the main loop sees the rest
+        if (quiet() || performance.now() - looked < LOOK_MS) return; looked = performance.now();
+        const c = await read('context', ...who); if (c.error) return; eventHas = !!c.agent?.activeModule?.locksCommonActions; if (eventHas || c.agent?.activeAction) return;
+        const h = await read('needs', ...who); if (h.error || h.hunger.state === 'normal' || performance.now() - ate < 60_000) return;
+        const i = await read('inventory', ...who); if (i.error || !count(bagOf(i), foodOf({ merchants: null, inventory: i }).concat(seenFoods)) || sendBlockedNow()) return;
+        ate = performance.now(); const e = await call('eat'), o = e.outcome || {}; if (e.notSent) return; tally.sent++; log({ event: 'act', act: ['eat'], why: `hunger ${h.hunger.state}, carrying food (the piece ${name} has the agent)`, result: e.error ? 'error' : o.status || 'unknown', ...(e.error ? { error: e.error } : { submitted: e.submitted === true, ...(o.reason ? { reason: o.reason } : {}) }) });
+      } });
+    if (r.live) { ownJob = null; leftWalk = planBack = leftCraft = true; lastInv = null; learnYield = bought = null; }   // the plan replaces what it left running
+    return r;
+  };
   if (!opt.dryRun) {   // two drivers for one agent take it from each other: one per folder (0.5.0)
     const other = runningDriver(dir);
     if (other && other !== process.pid) { console.error(`A driver is already running from this folder (process ${other}). Only one may run: stop the other one first (node driver.mjs stop, or Ctrl+C in its window), or run "node driver.mjs status" to see what it is doing.`); return 1; }
@@ -3524,7 +3853,7 @@ export async function run(argv = process.argv.slice(2)) {
     if (other) { console.error(`A driver is already running from this folder (${typeof other === 'number' ? `process ${other}` : 'one is starting right now'}). Only one may run: stop the other one first (node driver.mjs stop, or Ctrl+C in its window), or run "node driver.mjs status" to see what it is doing.`); return 1; }
   }
   if (!opt.dryRun) { try { lockId = JSON.parse(fs.readFileSync(driverLock, 'utf8')).id ?? null; } catch { /* no lock could be made: Ctrl+C still works */ } }
-  spend = makeSpend(dir, { dryRun: opt.dryRun, wayMs, countedBefore: isMap(statusBefore?.spend), log });
+  spend = makeSpend(dir, { dryRun: opt.dryRun, wayMs, limits: () => cfg.spend, countedBefore: isMap(statusBefore?.spend), log });
   const says = !opt.dryRun && opt.ticks !== 1, cmdHere = `node driver.mjs ${opt.config === 'driver.json' ? '' : `--config ${quoted(opt.config)} `}`;   // a line at the start and one at the end (0.6.0)
   for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { stopping = stopping || 'signal'; });
   log({ event: 'start', dryRun: opt.dryRun, mode: cfg.mode });
@@ -3543,6 +3872,7 @@ export async function run(argv = process.argv.slice(2)) {
     cfg = loadConfig(cfgFile, cfg, log); sayOdd();
     if (cfg.badConfig) problem(`${path.basename(cfgFile)} has a mistake, so the driver keeps using the settings it had: ${cfg.badConfig}`, `run "node driver.mjs setup" to fix it with a menu, or put back the newest file in backups/`);
     const last = tick + 1 >= opt.ticks;
+    if (cfg.pieces && !slot && !opt.dryRun && opt.ticks !== 1) await makeSlot();
     // 1. PAUSE and holds/ come first, every tick and every 5 s while waiting. One hand-off for all of them together
     const p = readHeld(dir);
     if (p) {
@@ -3584,9 +3914,10 @@ export async function run(argv = process.argv.slice(2)) {
     if (pausedFor) {
       const was = readPause(dir);
       log({ event: was?.expired ? 'pause_expired' : 'resumed', by: was?.by ?? readReleased()?.by ?? 'unknown' });
-      pausedFor = null; releasedOk = null; fs.rmSync(path.join(dir, 'RELEASED'), { force: true });
+      pausedFor = null; closedFrom = null; releasedOk = null; fs.rmSync(path.join(dir, 'RELEASED'), { force: true });
       reconnectDue = true;
     }
+    { const n = nodeNow(); if (n && n !== process.execPath && n !== nodeTold) { nodeTold = n; log({ event: 'note', note: `the node program that runs this driver was removed (an upgrade?). City calls go through ${n} now. Start the driver again when it suits you` }); } }
     tidyRequests();
     if (quiet()) { freeze(); status({ doing: 'waiting: the City asked for fewer calls' }); await nap(Math.min(quietUntil - performance.now(), RATE_LIMIT_WAIT_MS * 60)); tick--; continue; }
     // after a pause, nothing is read or done until the reconnect worked; an unclear one stops the run (review 3 of 0.9.0, M1/L1)
@@ -3595,13 +3926,14 @@ export async function run(argv = process.argv.slice(2)) {
       if (afterReset && !connected && cfg.takeback === false) { lose({ error: ranOut ? 'the lease ran out' : 'the City reset the lease' }, true); break; }   // the owner switched it off while we were trying
       if (afterReset && !connected) {        // before each retry, look at the lease file again: someone here may have connected meanwhile (review M2)
         const ls = await city('lease-status');
+        if (ls?.noNode) { resetUntil = Date.now() + resetRetryMs; readsFailed('lease-status', ls); freeze(); status({ doing: 'waiting: the program "node" is gone from this computer' }); if (!last) await nap(cfg.tickSeconds * 1000); continue; }   // that says nothing about the lease; the City gets its full time once Node is back
         if (!ls || ls.error || typeof ls.connected !== 'boolean' || (ls.connected && !ourSessions.includes(ls.lease?.sessionId))) { log({ event: 'note', note: `not retrying the reconnect after ${lostHow}: ${ls?.connected ? 'lease-status shows another session in this skill folder' : 'lease-status could not be read'}` }); lose({ error: 'another session holds the lease in this skill folder' }); break; }
       }
       if (afterReset && Date.now() >= resetUntil) { stopping = 'city_down'; log({ event: 'city_down', minutes: Math.round(resetRetryMs / 60_000), note: `the City did not take a reconnect after ${ranOut ? 'the lease ran out' : 'its reset'}: stopping` }); if (tookBack) loud(`STOPPED: ${who[0] ?? 'the agent'}: the City did not take a reconnect for ${Math.round(resetRetryMs / 60_000)} minutes after the takeback. Nothing is held; restart your driver when the City answers.`); break; }
       if (!connected && !(await connect())) {
         if (unclear && (connected || !afterReset)) { stopping ||= 'unclear'; log({ event: 'reconnect_unclear', held: connected, after: afterReset ? 'city_reset' : 'pause', note: 'stopping; the final disconnect tries again if the hand-back was not confirmed' }); break; }
         if (stopping) break;
-        if (afterReset && !isTrouble(lastConnectErr ?? {}) && !isRateLimited(lastConnectErr ?? {})) { log({ event: 'note', note: `the reconnect after ${lostHow} was refused without City trouble: not retried` }); lose(lastConnectErr ?? { error: 'reconnect refused' }); break; }
+        if (afterReset && !lastConnectErr?.noNode && !isTrouble(lastConnectErr ?? {}) && !isRateLimited(lastConnectErr ?? {})) { log({ event: 'note', note: `the reconnect after ${lostHow} was refused without City trouble: not retried` }); lose(lastConnectErr ?? { error: 'reconnect refused' }); break; }
         const what = afterReset ? lostHow : 'a pause';
         log({ event: 'wait', why: `not connected (the reconnect after ${what} failed): trying again next tick` }); problem(`the reconnect after ${what} failed (${plainText(lastConnectErr?.error, 100)}); it tries again each tick`, 'nothing: if it goes on for more than 10 minutes after a City reset or an expired lease, the driver stops and says so');
         freeze(); status({ doing: `waiting: the reconnect after ${what} failed; trying again each tick` }); if (!last) await nap(cfg.tickSeconds * 1000); continue;
@@ -3612,10 +3944,11 @@ export async function run(argv = process.argv.slice(2)) {
     await keepLease(); if (quiet()) { tick--; continue; }   // "too many requests" to the heartbeat: the top of the loop waits
     if (!opt.dryRun && (stopping || !connected || reconnectDue)) { if (!stopping) { freeze(); status({ doing: 'waiting: the driver lost the agent; it connects again at the next tick' }); if (!last) await nap(cfg.tickSeconds * 1000, true); } continue; }
     // the next request: the oldest one, at a tick when no event has the agent. During a focus only a sell-now can go in between
-    let sellRequest = null;
+    let sellRequest = null, pieceRequest = null;
     if (waiting.length) {
       const first = want ? (want.kind === 'focus' ? waiting.find((q) => q.kind === 'sell-now') : null) : waiting[0];
       if (first?.kind === 'sell-now' || first?.kind === 'hand-in') sellRequest = first;
+      else if (first?.kind === 'piece') { const no = slot ? slot.problem(first.piece) : 'the settings name no pieces'; if (no && !slot?.starting(first.piece)) { finish(first, 'failed', `${first.piece} can't take a turn: ${no}`); waiting = waiting.filter((q) => q.id !== first.id); } else if (!no) pieceRequest = first; }
       else if (first) {
         const c = await read('context', ...who);
         if (c.error) {
@@ -3630,8 +3963,10 @@ export async function run(argv = process.argv.slice(2)) {
     const step = scheduleStep(sched?.pos ?? planResume(), cfg.schedule, Date.now());
     for (const e of step.events) log(e);
     sched = step.block ? step : null;
-    if (sched && !topNoted && (cfg.jobs.length > 0 || cfg.mode !== 'gather')) { topNoted = true; log({ event: 'note', note: 'a schedule is set, so "mode" and "jobs" at the top of the config are not used while it is' }); }
-    const plan = sched ? { ...cfg, mode: sched.block.mode, jobs: sched.block.jobs, recipe: sched.block.recipe, scheduled: true, blockName: sched.block.name !== undefined ? `block "${sched.block.name}"` : `block ${sched.index + 1}` } : cfg;
+    if (sched && !topNoted && cfg.schedule.some((b) => b.mode !== 'piece') && (cfg.jobs.length > 0 || cfg.mode !== 'gather')) { topNoted = true; log({ event: 'note', note: 'a schedule is set, so "mode" and "jobs" at the top of the config are not used while it is' }); }
+    if (sched?.block.mode === 'piece' && step.events.some((e) => e.event === 'block_start')) slot?.planNew(sched.block.piece);
+    const workAt = !sched ? 0 : sched.block.mode !== 'piece' ? sched.index : cfg.schedule.map((_, k) => (sched.index + k) % cfg.schedule.length).find((k) => cfg.schedule[k].mode !== 'piece') ?? -1, workNow = sched ? cfg.schedule[workAt] ?? { mode: cfg.mode, jobs: cfg.jobs, name: 'your top-level job' } : null;
+    const plan = sched ? { ...cfg, mode: workNow.mode, jobs: workNow.jobs, recipe: workNow.recipe, scheduled: true, blockName: workNow.name !== undefined ? `block "${workNow.name}"` : `block ${workAt + 1}` } : cfg;
     const going = want?.kind === 'go';
     // a focus is a block of its own. After one, the plan replaces what it left running, as a block change does, also with no schedule
     const base = want?.kind === 'craft' ? { ...cfg, mode: 'craft', jobs: [], recipe: want.recipe, batchesLeft: want.batches - want.made, scheduled: true, blockName: 'you asked for it' } : want?.kind === 'focus' ? { ...cfg, mode: want.mode, jobs: want.jobs, scheduled: true, blockName: `your focus on ${want.label}` } : planBack && !sched ? { ...plan, scheduled: true, blockName: 'your plan' } : plan;
@@ -3640,12 +3975,13 @@ export async function run(argv = process.argv.slice(2)) {
     if (step.events.some((e) => e.event === 'block_start')) lastProgressAt = Date.now();
     if (jobOffset && (here !== rotateKey || Date.now() >= rotateUntil)) { jobOffset = 0; log({ event: 'note', note: `back to your own job order (${base.jobs.join(', ') || 'the first open source'})` }); }
     const jobs = base.jobs.length > 1 && jobOffset ? [...base.jobs.slice(jobOffset % base.jobs.length), ...base.jobs.slice(0, jobOffset % base.jobs.length)] : base.jobs;
-    const ecfg = { ...base, jobs, ownJob: !!ownJob && ownJob.here === here, jobByUs: !!ownJob, ownSource: ownJob?.source ?? null, sellRound: sellRoundTicks > 0, unstick: null, dropWalk: leftWalk, dropCraft: leftCraft,
+    const ecfg = { ...base, jobs, keepAtLeast: keptAside(base).keepAtLeast, ownJob: !!ownJob && ownJob.here === here, jobByUs: !!ownJob, ownSource: ownJob?.source ?? null, sellRound: sellRoundTicks > 0, unstick: null, dropWalk: leftWalk, dropCraft: leftCraft,
       hiddenOk: new Set(base.jobs.filter((id) => !hiddenTried.has(id) || tick - hiddenTried.get(id) >= HIDDEN_RETRY_TICKS)) };
     if (sellRoundTicks > 0) sellRoundTicks--;
     // 2. read
-    const s = { notes: [] };
+    const s = { notes: [] }; let bagAt = Date.now();
     for (const what of ['context', 'needs', 'inventory', 'merchants']) {
+      if (what === 'inventory') bagAt = Date.now();
       s[what] = await read(what, ...(what === 'merchants' ? [] : who));
       if (s[what].error) {
         if (!s[what].incomplete) log({ event: 'read_failed', read: what, error: s[what].error, ...(opt.dryRun && leaseLost(s[what]) ? { hint: 'the City skills we checked (2026-11-27 to 2026-12-04) read an agent by id with no control and no token; yours asked for control, so its rules changed: reread its SKILL.md' } : {}) });
@@ -3707,6 +4043,11 @@ export async function run(argv = process.argv.slice(2)) {
     bought = null;
     // what was sent and is seen to have happened is over; the rest waits its time (DRV-40)
     const doneQuests = questsDone(list), asked0 = limits; if (list && !list.error) questsReady = readyQuests(list).length;
+    // an offer keeps its crystal aside while it is open, and one of an earlier day counts for today, for the driver's own meals too: is it still
+    // open? (third look at 0.7, N4). By a clock that never jumps (fourth look, M3). First what the last look said, with this bag, which is
+    // newer; then the next look, for the next bag: a bag from before the look may still show the crystal of an offer that was taken
+    spend.lookPieces(inv, bagAt);
+    if (!opt.dryRun && spend.offersOpen() && performance.now() - offersAt >= 60_000) { offersAt = performance.now(); await spend.lookOffers(read, who[0]); }
     for (const w of spend.look(inv, doneQuests)) if (w.kind === 'quest') { log({ event: 'confirmed_by_bag', act: w.act, note: 'the City sent no completion in time, but the bag or the quest list shows it happened' }); lastConfirmed = { act: w.act.join(' '), at: new Date().toISOString(), how: 'seen in the bag' }; confirmedSinceReset = true; }
       // a sale is on its way only while nobody saw its end (a confirmed one is over at once): the bag showing it is the only word that it went
       // through, as 0.5.1 logs it (its checks, run against 0.6.0 on 2026-12-21). Meals and tools stay on their way after a `confirmed` too: not here
@@ -3742,13 +4083,26 @@ export async function run(argv = process.argv.slice(2)) {
     // sell-now: at a tick when the agent is free (a job that runs goes on while it sells)
     { const a = s.context.agent || {};
       if (sellRequest && !a.activeModule?.locksCommonActions && !onItsWay(a) && !backWaits(sellRequest) && !tooOld(sellRequest)) { waiting = waiting.filter((q) => q.id !== sellRequest.id); await (sellRequest.kind === 'hand-in' ? handInNow : sellRoundNow)(sellRequest, s); if (!stopping) status({ doing: `the ${sellRequest.kind === 'hand-in' ? 'round of quests' : 'sell round'} is over; back to the plan` }); continue; } }
+    // a piece's turn (0.7.0), at the same free moment: first what you asked for, then your plan, then the first that asked
+    if (slot && !sellRequest && !spend.offerLeaving()) {
+      const a = s.context.agent || {}; seenFoods = foodOf(s); slot.sync();
+      if (!a.activeModule?.locksCommonActions && !onItsWay(a) && (!want || pieceRequest) && !(waiting.length && !pieceRequest)) {
+        const q = pieceRequest, planned = !q && sched?.block.mode === 'piece' && slot.planDue(sched.block.piece) ? sched.block.piece : null, asked = q || planned ? null : slot.next();
+        if (q ? slot.free(q.piece) && !backWaits(q) && !tooOld(q) : planned || asked) {
+          if (q) startWant(q);
+          const r = await giveTurn(q ? { name: q.piece, how: 'now', seconds: q.minutes * 60 } : planned ? { name: planned, how: 'plan', seconds: (sched.endsAt - Date.now()) / 1000 } : { name: asked.name, how: 'ask', ...asked.req }, a, inv);
+          if (q && want) endWant(...(r.ended === 'back' ? ['cancelled', 'ended by back'] : ['hold', 'stop', 'lost'].includes(r.ended) ? ['interrupted', { hold: 'a hold or a pause began', stop: 'the driver is stopping', lost: 'the driver lost the agent' }[r.ended]] : r.tripped || r.ended === 'none' ? ['failed', r.why] : ['done', r.ended === 'time' ? `the ${q.minutes} minutes are over` : r.ended === 'event' ? 'a live event took the agent' : r.why || 'it gave the agent back']));
+          if (r.ended !== 'none') { if (r.ended === 'back') backEnded++; if (!stopping && !q) status({ doing: `the turn of the piece ${planned ?? asked.name} is over; back to the plan` }); if (!last) await nap(0); continue; }
+        }
+      }
+    }
     // 3. decide, 4. act
     const bagNow = inv, wayCraft = spend.find('craft'), inputs = await craftInputs(), foods = foodOf(s);   // a sale that may still happen waits, and so does what a craft needs or makes; other items sell
     const hold1 = [...spend.all().filter((w) => w.kind === 'sale').map((w) => w.id).filter((id) => saleWaits(id, bagNow)), ...(inputs ?? []), ...(wayCraft ? [...wayCraft.inputs, ...(wayCraft.outputs ?? [])].map((x) => x.itemId) : [])];
     if (hold1.length) ecfg.keep = [...ecfg.keep, ...hold1];
     if (!spend.writable()) { ecfg.noSell = true; s.notes.push('.spend.json can\'t be written, so nothing is sold or bought: the agent works on'); }
     if (!inputs) { ecfg.noSell = true; s.notes.push('the City did not show what your craft block needs: nothing is sold until it does'); }
-    ecfg.may = (x) => spend.may(x, inv.crystal, cfg); ecfg.mealOnWay = !!spend.find('food'); ecfg.craftOnWay = !!wayCraft; ecfg.worst = bagAtWorst(inv, spend.all()); ecfg.restore = new Map();
+    ecfg.may = (x) => spend.may(x, inv.crystal, cfg); ecfg.mealOnWay = !!spend.find('food'); ecfg.craftOnWay = !!wayCraft; ecfg.worst = spend.worst(inv); ecfg.restore = new Map();
     ecfg.mealHold = [...holds.values()].find((h) => h.kind === 'pending' && h.act[0] === 'trade' && h.act[2] === 'crystal')?.why;
     let unread = false;
     if (ecfg.recipe) ecfg.needs = recipeNeeds(await define('recipe', ecfg.recipe));
@@ -3762,6 +4116,14 @@ export async function run(argv = process.argv.slice(2)) {
     if (lostNow()) { freeze(); if (!stopping) status({ doing: 'waiting: a City read failed; trying again next tick' }); if (!last) await nap(cfg.tickSeconds * 1000, true); continue; }
     let d = going ? await goStep(s, ecfg) : decide(s, ecfg);
     if (!d) { if (!last) await nap(0); continue; }   // the go is over: the plan goes on at once
+    // every spot of this focus or block is closed: 5 minutes of that, then a focus ends and says why, and a block gives way to the next one (0.7.0)
+    if (d.closed && !opt.dryRun) {
+      const seen = performance.now(), gap = Math.max(closedMs() * 0.6, 3 * cfg.tickSeconds * 1000 * (opt.fast ? 0 : 1)); if (closedFrom?.here !== here || seen - closedFrom.seen > gap) closedFrom = { here, at: seen }; closedFrom.seen = seen;   // a gap (the City was away, a piece had the agent) is no time in which it was closed
+      if (performance.now() - closedFrom.at >= closedMs() && !lostNow()) {
+        if (want?.kind === 'focus') { closedFrom = null; endWant('failed', `${plainOut(want.label, 40)} is closed to this agent now (${d.closed}), so it goes back to your plan`); if (!last) await nap(0); continue; }
+        if (!want && sched?.block.mode === 'gather' && cfg.schedule.length > 1) { closedFrom = null; log({ event: 'note', note: `block ${sched.index + 1} is closed to this agent (${d.closed}): on to the next block` }); sched.pos = { ...sched.pos, startedAt: Date.now() - sched.block.minutes * 60_000 }; sched.endsAt = Date.now(); if (!last) await nap(cfg.tickSeconds * 1000); continue; }
+      }
+    } else if (closedFrom && (closedFrom.here !== here || (d.act && !d.hidden && ['gather', 'work', 'craft'].includes(d.act[0])) || lastGather > closedFrom.at)) closedFrom = null;
     if (d.noCraft && d.unknown && noSuch.has(`recipe ${ecfg.recipe}`)) { d.unknown = false; d.hiddenRow = false; d.noCraft = 'the City knows no recipe with this name'; }
     if (d.noCraft && !d.unknown) {          // the recipe can't be made: a request ends with the reason, a block waits and says it
       const why = d.hiddenRow ? await whyNot(ecfg.recipe) : d.noCraft; d.wait = `can't make ${ecfg.recipe} now: ${why}`;
@@ -3849,7 +4211,7 @@ export async function run(argv = process.argv.slice(2)) {
       // it took the place of every gather still on hold, and that stays so when this one is over first (third look at round 5's finding)
       if (d.act[0] === 'gather' && result !== 'failed' && !neverSent(r, result)) for (const h of holds.values()) if (h.act[0] === 'gather' && h.key !== key) h.replaced = true;
       if ((result === 'pending' || result === 'unknown') && d.act[0] !== 'craft') holds.delete(key), holds.set(key, { key, act: d.act, kind: 'pending', ticks: HOLD_PENDING_TICKS, why: `last "${key}" is still ${result}; not sending it again until the bag shows it or ${HOLD_PENDING_TICKS} ticks pass` });
-      if (result === 'confirmed') { fails.delete(key); lastConfirmed = { act: key, at: new Date().toISOString() }; confirmedSinceReset = true; if (['gather', 'work', 'craft'].includes(d.act[0])) lastProgressAt = Date.now(); if (d.act[0] === 'gather') learnYield = d.act[1]; if (d.act[0] === 'trade' && d.act[2] !== 'crystal') sellRoundTicks = SELL_ROUND_TICKS; }
+      if (result === 'confirmed') { fails.delete(key); lastConfirmed = { act: key, at: new Date().toISOString() }; confirmedSinceReset = true; if (['gather', 'work', 'craft'].includes(d.act[0])) lastProgressAt = Date.now(); if (d.act[0] === 'gather') { learnYield = d.act[1]; lastGather = performance.now(); } if (d.act[0] === 'trade' && d.act[2] !== 'crystal') sellRoundTicks = SELL_ROUND_TICKS; }
       lastTry = { act: key, result, ...(o.reason || r.error ? { reason: String(o.reason || r.error).slice(0, 120) } : {}), at: new Date().toISOString() };
       // whose job runs now: a gather this driver sent (a gather can show as a job since 2026-12-09); a stop-work ends it
       if (d.act[0] === 'gather') { ownJob = result === 'failed' || result === 'error' ? null : { here, source: d.act[1] }; if (d.hidden) hiddenTried.set(d.act[1], tick); }   // an unlisted job, taken or not, is asked for at most once every 3 ticks (DRV-20; held-out, 12-09)
@@ -3883,6 +4245,7 @@ export async function run(argv = process.argv.slice(2)) {
   } catch (e) {
     exitCode = 1; log({ event: 'crashed', error: String(e.message).slice(0, 200) }); console.error(`The driver crashed: ${e.message}. It will now hand control back.`);
   } finally {
+    try { slot?.stop(); } catch (e) { log({ event: 'note', note: `the pieces could not all be ended (${plainText(e.message, 80)})` }); }
     if (lockId && !displaced) lockLost();   // also when it was already stopping (Ctrl+C before the 5-second look): then the agent is the second driver's
     if (!opt.dryRun && connected) {
       let r = await handBack(); if (!r.ok && unsureBack) r = { ...(await handBack()), first: r.error };   // the first one may have worked: look, and try once more
@@ -3933,7 +4296,8 @@ export async function run(argv = process.argv.slice(2)) {
       if ((p?.key ?? null) !== pausedFor) return;
       if (!slow && newRequest()) return;
       if (pausedFor === null) { const held = connected; await keepLease(); if (stopping || (held && !connected && !(reconnectDue && resetUntil > 0))) return; if (held && !connected) end = Math.min(end, performance.now() + 60_000); }   // a tick may be an hour long, and the lease is much shorter. A loss found right here ends the sleep; when its reconnect was already tried and met City trouble, the next try waits for the tick, a minute at most
-      await sleep(Math.max(0, Math.min(5_000, Math.max(250, leaseTtl / 10), end - performance.now())));   // a short lease is looked at more often
+      const slice = Math.max(0, Math.min(5_000, Math.max(250, leaseTtl / 10), end - performance.now()));   // a short lease is looked at more often
+      if (!slot) await sleep(slice); else if (await slot.tend(slice, !slow && pausedFor === null && !want)) return;   // a piece asks for a turn
     }
   }
 }

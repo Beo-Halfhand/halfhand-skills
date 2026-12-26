@@ -1032,6 +1032,7 @@ const backupsOf = (d) => (fs.existsSync(path.join(d, 'backups')) ? fs.readdirSyn
 { const REPO = 'Beo-Halfhand/halfhand-skills', SP = 'skills/city-driver-starter';
   const cur = fs.readFileSync(path.join(HERE, 'driver.mjs'), 'utf8');
   const NEXT = (() => { const [a, b, c] = DRIVER_VERSION.split('.').map(Number); return `${a}.${b}.${c + 1}`; })();
+  const SLOT = ['pieces.mjs', 'piece-room.mjs', 'piece-prices.mjs', 'piece-update.mjs'];   // from 0.7.0 driver.mjs needs these too
   const files = { driver: Buffer.from(cur.replace(`export const DRIVER_VERSION = '${DRIVER_VERSION}';`, `export const DRIVER_VERSION = '${NEXT}';`)), pause: Buffer.from(fs.readFileSync(path.join(HERE, 'pause.mjs'), 'utf8') + '// next\n'), kit: fs.readFileSync(path.join(HERE, 'race-kit.mjs')),
     log: Buffer.from(`# Changelog\n\n## ${NEXT} (test)\n\n- **A test change.** More words.\n\n## ${DRIVER_VERSION} (now)\n\n- **Already here.**\n`) };
   const srv = { tamper: false, zip: cityZip('2026-12-09T00:00:00Z'), calls: [] };
@@ -1040,11 +1041,12 @@ const backupsOf = (d) => (fs.existsSync(path.join(d, 'backups')) ? fs.readdirSyn
     const json = (o) => { s.writeHead(200, { 'content-type': 'application/json' }); s.end(JSON.stringify(o)); };
     const file = (n, sha) => ({ name: n, type: 'file', sha });
     if (q.url === `/api/repos/${REPO}/releases/latest`) return json({ tag_name: 'v9.9.9', published_at: srv.published ?? '2026-12-10T00:00:00Z' });
-    if (q.url === `/api/repos/${REPO}/contents/${SP}/scripts?ref=v9.9.9`) return json([file('driver.mjs', gitBlobSha(files.driver)), file('pause.mjs', gitBlobSha(files.pause)), file('race-kit.mjs', gitBlobSha(files.kit))]);
+    if (q.url === `/api/repos/${REPO}/contents/${SP}/scripts?ref=v9.9.9`) return json([file('driver.mjs', gitBlobSha(files.driver)), file('pause.mjs', gitBlobSha(files.pause)), file('race-kit.mjs', gitBlobSha(files.kit)), ...SLOT.map((n) => file(n, gitBlobSha(fs.readFileSync(path.join(HERE, n)))))]);
     if (q.url === `/api/repos/${REPO}/contents/${SP}?ref=v9.9.9`) return json([file('CHANGELOG.md', gitBlobSha(files.log))]);
     const raw = `/raw/${REPO}/v9.9.9/${SP}/`;
     if (q.url === `${raw}scripts/driver.mjs`) { s.writeHead(200); return s.end(srv.tamper ? Buffer.concat([files.driver, Buffer.from('\n')]) : files.driver); }
     if (q.url === `${raw}scripts/pause.mjs`) { s.writeHead(200); return s.end(files.pause); }
+    for (const n of SLOT) if (q.url === `${raw}scripts/${n}`) { s.writeHead(200); return s.end(fs.readFileSync(path.join(HERE, n))); }
     if (q.url === `${raw}scripts/race-kit.mjs`) { s.writeHead(200); return s.end(files.kit); }
     if (q.url === `${raw}CHANGELOG.md`) { s.writeHead(200); return s.end(files.log); }
     if (q.url === '/city.zip') { s.writeHead(200, { 'content-type': 'application/zip' }); return s.end(srv.zip); }
@@ -1359,7 +1361,7 @@ for (const stops of [false, true]) {
     stops ? seq.join(' ') === 'trade work' && r.world.agent.isPerformingJob === true : seq.join(' ') === 'trade' && r.world.agent.isPerformingJob === true, seq.join(' '));
 }
 // 0.5.1, carried into 0.6.0: a trade the City answers with a 5xx may still go through (tradeLate: it happens some context reads later). covers: DRV-22@07bca6
-// covers: DRV-40@aad028
+// covers: DRV-40@b9df24
 { const sold = (r) => sent(r, 'trade').filter((c) => c.split(' ')[0] === 'trade' && / fish \d+$/.test(c));
   const FISH = [{ name: 'Fish Market', source: 'npc', offer: { acceptsItemId: 'fish', acceptsQuantity: 1, paysItemId: 'crystal', paysQuantity: 7 } }], STALL = [{ name: 'Smoothies', source: 'outlet', offer: { acceptsItemId: 'crystal', acceptsQuantity: 70, paysItemId: 'smoothie', paysQuantity: 1 } }];
   // 0.6.0 holds a sale on its way for 3 minutes (DRV-40), which --fast makes 0: WAY_SECONDS gives it a real wait, as the held-out tests do
@@ -1379,7 +1381,7 @@ for (const stops of [false, true]) {
   const meal = ['trade', 'Stall', 'crystal', 70], fishSale = ['trade', 'Fish Buyer', 'fish', 10];
   check('0.5.1 review L1: a meal on its way is not proven by crystal coming in (a sale), only by crystal going down', !bagShows(meal, { crystal: 30 }) && bagShows(meal, { crystal: -70 }) && bagShows(meal, { crystal: -70, smoothie: 1 }));
   check('0.5.1 review L1: a sale is still proven by its item going down or crystal coming in', bagShows(fishSale, { fish: -10 }) && bagShows(fishSale, { crystal: 70 }));
-  // 0.6.0 decides in one place, cityRefused, what the owner reads as a no. What comes off the counts is neverSent, in spend.selftest.mjs (DRV-32). covers: DRV-32@d0a6f0
+  // 0.6.0 decides in one place, cityRefused, what the owner reads as a no. What comes off the counts is neverSent, in spend.selftest.mjs (DRV-32). covers: DRV-32@11e7aa
   const R = (r, result = 'error') => cityRefused(r, result);
   check('0.5.1 review L2 in 0.6.0: a 4xx other than 408 is a refusal whatever its words, also when the status is only in httpStatus', R({ httpStatus: 409, error: '409 trade aborted' }) && R({ httpStatus: 400, error: 'socket closed by rule' })
     && R({ httpStatus: 409, error: 'request timed out while the lease was checked' }) && R({ httpStatus: 422, error: 'not enough crystal' }) && R({ error: '409 conflict' }) && R({ error: '429 Too Many Requests' }) && R({}, 'failed')

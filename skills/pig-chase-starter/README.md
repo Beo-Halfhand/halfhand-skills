@@ -10,7 +10,7 @@ A first runner for **fōmz's Pig Chase** in Midnight City (https://pig-chase.nig
 - Its own pause (`PAUSE-chase`), a hand-back on every way out, and a log line for every reading and every move with the City's own outcome.
 - A fake race, a fake City and a self-test (about 4 minutes, no account, no network).
 
-It sits on **city-driver-starter 0.3.x, 0.4.x, 0.5.x or 0.6.x** (its `driver.mjs` and `race-kit.mjs`).
+It sits on **city-driver-starter 0.3.x, 0.4.x, 0.5.x, 0.6.x or 0.7.x** (its `driver.mjs` and `race-kit.mjs`).
 
 ## Quick start (5 minutes)
 
@@ -40,7 +40,7 @@ Each line has an id and a short hash of its text (sha256, first 6). The held-out
 - **PIG-06** `3d73a3` A pig reading older than `maxFeedAgeSeconds` sends nothing, and the log says `stale feed`.
 - **PIG-07** `6e5283` With a test feed set (`PIG_FEED_URL`) and no `CITY_SOCKET_URL`, it never opens the real City socket.
 - **PIG-08** `5d563d` `replay` reads a race evidence file or a `--watch --record` file and runs offline: no network, no City helper.
-- **PIG-09** `7c523f` Without city-driver-starter 0.3.x, 0.4.x, 0.5.x or 0.6.x (`driver.mjs` and `race-kit.mjs`) it exits 2 before connecting, and says what to install.
+- **PIG-09** `ec98c5` Without city-driver-starter 0.3.x, 0.4.x, 0.5.x, 0.6.x or 0.7.x (`driver.mjs` and `race-kit.mjs`) it exits 2 before connecting, and says what to install.
 - **PIG-10** `9d8256` A bad setting or `--minutes` value (a string, `Infinity`, out of range) is refused with exit 2 before anything connects.
 - **PIG-11** `b41aaf` Text from the race or the City is printed only after control characters are removed.
 - **PIG-12** `b3ac22` When the City puts your agent in another space than the pig, it sends no move and says why.

@@ -1,0 +1,10 @@
+{
+  "about": "A made-up City for piece-try.mjs. Every number here is invented.",
+  "items": { "crystal": 2000, "aegis_reagent_salve": 0 },
+  "crystalPerDay": 200,
+  "shops": [
+    { "name": "Harbor Salves", "gives": "aegis_reagent_salve", "price": 12, "lowest": 8, "highest": 20 },
+    { "name": "Hill Salves", "gives": "aegis_reagent_salve", "price": 13, "lowest": 9, "highest": 18 }
+  ],
+  "uses": [{ "item": "aegis_reagent_salve", "everyHours": 8 }]
+}

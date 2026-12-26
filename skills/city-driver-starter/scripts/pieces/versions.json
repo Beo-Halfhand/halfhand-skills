@@ -1,0 +1,40 @@
+{
+ "standing-orders": {
+  "from": "skills/standing-orders/scripts",
+  "0.1.0": {
+   "note": "the first one",
+   "files": {
+    "AGENTS.md": "fc40f6ec621209d06c03ca1459f7efda5a39d691",
+    "README.md": "3ec258ec4ef1ba566f36df9df00066acde69e2e5",
+    "alone.mjs": "e96e54058fe45ae7d54641753f3b2f979e4b3cff",
+    "city.mjs": "79dbfa2b1342ae8bfe6ffde749f6d22a950d009d",
+    "doer.mjs": "629ada8ae9f6fcbae59ee5698f0dfe4879ce5656",
+    "finders/board.mjs": "b9a5ed1f9fb08574955dda03f71beccf73fd2e4d",
+    "finders/private.mjs": "1a91da3bbbb8cdbbad78b43d7a3e731fcd83754a",
+    "judge.mjs": "7e1f72526df48addae626e3247b3a13a8c60625e",
+    "main.mjs": "61f733858f76e5337111f255f5ecea6e424e3e3a",
+    "normal.mjs": "fe49123410801a934c02a39b609f6caa62e29629",
+    "orders.lib.mjs": "1d1a5032e9432fc46434851a8a3ce517c2a000e4",
+    "orders.mjs": "0b3a365787d143972847a8bb6930278a2fbbe4d2",
+    "piece.mjs": "96629396d5aa3e646851d1f4e39c41cbc485fa26",
+    "practice-city.mjs": "ffbdf96ab5b38813ec63c8e6f35c28e1f854948f",
+    "record.mjs": "4b1809455c59c1bdbd61c5280bf4b0fcbd3f44fa",
+    "rules.example.json": "015d913e08785fead4822d9c816f88aeaff59cc8",
+    "rules.mjs": "40c8629bfe9ddd69688b2647d7da5288b8602ee2",
+    "rules.start.json": "13ffdb49b223253f54c3cfab04b8dae2a578c0f4",
+    "shapes.mjs": "cf0ac82d7ca809d08e74eb29e4d58dbec775ff0a"
+   }
+  }
+ },
+ "stocker": {
+  "0.1.0": {
+   "note": "the first one",
+   "files": {
+    "AGENTS.md": "15a2dffe7182cf778b7f8c4ef2a82bf67af5165e",
+    "README.md": "94893597c830a5b4889c88c06dbbc372ec0a8acc",
+    "piece.mjs": "17f58435e6848743e42cd7eb8aa4bc8ea1f8908c",
+    "try.json": "49e9909229e32905f5e8fc1cad0c8188f090aa9a"
+   }
+  }
+ }
+}
