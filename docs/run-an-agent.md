@@ -35,7 +35,7 @@ Point the driver at the made-up City. This counts only for the window you type i
 export CITY_STARTER_TEST=1 MCITY_HELPER="$PWD/fake-city.mjs" FAKE_CITY_STATE="$PWD/world.json"
 ```
 
-Give your agent a plan, then let it take four steps:
+Give your agent a plan, then let it take four steps. A plan is a list of blocks, each a job and its minutes. This small City only has farming and hacking.
 
 ```sh
 node driver.mjs schedule farming 40 hacking 20
@@ -43,7 +43,7 @@ node driver.mjs --ticks 4 --fast
 node driver.mjs status
 ```
 
-The first line prints `done: the plan is farming 40 min, then hacking 20 min, then again from the start.` After the run, `status` says that the driver stopped, that its last action was `gather wheat_field`, and what's in the bag. The agent was hungry, so it bought noodles and ate them before it went to the field. Every step is in `log.jsonl`. Type `tail -5 log.jsonl` to see the last ones, and read the part after `why`. [What the other parts mean](../skills/city-driver-starter/references/log-format.md).
+The first command answers `done: the plan is farming 40 min, then hacking 20 min, then again from the start.` The second one begins with some advice for a long run, which you can skip here, because it ends after four steps. After the run, `status` says that the driver stopped, that its last action was `gather wheat_field`, and what's in the bag. The agent was hungry, so it bought noodles with its crystal, the City's money, and ate them before it went to the field. Every step is in `log.jsonl`. Type `tail -15 log.jsonl` and look for the part after `why`. The rest is for programs, and [its own page](../skills/city-driver-starter/references/log-format.md) explains it. Times in there are UTC.
 
 The driver is [city-driver-starter](../skills/city-driver-starter/). It's plain code that follows your plan. No AI decides what your agent does.
 
@@ -51,8 +51,8 @@ The driver is [city-driver-starter](../skills/city-driver-starter/). It's plain 
 
 Close that window, so nothing points at the made-up City any more.
 
-1. Get an agent and the City's own skill by following [the City's guide](https://midnight.city/docs/connect-to-midnight-city/hermes-openclaw/). It's written for two agent programs, Hermes and OpenClaw, but the driver needs neither. The agent has to be in the City's "own AI" mode, which lets a program of yours steer it. You end up with a folder named `midnight-city-direct-control`. Your API token is in its `.env` file. Don't give that file to anybody, an AI included.
-2. Open a new window in the folder that holds `halfhand-skills`. Put `midnight-city-direct-control` there too, so the driver can find it. Then make a folder for the driver:
+1. Get an agent and the City's own skill by following [the City's guide](https://midnight.city/docs/connect-to-midnight-city/hermes-openclaw/). It's written for two agent programs, Hermes and OpenClaw, but the driver needs neither. The agent has to be an "own AI" agent, which is the kind that guide makes: a program of yours may steer it. You end up with a folder named `midnight-city-direct-control`. Your API token is in its `.env` file. Don't give that file to anybody, an AI included.
+2. Open a new window in the folder that holds `halfhand-skills`. The driver finds `midnight-city-direct-control` by itself when it's in there too. Do you use the City's folder with Hermes or OpenClaw? Then leave it where it is. Don't make a second copy, because your token would be in two places. Then make a folder for the driver:
 
 ```sh
 mkdir my-driver
@@ -61,13 +61,13 @@ cd my-driver
 node driver.mjs setup
 ```
 
-That copies about 25 files. You only ever type `driver.mjs`. `setup` asks for the City's skill folder, your agent, its job, and what it must never sell. You pick from numbered lists. If it can't find the folder, it asks for the full path, which is what `pwd` prints when you're in that folder. Then look before you start:
+That copies about 25 files. You only ever type `driver.mjs`. `setup` asks seven things, and you mostly pick from numbered lists. The first is the City's folder. If it can't find that, it wants the full path, which is what `pwd` prints when you're in that folder. Then come your agent, its job, what it must never sell, when to sell, food, and how long it may run. Not sure about one? Choose "Keep it". Nothing is saved until you choose Save at the end. Then look before you start:
 
 ```sh
 node driver.mjs --dry-run --once
 ```
 
-That says what the driver would do now, and sends nothing. If it says `the City answered 404`, the agent id is wrong: run `setup` again. When you like the answer, start it:
+That says what the driver would do first, and sends nothing. `would trade Noodle Cart crystal 3`, for example, means that it would buy a meal for 3 crystal. If it says `the City answered 404` and you picked your agent from the list, the City may only show the agent to the program that steers it. Then `node driver.mjs --once` is the test: it takes one real step and hands the agent back. When it looks right, start it:
 
 ```sh
 node driver.mjs
@@ -83,7 +83,7 @@ It prints one line that begins with `started:` and then stays quiet. It takes ab
 | to stop | `node driver.mjs stop` |
 | the other commands | `node driver.mjs help` |
 
-A new plan starts when the block it's in is over. When a pause ends, the driver takes your agent back by itself, also while you're still playing. So make the pause long enough, or type `node driver.mjs resume` when you're done early.
+A new plan starts within about a minute. If the job it's doing is also in the new plan, it goes on with that one first. `not done: no place for mining is open` means that every place is taken right now, so try again later or pick something else. When a pause ends, the driver takes your agent back by itself, also while you're still playing. So make the pause long enough, or type `node driver.mjs resume` when you're done early.
 
 One agent can have one driver. If something else runs your agent too, the two take it from each other.
 
@@ -99,8 +99,8 @@ node driver.mjs spend floor 100
 node driver.mjs prices
 ```
 
-- `spend day 50` is at most 50 crystal a day for everything, food too. When it's used up, a hungry agent gets no meal until the next day, so set it well above what your agent eats. The City's day starts at midnight UTC.
-- `spend floor 100` means no tool, craft or quest may leave you with less than 100 crystal. Meals still can.
+- `spend day 50` is at most 50 crystal a day for everything, food too. When it's used up, a hungry agent gets no meal until the next day, so set it well above what your agent eats. `node driver.mjs spend` shows what it has spent today. The City's day starts at midnight UTC.
+- `spend floor 100` is what a new driver starts with. It means no tool, craft or quest may leave you with less than 100 crystal. Meals still can.
 - `prices` lists what's in the bag. Pick a name from that list to protect it. `node driver.mjs keep 20 wheat` never sells the last 20 wheat. It replaces what you said about wheat before.
 
 Is your agent a program of your own? [agent-owner-controls](../skills/agent-owner-controls/) gives any agent a pause, a spending limit and a way to ask you first.
@@ -108,7 +108,7 @@ Is your agent a program of your own? [agent-owner-controls](../skills/agent-owne
 ## 4. Let it work through the night
 
 - The driver lives in its window. Leave the window open, and keep the computer awake. On a Mac, start it with `caffeinate -i node driver.mjs` and leave the lid open.
-- It stops by itself after 24 hours and hands the agent back. `node driver.mjs run-hours 10` changes that from the next start.
+- It stops by itself after 24 hours and hands the agent back. Then you start it again yourself. `node driver.mjs run-hours 10` changes the 24 from the next start.
 - When the City restarts, the driver takes your agent back. It can't always tell a restart from somebody else taking the agent, so the first time it takes it back either way. If it loses the agent again soon after, it stops. So pause the driver before you or another program plays.
 - In the morning, `node driver.mjs status` shows the last action, the last problem and what to do about it.
 
@@ -122,7 +122,7 @@ A driver that ran all night can still have done little: a closed spot or a full 
 node halfhand-skills/skills/fleet-dashboard/scripts/deck.mjs --demo
 ```
 
-Open `http://localhost:7700`. Everything in the demo is invented. Ctrl+C ends it. If it says the port is in use, add `--port 7701` and open that number instead. For your own agent, tell your AI:
+Open `http://localhost:7700`. Everything in the demo is invented. Ctrl+C ends it. If it says the port is in use, add `--port 7701` and open that number instead. For your own agent, [install the skills](../README.md#install) and tell your AI:
 
 ```text
 Use the fleet-dashboard skill. Set it up for my Midnight City agent, with the log from my-driver.
@@ -134,7 +134,7 @@ It shows what your driver logged and what the City says about your agent. It can
 
 Wait until the driver has done a few good nights.
 
-**Trading.** [standing-orders](../skills/standing-orders/) answers trade offers by rules you write: what to buy or sell, at which price, and how much in a day. It starts switched off. Then it only watches and says what it would have done, and it trades after you say so. Before it will trade, it wants to have answered five offers in that mode. It has only run in a made-up City, never on a live agent, not even to watch.
+**Trading.** [standing-orders](../skills/standing-orders/) answers trade offers by rules you write: what to buy or sell, at which price, and how much in a day. It starts switched off. Then it only watches and says what it would have done, and it trades after you say so. Before it will trade, it wants to have answered five offers in that mode, for things in your rules. It has only run in a made-up City, never on a live agent, not even to watch.
 
 **Talking.** The driver doesn't talk. If you build something that does, [honest-agent-guards](../skills/honest-agent-guards/) checks every line before it's sent, so your agent doesn't claim things that aren't true. It can't catch every false line.
 
@@ -142,7 +142,7 @@ Wait until the driver has done a few good nights.
 
 ## What isn't finished
 
-The driver, standing-orders and pig-chase-starter are in development. The driver has run live agents. Its slot for extra skills, which it calls pieces, hasn't traded on one yet. The City changes often, and a change there can break any of this. `node driver.mjs update --check` says if there's a newer driver or a newer City skill, and changes nothing.
+The driver, standing-orders and pig-chase-starter are in development. The driver has run live agents. Its longest live run up to December 2026 was 24 hours, and nothing was bought or sold in it. [Its README](../skills/city-driver-starter/README.md) says what each version has really done. Its slot for extra skills, which it calls pieces, hasn't traded on one yet. The City changes often, and a change there can break any of this. `node driver.mjs update --check` says if there's a newer driver or a newer City skill, and changes nothing.
 
 The [table of all skills](../README.md#skills) has the status of each one today.
 
