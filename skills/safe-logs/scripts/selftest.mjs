@@ -121,13 +121,19 @@ check('pipe: a line over 64 KB with no newline still gets masked', !r.stdout.inc
 check('pipe: a private key block across reads', (() => { const x = spawnSync('sh', ['-c', `{ printf '%s\\n' '${pem.split('\n').slice(0, 2).join("' '")}'; sleep 0.3; printf '%s\\n' '${pem.split('\n').slice(2).join("' '")}'; } | "${process.execPath}" "${PIPE}"`], { encoding: 'utf8' }); return x.stdout.split('\n').filter((l) => l === '<masked> (private key)').length === 4 && x.stdout.includes('after'); })());
 r = spawnSync('sh', ['-c', `yes 'line ?token=abcdef' | head -n 200000 | "${process.execPath}" "${PIPE}" | head -n 2`], { encoding: 'utf8' });
 check('pipe: a reader that stops early (| head) is not an error', r.status === 0 && r.stdout === 'line ?token=<masked>\nline ?token=<masked>\n' && !/EPIPE|Error/.test(r.stderr), r.stderr);
-const big = Buffer.alloc(5 * 1024 * 1024, 'build output line 42 ok\n'); const t0 = Date.now();
-r = spawnSync(process.execPath, [PIPE], { input: big, maxBuffer: 20 * 1024 * 1024 });
-check(`pipe: 5 MB in ${((Date.now() - t0) / 1000).toFixed(1)} s, byte for byte when nothing needs masking`, r.status === 0 && Buffer.compare(r.stdout, big) === 0 && Date.now() - t0 < 20_000);
+// Limits on speed below are in seconds of processor time (ulimit -t stops the program there), so a busy machine changes nothing. A program that
+// only sits and waits uses none, so the clock on the wall counts too: longer than the limit three times in a row fails as well
+const within = (s, args, opts) => { for (let i = 1; ; i++) { const x = spawnSync('sh', ['-c', `ulimit -t ${s}; exec "$0" "$@"`, process.execPath, ...args], { ...opts, timeout: s * 1000, killSignal: 'SIGKILL' }); if (x.error?.code !== 'ETIMEDOUT' || i === 3) return x; } };
+const big = Buffer.alloc(5 * 1024 * 1024, 'build output line 42 ok\n');
+r = within(20, [PIPE], { input: big, maxBuffer: 20 * 1024 * 1024 });
+check('pipe: 5 MB within 20 s, byte for byte when nothing needs masking', r.status === 0 && Buffer.compare(r.stdout, big) === 0, `${r.error?.code ?? r.status ?? r.signal}`);
 
 // ── the pipe, as a log file ──
 {
   const d = tmp(), logs = path.join(d, 'logs');
+  // the log file is named by the local date. In this time zone the date is another one than in UTC, so a mix-up of the two shows, and midnight
+  // is at least two hours away, so the date stays the same. The pipes below get it too
+  const TZ0 = process.env.TZ; process.env.TZ = new Date().getUTCHours() < 10 ? 'Etc/GMT+12' : 'Etc/GMT-14';
   pipe(`one ?token=${PID}\n\x1b[31mtwo\x1b[0m\n\nthree\rfour\n`, ['--log', logs, 'tabA']);
   const day = (() => { const x = new Date(); return `${x.getFullYear()}${String(x.getMonth() + 1).padStart(2, '0')}${String(x.getDate()).padStart(2, '0')}`; })();
   const f = path.join(logs, `tabA-${day}.log`);
@@ -146,6 +152,7 @@ check(`pipe: 5 MB in ${((Date.now() - t0) / 1000).toFixed(1)} s, byte for byte w
   check('log: bad options → exit 2 and no file at all', r.status === 2 && !fs.existsSync(path.join(d, 'bad')));
   r = pipe('x\n', ['--log', '/dev/null/nope', 'b']);
   check('log: a folder it can\'t make → exit 2, nothing written', r.status === 2);
+  if (TZ0 === undefined) delete process.env.TZ; else process.env.TZ = TZ0;
 }
 
 // ── the pipe, imported ──
@@ -292,14 +299,14 @@ exit 7
   const pathEq = [`ls /srv/keys/${TOK}/v=2`, `GET /v1/${TOK}/items=5`, `./${TOK}/a=b`, `x ${TOK}/x/y=1`];
   check('a token inside a path that ends in NAME=value is masked (0.12.0 masked it)', pathEq.every((l) => !leaked(redact(l), TOK)), pathEq.map((l) => redact(l)).join(' | '));
   { const code = `import { redact } from ${JSON.stringify(path.join(HERE, 'redact.mjs'))}; for (const n of [30, 200, 5000]) redact('built docs/' + 'a'.repeat(n) + 'Z and ' + '9'.repeat(n) + 'Z/x ok'); console.log('done');`;
-    const t0 = Date.now(); const x = spawnSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8', timeout: 5000 }); const ms = Date.now() - t0;
-    check(`a path part built to make a regex backtrack: done in ${ms} ms (limit 5000; it hung before)`, x.status === 0 && x.stdout === 'done\n' && ms < 5000); }
+    const x = within(5, ['--input-type=module', '-e', code], { encoding: 'utf8' });
+    check('a path part built to make a regex backtrack: done within 5 s (it hung before)', x.status === 0 && x.stdout === 'done\n', `${x.error?.code ?? x.status ?? x.signal}`); }
   const named = `MNEMONIC="${WORDS}"`;
   check('a named 12-word phrase: no run of its words is left (name-value took only the first word before)', !runOf5.test(redact(named)) && !runOf5.test(redact(`seed: ${WORDS}`)), redact(named));
   const HT = ['', 'home', 'someone', TOK].join('/');
   check('a home folder then a token keeps its slash: ~/<masked>', redact(HT) === '~/<masked>', redact(HT));
   { let raw = ''; for (let i = 0; i < 20000; i++) raw += `Downloading ${i % 100}% \r`; raw += 'done\n';
-    const t0 = Date.now(); const out = await throughLog(raw.match(/[\s\S]{1,64}/g), false); const ms = Date.now() - t0;
+    let ms, out; for (let i = 0; i < 3 && !(ms < 3000); i++) { const t0 = performance.now(); out = await throughLog(raw.match(/[\s\S]{1,64}/g), false); ms = Math.round(performance.now() - t0); }   // a busy machine gets three tries
     check(`guard: a progress bar padded with a space before \r (20,000 frames) passes in ${ms} ms (under 3000), every frame kept`, ms < 3000 && out.split('\n').length >= 20000, ms); }
 
   // 4. seed phrases (guard): 500 random 12-word and 500 random 24-word phrases from a 2048-word list made here

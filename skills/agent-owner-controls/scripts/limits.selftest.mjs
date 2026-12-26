@@ -15,7 +15,13 @@ const tmp = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'aoc-limits-
 let ok = 0, failed = 0;
 const check = (name, cond, extra = '') => { cond ? ok++ : failed++; console.log(`${cond ? 'ok  ' : 'FAIL'} ${name}${cond || extra === '' ? '' : `  (${extra})`}`); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const policy = (dir, spend, more = {}) => fs.writeFileSync(path.join(dir, 'policy.json'), JSON.stringify({ mode: 'on', allow: ['pay', 'work'], spend, ...more }));
+// The limits count per day, and this test runs for about a minute. In this time zone it is about noon now, so no new day (or week) begins halfway.
+// A check that sets its own clock passes { tz: undefined }: then it is UTC, the default.
+const h = new Date().getUTCHours(), NOON = h === 12 ? 'UTC' : `Etc/GMT${h > 12 ? '+' : '-'}${Math.abs(h - 12)}`;
+const dayIn = (tz) => new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+const policy = (dir, spend, more = {}) => fs.writeFileSync(path.join(dir, 'policy.json'), JSON.stringify({ mode: 'on', allow: ['pay', 'work'], tz: NOON, spend, ...more }));
+/** How long f() waits and works, in ms: its naps (each at most 5 ms longer than it asked for) plus its own processor time. Not the clock on the wall: a machine that stands still for a moment is not a program that is blocked. */
+const waits = (f) => { const was = Atomics.wait, cpu = process.cpuUsage(); let napped = 0; Atomics.wait = (a, i, v, ms) => { const t = performance.now(), r = was(a, i, v, ms); napped += Math.min(performance.now() - t, ms + 5); return r; }; try { f(); } finally { Atomics.wait = was; } const c = process.cpuUsage(cpu); return napped + (c.user + c.system) / 1000; };
 const send = (dir, n) => fs.appendFileSync(path.join(dir, 'paid.txt'), `${n}\n`);
 const status = (dir) => createLimits(dir).status();
 /** Pay 1 at a time until the limit says no. */
@@ -72,7 +78,7 @@ try {
       const before = paid(d), s = status(d);
       if (s.countProblem || s.spentToday < before) wrong.push(`${when} ${k}: paid ${before}, counted ${s.spentToday} ${s.countProblem ?? ''}`);
       if (s.spentToday > before) lost++;
-      const t = performance.now(), r = payRest(d); slowest = Math.max(slowest, performance.now() - t);
+      let r; slowest = Math.max(slowest, waits(() => { r = payRest(d); }));
       if (paid(d) > 100 || r.n < 10 || r.rule !== 'cap') wrong.push(`${when} ${k}: then paid ${paid(d)} (${r.n} more, ${r.rule})`);
     }), 6);
     check(`killed before and after each of ${CALLS} steps (${killed} kills): never paid but not counted, never over the limit`, killed === places.length && !wrong.length, wrong.slice(0, 4).join(' | '));
@@ -139,7 +145,7 @@ try {
   // ── the count file ──
   {
     const d = tmp(); policy(d, { perDay: 100 });
-    const today = new Date().toISOString().slice(0, 10), box = path.join(d, 'spent'), copy = path.join(d, 'spent.json');
+    const today = dayIn(NOON), box = path.join(d, 'spent'), copy = path.join(d, 'spent.json');
     const monday = new Date(Date.parse(today) - ((new Date(today).getUTCDay() + 6) % 7) * 86_400_000).toISOString().slice(0, 10);
     fs.writeFileSync(copy, JSON.stringify({ day: 90, dayKey: today, week: 90, weekKey: monday }));
     check('the count of the version before this one is taken over', createLimits(d).check('pay', { amount: 20 }).rule === 'cap' && createLimits(d).check('pay', { amount: 5 }).ok && status(d).spentToday === 95);
@@ -188,13 +194,13 @@ try {
     const wrote = fs.writeFileSync, appended = fs.appendFileSync; fs.writeFileSync = err('ENOSPC'); fs.appendFileSync = err('ENOSPC');
     let full; try { full = L.check('pay', { amount: 1 }); } catch (e) { full = { threw: e.code }; } fs.writeFileSync = wrote; fs.appendFileSync = appended;
     check('nothing at all can be written, the log too: a refusal, not a crash', full.rule === 'count', JSON.stringify(full));
-    const busy = createLimits(d, { waitMs: 60 }); fs.linkSync = err('EEXIST'); const t = performance.now(), c = busy.check('pay', { amount: 1 }), ms = performance.now() - t; fs.linkSync = real;
+    const busy = createLimits(d, { waitMs: 60 }); fs.linkSync = err('EEXIST'); let c; const ms = waits(() => { c = busy.check('pay', { amount: 1 }); }); fs.linkSync = real;
     check('others keep changing the count: refused after the wait, not for ever', c.rule === 'count' && /other programs/.test(c.reason) && ms < 2000, `${c.rule} ${Math.round(ms)} ms`);
   }
 
   // ── the clock ──
   {
-    const d = tmp(); policy(d, { perDay: 100, perWeek: 150 }); let t = Date.parse('2026-11-17T12:00:00Z');       // a Tuesday
+    const d = tmp(); policy(d, { perDay: 100, perWeek: 150 }, { tz: undefined }); let t = Date.parse('2026-11-17T12:00:00Z');       // a Tuesday
     const L = createLimits(d, { now: () => t });
     const a = L.check('pay', { amount: 90 }); t += 86_400_000;
     check('the next day starts at 0, the week goes on', L.status().spentToday === 0 && L.status().spentWeek === 90 && L.check('pay', { amount: 70 }).rule === 'cap');
@@ -206,7 +212,7 @@ try {
   {
     // total paid on one real day, whatever the clock does in between. H = hours the clock is wrong by.
     for (const jumps of [[24], [-24], [24, 48, 72], [24, -24, 24], [24 * 7], [-24 * 7, 24 * 7], [24 * 365]]) {
-      const d = tmp(); policy(d, { perDay: 100, perWeek: 100 }); const real = Date.parse('2026-11-18T12:00:00Z'); let t = real, out = 0, atReal = 0;
+      const d = tmp(); policy(d, { perDay: 100, perWeek: 100 }, { tz: undefined }); const real = Date.parse('2026-11-18T12:00:00Z'); let t = real, out = 0, atReal = 0;
       const L = createLimits(d, { now: () => t }), all = () => { for (const a of [60, 9, 1]) while (L.check('pay', { amount: a }).ok) out += a; };
       const take = (n) => { if (L.check('pay', { amount: n }).ok) out += n; };
       take(70); for (const h of jumps) { t = real + h * 3_600_000; take(1); } t = real; atReal = out; all();
@@ -221,8 +227,11 @@ try {
       fs.writeFileSync(path.join(d, 'policy.json'), '{ "mode": "on",'); op(L, a.id, b.id); policy(d, { perDay: 100, perWeek: 100 }, good);
       check(`${what} while policy.json is broken does not start a new day`, L.status().spentToday >= 50 && L.check('pay', { amount: 60 }).rule === 'cap', L.status().spentToday);
     }
-    const d = tmp(); createLimits(d).record(40); policy(d, { perDay: 100 });
-    check('a spend recorded before there is a policy still counts', status(d).spentToday === 40, status(d).spentToday);
+    // with no tz the day is the UTC day, before there is a policy and after. This machine is in a zone where it is still yesterday
+    const was = process.env.TZ; process.env.TZ = 'Etc/GMT+12';
+    const d = tmp(), t = Date.parse('2026-11-18T06:00:00Z'), L = createLimits(d, { now: () => t }); L.record(40); policy(d, { perDay: 100 }, { tz: undefined });
+    const { spentToday } = L.status(); L.check('pay', { amount: 1 }); const { dayKey } = JSON.parse(fs.readFileSync(path.join(d, 'spent.json'), 'utf8')); if (was === undefined) delete process.env.TZ; else process.env.TZ = was;
+    check('a spend recorded before there is a policy still counts', spentToday === 40 && dayKey === '2026-11-18', `${spentToday} on ${dayKey}`);
   }
 
   // ── asleep right after the count is saved, for more than KEEP changes: is it counted twice? ──
@@ -263,7 +272,7 @@ try {
     check('root does not start a count in a folder of the agent', was() === 0 || (c.rule === 'count' && !fs.existsSync(path.join(e, 'spent'))), JSON.stringify(c));
   }
   {
-    const d = tmp(); policy(d, { perDay: 1000 }); let t = Date.parse('2026-11-18T12:00:00Z'); const L = createLimits(d, { now: () => t });
+    const d = tmp(); policy(d, { perDay: 1000 }, { tz: undefined }); let t = Date.parse('2026-11-18T12:00:00Z'); const L = createLimits(d, { now: () => t });
     L.check('pay', { amount: 1000 }); for (let i = 0; i < 45; i++) { t += 86_400_000; L.check('pay', { amount: 1 }); } t -= 45 * 86_400_000;
     check('a clock that steps ahead 45 days, with a spend on each, and back: the real day is still counted', L.check('pay', { amount: 1 }).rule === 'cap', L.status().spentToday);
   }

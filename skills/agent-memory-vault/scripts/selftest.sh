@@ -9,6 +9,9 @@
 set -uo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
+# The vault names its day log by the local date. In this time zone the date is another one than in UTC, so a mix-up of the two shows, and
+# midnight is at least two hours away, so the date stays the same while this runs
+if [ "$(date -u +%H)" -lt 10 ]; then export TZ=FAR12; else export TZ=FAR-14; fi
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 ok=0 bad=0
 pass() { ok=$((ok + 1)); echo "ok    $1"; }
