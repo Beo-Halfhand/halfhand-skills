@@ -2,6 +2,20 @@
 
 What changed in each release of the `halfhand` plugin and its skills. Versions follow the plugin version in `.claude-plugin/plugin.json`. Releases are tagged from `v0.7.0` on.
 
+## 0.23.1 (2026-12-26)
+
+**No skill works differently.** Some self-tests failed because of the date, the hour or a busy machine, with nothing wrong. They no longer do.
+
+### Fixed
+
+- The self-test of `tools/freshness.mjs` would have failed on every run from 30 December 2026, 00:00 UTC. Its made-up records had a fixed date, and by then that is more than 30 days ago.
+- The self-tests of agent-memory-vault, agent-owner-controls and safe-logs could fail when they ran across midnight. The last two could also fail on a machine that is very busy.
+- Fleet Dashboard's demo: the made-up agents reach level 150 in May 2027, and from then on the Route page would have shown no time left. The demo now has 500 levels. Your own agents are not affected.
+
+### Changed
+
+- GitHub's check of this repo no longer fails when a skill was last measured more than 30 days ago. It still fails when a record is missing or wrong. `node tools/freshness.mjs` lists the old ones, as before.
+
 ## 0.23.0 (2026-12-25)
 
 **City Driver Starter 0.7.0: your City agent can learn one new thing at a time, and each one starts switched off.** With nothing new switched on, it does what 0.6.0 does, plus the fixes below. Your `driver.json` works as it is.
