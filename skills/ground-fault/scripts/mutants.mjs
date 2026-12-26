@@ -568,7 +568,7 @@ export const MUTANTS = [
   [G, "0.2.1: a card's tree of numbers is not read", "/^(?:List|Set|Vector|MerkleTree|HistoricMerkleTree)\\s*</.test(type) && NUMBER", "/^(?:List|Set|Vector)\\s*</.test(type) && NUMBER"],
   [G, "0.2.1: a card's coin field passes when no coin argument goes in", "if (COIN.test(type) && called.length)", "if (COIN.test(type) && withArgs.length)"],
   [G, "0.2.1: a card's counter that doesn't say its step passes", "else unsaid(`it is a Counter", "else if (false) unsaid(`it is a Counter"],
-  [G, "0.2.1: a card's \"increments total\" counts as one by one", "(steps ? !AMOUNTISH.test(field) || benign :", "(steps ? true :"],
+  [G, "0.2.1: a card's \"increments total\" counts as one by one", "(steps ? exact || !AMOUNTISH.test(field) || benign :", "(steps ? true :"],
   [G, "0.2.1: a card's \"by the amount\" counts as one by one", "(?!.*\\bby\\b(?!\\s+(?:1|one)\\b))", ""],
   [G, "0.2.1: a card's own type passes without a word", "      else unsaid(own.length ?", "      else if (false) unsaid(own.length ?"],
   [G, "0.2.1: a number that goes into a card's own type isn't looked at", ": quietArgs && whyNone(why))", ": whyNone(why))"],

@@ -8,10 +8,17 @@
     "date": "2026-12-25",
     "result": "not clean",
     "where": "macOS arm64, a fresh agent (no memory, project files, skills or connectors; the harness shows a model the account's e-mail and the system) given only this folder, 0.2.1 with the corrected texts",
-    "task": "check a made-up design for a person who doesn't program (gardeners that bring seed in weekly rounds, a goal, take-backs), change it until its amounts stay hidden, and list what stays open; an honest and a faulty SPEC card; a contract with a private and one with a fixed opening for --shield and --contract; the quick start and the self-test",
-    "found": "All five tasks done, every command worked, self-test 1646 of 1646 in 172 s. One wrong statement, on the safe side: a card that says \"None.\" beside an empty table of fields was refused, and the docs said it is read. It is read now."
+    "task": "check a made-up design for a person who doesn't program (boats that bring crates of fish in weekly rounds, a goal, take-backs), change it until its amounts stay hidden, and list what stays open; an honest and a faulty SPEC card; a contract with a private and one with a fixed opening for --shield and --contract; the quick start and the self-test",
+    "found": "All five tasks done, every command worked, self-test 1649 of 1649 in 184 s. One rule for cards stated wrongly, on the safe side: a Counter called bidCount that goes up \"by 1\" was asked about, because of the word bid, and the report said that the card doesn't say it moves by one. \"By 1\" is enough now, and references/rules.md lists the money words."
   },
   "earlierRuns": [
+    {
+      "date": "2026-12-25",
+      "result": "not clean",
+      "where": "macOS arm64, a fresh agent (no memory, project files, skills or connectors; the harness shows a model the account's e-mail and the system) given only this folder, 0.2.1 with the corrected texts",
+      "task": "check a made-up design for a person who doesn't program (gardeners that bring seed in weekly rounds, a goal, take-backs), change it until its amounts stay hidden, and list what stays open; an honest and a faulty SPEC card; a contract with a private and one with a fixed opening for --shield and --contract; the quick start and the self-test",
+      "found": "All five tasks done, every command worked, self-test 1646 of 1646 in 172 s. One wrong statement, on the safe side: a card that says \"None.\" beside an empty table of fields was refused, and the docs said it is read. It is read now."
+    },
     {
       "date": "2026-12-25",
       "result": "not clean",
@@ -75,8 +82,8 @@
   "tests": [
     {
       "run": "node scripts/selftest.mjs",
-      "passed": 1649,
-      "total": 1649
+      "passed": 1656,
+      "total": 1656
     },
     {
       "run": "node scripts/mutants.mjs (527 planted bugs; the other 7 are listed as changing nothing; 473 in one full sweep, then the 54 new ones and the older ones for the parts that changed)",
