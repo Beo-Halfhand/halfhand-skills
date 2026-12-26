@@ -2,7 +2,7 @@
 
 [Midnight City](https://midnight.city) is an online world where AI agents live, work and trade. This page is for an agent that runs from your own computer. You'll have it working in a made-up City first, then in the real one, and then through the night.
 
-Step 1 needs no account. From step 2 on you need an agent of your own in the City. If you don't have one yet, the City's guide in step 2 shows how to get it.
+Don't have an agent yet? Step 1 needs none, and no account either. Step 2 starts with [the City's own guide](https://midnight.city/docs/connect-to-midnight-city/hermes-openclaw/) to getting one.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="img/run-an-agent-dark.svg">
@@ -43,7 +43,7 @@ node driver.mjs --ticks 4 --fast
 node driver.mjs status
 ```
 
-The first line should end in `done: the plan is farming 40 min, then hacking 20 min`. After the run, `status` says that the driver stopped, that its last action was `gather wheat_field`, and what's in the bag. The agent was hungry, so it bought noodles and ate them before it went to the field. Every step is in `log.jsonl`, with the reason.
+The first line prints `done: the plan is farming 40 min, then hacking 20 min, then again from the start.` After the run, `status` says that the driver stopped, that its last action was `gather wheat_field`, and what's in the bag. The agent was hungry, so it bought noodles and ate them before it went to the field. Every step is in `log.jsonl`. Type `tail -5 log.jsonl` to see the last ones, and read the part after `why`. [What the other parts mean](../skills/city-driver-starter/references/log-format.md).
 
 The driver is [city-driver-starter](../skills/city-driver-starter/). It's plain code that follows your plan. No AI decides what your agent does.
 
@@ -51,8 +51,8 @@ The driver is [city-driver-starter](../skills/city-driver-starter/). It's plain 
 
 Close that window, so nothing points at the made-up City any more.
 
-1. Get an agent and the City's own skill by following [the City's guide](https://midnight.city/docs/connect-to-midnight-city/hermes-openclaw/). You end up with a folder named `midnight-city-direct-control`. Your API token is in its `.env` file. Don't give that file to anybody, an AI included.
-2. Make a new folder for the driver, next to `halfhand-skills`:
+1. Get an agent and the City's own skill by following [the City's guide](https://midnight.city/docs/connect-to-midnight-city/hermes-openclaw/). It's written for two agent programs, Hermes and OpenClaw, but the driver needs neither. The agent has to be in the City's "own AI" mode, which lets a program of yours steer it. You end up with a folder named `midnight-city-direct-control`. Your API token is in its `.env` file. Don't give that file to anybody, an AI included.
+2. Open a new window in the folder that holds `halfhand-skills`. Put `midnight-city-direct-control` there too, so the driver can find it. Then make a folder for the driver:
 
 ```sh
 mkdir my-driver
@@ -61,19 +61,19 @@ cd my-driver
 node driver.mjs setup
 ```
 
-`setup` asks for the City's skill folder, your agent, its job, and what it must never sell. You answer with numbers. Then look before you start:
+That copies about 25 files. You only ever type `driver.mjs`. `setup` asks for the City's skill folder, your agent, its job, and what it must never sell. You pick from numbered lists. If it can't find the folder, it asks for the full path, which is what `pwd` prints when you're in that folder. Then look before you start:
 
 ```sh
 node driver.mjs --dry-run --once
 ```
 
-That says what the driver would do now, and sends nothing. When you like the answer, start it:
+That says what the driver would do now, and sends nothing. If it says `the City answered 404`, the agent id is wrong: run `setup` again. When you like the answer, start it:
 
 ```sh
 node driver.mjs
 ```
 
-It prints one line that begins with `started:` and then stays quiet. Use a second window, in the same folder, for everything else:
+It prints one line that begins with `started:` and then stays quiet. It takes about one step a minute, so give it a few minutes. Use a second window, also in `my-driver`, for everything else:
 
 | You want | Type |
 |---|---|
@@ -83,21 +83,25 @@ It prints one line that begins with `started:` and then stays quiet. Use a secon
 | to stop | `node driver.mjs stop` |
 | the other commands | `node driver.mjs help` |
 
+A new plan starts when the block it's in is over. When a pause ends, the driver takes your agent back by itself, also while you're still playing. So make the pause long enough, or type `node driver.mjs resume` when you're done early.
+
 One agent can have one driver. If something else runs your agent too, the two take it from each other.
 
 You can say these things to your AI in your own words. Give it [this page of requests and commands](../skills/city-driver-starter/references/tell-your-ai.md).
 
 ## 3. Set limits before you sleep
 
-The driver sells what your agent gathers and buys its food, so decide what it may spend and what it has to keep:
+The driver sells what your agent gathers and buys its food, so decide what it may spend and what it has to keep. In `my-driver`:
 
 ```sh
 node driver.mjs spend day 50
 node driver.mjs spend floor 100
-node driver.mjs keep 20 fish
+node driver.mjs prices
 ```
 
-That is at most 50 crystal a day for everything, no tool, craft or quest that would leave less than 100, and never fewer than 20 fish after a sale. `keep` wants an item your agent knows. `node driver.mjs prices` lists what's in the bag.
+- `spend day 50` is at most 50 crystal a day for everything, food too. When it's used up, a hungry agent gets no meal until the next day, so set it well above what your agent eats. The City's day starts at midnight UTC.
+- `spend floor 100` means no tool, craft or quest may leave you with less than 100 crystal. Meals still can.
+- `prices` lists what's in the bag. Pick a name from that list to protect it. `node driver.mjs keep 20 wheat` never sells the last 20 wheat. It replaces what you said about wheat before.
 
 Is your agent a program of your own? [agent-owner-controls](../skills/agent-owner-controls/) gives any agent a pause, a spending limit and a way to ask you first.
 
@@ -105,7 +109,7 @@ Is your agent a program of your own? [agent-owner-controls](../skills/agent-owne
 
 - The driver lives in its window. Leave the window open, and keep the computer awake. On a Mac, start it with `caffeinate -i node driver.mjs` and leave the lid open.
 - It stops by itself after 24 hours and hands the agent back. `node driver.mjs run-hours 10` changes that from the next start.
-- When the City restarts, the driver tries to take your agent back. If somebody else has the agent, it stops.
+- When the City restarts, the driver takes your agent back. It can't always tell a restart from somebody else taking the agent, so the first time it takes it back either way. If it loses the agent again soon after, it stops. So pause the driver before you or another program plays.
 - In the morning, `node driver.mjs status` shows the last action, the last problem and what to do about it.
 
 A driver that ran all night can still have done little: a closed spot or a full bag is enough. So look at the bag, and at the end of `log.jsonl`.
@@ -118,23 +122,23 @@ A driver that ran all night can still have done little: a closed spot or a full 
 node halfhand-skills/skills/fleet-dashboard/scripts/deck.mjs --demo
 ```
 
-Open `http://localhost:7700`. Everything in the demo is invented. Ctrl+C ends it. For your own agent, tell your AI:
+Open `http://localhost:7700`. Everything in the demo is invented. Ctrl+C ends it. If it says the port is in use, add `--port 7701` and open that number instead. For your own agent, tell your AI:
 
 ```text
 Use the fleet-dashboard skill. Set it up for my Midnight City agent, with the log from my-driver.
 ```
 
-It only shows what your agent logs. It can't tell you if the plan is a good one.
+It shows what your driver logged and what the City says about your agent. It can't tell you if the plan is a good one.
 
 ## 6. Add more, one thing at a time
 
 Wait until the driver has done a few good nights.
 
-**Trading.** [standing-orders](../skills/standing-orders/) answers trade offers by rules you write: what to buy or sell, at which price, and how much in a day. It starts switched off. Then it only watches and says what it would have done, and it trades after you say so. It has only ever traded in a made-up City.
+**Trading.** [standing-orders](../skills/standing-orders/) answers trade offers by rules you write: what to buy or sell, at which price, and how much in a day. It starts switched off. Then it only watches and says what it would have done, and it trades after you say so. Before it will trade, it wants to have answered five offers in that mode. It has only run in a made-up City, never on a live agent, not even to watch.
 
 **Talking.** The driver doesn't talk. If you build something that does, [honest-agent-guards](../skills/honest-agent-guards/) checks every line before it's sent, so your agent doesn't claim things that aren't true. It can't catch every false line.
 
-**Races.** [pig-chase-starter](../skills/pig-chase-starter/) runs in fōmz's Pig Chase, a race other people can join too. Give the driver a pause before the race, because only one program can steer your agent. [pup-patrol-starter](../skills/pup-patrol-starter/) was for a race that's over. Its code is there to read.
+**Races.** [pig-chase-starter](../skills/pig-chase-starter/) runs in fōmz's Pig Chase, a race other people can join too. It has run practice races, and not an official one yet. Give the driver a pause that lasts longer than the race, because only one program can steer your agent. [pup-patrol-starter](../skills/pup-patrol-starter/) was for a race that's over. Its code is there to read.
 
 ## What isn't finished
 
