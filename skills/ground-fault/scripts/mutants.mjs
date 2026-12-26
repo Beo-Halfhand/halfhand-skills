@@ -816,6 +816,9 @@ export const MUTANTS = [
   [G, "0.2.1: save is no add", "'buy', 'save',", "'buy',"],
   [G, "0.2.1: reclaim is no remove", "'payout', 'reclaim',", "'payout',"],
   [G, "0.2.1: None. beside an empty table is refused", "fieldsT.filter((l) => !PIPE.test(l) && !RULE.test(l)).join", "fieldsT.join"],
+  [G, "0.2.1: by 1 is not enough when an argument is there", "withArgs.length && !exact && ", "withArgs.length && "],
+  [G, "0.2.1: by 1 is not enough for a money word", "steps ? exact || !AMOUNTISH", "steps ? !AMOUNTISH"],
+  [G, "0.2.1: increments is as good as by 1", "const exact = steps && called.every((w) => each.every((f) => byOne(about(circuits.get(w).effect, f, fieldNames))));", "const exact = steps;"],
 ];
 
 // Mutants no test can tell apart from the checker, each with why. They still run: one a test catches is counted as caught;

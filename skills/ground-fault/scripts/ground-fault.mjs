@@ -978,11 +978,13 @@ export function cardFindings(md) {
     }
     if (/\bCounter\b/.test(held)) {
       const steps = called.length > 0 && called.every((w) => each.length > 0 && each.every((f) => { const e = about(circuits.get(w).effect, f, fieldNames); return oneStep(e) && (byOne(e) || words(f).some((w) => ORDINAL.has(w)) || !NUMERIC.test(circuits.get(w).args) || (noAmountArgs(circuits.get(w).args) && !countArg(circuits.get(w).args))); }));
+      // "by 1", in so many words, for every circuit that writes it: then no argument goes in, whatever the field is called.
+      const exact = steps && called.every((w) => each.every((f) => byOne(about(circuits.get(w).effect, f, fieldNames))));
       if (!called.length) { nobody(); continue; }
-      if (withArgs.length && !(steps && saysNoAmount(each[0] || field))) out.push(F('GF-L07', 'leak', `Anyone can read each amount added to or taken from "${field}".`,
+      if (withArgs.length && !exact && !(steps && saysNoAmount(each[0] || field))) out.push(F('GF-L07', 'leak', `Anyone can read each amount added to or taken from "${field}".`,
         `${field} is a Counter written by ${withArgs.join(', ')}, which take arguments; Counter amounts are public ledger-operation arguments.`,
         'If the argument is an amount, keep amounts as commitments and publish a total only at round end.', { fields: each }));
-      else if (steps ? !AMOUNTISH.test(field) || benign : quietName && called.every((w) => !/\bby\b|\badds?\b|\bmoves?\b/i.test(about(circuits.get(w).effect, each[0], fieldNames)))) out.push(F('GF-N06', 'note', `"${field}" is a public count, by the card's own words.`,
+      else if (steps ? exact || !AMOUNTISH.test(field) || benign : quietName && called.every((w) => !/\bby\b|\badds?\b|\bmoves?\b/i.test(about(circuits.get(w).effect, each[0], fieldNames)))) out.push(F('GF-N06', 'note', `"${field}" is a public count, by the card's own words.`,
         `${field} is a Counter written by ${called.join(', ')}. If it moves by an amount after all, each amount is public (GF-L07).`, 'Describe the design in a settings file to check it exactly.'));
       else unsaid(`it is a Counter written by ${called.join(', ')}, and the Effect column doesn't say it moves by one`, 'If it moves by one, that is a public count; if by an amount from a witness, a coin or a struct, each amount is public (GF-L07).');
       continue;
