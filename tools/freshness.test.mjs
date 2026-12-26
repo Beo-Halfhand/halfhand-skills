@@ -134,9 +134,9 @@ try {
   const nodeDown = await compare([{ name: 'a', rec: good('a'), problems: [] }], sources({ node: async () => { throw new Error('HTTP 500'); } }), { today: TODAY });
   t('Node releases not read: listed as unread (it is information only, so the skill stays fresh)', nodeDown.unread.includes('Node releases') && nodeDown.skills[0].state === 'fresh');
   t('a tag series that drops its "v" (v1.0.0 → 2.0.0) is still compared', latestTag(['v1.0.0', '2.0.0'], 'v') === '2.0.0');
-  let slow = 0; const t0 = Date.now();
-  await compare([1, 2, 3, 4].map((i) => ({ name: `p${i}`, rec: good(`p${i}`, { npm: { [`pkg-${i}`]: '1.0.0' } }), problems: [] })), sources({ npm: () => new Promise((r) => setTimeout(() => { slow++; r('1.0.0'); }, 300)) }), { today: TODAY });
-  t('sources are asked at the same time, not one after another', slow === 4 && Date.now() - t0 < 900, `${Date.now() - t0} ms`);
+  let slow = 0, open = 0, most = 0;
+  await compare([1, 2, 3, 4].map((i) => ({ name: `p${i}`, rec: good(`p${i}`, { npm: { [`pkg-${i}`]: '1.0.0' } }), problems: [] })), sources({ npm: () => new Promise((r) => { most = Math.max(most, ++open); setTimeout(() => { open--; slow++; r('1.0.0'); }, 300); }) }), { today: TODAY });
+  t('sources are asked at the same time, not one after another', slow === 4 && most === 4, `at most ${most} at once`);
   t('a newer City value that is a date but not an ISO time (2099-01-01) is unknown, not stale', (await one(good('a', { city: { skill: '2026-11-27T20:32:10Z' } }), sources({ city: async () => '2099-01-01' }))).state === 'unknown');
   t('the same instant written two ways is the same stamp', (await one(good('a', { city: { skill: '2026-11-27T20:32:10Z' } }), sources({ city: async () => '2026-11-27T20:32:10.000Z' }))).state === 'fresh');
   t('Node releases not read → exit 3 (not proven), not 0', exitCode({ skills: [{ state: 'fresh' }], unread: ['Node releases'] }) === 3);
@@ -172,7 +172,8 @@ try {
   t('zip: a version line outside the frontmatter is not the stamp', throws(() => zipStamp(zipOf('SKILL.md', '# x\n```\nversion: "2026-11-27T20:32:10Z"\n```\n', true))));
   t('zip: a stamp that is not an ISO time is refused', throws(() => zipStamp(zipOf('SKILL.md', '---\nversion: "2.3.0"\n---\n', true))));
 
-  // the command line, offline
+  // the command line, offline. It reads the real date, so the made-up records say today: with a fixed day they'd be "too old" 31 days later
+  for (const n of ['pinned', 'nopin', 'ranges', 'broken', 'none']) { const f = path.join(sk(n), RECORD); let rec; try { rec = JSON.parse(fs.readFileSync(f, 'utf8')); } catch { continue; } fs.writeFileSync(f, JSON.stringify({ ...rec, measured: new Date().toISOString().slice(0, 10) })); }
   const cli = (a) => { try { return { code: 0, out: execFileSync(process.execPath, [path.join(HERE, 'freshness.mjs'), ...a], { encoding: 'utf8' }) }; } catch (e) { return { code: e.status, out: e.stdout }; } };
   // a download with no length is cut off at the cap
   const http = await import('node:http');
@@ -186,8 +187,11 @@ try {
   t('cli --offline: no network, the record problems and missing records, exit 1', off.code === 1 && /\(offline\)/.test(off.out) && /NO RECORD none/.test(off.out) && /pins pkg-a 1\.2\.0/.test(off.out) && /· 1 ok$/.test(off.out.split('\n')[0]) && !/\d+ fresh|^fresh\s/m.test(off.out), off.out);
   const js = (() => { try { return JSON.parse(cli(['--offline', '--json', '--root', root]).out); } catch { return null; } })();
   t('cli --json is JSON; offline, nothing is called fresh', js?.skills.length === 5 && !js.skills.some((x) => x.state === 'fresh') && js.skills.some((x) => x.state === 'ok'), JSON.stringify(js?.skills?.map((x) => x.state)));
-  fs.mkdirSync(path.join(sk('cityless')), { recursive: true }); fs.writeFileSync(path.join(sk('cityless'), RECORD), JSON.stringify(good('cityless', { city: { skill: null } })));
+  fs.mkdirSync(path.join(sk('cityless')), { recursive: true }); fs.writeFileSync(path.join(sk('cityless'), RECORD), JSON.stringify(good('cityless', { measured: new Date().toISOString().slice(0, 10), city: { skill: null } })));
   t('cli --offline keeps a record\'s own gap UNKNOWN (no City stamp), never ok', /UNKNOWN\s+cityless/.test(cli(['--offline', '--root', root]).out));
+  { const aged = (days) => { fs.writeFileSync(path.join(sk('cityless'), RECORD), JSON.stringify(good('cityless', { measured: new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10) }))); return (...a) => cli(['--offline', '--root', root, '--only', 'cityless', ...a]); };
+    const old = aged(32), a = old(), b = old('--max-age', '90'), c = aged(28)();
+    t('cli: with no --max-age, a record of 32 days is stale and one of 28 is not', a.code === 1 && /^STALE\s+cityless/m.test(a.out) && /3[23] days ago \(more than 30\)/.test(a.out) && b.code === 0 && c.code === 0, `${a.out}\n${b.out}\n${c.out}`); }
   fs.rmSync(sk('cityless'), { recursive: true });
   t('cli: an unknown option → exit 2', cli(['--fast']).code === 2);
   t('cli: a bad --max-age → exit 2 (also 1.5)', cli(['--offline', '--max-age', 'x']).code === 2 && cli(['--offline', '--max-age', '1.5']).code === 2);
@@ -198,9 +202,10 @@ try {
   t('git runs from the temp folder, with askpass set to "true" both ways', /cwd: os\.tmpdir\(\)/.test(src) && ge.GIT_ASKPASS === 'true' && ge.SSH_ASKPASS === 'true' && /core\.askPass=true/.test(ga));
   t('git runs as a stranger: no gitconfig, no credential helper, no ssh, no prompt', ge.GIT_CONFIG_NOSYSTEM === '1' && ge.GIT_CONFIG_GLOBAL === '/dev/null' && ge.GIT_TERMINAL_PROMPT === '0' && ge.GIT_CEILING_DIRECTORIES === '/' && /credential\.helper= /.test(ga) && /core\.sshCommand=false/.test(ga) && !('GH_TOKEN' in ge) && !('GITHUB_TOKEN' in ge), JSON.stringify(ge) + ga);
   t('git tags of a repo that does not exist: an error, no prompt, within the timeout', await gitTags('halfhand-test-none/does-not-exist-29', 15_000).then(() => false, (e) => /could not list|no answer/.test(e.message)));
-  const repo = cli(['--offline']);
+  // Valid, not young: a record's age is what freshness.mjs itself reports. Here it would turn every run red on the 31st day, with nothing changed
+  const repo = cli(['--offline', '--max-age', '36500']);
   const noRec = [...repo.out.matchAll(/^NO RECORD (\S+)/gm)].map((m) => m[1]).join();
-  t('this repo: every skill has a valid record (the two Compact kits too, since 0.13.0)', !/^STALE|record:/m.test(repo.out) && noRec === '', `${noRec}\n${repo.out}`);
+  t('this repo: every skill has a valid record (the two Compact kits too, since 0.13.0)', !/^STALE|record:/m.test(repo.out) && noRec === '' && / · [1-9]\d* ok\b/.test(repo.out), `${noRec}\n${repo.out}`);
 } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 console.log(`freshness test: ${ok} ok, ${failed} failed`);
 process.exit(failed ? 1 : 0);
