@@ -1,6 +1,6 @@
 # Build a private contract on Midnight
 
-This page follows one contract from an idea to a test network. It's a food drive called Pantry can drive. Four drop-off points each count their cans. The public should learn one thing: did they reach 500 together, yes or no. How many cans each point collected stays hidden.
+This page follows one contract from an idea to a test network. It's a food drive called Pantry can drive. Four drop-off points each count their cans. The public should learn one thing: did they reach 500 together, yes or no. How many cans each point collected stays hidden. Everybody can see which points took part, and when.
 
 Start with step 1. It takes about ten minutes, and you need no wallet and no Midnight tools for it. New to Midnight itself? [Its docs](https://docs.midnight.network) explain the network and Compact, the language its contracts are written in. This page is about the checks around a contract.
 
@@ -12,7 +12,7 @@ Start with step 1. It takes about ten minutes, and you need no wallet and no Mid
 **Have an AI do it with you.** Paste this into your own agent:
 
 ```text
-Read https://raw.githubusercontent.com/Beo-Halfhand/halfhand-skills/main/docs/build-a-contract.md and help me take my contract through it. Ask me which step I'm at, then read the SKILL.md of the skill for that step and follow it.
+Read https://raw.githubusercontent.com/Beo-Halfhand/halfhand-skills/main/docs/build-a-contract.md and help me take my contract through it. Ask me which step I'm at, then read the SKILL.md of the skill for that step and follow it. Never open or print a wallet's secret, a key file or a .env file.
 ```
 
 ## 1. See a leak, in ten minutes
@@ -144,13 +144,13 @@ npm run typecheck
 
 `npm` may warn about vulnerabilities or install scripts in the packages it installs. Don't run `npm audit fix --force`: it changes versions that have to fit together.
 
-You get a project with your contract wired in, and places marked `TODO`. Now fill in the people. The contract doesn't take a person's key. It takes a code made from the key, so everybody keeps their own key and sends you only the code. This line makes both. It prints the code, and puts the key in a file named `my-key.hex`, one folder up:
+You get a project with your contract wired in, and places marked `TODO`. Now fill in the people. The contract doesn't take a person's key. It takes a code made from the key, so everybody keeps their own key and sends you only the code. Each person runs this line on their own computer, in their own copy of this folder. It makes both. It prints the code, and puts the key in a file named `my-key.hex`, one folder up:
 
 ```sh
 node -e "import('./contract/managed/pantry/contract/index.js').then(({ pureCircuits }) => { const key = require('crypto').randomBytes(32); require('fs').writeFileSync('../my-key.hex', key.toString('hex'), { mode: 0o600, flag: 'wx' }); console.log(Buffer.from(pureCircuits.keyId(key)).toString('hex')); })"
 ```
 
-You need six codes, all different: the organiser's, the auditor's and one for each of the four points. To try it alone, give `my-key.hex` another name each time and run the line again. It never writes over a key that's there, and stops with `EEXIST`. Then look for the `TODO` lines in these three files, and put the same values in each: `contract/deploy-args.ts`, `src/test/pantry.sim.test.ts` and `src/test/pantry.test.ts`.
+You need six codes, all different: the organiser's, the auditor's and one for each of the four points. To try it alone, give `my-key.hex` another name each time and run the line again. It never writes over a key that's there, and stops with `EEXIST`. Back up each key file, and show it to nobody, an AI included. The names are fixed when the contract is deployed, so a lost key can't be replaced: without the organiser's the round never starts, and without the auditor's there's no answer. Then look for the `TODO` lines in these three files, and put the same values in each: `contract/deploy-args.ts`, `src/test/pantry.sim.test.ts` and `src/test/pantry.test.ts`. Take the word `TODO` out of each line you've filled in, because mnkit won't deploy to a test network while it's there.
 
 | `TODO` | Put there |
 |---|---|
@@ -183,11 +183,11 @@ You get an address on Preview, and a file in `deployments/` that says what was s
 
 **That last part you write yourself.** Each person needs a small program or a page on their own computer that holds their key and sends their call. `contract/witnesses.ts` is where it gives the key to the contract. The last lines of `src/test/pantry.test.ts` show what a call looks like. Nothing in this repo does this part for you yet.
 
-**What it doesn't tell you:** whether the contract at that address is the one you tested. Compile, test and deploy from the same file, and write down its fingerprint, a short code that changes when the file does (`git hash-object contract/pantry.compact`). An earlier version of the can drive's contract ran one round on Preview in November 2026, sent by our own scripts. This version has only run in tests.
+**What it doesn't tell you:** whether the contract at that address is the one you tested. Compile, test and deploy from the same file, and write down its fingerprint, a short code that changes when the file does (`git hash-object contract/pantry.compact`). That only identifies your file. [How to compare it with the chain](../skills/sealed-count-proof/references/goal.md#the-deployment-is-not-proven). An earlier version of the can drive's contract ran one round on Preview in November 2026, sent by our own scripts. This version has only run in tests.
 
 ## 7. Let people use it
 
-People need a page with a button for each thing they can do. In your mnkit folder, `npx mnkit add ui` makes a first one from your contract. We haven't tried that one.
+People need a page with a button for each thing they can do. In your mnkit folder, `npm run compile` and then `npx mnkit add ui` make a first one from your contract. We haven't tried that one.
 
 If you have a page of your own, [midnight-wallet-door](../skills/midnight-wallet-door/) adds a Connect wallet button to it. Look at the demo, which has a pretend wallet and isn't connected to the can drive. In the `halfhand-skills` folder:
 
@@ -211,7 +211,7 @@ It needs [gitleaks](https://github.com/gitleaks/gitleaks), and the skill shows h
 
 - [Meter](https://github.com/Beo-Halfhand/midnight-meter) is the can drive's idea with eight people, who can add and take out during a round.
 - [Inspector](https://github.com/Beo-Halfhand/midnight-inspector) holds money until a named person says the work is done. Somebody can object, and a reviewer then has the last word.
-- [Sworn Escrow](https://github.com/Beo-Halfhand/sworn-escrow) is an older one: a pot whose keys nobody holds, paid out on a judge's word.
+- [Sworn Escrow](https://github.com/Beo-Halfhand/sworn-escrow) is an older one: a shared pot, paid out on a judge's word. Each pot had an upgrade key that we can't show was destroyed. All its pots are finished and empty.
 
 All three have run on a test network. None of them has had an independent audit, and none is ready for real money. Each README starts with what can go wrong.
 

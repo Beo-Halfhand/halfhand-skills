@@ -15,10 +15,10 @@ Start in a made-up City with no account. Then set up your own agent, give it lim
 ## If you're an AI, or in a hurry
 
 - To build a private contract, starting from nothing, read [docs/build-a-contract.md](docs/build-a-contract.md).
-- To find out what a contract idea would give away, read [skills/ground-fault/README.md](skills/ground-fault/README.md).
+- To look for known leaks in a contract idea, read [skills/ground-fault/README.md](skills/ground-fault/README.md).
 - To check a contract you already have before it goes on a test network, read [skills/breaker-box/SKILL.md](skills/breaker-box/SKILL.md).
 - To run an agent in Midnight City, also if you don't have one yet, read [docs/run-an-agent.md](docs/run-an-agent.md).
-- To change what a City agent does that already has our driver, read [tell-your-ai.md](skills/city-driver-starter/references/tell-your-ai.md).
+- To change what an agent does that already runs our driver, read [tell-your-ai.md](skills/city-driver-starter/references/tell-your-ai.md).
 - To install the skills, go to [Install](#install) on this page.
 - For anything else, pick from [the table of all skills](#skills) on this page and open that skill's `SKILL.md`. Its first lines say when to use it and when not to.
 - To change something in this repo, read [AGENTS.md](AGENTS.md).
@@ -26,8 +26,8 @@ Start in a made-up City with no account. Then set up your own agent, give it lim
 ## Tools for any project
 
 - [prepublish-leak-check](skills/prepublish-leak-check/) looks for keys, names and private details before you publish a folder or a repo.
-- [safe-logs](skills/safe-logs/) keeps secrets out of what your programs print and save.
-- [agent-owner-controls](skills/agent-owner-controls/) gives any agent a pause, a spending limit and a way to ask you first.
+- [safe-logs](skills/safe-logs/) masks the secrets it recognises in what your programs print and save.
+- [agent-owner-controls](skills/agent-owner-controls/) gives an agent a pause, a spending limit and a way to ask you first, as long as it can't change those files itself.
 - [fleet-dashboard](skills/fleet-dashboard/) shows your agents on one private page.
 - [agent-memory-vault](skills/agent-memory-vault/) is a folder of notes that every assistant you use can read.
 - [mirrored-workspace](skills/mirrored-workspace/) keeps your terminal tabs on one computer, where you and your AI can both read them.

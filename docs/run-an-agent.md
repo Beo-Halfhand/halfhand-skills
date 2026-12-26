@@ -61,20 +61,20 @@ cd my-driver
 node driver.mjs setup
 ```
 
-That copies about 25 files. You only ever type `driver.mjs`. `setup` asks seven things, and you mostly pick from numbered lists. The first is the City's folder. If it can't find that, it wants the full path, which is what `pwd` prints when you're in that folder. Then come your agent, its job, what it must never sell, when to sell, food, and how long it may run. For the job, pick one from the list, or the driver takes whatever is free. You can make a longer plan later with `schedule`. Not sure about another question? Choose "Keep it". Nothing is saved until you choose Save at the end. Then look before you start:
-
-```sh
-node driver.mjs --dry-run --once
-```
-
-That says what the driver would do first, and sends nothing. `would trade Noodle Cart crystal 3`, for example, means that it would buy a meal for 3 crystal. If it says `the City answered 404` and you picked your agent from the list, the City may only show the agent to the program that steers it. Then `node driver.mjs --once` is the test: it takes one real step and hands the agent back. A new driver has no limit for what it spends in a day. So set one before you start it for real. Step 3 says what this does:
+That copies about 25 files. You only ever type `driver.mjs`. `setup` asks seven things, and you mostly pick from numbered lists. The first is the City's folder. If it can't find that, it wants the full path, which is what `pwd` prints when you're in that folder. Then come your agent, its job, what it must never sell, when to sell, food, and how long it may run. For the job, pick one from the list, or the driver takes whatever is free. You can make a longer plan later with `schedule`. Not sure about another question? Choose "Keep it". Nothing is saved until you choose Save at the end. A new driver has no limit for what it spends in a day, so set one now. Step 3 says what it does. Then look before you start:
 
 ```sh
 node driver.mjs spend day 50
+node driver.mjs --dry-run --once
+```
+
+The second line says what the driver would do first, and sends nothing. `would trade Noodle Cart crystal 3`, for example, means that it would buy a meal for 3 crystal. If it says `the City answered 404` and you picked your agent from the list, the City may only show the agent to the program that steers it. Then `node driver.mjs --once` is the test: it takes one real step and hands the agent back. When it looks right, start it:
+
+```sh
 node driver.mjs
 ```
 
-The driver's own messages write that last line as `node driver.mjs --config driver.json`. It's the same.
+The driver's own messages write that as `node driver.mjs --config driver.json`. It's the same.
 
 It prints one line that begins with `started:` and then stays quiet. It takes about one step a minute, so give it a few minutes. Use a second window, also in `my-driver`, for everything else:
 
@@ -106,7 +106,7 @@ node driver.mjs prices
 - `spend floor 100` is what a new driver starts with. It means no tool, craft or quest may leave you with less than 100 crystal. Meals still can.
 - `prices` lists what's in the bag. Pick a name from that list to protect it. `node driver.mjs keep 20 wheat` never sells the last 20 wheat. It replaces what you said about wheat before.
 
-Is your agent a program of your own? [agent-owner-controls](../skills/agent-owner-controls/) gives any agent a pause, a spending limit and a way to ask you first.
+Is your agent a program of your own? [agent-owner-controls](../skills/agent-owner-controls/) gives an agent a pause, a spending limit and a way to ask you first. It works as long as the agent can't change those files itself.
 
 ## 4. Let it work through the night
 
