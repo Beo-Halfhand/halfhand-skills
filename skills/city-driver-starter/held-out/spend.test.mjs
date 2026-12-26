@@ -1,10 +1,10 @@
 // Held-out tests: DRV-32 (what it may spend, and the day's counts), DRV-35
 // (tools), DRV-39 (meals), DRV-40 (an action whose end nobody saw).
 // City-driver 0.6.0, round 3; the tests at the end are for the CHANGELOG's "On 0.5.1" (0.6.0 rebased on 0.5.1).
-// covers: DRV-32@d0a6f0
+// covers: DRV-32@11e7aa
 // covers: DRV-35@dbfd85
-// covers: DRV-39@6ac801
-// covers: DRV-40@aad028
+// covers: DRV-39@4f9fc4
+// covers: DRV-40@b9df24
 //
 // Written from those lines, the page "Change the plan in one line", SKILL.md's
 // rows for `spend` and `tools`, and references/fake-city.md (foods, tools,
@@ -16,7 +16,8 @@
 // What was spent is read from the trades that reached the fake City and its bag,
 // never from `.spend.json`: its fields are not promised, only that it is there.
 // `--fast` makes the 3 minutes of DRV-40 0, so a test of that wait sets
-// CITY_STARTER_WAY_SECONDS or uses real 5 s ticks. "Now" is a date in a file
+// CITY_STARTER_WAY_SECONDS or uses real 5 s ticks. The half hour after which a refused meal comes off the count
+// (0.7.0) stays half an hour, unless a test sets CITY_STARTER_NO_MEAL_SECONDS. "Now" is a date in a file
 // (CITY_STARTER_DAY_FILE) where a test needs another day. Crafts and quests that
 // cost crystal have their own edges in craft-quests.test.mjs.
 import fs from 'node:fs';
@@ -225,7 +226,8 @@ t(['DRV-32'], 'a meal the driver itself held back never left: a hold that comes 
     }, { env: { CITY_STARTER_WAY_SECONDS: '60', ...trap(dir, cmd, { write: HOLD(dir) }) } });
   }
 });
-t(['DRV-32', 'DRV-40'], 'every other end stays on the count, also long after it: one meal at foodPerDay 1, or at 5 crystal a day, that comes back pending, unknown, as a 502, as a 408, as a time-out, as an answer that broke off, or as a no (failed, a 409, 422, 429, 403 or 400), and never happens: no second meal that day; the next day there is one', async () => {
+// A no comes off the count after half an hour (0.7.0): that is real here, so 6 s after its way it is still on it. The tests of the half hour are at the end of this file.
+t(['DRV-32', 'DRV-40'], 'every other end stays on the count, also after its way, and a no too while its half hour runs: one meal at foodPerDay 1, or at 5 crystal a day, that comes back pending, unknown, as a 502, as a 408, as a time-out, as an answer that broke off, or as a no (failed, a 409, 422, 429, 403 or 400), and never happens: no second meal that day; the next day there is one', async () => {
   const ends = [['pending', { stdout: PENDING }], ['unknown', { stdout: { submitted: true, outcome: { status: 'unknown' } } }], ['a 502', { stderr: HTML_502 }], ['a 408', { stderr: 'HTTP 408 Request Timeout' }], ['408 alone', { stderr: '408 Request Timeout' }], ['a time-out', { stderr: 'The operation was aborted due to timeout' }], ['an answer that broke off', { stdout: '{"submitted": true, "outcome": {"sta' }], ['an empty answer', { stdout: '' }], ...NOS];
   for (const [k, [what, answer]] of ends.entries()) {
     const spend = k % 2 ? { crystalPerDay: 5 } : { foodPerDay: 1 };
@@ -564,7 +566,7 @@ t(['DRV-40', 'DRV-39', 'DRV-35'], 'the real 3 minutes: of a meal and a tool one 
 // ---------- On 0.5.1 (CHANGELOG 0.6.0, "On 0.5.1"): the words of an answer, and a lost sale the bag shows ----------
 // These answers say "request timed out" too, and one has its status not at the start of the text. Until 2026-12-23 a
 // 4xx among them was taken off the count and sent again at once. Now a no waits and counts like an answer nobody saw
-// (DRV-32 `ee36a7`, DRV-40 `aad028`), so all six end the same way, whatever their words. The City never gets them (the
+// (DRV-32 `11e7aa`, DRV-40 `b9df24`), so all six end the same way, whatever their words. The City never gets them (the
 // wrap answers alone).
 const TIMED_OUT = [
   ['a 409 that says timed out', 'HTTP 409 Conflict: request timed out'],
@@ -634,7 +636,7 @@ t(['DRV-40', 'DRV-24', 'DRV-18'], 'on 0.5.1: status shows the lost sale the bag 
   }, { env: { CITY_STARTER_WAY_SECONDS: '60' } });
 });
 
-// ---------- The City says no and does it all the same (DRV-32 `ee36a7`, DRV-40 `aad028`; CHANGELOG, "Round 5, second run") ----------
+// ---------- The City says no and does it all the same (DRV-32 `11e7aa`, DRV-40 `b9df24`; CHANGELOG, "Round 5, second run") ----------
 // Every one of these trades is refused, and every one happens some context reads later (`lateOn`). What counts is what
 // left the bag. The way is 1 s where the limits alone must hold: then a refused trade is no longer on its way when it lands.
 const way1 = { CITY_STARTER_WAY_SECONDS: '1' };
@@ -907,4 +909,117 @@ t(['DRV-32'], 'they say it only as long as the bag does not show that it went th
     await bothSay(dir, false, 'after the bag showed it');
     await exactly(dir, buys, 1, 'meals');
   }, { ...wayLong, ready: () => buys(dir).length >= 1 });
+});
+
+// ---------- DRV-32 `11e7aa`: a refused meal comes off the count after half an hour ----------
+// "One thing comes off again: a meal the City said no to, when the bag has shown no more of that food than before for
+// half an hour after the 3 minutes of DRV-40." Both times are short here. A day of its own for each folder, so that
+// midnight UTC can't give a meal. The "more than 3 minutes" without a look at the bag have no test clock on any page: a
+// gap that must not count is shorter than 3 minutes and than CITY_STARTER_WAY_SECONDS, one that must count is longer than both.
+const half = (dir, wayS, noS) => { setDay(dir, DAY); return { env: dayOf(dir, { CITY_STARTER_WAY_SECONDS: String(wayS), CITY_STARTER_NO_MEAL_SECONDS: String(noS) }), timeoutMs: 290000 }; };
+const gaps = (dir) => buys(dir).map((b, i, l) => (i ? ((b.t - l[i - 1].t) / 1000).toFixed(1) : '0')).join(', ');
+// All of them run, side by side, because each of them mostly waits; what went wrong is said for each.
+const side = async (list, fn) => { const bad = []; await Promise.all(list.map(async (x) => { try { await fn(x); } catch (e) { bad.push(`[${Array.isArray(x) ? x[0] : x}] ${e?.message || e}`); } })); assert(bad.length === 0, `${bad.length} of ${list.length}:\n       ${bad.join('\n       ')}`); };
+t(['DRV-32', 'DRV-40'], 'a refused meal (failed, 409, 422, 429, 403, 400) comes off the count: its pieces (foodPerDay 1) and its crystal (5 a day) are free again after the 2 s of its way and the 8 s of the half hour, not before; the second meal is bought and counts: no third, not after a restart either', () => side(NOS, async ([what, answer]) => {
+  const dir = starving({ spend: /409|429|400/.test(what) ? { crystalPerDay: 5 } : { foodPerDay: 1 }, steps: [{ id: 'no', cmd: 'trade', ...answer }] }); const opts = half(dir, 2, 8);
+  await live(dir, async () => {
+    const l = await waitFor(() => buys(dir).length >= 2 && buys(dir), 60000, `the second meal after ${what}`);
+    assert(after(l) >= 9.5, `the second meal came ${after(l).toFixed(1)} s after the no, want 2 and 8 s`);
+    await sleep(14000); await exactly(dir, buys, 2, 'meals');
+  }, opts);
+  await live(dir, async () => { await sleep(12000); await exactly(dir, buys, 2, 'meals after a restart'); }, opts);
+  assert(paid(dir, 500) === 3, `${paid(dir, 500)} crystal left the bag, want 3`);
+}));
+t(['DRV-32', 'DRV-40'], 'only a no comes off: a meal that ended pending, unknown, as a 502, as a time-out, broken off or empty stays on the count, 20 s after a way of 1 s and a half hour of 3 s, and over a restart', () => side([['pending', { stdout: PENDING }], ['unknown', { stdout: { submitted: true, outcome: { status: 'unknown' } } }], ['a 502', { stderr: HTML_502 }], ['a time-out', { stderr: 'The operation was aborted due to timeout' }], ['broken off', { stdout: '{"submitted": true, "outcome": {"sta' }], ['empty', { stdout: '' }]], async ([what, answer]) => {
+  const dir = starving({ spend: { foodPerDay: 1 }, steps: [{ id: 'lost', cmd: 'trade', ...answer }] }); const opts = half(dir, 1, 3);
+  await live(dir, async () => { await sleep(20000); await exactly(dir, buys, 1, `meals after ${what}`); }, { ...opts, ready: () => buys(dir).length >= 1 });
+  await live(dir, async () => { await sleep(6000); await exactly(dir, buys, 1, `meals after ${what} and a restart`); }, opts);
+}));
+t(['DRV-32', 'DRV-35', 'DRV-33', 'DRV-34'], 'only a meal comes off: a refused tool, craft or quest stays on the count of that day (at a limit of just that one), 18 s after a way of 1 s and a half hour of 3 s; the next day there is one again', () => side([
+  ['a tool, perDay 1', 'trade', buys, (rules) => miner({ crystal: 5000, tools: { perDay: 1 }, rules }), null],
+  ['a tool, crystalPerDay 400', 'trade', buys, (rules) => miner({ crystal: 5000, tools: { perDay: 9 }, config: { spend: { crystalPerDay: 400 } }, rules }), null],
+  ['a craft', 'craft', crafts, (rules) => folder({ over: { items: { crystal: 5000, log: 40 }, recipes: [CUT] }, config: { spend: { crystalPerDay: 20 } }, rules }), { kind: 'craft', recipe: 'saw_planks', batches: 2, label: 'saw_planks' }],
+  ['a quest', 'deliver-quest', delivers, (rules) => folder({ over: { items: { crystal: 5000 }, quests: [quest('tithe', { crystal: 20 })] }, config: { spend: { crystalPerDay: 20 } }, rules }), { kind: 'hand-in', label: 'quests' }],
+], async ([what, cmd, list, make, request]) => {
+  const dir = make({ steps: [{ id: 'no', cmd, stderr: 'HTTP 409 Conflict' }] });
+  await live(dir, async () => {
+    const file = () => { if (request) fileRequest(dir, request); };
+    file(); await waitFor(() => list(dir).length >= 1, 40000, `the ${cmd}`); await sleep(18000);
+    file(); await ticks(dir, 8); assert(list(dir).length === 1, `${what} was sent again the same day: ${said(list(dir))}`);
+    setDay(dir, '2026-12-17'); await ticks(dir, 2); file(); await waitFor(() => list(dir).length >= 2, 60000, `${what} on the next day`);
+  }, half(dir, 1, 3));
+}));
+t(['DRV-32'], 'the bag shows more of that food before the half hour is over: the meal stays on the count: the refused meal lands late, after its way and in the half hour (failed, 409); or the agent is given one such noodle meanwhile', () => side([['failed:merchant_busy'], ['409 Conflict'], ['a gift']], async ([what]) => {
+  const gift = what === 'a gift'; const dir = starving({ spend: { foodPerDay: 1 }, ...(gift ? { steps: [{ id: 'no', cmd: 'trade', stdout: FAILED }] } : { over: lateNo('trade', what, 4, 1) }) });
+  await live(dir, async () => {
+    const [b] = buys(dir); await sleep(1500);
+    if (gift) await change(dir, { items: { noodles: 1 } }); else await waitFor(() => paid(dir, 500) >= 3, 20000, 'the refused meal to land');
+    assert(Date.now() - b.t < 27000, `setup: it came ${((Date.now() - b.t) / 1000).toFixed(1)} s after the no, too late to show anything`);
+    await sleep(Math.max(0, b.t + 46000 - Date.now())); await exactly(dir, buys, 1, 'meals'); assert(eats(dir).length === 1, `${eats(dir).length} times eaten, want 1`);
+  }, { ...half(dir, 1, 30), ready: () => buys(dir).length >= 1 });
+}));
+t(['DRV-32'], 'a refused meal that lands after it came off is not on the count: one more meal was bought meanwhile, both are paid, and there is no third that day', async () => {
+  const dir = starving({ spend: { foodPerDay: 1 }, over: lateNo('trade', 'failed:merchant_busy', 60, 1) });
+  await live(dir, async () => {
+    await waitFor(() => buys(dir).length >= 2, 60000, 'the second meal'); assert(paid(dir, 500) === 3, `setup: ${paid(dir, 500)} crystal had left the bag at the second meal, want 3 (the first had landed already)`);
+    await waitFor(() => paid(dir, 500) >= 6, 120000, 'the refused meal to land'); await sleep(8000); await exactly(dir, buys, 2, 'meals'); assert(paid(dir, 500) === 6, `${paid(dir, 500)} crystal left the bag, want 6`);
+  }, half(dir, 1, 4));
+});
+// The no has reached the driver: its log has the end of that trade, and it has gone on to a next call. `buys` alone is too early for a test that
+// ends the driver: the wrap logs a trade before it prints the answer, and a meal whose answer the driver never got is no meal the City said no to.
+const knowsNo = (dir) => { const l = logOf(dir).find((x) => x.event === 'act' && [].concat(x.act).join(' ').startsWith('trade') && x.result === 'failed'); return Boolean(l) && callsOf(dir).some((c) => c.t > Date.parse(l.t)); };
+t(['DRV-32', 'DRV-40'], 'killed (SIGKILL) before the answer came: the City said no, but no driver ever saw it, so nobody saw the end of that meal and it stays on the count of the day: no other one in 25 s after the restart (a way of 2 s, a half hour of 5 s), and one on the next day', async () => {
+  const dir = starving({ spend: { foodPerDay: 1 }, steps: [{ id: 'no', cmd: 'trade', stdout: FAILED }] }); const opts = half(dir, 2, 5);
+  await live(dir, async (p) => { p.child.kill('SIGKILL'); await p.done; assert(!logOf(dir).some((x) => x.event === 'act' && [].concat(x.act).join(' ').startsWith('trade') && x.result), 'setup: the driver had the answer before it was killed'); }, { env: { ...opts.env, ...trap(dir, 'trade', { sleepMs: 5000 }) }, ready: () => buys(dir).length >= 1 });
+  await live(dir, async () => { await sleep(25000); await exactly(dir, buys, 1, 'meals that day'); setDay(dir, '2026-12-17'); await waitFor(() => buys(dir).length >= 2, 40000, 'the meal of the next day'); }, opts);
+});
+t(['DRV-32'], 'a short time without a look at the bag (a stop, a kill or a hold of 10 s, a way of 30 s) keeps nothing on the count: the refused meal comes off after its 30 s and the 20 s of the half hour, not before (about 70 s)', () => side(['stop', 'kill', 'hold'], async (how) => {
+  const dir = starving({ spend: { foodPerDay: 1 }, steps: [{ id: 'no', cmd: 'trade', stdout: FAILED }] }); const opts = half(dir, 30, 20);
+  const second = async () => { const l = await waitFor(() => buys(dir).length >= 2 && buys(dir), 100000, 'the second meal'); assert(after(l) >= 49.5, `the second meal came ${after(l).toFixed(1)} s after the no, want 50`); };
+  await live(dir, async (p) => {
+    if (how === 'kill') { p.child.kill('SIGKILL'); await p.done; }
+    if (how === 'hold') { await letGo(dir, 'race', writeHold(dir, 'race', 600000).at); await sleep(10000); dropHold(dir, 'race'); await second(); }
+  }, { ...opts, env: { ...opts.env, ...trap(dir, 'trade', { sleepMs: 700 }) }, ready: () => knowsNo(dir) }); // the answer always comes 0.7 s after the trade is in the log of the calls
+  if (how !== 'hold') { await sleep(10000); await live(dir, second, opts); }
+}));
+t(['DRV-32'], 'more than 3 minutes (200 s) without a look at the bag: the refused meal stays on the count, because it may have come and been eaten: a hold, a stop, a kill, and an inventory the City refuses to show; there is no second meal that day, and one on the next (about 5 min)', () => side(['hold', 'stop', 'kill', 'no inventory'], async (how) => {
+  const dir = starving({ spend: { foodPerDay: 1 }, steps: [{ id: 'no', cmd: 'trade', stdout: FAILED }] }); const opts = half(dir, 4, 12); const GAP = 200000;
+  const fails = (fail) => { const f = path.join(dir, 'rules.json'); writeWhole(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f, 'utf8')), fail })); };
+  const none2 = async () => { await sleep(30000); assert(buys(dir).length === 1, `a second meal the same day; seconds between the meals: ${gaps(dir)}`); setDay(dir, '2026-12-17'); await exactly(dir, buys, 2, 'meals by the next day'); };
+  await live(dir, async (p) => {
+    if (how === 'kill') { p.child.kill('SIGKILL'); await p.done; }
+    if (how === 'hold') { await letGo(dir, 'race', writeHold(dir, 'race', 600000).at); await sleep(GAP); dropHold(dir, 'race'); await none2(); }
+    if (how === 'no inventory') { fails({ inventory: { times: null, stderr: '502 Bad Gateway' } }); await sleep(GAP); assert(buys(dir).length === 1, 'a meal without a look at the bag'); fails({}); await none2(); }
+  }, { ...opts, ready: () => knowsNo(dir) });
+  if (how === 'stop' || how === 'kill') { await sleep(GAP); await live(dir, none2, opts); }
+}));
+t(['DRV-32'], 'the same 200 s without a look at the bag, but they are over before the half hour is (240 s here): the refused meal stays on the count when the half hour ends too (about 5 min)', () => side(['hold', 'stop'], async (how) => {
+  const dir = starving({ spend: { foodPerDay: 1 }, steps: [{ id: 'no', cmd: 'trade', stdout: FAILED }] }); const opts = { ...half(dir, 4, 240), timeoutMs: 340000 };
+  const none2 = async () => { await sleep(Math.max(0, buys(dir)[0].t + 275000 - Date.now())); await exactly(dir, buys, 1, `meals after ${how}`); };
+  await live(dir, async () => { if (how === 'hold') { await letGo(dir, 'race', writeHold(dir, 'race', 600000).at); await sleep(200000); dropHold(dir, 'race'); await none2(); } }, { ...opts, ready: () => knowsNo(dir) });
+  if (how === 'stop') { await sleep(200000); await live(dir, none2, opts); }
+}));
+t(['DRV-32', 'DRV-39'], 'all refused meals of one day together give back one day\'s limit at most: with every meal refused, foodPerDay 2: four are sent that day, never more than two in one half hour (8 s, a way of 2 s), over a restart too, and four on the next day; crystalPerDay 7 (a meal is 3): not more than 14 crystal in all', () => side(['food', 'crystal'], async (how) => {
+  const food = how === 'food'; const dir = starving({ spend: food ? { foodPerDay: 2 } : { crystalPerDay: 7 }, steps: [{ id: 'no', cmd: 'trade', times: null, stdout: FAILED }] }); const opts = half(dir, 2, 8);
+  await live(dir, async () => { await waitFor(() => buys(dir).length >= 3, 90000, 'three meals'); }, opts);
+  await live(dir, async () => {
+    if (!food) { await sleep(45000); const n = buys(dir).length; assert(n * 3 <= 14, `${n} meals sent, ${n * 3} crystal, want 14 at most`); return; }
+    await waitFor(() => buys(dir).length >= 4, 90000, 'the fourth meal'); await sleep(25000); await exactly(dir, buys, 4, 'meals on the first day'); setDay(dir, '2026-12-17');
+    await waitFor(() => buys(dir).length >= 8, 120000, 'four meals on the next day'); await sleep(25000); await exactly(dir, buys, 8, 'meals by the end of the next day');
+  }, opts);
+  const l = buys(dir); for (let i = 2; i < l.length; i++) assert(l[i].t - l[i - 2].t >= 9500 || i === 4 || i === 5, `meals ${i - 1} to ${i + 1} are ${((l[i].t - l[i - 2].t) / 1000).toFixed(1)} s apart, want 10 or more (all gaps: ${gaps(dir)})`); // 4 and 5: the day changed in between
+}));
+t(['DRV-32'], 'it comes off the day it was counted on: a meal refused on the 16th, one bought on the 17th (one a day): when the half hour is over the 17th gets no second one', async () => {
+  const dir = starving({ spend: { foodPerDay: 1 }, steps: [{ id: 'no', cmd: 'trade', stdout: FAILED }] });
+  await live(dir, async () => {
+    setDay(dir, '2026-12-17'); const l = await waitFor(() => buys(dir).length >= 2 && buys(dir), 40000, 'the meal of the 17th'); assert(after(l) < 11, `setup: it came ${after(l).toFixed(1)} s after the no, so the half hour was over`);
+    await sleep(22000); await exactly(dir, buys, 2, 'meals by the 17th'); assert(paid(dir, 500) === 3, `${paid(dir, 500)} crystal left the bag, want 3`);
+  }, { ...half(dir, 1, 12), ready: () => buys(dir).length >= 1 });
+});
+t(['DRV-32'], 'spend and status speak of the no while the refused stew for 37 is on the count, and not any more when it came off (the shop is gone, so nothing else is bought)', async () => {
+  const dir = stewAgent({ steps: [{ id: 'no', cmd: 'trade', stdout: FAILED }] });
+  await live(dir, async () => {
+    const [b] = buys(dir); await change(dir, { world: { merchants: [] } }); await bothSay(dir, true, 'in the half hour'); assert(Date.now() - b.t < 21000, 'setup: the screens came too late to show anything'); // no day of its own: a typed command does not know that file
+    await sleep(Math.max(0, b.t + 30000 - Date.now())); await ticks(dir, 3); await bothSay(dir, false, 'after the half hour'); await exactly(dir, buys, 1, 'meals');
+  }, { env: { CITY_STARTER_WAY_SECONDS: '1', CITY_STARTER_NO_MEAL_SECONDS: '20' }, ready: () => buys(dir).length >= 1 });
 });

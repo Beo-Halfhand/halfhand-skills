@@ -107,21 +107,27 @@ export function installCity(parent, version) {
 }
 
 const SHIPPED = (f) => fs.readFileSync(path.join(SCRIPTS, f));
-// The shipped starter's version (SKILL.md "Version 0.6.0"; it was 0.5.0 until 2026-12-16, 0.4.0 until 2026-12-09).
-export const SHIPPED_VERSION = '0.6.0';
-export const NEXT_VERSION = '0.6.1';
-// A newer starter, made from the shipped files without reading them: every "0.6.0" in
-// driver.mjs becomes "0.6.1" (blind byte replace), and pause.mjs / race-kit.mjs get one
+// The shipped starter's version (CHANGELOG "0.7.0"; it was 0.6.0 until 2026-12-22, 0.5.0 until 2026-12-16, 0.4.0 until 2026-12-09).
+export const SHIPPED_VERSION = '0.7.0';
+export const NEXT_VERSION = '0.7.1';
+// The one that a race runner refuses (PIG-09 `ec98c5`: it takes 0.3.x to 0.7.x).
+export const REFUSED_VERSION = '0.8.0';
+// A newer starter, made from the shipped files without reading them: every "0.7.0" in
+// driver.mjs becomes "0.7.1" (blind byte replace), and pause.mjs / race-kit.mjs get one
 // comment line at the end, so the new files differ from the old ones.
+// A release also has the files of the slot: all that the README's copy commands name next to driver.mjs and pause.mjs.
+// `update` takes of them what driver.mjs imports (references/setup-and-update.md). They are served as shipped.
+const SLOT = () => Object.fromEntries(['pieces', 'piece-room', 'piece-prices', 'piece-update', 'piece-try', 'piece-bench', 'fake-city', 'made-up-city'].map((n) => [`${n}.mjs`, SHIPPED(`${n}.mjs`)]));
 export function newerStarter(to = NEXT_VERSION) {
   const drv = Buffer.from(SHIPPED('driver.mjs').toString('latin1').split(SHIPPED_VERSION).join(to), 'latin1');
   return {
     'driver.mjs': drv,
     'pause.mjs': Buffer.concat([SHIPPED('pause.mjs'), Buffer.from('\n// held-out: newer release\n')]),
     'race-kit.mjs': Buffer.concat([SHIPPED('race-kit.mjs'), Buffer.from('\n// held-out: newer release\n')]),
+    ...SLOT(),
   };
 }
-export const sameStarter = () => ({ 'driver.mjs': SHIPPED('driver.mjs'), 'pause.mjs': SHIPPED('pause.mjs'), 'race-kit.mjs': SHIPPED('race-kit.mjs') });
+export const sameStarter = () => ({ 'driver.mjs': SHIPPED('driver.mjs'), 'pause.mjs': SHIPPED('pause.mjs'), 'race-kit.mjs': SHIPPED('race-kit.mjs'), ...SLOT() });
 export const CHANGELOG_LEAD = `Held-out headline for ${NEXT_VERSION}`;
 export const changelog = (to = NEXT_VERSION) => `# Changelog: city-driver-starter\n\n## ${to} (2026-12-10)\n\n- **${CHANGELOG_LEAD}**: words after the lead.\n\n## ${SHIPPED_VERSION} (2026-12-09)\n\n- **Old headline for ${SHIPPED_VERSION}**: not new to an owner on ${SHIPPED_VERSION}.\n`;
 
@@ -140,6 +146,29 @@ export async function serve(rel) {
       return json(res, 200, { tag_name: rel.tag, name: rel.tag, draft: false, prerelease: false, published_at: '2026-12-10T00:00:00Z', html_url: `https://github.com/${REPO}/releases/tag/${rel.tag}` });
     }
     const listOf = (names) => names.map((name) => ({ name, path: name, type: 'file', sha: rel.sha?.[name] ?? gitSha(rel.files[name]), size: rel.files[name].length }));
+    // `rel.more`: files of the release below the folders that the starter's own update asks for (the pieces), by their path
+    // in the skill folder. A folder of them is listed as GitHub lists one: its files with git's id, and the folders in it.
+    const at = `/api${base}/contents/skills/city-driver-starter/`;
+    if (rel.more && p.startsWith(at)) {
+      const dir = p.slice(at.length).replace(/\/+$/, '');
+      const below = Object.keys(rel.more).filter((n) => n.startsWith(`${dir}/`)).map((n) => n.slice(dir.length + 1));
+      if (below.length && dir !== 'scripts') {
+        if (u.searchParams.get('ref') !== rel.tag) return json(res, 404, { message: 'Not Found' });
+        const entry = (n) => ({ name: n, path: `skills/city-driver-starter/${dir}/${n}`, type: 'file', sha: rel.sha?.[`${dir}/${n}`] ?? gitSha(rel.more[`${dir}/${n}`]), size: rel.more[`${dir}/${n}`].length });
+        const dirs = [...new Set(below.filter((n) => n.includes('/')).map((n) => n.split('/')[0]))];
+        return json(res, 200, [...below.filter((n) => !n.includes('/')).map(entry), ...dirs.map((n) => ({ name: n, path: `skills/city-driver-starter/${dir}/${n}`, type: 'dir', sha: '2'.repeat(40) }))]);
+      }
+    }
+    // `rel.skills`: files of the release in the folders of other skills (`standing-orders/scripts/piece.mjs`), by their path below skills/.
+    const inSkills = `/api${base}/contents/skills/`;
+    if (rel.skills && p.startsWith(inSkills)) {
+      const dir = p.slice(inSkills.length).replace(/\/+$/, ''); const below = Object.keys(rel.skills).filter((n) => n.startsWith(`${dir}/`)).map((n) => n.slice(dir.length + 1));
+      if (below.length) {
+        if (u.searchParams.get('ref') !== rel.tag) return json(res, 404, { message: 'Not Found' });
+        const dirs = [...new Set(below.filter((n) => n.includes('/')).map((n) => n.split('/')[0]))];
+        return json(res, 200, [...below.filter((n) => !n.includes('/')).map((n) => ({ name: n, path: `skills/${dir}/${n}`, type: 'file', sha: rel.sha?.[`${dir}/${n}`] ?? gitSha(rel.skills[`${dir}/${n}`]), size: rel.skills[`${dir}/${n}`].length })), ...dirs.map((n) => ({ name: n, path: `skills/${dir}/${n}`, type: 'dir', sha: '3'.repeat(40) }))]);
+      }
+    }
     if (p === `/api${base}/contents/skills/city-driver-starter/scripts`) {
       if (u.searchParams.get('ref') !== rel.tag) return json(res, 404, { message: 'Not Found' });
       const names = Object.keys(rel.files).filter((n) => n !== 'CHANGELOG.md');
@@ -151,11 +180,17 @@ export async function serve(rel) {
       if (rel.files['CHANGELOG.md']) out.push(...listOf(['CHANGELOG.md']));
       return json(res, 200, out);
     }
+    const other = `/raw/${REPO}/${rel.tag}/skills/`; const theirs = p.startsWith(other) ? p.slice(other.length) : null;
+    if (theirs && rel.skills?.[theirs]) {
+      if (rel.hold?.includes(theirs)) { held.push({ res, name: theirs }); return; }
+      res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' }); return res.end(rel.raw?.[theirs] ?? rel.skills[theirs]);
+    }
     const rawPrefix = `/raw/${REPO}/${rel.tag}/skills/city-driver-starter/`;
     if (p.startsWith(rawPrefix)) {
       const rest = p.slice(rawPrefix.length);
       const name = rest.startsWith('scripts/') ? rest.slice('scripts/'.length) : rest;
       if (rel.hold?.includes(name)) { held.push({ res, name }); return; } // answered only by releaseHeld()
+      if (rel.more?.[rest]) { res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' }); return res.end(rel.raw?.[rest] ?? rel.more[rest]); }
       const body = rel.raw?.[name] ?? rel.files[name];
       if (!body) { res.writeHead(404); return res.end('404: Not Found'); }
       res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' });
@@ -175,7 +210,7 @@ export async function serve(rel) {
     asked, port,
     env: { CITY_STARTER_UPDATE_API: `${url}/api`, CITY_STARTER_UPDATE_RAW: `${url}/raw`, CITY_STARTER_UPDATE_CITY_ZIP: `${url}/city.zip` },
     // answer every held raw request now (with the file's bytes)
-    releaseHeld: () => { rel.hold = []; for (const h of held.splice(0)) { h.res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' }); h.res.end(rel.raw?.[h.name] ?? rel.files[h.name]); } },
+    releaseHeld: () => { rel.hold = []; for (const h of held.splice(0)) { h.res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' }); h.res.end(rel.raw?.[h.name] ?? rel.files[h.name] ?? rel.more?.[`scripts/${h.name}`] ?? rel.skills?.[h.name]); } },
     held,
     close: () => new Promise((r) => { server.closeAllConnections?.(); server.close(() => r()); }),
   };

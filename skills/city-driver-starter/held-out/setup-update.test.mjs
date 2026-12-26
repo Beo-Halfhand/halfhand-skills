@@ -1,8 +1,8 @@
 // Held-out tests for `node driver.mjs setup` and `node driver.mjs update` (0.4.0): DRV-15, DRV-16, DRV-17.
 // Written from README "What it guarantees", references/setup-and-update.md, SKILL.md and CHANGELOG 0.4.0 only.
 // 0.5.0: setup has 7 steps (a new step 5, "selling for crystal"), so every answer script waits for
-// "Step N of 7". 0.6.0: the starter is 0.6.0, so the fake newer release is 0.6.1 (0.7.0 for one that a
-// race runner taking 0.3.x, 0.4.x, 0.5.x or 0.6.x refuses, PIG-09 7c523f); under 0.5.0 they were 0.5.1 and 0.6.0.
+// "Step N of 7". The starter is 0.7.0, so the fake newer release is 0.7.1 (0.8.0 for one that a
+// race runner taking 0.3.x, 0.4.x, 0.5.x, 0.6.x or 0.7.x refuses, PIG-09 ec98c5).
 // The setup menu is driven through stdin: each answer waits for its question and picks an option by
 // its words, not by a fixed number. update runs against fake-release.mjs (a fake GitHub, raw files and
 // City zip on 127.0.0.1, CITY_STARTER_TEST=1 + CITY_STARTER_UPDATE_*), never the internet.
@@ -783,15 +783,15 @@ function newerAs(to) {
   const s = F.newerStarter(to);
   return { ...s, 'CHANGELOG.md': Buffer.from(F.changelog(to)) };
 }
-t(['DRV-16'], 'a chase.mjs beside the driver (PIG-09: pig-chase-starter takes 0.3.x, 0.4.x, 0.5.x or 0.6.x): a 0.7.0 starter is not installed (starter files unchanged, exit 1) while the City part still goes ahead; 0.6.1 installs', async () => {
+t(['DRV-16'], 'a chase.mjs beside the driver (PIG-09: pig-chase-starter takes 0.3.x, 0.4.x, 0.5.x, 0.6.x or 0.7.x): a 0.8.0 starter is not installed (starter files unchanged, exit 1) while the City part still goes ahead; 0.7.1 installs', async () => {
   assert(exists(CHASE), `precondition: no pig-chase-starter chase.mjs at ${CHASE}`);
   const f = await updFolder({ raceKit: true });
   fs.copyFileSync(CHASE, path.join(f.dir, 'chase.mjs'));
-  const srv = await F.serve({ tag: 'v0.16.0', files: newerAs('0.7.0'), zip: F.cityZip(F.cityFiles(NEW_CITY)) });
+  const srv = await F.serve({ tag: 'v0.16.0', files: newerAs(F.REFUSED_VERSION), zip: F.cityZip(F.cityFiles(NEW_CITY)) });
   try {
     const before = snap(f);
     const r = await upd(f, [], srv.env);
-    assert(r.code === 1, `0.7.0 beside chase.mjs: exit ${r.code}, want 1: ${short(r.out)}`);
+    assert(r.code === 1, `${F.REFUSED_VERSION} beside chase.mjs: exit ${r.code}, want 1: ${short(r.out)}`);
     const d = F.treeDiff(before, snap(f));
     const starter = d.filter((x) => /^my-driver\/(driver|pause|race-kit|chase)\.mjs$/.test(x.split(' ')[1]));
     assert(starter.length === 0, `starter files changed: ${starter.join(', ')}`);

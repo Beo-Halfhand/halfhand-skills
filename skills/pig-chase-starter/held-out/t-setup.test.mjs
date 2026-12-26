@@ -1,8 +1,8 @@
 // PIG-08, PIG-09, PIG-10
-// covers: PIG-09@7c523f
-// PIG-09's text of 0.6.0 (hash 7c523f; 6b2a68 before, 5c3511 before 0.5.0): it takes city-driver-starter
-// 0.3.x, 0.4.x, 0.5.x or 0.6.x. A 0.6.x and a 0.7.x kit are copies of the real one with the version
-// replaced blindly (no source read); the real kit is 0.6.0.
+// covers: PIG-09@ec98c5
+// PIG-09's text of 0.7.0 (hash ec98c5; 7c523f before 0.7.0, 6b2a68 before, 5c3511 before 0.5.0): it takes city-driver-starter
+// 0.3.x, 0.4.x, 0.5.x, 0.6.x or 0.7.x. A 0.7.x and a 0.8.x kit are copies of the real one with the version
+// replaced blindly (no source read); the real kit is 0.7.0.
 import fs from 'node:fs';
 import path from 'node:path';
 import * as L from './lib.mjs';
@@ -37,14 +37,14 @@ function isolatedChase(name, companions = {}) {
 }
 
 // The real driver.mjs and race-kit.mjs (and pause.mjs, unchanged), copied next to chase.mjs without reading
-// them: every "0.6.0" in the two becomes `to` (a blind byte replace, as city-driver-starter's
-// held-out/fake-release.mjs makes a newer starter). `to` = '0.6.0' gives plain copies.
-const KIT_NOW = '0.6.0';
+// them: every "0.7.0" in the two becomes `to` (a blind byte replace, as city-driver-starter's
+// held-out/fake-release.mjs makes a newer starter). `to` = '0.7.0' gives plain copies.
+const KIT_NOW = '0.7.0';
 function kitAs(to) {
   const out = { 'pause.mjs': path.join(L.DRIVER_DIR, 'pause.mjs') };
   for (const f of ['driver.mjs', 'race-kit.mjs']) {
     const b = fs.readFileSync(path.join(L.DRIVER_DIR, f)).toString('latin1');
-    assert(b.includes(KIT_NOW), `precondition: the real ${f} holds no "${KIT_NOW}" to replace (is the kit still 0.6.0?)`);
+    assert(b.includes(KIT_NOW), `precondition: the real ${f} holds no "${KIT_NOW}" to replace (is the kit still 0.7.0?)`);
     out[f] = { text: Buffer.from(b.split(KIT_NOW).join(to), 'latin1') };
   }
   return out;
@@ -155,7 +155,7 @@ export const tests = [
     },
   },
   {
-    ids: ['PIG-09'], name: 'empty stand-in driver.mjs + race-kit.mjs (not 0.3.x, 0.4.x, 0.5.x or 0.6.x): exit 2 before connecting',
+    ids: ['PIG-09'], name: 'empty stand-in driver.mjs + race-kit.mjs (not 0.3.x, 0.4.x, 0.5.x, 0.6.x or 0.7.x): exit 2 before connecting',
     fn: async () => {
       const r = await depRun('stub', { companions: { 'driver.mjs': { text: 'export const VERSION = "0.2.9";\n' }, 'race-kit.mjs': { text: 'export const VERSION = "0.2.9";\n' } } });
       assert(r.res.code === 2, `exit ${r.res.code}: ${short(r.res.stderr + r.res.stdout)}`);
@@ -164,28 +164,28 @@ export const tests = [
     },
   },
   {
-    ids: ['PIG-09'], name: 'control: the same isolated chase.mjs runs when CITY_RACE_KIT_FILE points at the real kit (0.3.x, 0.4.x, 0.5.x or 0.6.x)',
+    ids: ['PIG-09'], name: 'control: the same isolated chase.mjs runs when CITY_RACE_KIT_FILE points at the real kit (0.3.x, 0.4.x, 0.5.x, 0.6.x or 0.7.x)',
     fn: async () => {
       const r = await depRun('ctl', { kitEnv: () => path.join(L.DRIVER_DIR, 'race-kit.mjs') });
       assert(r.res.code === 0 && L.cmds(r.calls).includes('connect'), `isolated copy did not run with CITY_RACE_KIT_FILE: exit ${r.res.code} ${short(r.res.stderr)}`);
     },
   },
   {
-    ids: ['PIG-09'], name: 'a 0.6.x kit next to it is taken: the real one (0.6.0) and a copy made 0.6.1 each run (exit 0, connects)',
+    ids: ['PIG-09'], name: 'a 0.7.x kit next to it is taken: the real one (0.7.0) and a copy made 0.7.1 each run (exit 0, connects)',
     fn: async () => {
-      for (const v of ['0.6.0', '0.6.1']) {
+      for (const v of ['0.7.0', '0.7.1']) {
         const r = await depRun('k' + v.replaceAll('.', ''), { companions: kitAs(v) });
         assert(r.res.code === 0 && L.cmds(r.calls).includes('connect'), `a ${v} kit next to chase.mjs: exit ${r.res.code}, connect ${L.cmds(r.calls).includes('connect')}: ${short(r.res.stderr + r.res.stdout)}`);
       }
     },
   },
   {
-    ids: ['PIG-09'], name: 'a 0.7.x kit next to it (a copy made 0.7.0) is refused: exit 2 before connecting, says what to install',
+    ids: ['PIG-09'], name: 'a 0.8.x kit next to it (a copy made 0.8.0) is refused: exit 2 before connecting, says what to install',
     fn: async () => {
-      const r = await depRun('k070', { companions: kitAs('0.7.0') });
-      assert(r.res.code === 2, `a 0.7.0 kit: exit ${r.res.code}, want 2: ${short(r.res.stderr + r.res.stdout)}`);
-      assert(!L.cmds(r.calls).includes('connect'), `a 0.7.0 kit: connected: ${short(r.calls)}`);
-      assert(/city-driver-starter/.test(r.res.stderr + r.res.stdout) && /(0\.[36]|install|clone|github)/i.test(r.res.stderr + r.res.stdout), `a 0.7.0 kit: does not say what to install: ${short(r.res.stderr + r.res.stdout)}`);
+      const r = await depRun('k080', { companions: kitAs('0.8.0') });
+      assert(r.res.code === 2, `a 0.8.0 kit: exit ${r.res.code}, want 2: ${short(r.res.stderr + r.res.stdout)}`);
+      assert(!L.cmds(r.calls).includes('connect'), `a 0.8.0 kit: connected: ${short(r.calls)}`);
+      assert(/city-driver-starter/.test(r.res.stderr + r.res.stdout) && /(0\.[37]|install|clone|github)/i.test(r.res.stderr + r.res.stdout), `a 0.8.0 kit: does not say what to install: ${short(r.res.stderr + r.res.stdout)}`);
     },
   },
   {

@@ -3,8 +3,8 @@
 // City-driver 0.6.0, round 3.
 // covers: DRV-33@c8d9a2
 // covers: DRV-34@96808f
-// covers: DRV-32@d0a6f0
-// covers: DRV-40@aad028
+// covers: DRV-32@11e7aa
+// covers: DRV-40@b9df24
 //
 // Written from those lines, the pages "Change the plan in one line" and "Do it
 // now, then back to the plan", references/requests.md (the files) and
@@ -18,7 +18,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { callsOf, logOf, assert, brief, waitFor, sleep } from './lib.mjs';
 import { HTML_502 } from './reset.test.mjs';
-import { show, short, SOURCES, ms, PLAN, worldOf, change, ticks, since, sentIn, sales, gathers, gathered, planGoesOn, type, lastLine, verdict, does, requestIds, resultIds, resultOf, fileRequest, resultIs, lasted, connects, dropHold } from './request-helpers.mjs';
+import { show, short, SOURCES, ms, PLAN, worldOf, change, ticks, since, sentIn, sales, gathers, gathered, planGoesOn, type, lastLine, verdict, does, requestIds, resultIds, resultOf, fileRequest, resultIs, lasted, connects, dropHold, letGo } from './request-helpers.mjs';
 import { folder, live, buys, crafts, delivers, said, exactly, shop, CART, buyer, PENDING, PLANKS, quest, definitions, ask, trap, trapped, BACK, HOLD, statusSays, FAILED, LATE_NOS, lateNo, setDay } from './spend-helpers.mjs';
 
 export const tests = [];
@@ -152,7 +152,8 @@ t(['DRV-33', 'DRV-28'], 'back, and a hold, while the first of three crafts is at
     await live(dir, async () => {
       const r = await resultIs(dir, fileRequest(dir, MAKE(3)), state, { started: true, kind: 'craft' });
       assert(trapped(dir), 'setup: no craft reached the City');
-      if (what === HOLD) { const n = connects(dir).length; dropHold(dir, 'race'); await waitFor(() => connects(dir).length > n, 40000, 'the agent taken again'); }
+      // `interrupted` can be written before the agent is handed back: wait for RELEASED, or the hold is gone before the driver acted on it.
+      if (what === HOLD) { await letGo(dir, 'race'); const n = connects(dir).length; dropHold(dir, 'race'); await waitFor(() => connects(dir).length > n, 40000, 'the agent taken again'); }
       await exactly(dir, crafts, 1, `crafts after ${state}`);
       assert((r.made ?? 1) <= 1, show(r));
     }, { env: trap(dir, 'craft', { write: what(dir) }) });
@@ -264,7 +265,7 @@ t(['DRV-32', 'DRV-33'], 'a craft that failed half-way: all its batches stay on t
   }
 });
 
-// The City says no and does it all the same, some context reads later (DRV-32 `ee36a7`, DRV-40 `aad028`; `lateOn`).
+// The City says no and does it all the same, some context reads later (DRV-32 `11e7aa`, DRV-40 `b9df24`; `lateOn`).
 // The way is 1 s where the limits alone must hold. What counts is the crystal that left the bag.
 const way = (n) => ({ CITY_STARTER_WAY_SECONDS: String(n) });
 t(['DRV-32', 'DRV-33', 'DRV-40'], 'a no that lands late: every craft of 10 crystal a batch is refused (failed, 409, 422, 429, 403) and still happens 10 reads later: 4 batches asked for at crystalPerDay 20: 20 crystal leave the bag, also after a new request in a new run; the next day 20 more', async () => {
@@ -493,7 +494,8 @@ t(['DRV-34', 'DRV-28'], 'back, and a hold, while the first of two quests is at t
     await live(dir, async () => {
       const r = await resultIs(dir, fileRequest(dir, HAND_IN), state, { started: true, kind: 'hand-in' });
       assert(trapped(dir), 'setup: no delivery reached the City');
-      if (what === HOLD) { const n = connects(dir).length; dropHold(dir, 'race'); await waitFor(() => connects(dir).length > n, 40000, 'the agent taken again'); }
+      // `interrupted` can be written before the agent is handed back: wait for RELEASED, or the hold is gone before the driver acted on it.
+      if (what === HOLD) { await letGo(dir, 'race'); const n = connects(dir).length; dropHold(dir, 'race'); await waitFor(() => connects(dir).length > n, 40000, 'the agent taken again'); }
       const [d] = await exactly(dir, delivers, 1, `deliveries after ${state}`);
       assert((r.handedIn || []).every((q) => q === d.quest), `${show(r)}; sent ${d.raw}`);
     }, { env: trap(dir, 'deliver-quest', { write: what(dir) }) });

@@ -63,7 +63,7 @@ t(['DRV-01'], '--dry-run with a PAUSE file arriving mid-run still sends no conne
 });
 
 // ---------- DRV-37 (DRV-02 before 0.6.0) ----------
-// covers: DRV-37@253ccf
+// covers: DRV-37@a4783e
 // None of the runs up to the quest-and-recipe test asks for `go`, a craft or a quest, so each may send only the
 // first seven actions of DRV-37 and `heartbeat` (ACTIONS in lib.mjs) besides the reads. The local `lease-status`,
 // which DRV-45 reads before each action, is no call to the City (toCity in lib.mjs).
@@ -103,7 +103,7 @@ t(['DRV-37'], 'a PAUSE while the agent works (stop-work path) still sends only l
   assert(bad.length === 0, `sent outside the list: ${brief(bad)}`);
 });
 
-// covers: DRV-37@253ccf
+// covers: DRV-37@a4783e
 t(['DRV-37'], 'a quest ready to hand in and a recipe ready to craft in progression, but no "quests", no craft block and no command: no deliver-quest, craft or move-area, in a gather plan and in a plan with nothing open', async () => {
   for (const failureReason of [null, 'level_too_low']) {
     const capabilities = {
@@ -123,7 +123,7 @@ t(['DRV-37'], 'a quest ready to hand in and a recipe ready to craft in progressi
 // Until round 3 the settings spend, tools and quests did nothing yet, and two tests said so: that "quests": "auto"
 // sends no deliver-quest, and that the driver names each of the three at start as doing nothing. They work now (DRV-32,
 // 34, 35; spend.test.mjs, craft-quests.test.mjs), so what is left here is their start values: as if they were not there.
-// covers: DRV-37@253ccf
+// covers: DRV-37@a4783e
 t(['DRV-37'], 'the start values of spend, tools and quests are accepted and change nothing: with a quest and a recipe ready, only the first seven actions and heartbeat are sent', async () => {
   const capabilities = {
     sources: [{ sourceId: 'pine_logs', skill: 'woodcutting', requiredLevel: 1, failureReason: null, yields: 'log' }],

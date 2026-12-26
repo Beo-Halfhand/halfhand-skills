@@ -13,9 +13,9 @@ export const folder = ({ over = {}, config = {}, rules = {} } = {}) => setup({ w
 const contexts = (dir, t = 0) => since(dir, t).filter((c) => c.cmd === 'context').length;
 // Starts a driver in `dir` (new, or one where a driver ran before), waits until it has begun its second tick (or for
 // `ready`), runs fn, and always ends the driver. Returns what fn returns.
-export async function live(dir, fn, { env = {}, args = LOOP, ready = null } = {}) {
+export async function live(dir, fn, { env = {}, args = LOOP, ready = null, timeoutMs = 290000 } = {}) {
   const t0 = Date.now() - 1;
-  const p = start(dir, args, { timeoutMs: 290000, extraEnv: env });
+  const p = start(dir, args, { timeoutMs, extraEnv: env });
   try {
     await waitFor(() => (ready ? ready(t0) : contexts(dir, t0) >= 2), 40000, 'the driver to get going');
     return await fn(p, t0);
