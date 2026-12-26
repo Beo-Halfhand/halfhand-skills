@@ -43,7 +43,7 @@ node driver.mjs --ticks 4 --fast
 node driver.mjs status
 ```
 
-The first command answers `done: the plan is farming 40 min, then hacking 20 min, then again from the start.` The second one begins with some advice for a long run, which you can skip here, because it ends after four steps. After the run, `status` says that the driver stopped, that its last action was `gather wheat_field`, and what's in the bag. The agent was hungry, so it bought noodles with its crystal, the City's money, and ate them before it went to the field. Every step is in `log.jsonl`. Type `tail -15 log.jsonl` and look for the part after `why`. The rest is for programs, and [its own page](../skills/city-driver-starter/references/log-format.md) explains it. Times in there are UTC.
+The first command answers `done: the plan is farming 40 min, then hacking 20 min, then again from the start.` The second one says that it stops by itself after 24 hours. That's for a long run; this one ends after four steps. After the run, `status` says that the driver stopped, that its last action was `gather wheat_field`, and what's in the bag. The agent was hungry, so it bought noodles with its crystal, the City's money, and ate them before it went to the field. Every step is in `log.jsonl`. Type `tail -15 log.jsonl` and look for the parts after `why` and `note`. The rest is for programs, and [its own page](../skills/city-driver-starter/references/log-format.md) explains it. Times in there are UTC.
 
 The driver is [city-driver-starter](../skills/city-driver-starter/). It's plain code that follows your plan. No AI decides what your agent does.
 
@@ -61,17 +61,20 @@ cd my-driver
 node driver.mjs setup
 ```
 
-That copies about 25 files. You only ever type `driver.mjs`. `setup` asks seven things, and you mostly pick from numbered lists. The first is the City's folder. If it can't find that, it wants the full path, which is what `pwd` prints when you're in that folder. Then come your agent, its job, what it must never sell, when to sell, food, and how long it may run. Not sure about one? Choose "Keep it". Nothing is saved until you choose Save at the end. Then look before you start:
+That copies about 25 files. You only ever type `driver.mjs`. `setup` asks seven things, and you mostly pick from numbered lists. The first is the City's folder. If it can't find that, it wants the full path, which is what `pwd` prints when you're in that folder. Then come your agent, its job, what it must never sell, when to sell, food, and how long it may run. For the job, pick one from the list, or the driver takes whatever is free. You can make a longer plan later with `schedule`. Not sure about another question? Choose "Keep it". Nothing is saved until you choose Save at the end. Then look before you start:
 
 ```sh
 node driver.mjs --dry-run --once
 ```
 
-That says what the driver would do first, and sends nothing. `would trade Noodle Cart crystal 3`, for example, means that it would buy a meal for 3 crystal. If it says `the City answered 404` and you picked your agent from the list, the City may only show the agent to the program that steers it. Then `node driver.mjs --once` is the test: it takes one real step and hands the agent back. When it looks right, start it:
+That says what the driver would do first, and sends nothing. `would trade Noodle Cart crystal 3`, for example, means that it would buy a meal for 3 crystal. If it says `the City answered 404` and you picked your agent from the list, the City may only show the agent to the program that steers it. Then `node driver.mjs --once` is the test: it takes one real step and hands the agent back. A new driver has no limit for what it spends in a day. So set one before you start it for real. Step 3 says what this does:
 
 ```sh
+node driver.mjs spend day 50
 node driver.mjs
 ```
+
+The driver's own messages write that last line as `node driver.mjs --config driver.json`. It's the same.
 
 It prints one line that begins with `started:` and then stays quiet. It takes about one step a minute, so give it a few minutes. Use a second window, also in `my-driver`, for everything else:
 
@@ -83,7 +86,7 @@ It prints one line that begins with `started:` and then stays quiet. It takes ab
 | to stop | `node driver.mjs stop` |
 | the other commands | `node driver.mjs help` |
 
-A new plan starts within about a minute. If the job it's doing is also in the new plan, it goes on with that one first. `not done: no place for mining is open` means that every place is taken right now, so try again later or pick something else. When a pause ends, the driver takes your agent back by itself, also while you're still playing. So make the pause long enough, or type `node driver.mjs resume` when you're done early.
+A new plan starts within about a minute. If the job it's doing is also in the new plan, it goes on with that one first. `not done: no place for mining is open` means that every place is taken right now, or that your agent has no such place. The answer lists what it can do. When a pause ends, the driver takes your agent back by itself, also while you're still playing. So make the pause long enough, or type `node driver.mjs resume` when you're done early.
 
 One agent can have one driver. If something else runs your agent too, the two take it from each other.
 
@@ -142,7 +145,7 @@ Wait until the driver has done a few good nights.
 
 ## What isn't finished
 
-The driver, standing-orders and pig-chase-starter are in development. The driver has run live agents. Its longest live run up to December 2026 was 24 hours, and nothing was bought or sold in it. [Its README](../skills/city-driver-starter/README.md) says what each version has really done. Its slot for extra skills, which it calls pieces, hasn't traded on one yet. The City changes often, and a change there can break any of this. `node driver.mjs update --check` says if there's a newer driver or a newer City skill, and changes nothing.
+The driver, standing-orders and pig-chase-starter are in development. The driver has run live agents. Its longest live run up to December 2026 was 24 hours. That was an older version than today's, and nothing was bought or sold in it. [Its README](../skills/city-driver-starter/README.md) says under "Status" what the version you get has really done. Its slot for extra skills, which it calls pieces, hasn't traded on one yet. The City changes often, and a change there can break any of this. `node driver.mjs update --check` says if there's a newer driver or a newer City skill, and changes nothing.
 
 The [table of all skills](../README.md#skills) has the status of each one today.
 
