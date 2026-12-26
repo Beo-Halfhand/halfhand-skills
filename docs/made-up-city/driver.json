@@ -1,0 +1,11 @@
+{
+  "skillDir": "the made-up City needs no skill folder",
+  "agentId": "agent-test-1",
+  "mode": "gather",
+  "jobs": [],
+  "keep": [],
+  "food": [],
+  "sell": { "over": 100 },
+  "tickSeconds": 60,
+  "maxRunHours": 24
+}

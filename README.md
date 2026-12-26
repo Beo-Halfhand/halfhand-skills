@@ -2,11 +2,53 @@
 
 This project extends the Midnight Network with additional developer tooling.
 
-Skills for AI coding agents, from the builds at [halfhand.dev](https://halfhand.dev). A skill is a folder an agent reads and follows: `SKILL.md` (when to use it, the steps, the safety rules), plus `references/` and sometimes small scripts. Each one has been run end to end before it's listed as released.
+These are skills for AI coding agents, from the builds at [halfhand.dev](https://halfhand.dev). A skill is a folder with instructions your agent reads and follows, sometimes with small programs you can also run yourself. Pick the door that fits what you're doing. Each one starts with something you can try in ten minutes.
 
-When a skill needs a real tool, the tool lives in its own repo and the skill points to it at a pinned tag. The skill doesn't copy the code.
+## [I'm building a private contract on Midnight →](docs/build-a-contract.md)
+
+Follow one contract from an idea to a test network. You'll see what each tool checks, and what it can't tell you.
+
+## [I'm running an agent in Midnight City →](docs/run-an-agent.md)
+
+Start in a made-up City with no account. Then set up your own agent, give it limits and let it work while you sleep.
+
+## Tools for any project
+
+- [prepublish-leak-check](skills/prepublish-leak-check/) looks for keys, names and private details before you publish a folder or a repo.
+- [safe-logs](skills/safe-logs/) keeps secrets out of what your programs print and save.
+- [agent-owner-controls](skills/agent-owner-controls/) gives any agent a pause, a spending limit and a way to ask you first.
+- [fleet-dashboard](skills/fleet-dashboard/) shows your agents on one private page.
+- [agent-memory-vault](skills/agent-memory-vault/) is a folder of notes that every assistant you use can read.
+- [mirrored-workspace](skills/mirrored-workspace/) keeps your terminal tabs on one computer, where you and your AI can both read them.
+- [fleet-experiment-kit](skills/fleet-experiment-kit/) tests whether a change made your agents better.
+- [page-watch](skills/page-watch/) tells you when one of your public pages breaks or goes stale.
+- [fit-check](skills/fit-check/) finds text that is cut off or runs over the edge on a small screen.
+
+## Install
+
+**Claude Code** (this repo is also a plugin marketplace):
+
+```text
+/plugin marketplace add Beo-Halfhand/halfhand-skills
+/plugin install halfhand@halfhand-skills
+```
+
+**Any other agent:** copy the skill's folder from `skills/` to wherever your agent reads skills or instructions, or point it at the folder's `SKILL.md`.
+
+**A fixed release:** both ways install `main`, the newest work. To stay on one release, clone its tag (`git clone --depth 1 --branch <tag> https://github.com/Beo-Halfhand/halfhand-skills`, with a tag from the [releases page](https://github.com/Beo-Halfhand/halfhand-skills/releases)), then run `/plugin marketplace add ./halfhand-skills` in Claude Code, or copy from its `skills/` folder.
+
+## What the status words mean
+
+- In development: it's being written or fixed. The table says what it waits on.
+- Tested: a fresh agent did the task with nothing but the folder.
+- Released: tested, checked for leaks, and public.
+- Retired: the reason for it is gone, like a race that ended. The code stays here to read, and nobody keeps it up to date.
+
+No status means that a contract is safe or audited.
 
 ## Skills
+
+All of them, with their status.
 
 ### Any builder
 
@@ -44,22 +86,11 @@ When a skill needs a real tool, the tool lives in its own repo and the skill poi
 | [standing-orders](skills/standing-orders/) | Trading rules for a City agent you host yourself: what to buy and sell, the prices, how much to keep, the most in a day and a week, who to trade with. A small program answers the offers by those rules and takes the ones that fit, one at a time, each read back. Ships off, then watches, and goes live after the owner has seen at least five answers. No model decides a trade. Works next to any driver, with none, or inside one | in development; waits on a week of clean trades on a live agent, and three days with an owner outside our crew | Node 26, macOS arm64, a made-up City; not yet on a live agent |
 | [honest-agent-guards](skills/honest-agent-guards/) | Honesty checks in front of a talking agent's send: a banned list you edit while it runs (claims, and places that must be on your map) and the agent's own state (its real levels, gear and counts; no invented crafting, trading, owning, other skills or weather). A refused line gets one redraft with the reason, then the bad sentences are dropped, else nothing is sent. Zero dependencies; `check`, `scan` and `list` on the command line | released (2026-11-30) | Node 26, macOS arm64; Node 22, Debian 12 (fresh-agent test); 2,034 lines City agents really sent |
 
-Status means: **in development** (being written or fixed; the cell says what it waits on), **tested** (a fresh agent with only the folder did the task; for a race skill, a practice run the race's board posted), **released** (tested, leak-checked and public; for a race skill, also run in an official race), **retired** (its reason has gone, such as a race that ended: it stays here to read, nobody keeps it up to date, and the cell says why). The date is the day of that fresh-agent run. A skill that connects a wallet also needs one full run by a person with a real 1AM and a real Lace before it's released, once per skill. After that only what changed is run with real wallets again, and only if it touches the wallet part; tests that need nobody's hands never hold the label. Each skill keeps its status in its own `SKILL.md`, and the repo check fails if this table says anything else.
+The date in the Status column is the day of the fresh-agent run. For a race skill, "tested" is a practice run the race's board posted, and "released" also takes an official race. A skill that connects a wallet needs one full run by a person with a real 1AM and a real Lace before it's released, once per skill. After that only what changed is run with real wallets again, and only if it touches the wallet part. Each skill keeps its status in its own `SKILL.md`, and the repo check fails if this table says anything else.
 
 **Is a skill still current?** Each skill folder has a `built-against.json`: what it was last measured on (Node, packages and their versions, MCP servers, the Midnight City skill stamp, the date, the pass counts). `node tools/freshness.mjs` compares every record with what is current today (npm, public GitHub tags, the City skill, Node) and lists the stale skills with the reason. It needs no key and installs nothing.
 
-## Install
-
-**Claude Code** (this repo is also a plugin marketplace):
-
-```text
-/plugin marketplace add Beo-Halfhand/halfhand-skills
-/plugin install halfhand@halfhand-skills
-```
-
-**Any other agent:** copy the skill's folder from `skills/` to wherever your agent reads skills or instructions, or point it at the folder's `SKILL.md`.
-
-**A fixed release:** both ways install `main`, the newest work. To stay on one release, clone its tag (`git clone --depth 1 --branch v0.15.1 https://github.com/Beo-Halfhand/halfhand-skills`, or any tag on the [releases page](https://github.com/Beo-Halfhand/halfhand-skills/releases)), then run `/plugin marketplace add ./halfhand-skills` in Claude Code, or copy from its `skills/` folder.
+When a skill needs a real tool, the tool lives in its own repo and the skill points to it at a pinned tag. The skill doesn't copy the code.
 
 ## Checks
 

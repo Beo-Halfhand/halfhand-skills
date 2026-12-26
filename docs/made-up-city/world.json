@@ -1,0 +1,15 @@
+{
+  "agent": { "id": "agent-test-1", "profession": "farmer", "isPerformingJob": false, "activeAction": null, "activeModule": null },
+  "connected": false,
+  "hunger": { "state": "hungry", "value": 70 },
+  "items": { "crystal": 40, "wheat": 12 },
+  "loadAt": 30,
+  "merchants": [
+    { "name": "Noodle Cart", "source": "outlet", "offer": { "acceptsItemId": "crystal", "acceptsQuantity": 3, "paysItemId": "noodles", "paysQuantity": 1 } },
+    { "name": "Grain Buyer", "source": "npc", "offer": { "acceptsItemId": "wheat", "acceptsQuantity": 5, "paysItemId": "crystal", "paysQuantity": 2 } }
+  ],
+  "sources": [
+    { "sourceId": "wheat_field", "failureReason": null, "yields": "wheat", "skill": "farming", "requiredLevel": 1, "level": 3 },
+    { "sourceId": "old_terminal", "failureReason": null, "yields": "data_chip", "skill": "hacking", "requiredLevel": 1, "level": 2 }
+  ]
+}
