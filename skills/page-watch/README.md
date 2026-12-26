@@ -40,6 +40,6 @@ Skip `npm ci` and it says "run npm install" instead of crashing. Scheduling (cro
 
 **Needs:** Node 20+, and Chromium for playwright-core (one command installs it; on Linux a second, as root, installs the system libraries it needs). No account, no keys.
 
-**Status:** released (2026-11-30). See the table in the [halfhand-skills README](https://github.com/Beo-Halfhand/halfhand-skills#skills).
+**Status:** released (2026-12-25). See the table in the [halfhand-skills README](https://github.com/Beo-Halfhand/halfhand-skills#skills).
 
 Try it, and tell us what broke: [open an issue on GitHub](https://github.com/Beo-Halfhand/halfhand-skills/issues/new?template=tried-a-skill.yml).
