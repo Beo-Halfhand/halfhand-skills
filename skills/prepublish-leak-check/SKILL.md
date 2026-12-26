@@ -1,6 +1,6 @@
 ---
 name: prepublish-leak-check
-description: Check anything for secrets and setup details before it leaves the machine, whether a git push, a repo going public, a post, a pasted log or a screenshot. It finds API keys, private keys, tokens in URLs, seeds, home paths, private hostnames and IPs, scheduler labels, personal emails and real names in commit metadata, in the files and in git history. Use it for "is this safe to push/post", "scan for secrets", "redact this log", before flipping a repo public, before deploying a site's build output, or to add a leak gate to CI. Runs a small Node scanner plus gitleaks.
+description: Check anything for secrets and setup details before it leaves the machine, whether a git push, a repo going public, a post or a pasted log, with a checklist for screenshots. It finds API keys, private keys, tokens in URLs, seeds, home paths, private hostnames and IPs, scheduler labels, personal emails and real names in commit metadata, in the files and in git history. Use it for "is this safe to push/post", "scan for secrets", "redact this log", before flipping a repo public, before deploying a site's build output, or to add a leak gate to CI. Runs a small Node scanner plus gitleaks. Not for reading text inside images, or for replacing a key that has already leaked.
 metadata:
   status: released
   status-date: "2026-11-30"
