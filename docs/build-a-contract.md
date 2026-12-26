@@ -57,13 +57,15 @@ You get one finding now, and it's a worse one, a `LEAK`: anyone can work out eve
 
 One thing first: with the contracts on this page, somebody you name sees every single amount. That's the auditor, who proves the answer to everybody else. If your idea says "nobody may see them", the check answers `GF-D01`: it can't be built this way.
 
-Write your idea in the same kind of file, or let your AI ask you the questions:
+From here on, some steps are for your AI. It has to be one that can read files and run commands on your computer. Give it the skills once: [Install](../README.md#install) has the two lines for Claude Code. With any other AI, start it in the `halfhand-skills` folder and say "read `skills/ground-fault/SKILL.md` and follow it", with the name of the skill you need.
+
+Now write your idea in the same kind of file, or let your AI ask you the questions:
 
 ```text
 Use the ground-fault skill in this folder. Ask me about my contract idea, one question at a time, write it to my-idea.json, and run the check. Explain each finding in plain words.
 ```
 
-There are more designs to copy in [`skills/ground-fault/examples`](../skills/ground-fault/examples/), and [every setting is explained](../skills/ground-fault/references/settings.md). A yes or no vote is an amount of 1 or 0, so `max` is 1.
+There are more designs to copy in [`skills/ground-fault/examples`](../skills/ground-fault/examples/), and [every setting is explained](../skills/ground-fault/references/settings.md). A yes or no vote is an amount of 1 or 0, so `max` is 1. For something that happens once, like this can drive, copy its design and change the numbers.
 
 You get a list of findings. Change the design, or accept a finding and write down why. A result with no findings means that the leaks it knows aren't in your description.
 
@@ -89,7 +91,7 @@ npm test
 
 The tests take less than a minute, and near the end you should see `pass 77` and `fail 0`. They play members who cheat, an auditor who lies and people who come too late, all on your own computer.
 
-Read [`example/goal.compact`](../skills/sealed-count-proof/scripts/kit/example/goal.compact) next. It has room for exactly four people, written out one by one, and the goal has to be more than one and at most three times what one person can enter. [Its guide](../skills/sealed-count-proof/references/goal.md) says what each rule is for and what changes with more members. To write your own contract, change a copy of it, which is a day's work and not an edit, or start from [Midnight's first contract](https://docs.midnight.network/getting-started/hello-world).
+Read [`example/goal.compact`](../skills/sealed-count-proof/scripts/kit/example/goal.compact) next. It has room for exactly four people, written out one by one, and the goal has to be higher than the most one person can enter, and at most three times that. If your idea fits, you can use `goal` as it is: only the numbers in step 6 change. [Its guide](../skills/sealed-count-proof/references/goal.md) says what each rule is for and what changes with more members. If it doesn't fit, change a copy, which is a day's work and not an edit, or start from [Midnight's first contract](https://docs.midnight.network/getting-started/hello-world).
 
 Does your contract hold people's money? Use [capped-cage](../skills/capped-cage/) too. It has six rules about who can take or block the money, and tests that attack it.
 
@@ -117,7 +119,7 @@ Every transaction on Midnight costs a fee in DUST. A wallet makes DUST from NIGH
 Use the dust-wallet skill. Set up a new wallet on Preview that I'll only use to deploy one contract. Stop when I have to go to the faucet.
 ```
 
-The faucet wants a person. Before you go there, make a backup of the wallet's secret, as the skill shows. It's a file in a hidden folder named `.dust-wallet`. When the tNIGHT is on its way, say:
+The faucet wants a person. Before you go there, make a backup of the wallet's secret, as the skill shows. It's a file in a hidden folder named `.dust-wallet`, in the folder where your AI set the wallet up. When the tNIGHT is on its way, say:
 
 ```text
 The faucet is done. Go on with the dust-wallet skill until the fee test has paid.
@@ -140,7 +142,7 @@ npx mnkit derive
 npm run typecheck
 ```
 
-`npm` may warn about vulnerabilities in the packages it installs. Don't run `npm audit fix --force`: it changes versions that have to fit together.
+`npm` may warn about vulnerabilities or install scripts in the packages it installs. Don't run `npm audit fix --force`: it changes versions that have to fit together.
 
 You get a project with your contract wired in, and places marked `TODO`. Now fill in the people. The contract doesn't take a person's key. It takes a code made from the key, so everybody keeps their own key and sends you only the code. This line makes both. It prints the code, and puts the key in a file named `my-key.hex`, one folder up:
 
@@ -148,7 +150,7 @@ You get a project with your contract wired in, and places marked `TODO`. Now fil
 node -e "import('./contract/managed/pantry/contract/index.js').then(({ pureCircuits }) => { const key = require('crypto').randomBytes(32); require('fs').writeFileSync('../my-key.hex', key.toString('hex'), { mode: 0o600, flag: 'wx' }); console.log(Buffer.from(pureCircuits.keyId(key)).toString('hex')); })"
 ```
 
-You need six codes, all different: the organiser's, the auditor's and one for each of the four points. To try it alone, move `my-key.hex` away each time and run the line again. Then look for the `TODO` lines in these three files, and put the same values in each: `contract/deploy-args.ts`, `src/test/pantry.sim.test.ts` and `src/test/pantry.test.ts`.
+You need six codes, all different: the organiser's, the auditor's and one for each of the four points. To try it alone, give `my-key.hex` another name each time and run the line again. It never writes over a key that's there, and stops with `EEXIST`. Then look for the `TODO` lines in these three files, and put the same values in each: `contract/deploy-args.ts`, `src/test/pantry.sim.test.ts` and `src/test/pantry.test.ts`.
 
 | `TODO` | Put there |
 |---|---|
@@ -163,7 +165,7 @@ You need six codes, all different: the organiser's, the auditor's and one for ea
 npm run test:sim
 ```
 
-It should say `2 passed`. With the zeros mnkit puts in, it fails, because the contract refuses them.
+It should say `2 passed | 9 todo`. That tests only that the contract starts with your numbers. The nine are the calls nobody has written a test for here; step 3 tested them for the example. With the zeros mnkit puts in, it fails, because the contract refuses them.
 
 **This is as far as we have tried it with mnkit.** For the rest you need Docker, and the `README.md` in your new folder. `npm run validate` sets up a practice chain of your own and deploys there first. `npm run proof:up` starts a proof server on your computer, which turns a private answer into a proof. Then this sends the contract to Preview:
 
@@ -174,10 +176,10 @@ npx mnkit deploy --network preview
 Settle three things before you do:
 
 - **The wallet.** mnkit reads the wallet's secret from a file named `.env.preview`, on a line that starts with `MIDNIGHT_PREVIEW_SEED=`. Our own rule for dust-wallet is never to copy that secret, and here there's no way around it. That's why the wallet from step 5 is only for this. Copy it yourself, and don't show the file to an AI. Both tools make the same wallet from a secret, but we haven't used them together.
-- **The password.** The same file needs a line with `MIDNIGHT_PRIVATE_STATE_PASSWORD`: 16 characters or more, with at least three of capitals, small letters, digits and signs. It locks what mnkit keeps in the `.mnkit` folder, and that includes the next thing. Back up both.
+- **The password.** The same file needs a line with `MIDNIGHT_PRIVATE_STATE_PASSWORD`: 16 characters or more, with at least three of capitals, small letters, digits and signs, and nothing like `aaaa` or `1234` in it. It locks what mnkit keeps in the `.mnkit` folder, and that includes the next thing. Back up both.
 - **The upgrade key.** Whoever deploys gets a key that can change the contract later. Decide who holds it, and tell the people who use the contract. [Midnight's page about that key](https://docs.midnight.network/guides/deploy-and-operate#contract-updatability-and-the-maintenance-authority).
 
-You get an address on Preview, and a file in `deployments/` that says what was sent. The contract then waits. Somebody still has to start the round, each point has to hand in its count, and the auditor has to prove the answer.
+You get an address on Preview, and a file in `deployments/` that says what was sent. The contract then waits. Somebody still has to start the round, each point has to hand in its count, and the auditor has to prove the answer. Each point also has to give the auditor its count and the random number that sealed it, in private and outside the contract. If one doesn't, the round can end without an answer.
 
 **That last part you write yourself.** Each person needs a small program or a page on their own computer that holds their key and sends their call. `contract/witnesses.ts` is where it gives the key to the contract. The last lines of `src/test/pantry.test.ts` show what a call looks like. Nothing in this repo does this part for you yet.
 
@@ -201,7 +203,7 @@ Before your code goes public, say to your AI:
 Use the prepublish-leak-check skill on this folder. I want to make it public.
 ```
 
-It needs [gitleaks](https://github.com/gitleaks/gitleaks), and the skill shows how to get it. [prepublish-leak-check](../skills/prepublish-leak-check/) looks for keys, names and private details in the files and in the git history. It asks you for the words only you know, like your real name or a client's. In a new mnkit folder it reports about 28 lines before you've written anything. Most of them are fingerprints of files, in `mnkit.json` and `contract-manifest.json`. Look at each line all the same.
+It needs [gitleaks](https://github.com/gitleaks/gitleaks), and the skill shows how to get it. [prepublish-leak-check](../skills/prepublish-leak-check/) looks for keys, names and private details in the files and in the git history. It asks you for the words only you know, like your real name or a client's. In an mnkit folder it reports dozens of lines. Most are fingerprints of files, in `mnkit.json` and `contract-manifest.json`, and the six codes from step 6 are in there too, which are public anyway. mnkit's own practice values can show up as `secret assignment`. Look at each line all the same.
 
 **What it doesn't tell you:** that nothing private is left. It finds the patterns it knows, plus the words you give it.
 

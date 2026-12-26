@@ -87,7 +87,7 @@ A new plan starts within about a minute. If the job it's doing is also in the ne
 
 One agent can have one driver. If something else runs your agent too, the two take it from each other.
 
-You can say these things to your AI in your own words. Give it [this page of requests and commands](../skills/city-driver-starter/references/tell-your-ai.md).
+You can say these things to your AI in your own words, if it can run commands on your computer. Give it [this page of requests and commands](../skills/city-driver-starter/references/tell-your-ai.md).
 
 ## 3. Set limits before you sleep
 
