@@ -93,9 +93,9 @@
       "total": 1656
     },
     {
-      "run": "node scripts/mutants.mjs (527 planted bugs; the other 7 are listed as changing nothing; 473 in one full sweep, then the 54 new ones and the older ones for the parts that changed)",
-      "passed": 520,
-      "total": 520
+      "run": "node scripts/mutants.mjs (803 planted bugs, 8 of them listed as changing nothing; 680 were tried on 2026-12-25 while 0.2.1 was made, in several runs; the other 123 are older ones, last tried on 2026-12-23 with 0.2.0; GitHub runs the whole list with the release)",
+      "passed": 672,
+      "total": 672
     },
     {
       "run": "node held-out/*.test.mjs (20 files)",
