@@ -1,0 +1,14 @@
+{
+  "note": "Your rules. rules.example.json, next to orders.mjs, is an example to copy from. Every word: https://github.com/Beo-Halfhand/halfhand-skills/blob/main/skills/standing-orders/references/rules.md A mistake anywhere stops all trading. Nothing here trades until you say live.",
+  "rulesVersion": 1,
+  "agent": "user-agent-0000",
+  "timeZone": "UTC",
+  "buy": [],
+  "sell": [],
+  "crystal": { "mostPerDay": 0, "mostPerWeek": 0, "neverUnder": 0, "shareOfDay": 25 },
+  "tradeWith": [],
+  "finders": {
+    "private": { "step": "live", "who": "my list" },
+    "board": { "step": "watch", "who": "anyone" }
+  }
+}

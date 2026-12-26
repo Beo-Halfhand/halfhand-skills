@@ -1,0 +1,57 @@
+{
+  "_what": "What this skill was last measured on. tools/freshness.mjs compares it with what is current; update it after every measured run.",
+  "skill": "standing-orders",
+  "version": "0.1.0",
+  "measured": "2026-12-25",
+  "platform": "macOS arm64 (Darwin 27.2)",
+  "runtime": {
+    "node": "26.15.1"
+  },
+  "npm": {},
+  "mcp": {},
+  "github": {},
+  "city": null,
+  "other": {},
+  "tests": [
+    {
+      "run": "node scripts/selftest.mjs",
+      "passed": 204,
+      "total": 204
+    },
+    {
+      "run": "node scripts/slot.selftest.mjs <city-driver-starter/scripts>",
+      "passed": 9,
+      "total": 9
+    }
+  ],
+  "notMeasured": [
+    "a live City agent: every trade so far was with the made-up City in scripts/practice-city.mjs",
+    "whether accept-trade interrupts a job the agent is doing",
+    "how late the City's bag and weekly count can follow a trade, and whether a trade it calls failed ever lands",
+    "Linux and Windows, and the three schedules in references/keep-it-running.md",
+    "scripts/piece.mjs inside a driver on a live agent: only in city-driver-starter 0.7 on its made-up City"
+  ],
+  "earlierRuns": [
+    {
+      "date": "2026-12-22",
+      "result": "not clean",
+      "where": "macOS arm64, a fresh agent given only this folder, no network",
+      "task": "improve one thing and prove that it is better",
+      "found": "Task done: watch and compare picked the oldest offer where live takes the best price; its change and tests were taken over. Nothing said what to do before anything is switched on, or how to change the code; watch counted a buy twice after live; the live screen said yes to more than the limits allow. All fixed."
+    },
+    {
+      "date": "2026-12-22",
+      "result": "not clean",
+      "where": "macOS arm64, a fresh agent given only this folder and a made-up City, no driver",
+      "task": "buy iron bars and ore from one trusted agent, from nothing to live to off",
+      "found": "Task done: 2 buys, then the City's weekly limit. The live list still said yes to offers it had taken and ones over the City's limit; watch counted one offer twice after an edit of the rules; the made-up City still read the real public board. All fixed."
+    },
+    {
+      "date": "2026-12-22",
+      "result": "not clean",
+      "where": "macOS arm64, a fresh agent given only this folder and a made-up City, next to a driver that holds the agent",
+      "task": "sell eel and trout to anyone, keep 100 eel, from nothing to live to off",
+      "found": "Task done: 6 sales, PAUSE and off respected. The live screen left out the prices and with whom; required words were not marked; no example for only selling; nothing on keeping it running; a line printed by the practice City failed. All fixed."
+    }
+  ]
+}

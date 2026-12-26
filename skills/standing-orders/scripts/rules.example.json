@@ -1,0 +1,20 @@
+{
+  "note": "An example with made-up prices. Copy the parts you need into your own rules.json and write your own numbers.",
+  "rulesVersion": 1,
+  "agent": "user-agent-0000",
+  "timeZone": "America/New_York",
+  "buy": [
+    { "item": "copper_wiring", "highestPriceEach": 2.5, "mostPerTrade": 20, "mostPerDay": 40, "holdAtMost": 200 }
+  ],
+  "sell": [
+    { "item": "river_eel", "lowestPriceEach": 2, "mostPerTrade": 50, "mostPerDay": 100, "alwaysKeep": 200 }
+  ],
+  "crystal": { "mostPerDay": 60, "mostPerWeek": 100, "neverUnder": 500 },
+  "tradeWith": [
+    { "id": "user-agent-1111", "name": "a shop I know" }
+  ],
+  "finders": {
+    "private": { "step": "live", "who": "my list" },
+    "board": { "step": "watch", "who": "anyone" }
+  }
+}
