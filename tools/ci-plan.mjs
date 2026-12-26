@@ -52,7 +52,7 @@ export const SKILLS = {
   'agent-owner-controls': { jobs: ['light'], uses: ['city-driver-starter', 'fleet-dashboard'] },
   'breaker-box': { jobs: [] },
   'capped-cage': { jobs: ['capped-cage', 'capped-cage-allowance'], uses: ['sealed-count-proof'] },
-  'city-driver-starter': { jobs: ['city-driver-starter'], uses: ['pig-chase-starter', 'pup-patrol-starter'] },
+  'city-driver-starter': { jobs: ['city-driver-starter'], uses: ['pig-chase-starter', 'pup-patrol-starter', 'standing-orders'] },
   'dust-wallet': { jobs: ['light'] },
   'fit-check': { jobs: [] },
   'fleet-dashboard': { jobs: ['light'] },
@@ -68,6 +68,7 @@ export const SKILLS = {
   'pup-patrol-starter': { jobs: ['pup-patrol-starter'], uses: ['city-driver-starter'] },
   'safe-logs': { jobs: ['light'] },
   'sealed-count-proof': { jobs: ['sealed-count-proof', 'sealed-count-proof-goal'], uses: ['capped-cage'] },
+  'standing-orders': { jobs: ['light'] },
 };
 // Every skill job in the workflow. `plan`, `shared`, `check` (the verdict) and `release` are the other four.
 export const JOBS = [...new Set(Object.values(SKILLS).flatMap((s) => s.jobs))].sort();

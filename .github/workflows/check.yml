@@ -151,6 +151,8 @@ jobs:
         run: |
           node skills/fleet-experiment-kit/scripts/selftest.mjs
           node skills/fleet-experiment-kit/scripts/xk.mjs gates --gates skills/fleet-experiment-kit/scripts/examples/receipt-gate.mjs
+      - name: standing-orders self-test (made-up City, no network)
+        run: node skills/standing-orders/scripts/selftest.mjs
       - name: agent-memory-vault self-test (temporary vault, no network)
         run: bash skills/agent-memory-vault/scripts/selftest.sh
       - name: prepublish-leak-check self-test (planted fakes in a temporary repo, no network)
@@ -182,6 +184,14 @@ jobs:
         with: { node-version: 22 }
       - name: city-driver-starter self-test (fake City, no network)
         run: node skills/city-driver-starter/scripts/selftest.mjs
+      - name: city-driver-starter, small things that went wrong once, and the update of one piece (fake City, made-up GitHub)
+        run: |
+          node skills/city-driver-starter/scripts/quirks.selftest.mjs
+          node skills/city-driver-starter/scripts/piece-update.selftest.mjs
+      - name: city-driver-starter, pieces and what they may spend, and standing-orders inside the driver (fake City, no network)
+        run: |
+          node skills/city-driver-starter/scripts/pieces.selftest.mjs
+          node skills/standing-orders/scripts/slot.selftest.mjs skills/city-driver-starter/scripts
 
   pig-chase-starter:
     runs-on: ubuntu-latest

@@ -35,7 +35,7 @@ t('a skill folder the plan doesn\'t list: refused as unknown, and due', p.unknow
 p = plan({ full: 'the weekly run' });
 t('full (weekly, by hand): every job, whatever changed', JOBS.every((j) => p.jobs[j]) && LONG.every((j) => p.why[j] === 'the weekly run'));
 t('every job belongs to a skill, and the three sweeps are the long ones', Object.values(SKILLS).every((s) => Array.isArray(s.jobs)) && JOBS.length === 10 && EVERY === 'capped-cage-allowance,ground-fault-sweep,sealed-count-proof-goal' && LONG.every((j) => JOBS.includes(j)));
-t('skillsOf follows uses through any number of steps', [...skillsOf('pig-chase-starter')].sort().join() === 'city-driver-starter,pig-chase-starter,pup-patrol-starter' && [...skillsOf('ground-fault-sweep')].join() === 'ground-fault');
+t('skillsOf follows uses through any number of steps', [...skillsOf('pig-chase-starter')].sort().join() === 'city-driver-starter,pig-chase-starter,pup-patrol-starter,standing-orders' && [...skillsOf('ground-fault-sweep')].join() === 'ground-fault');
 
 // ---- one job's result in one run ----
 const E = (name, conclusion, status = 'completed') => ({ name, conclusion, status });
