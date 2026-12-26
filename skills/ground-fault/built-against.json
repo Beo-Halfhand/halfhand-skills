@@ -8,10 +8,17 @@
     "date": "2026-12-25",
     "result": "not clean",
     "where": "macOS arm64, a fresh agent (no memory, project files, skills or connectors; the harness shows a model the account's e-mail and the system) given only this folder, 0.2.1 with the corrected texts",
-    "task": "check a made-up design for a person who doesn't program (families that bring crates of apples in weekly rounds, a goal, take-backs), change it until its amounts stay hidden, and list what stays open; an honest and a faulty SPEC card; a contract with a private and one with a fixed opening for --shield and --contract; the quick start and the self-test",
-    "found": "All five tasks done, every command worked, self-test 1656 of 1656 in 175 s, and about 65 small statements about cards came out as written. Two wrong counts in the records: the number of tests in this file, and the number of missed findings in SKILL.md. Corrected."
+    "task": "check a made-up design for a person who doesn't program (shepherds that bring bales of wool in weekly rounds, a goal, take-backs), change it until its amounts stay hidden, and list what stays open; an honest and a faulty SPEC card; a contract with a private and one with a fixed opening for --shield and --contract; the quick start and the self-test",
+    "found": "All five tasks done, every command worked, self-test 1656 of 1656 in 164 s; 128 small cards were held against sentences in references/rules.md. Two sentences were wrong, both on the safe side: which names with an add and a remove word count as what, and when \"increments\" is enough for a Counter that a number argument goes into. Corrected."
   },
   "earlierRuns": [
+    {
+      "date": "2026-12-25",
+      "result": "not clean",
+      "where": "macOS arm64, a fresh agent (no memory, project files, skills or connectors; the harness shows a model the account's e-mail and the system) given only this folder, 0.2.1 with the corrected texts",
+      "task": "check a made-up design for a person who doesn't program (families that bring crates of apples in weekly rounds, a goal, take-backs), change it until its amounts stay hidden, and list what stays open; an honest and a faulty SPEC card; a contract with a private and one with a fixed opening for --shield and --contract; the quick start and the self-test",
+      "found": "All five tasks done, every command worked, self-test 1656 of 1656 in 175 s, and about 65 small statements about cards came out as written. Two wrong counts in the records: the number of tests in this file, and the number of missed findings in SKILL.md. Corrected."
+    },
     {
       "date": "2026-12-25",
       "result": "not clean",
