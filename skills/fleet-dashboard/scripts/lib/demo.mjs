@@ -54,7 +54,7 @@ export async function buildDemo(dir, { now = Date.now(), port = 7700, sampleMinu
       key: c.key, name: c.name, adapter: 'fake', ...(c.main ? { main: true } : {}),
       log: `./logs/${c.key}.log`, pauseFile: `./pause/${c.key}/PAUSE`, staleMinutes: 30, warnPattern: '\\bWARN\\b',
       logCounters: { food: 'food=(\\d+)' }, ...(c.job ? { job: c.job } : {}), lastDid: LAST_DID,
-      levelXp: Array.from({ length: 150 }, (_, l) => levelStart(l + 1)),
+      levelXp: Array.from({ length: 500 }, (_, l) => levelStart(l + 1)),   // the invented crew never stops earning: 150 levels were used up in May 2027, and the route had no time left on it
       ...(plans[c.key] ? { route: plans[c.key], commands: { dir: `./requests/${c.key}`, buttons: BUTTONS(c) } } : {}),
       ...(c.retired ? { retiredFile: `./retired/${c.key}/RETIRED` } : {}),
       fake: { skills: c.skills, pace: c.pace ?? 1, ...(c.offlineMin ? { offlineSince: now - c.offlineMin * MIN } : {}) },
