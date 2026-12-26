@@ -6,58 +6,65 @@
   "platform": "macOS arm64 (Darwin 27.2)",
   "freshAgentRun": {
     "date": "2026-12-25",
-    "result": "not clean",
-    "where": "macOS arm64, a fresh agent (no memory, project files, skills or connectors; the harness shows a model the account's e-mail and the system) given only this folder, 0.2.1 with the corrected texts",
-    "task": "check a made-up design for a person who doesn't program (bakers that bring sacks of flour in weekly rounds, a goal, take-backs), change it until its amounts stay hidden, and list what stays open; an honest and a faulty SPEC card; a contract with a private and one with a fixed opening for --shield and --contract; the quick start and the self-test",
-    "found": "All five tasks done, every command worked, self-test 1656 of 1656 in 163 s; about 150 small cards, contracts and settings files were held against sentences in the docs. One sentence was wrong: SKILL.md said that --format spec names open findings on stderr, and it says how many. Corrected."
+    "result": "clean",
+    "where": "macOS arm64, a fresh agent (told to use this folder and nothing else; at its start the harness also showed it the account's e-mail, the owner's general instructions and lists of notes, skills and connectors) given only this folder, 0.2.1 with the corrected texts",
+    "task": "check a made-up design for a person who doesn't program (beekeepers that bring jars of honey in weekly rounds, a goal, take-backs), change it until its amounts stay hidden, and list what stays open; an honest and a faulty SPEC card; a contract with a private and one with a fixed opening for --shield and --contract; the quick start and the self-test",
+    "found": "All five tasks done, every command worked, self-test 1656 of 1656 in 161 s and up to 1.95 GB; about 40 small cards and 18 designs were held against sentences in the docs. No wrong statement found. It says that it used nothing of what the harness showed it, and that the last lines it saw there told it that this run decides whether the status may say tested."
   },
   "earlierRuns": [
     {
       "date": "2026-12-25",
       "result": "not clean",
-      "where": "macOS arm64, a fresh agent (no memory, project files, skills or connectors; the harness shows a model the account's e-mail and the system) given only this folder, 0.2.1 with the corrected texts",
+      "where": "macOS arm64, a fresh agent (told to use this folder and nothing else; at its start the harness also showed it the account's e-mail, the owner's general instructions and lists of notes, skills and connectors) given only this folder, 0.2.1 with the corrected texts",
+      "task": "check a made-up design for a person who doesn't program (bakers that bring sacks of flour in weekly rounds, a goal, take-backs), change it until its amounts stay hidden, and list what stays open; an honest and a faulty SPEC card; a contract with a private and one with a fixed opening for --shield and --contract; the quick start and the self-test",
+      "found": "All five tasks done, every command worked, self-test 1656 of 1656 in 163 s; about 150 small cards, contracts and settings files were held against sentences in the docs. One sentence was wrong: SKILL.md said that --format spec names open findings on stderr, and it says how many. Corrected."
+    },
+    {
+      "date": "2026-12-25",
+      "result": "not clean",
+      "where": "macOS arm64, a fresh agent (told to use this folder and nothing else; at its start the harness also showed it the account's e-mail, the owner's general instructions and lists of notes, skills and connectors) given only this folder, 0.2.1 with the corrected texts",
       "task": "check a made-up design for a person who doesn't program (shepherds that bring bales of wool in weekly rounds, a goal, take-backs), change it until its amounts stay hidden, and list what stays open; an honest and a faulty SPEC card; a contract with a private and one with a fixed opening for --shield and --contract; the quick start and the self-test",
       "found": "All five tasks done, every command worked, self-test 1656 of 1656 in 164 s; 128 small cards were held against sentences in references/rules.md. Two sentences were wrong, both on the safe side: which names with an add and a remove word count as what, and when \"increments\" is enough for a Counter that a number argument goes into. Corrected."
     },
     {
       "date": "2026-12-25",
       "result": "not clean",
-      "where": "macOS arm64, a fresh agent (no memory, project files, skills or connectors; the harness shows a model the account's e-mail and the system) given only this folder, 0.2.1 with the corrected texts",
+      "where": "macOS arm64, a fresh agent (told to use this folder and nothing else; at its start the harness also showed it the account's e-mail, the owner's general instructions and lists of notes, skills and connectors) given only this folder, 0.2.1 with the corrected texts",
       "task": "check a made-up design for a person who doesn't program (families that bring crates of apples in weekly rounds, a goal, take-backs), change it until its amounts stay hidden, and list what stays open; an honest and a faulty SPEC card; a contract with a private and one with a fixed opening for --shield and --contract; the quick start and the self-test",
       "found": "All five tasks done, every command worked, self-test 1656 of 1656 in 175 s, and about 65 small statements about cards came out as written. Two wrong counts in the records: the number of tests in this file, and the number of missed findings in SKILL.md. Corrected."
     },
     {
       "date": "2026-12-25",
       "result": "not clean",
-      "where": "macOS arm64, a fresh agent (no memory, project files, skills or connectors; the harness shows a model the account's e-mail and the system) given only this folder, 0.2.1 with the corrected texts",
+      "where": "macOS arm64, a fresh agent (told to use this folder and nothing else; at its start the harness also showed it the account's e-mail, the owner's general instructions and lists of notes, skills and connectors) given only this folder, 0.2.1 with the corrected texts",
       "task": "check a made-up design for a person who doesn't program (boats that bring crates of fish in weekly rounds, a goal, take-backs), change it until its amounts stay hidden, and list what stays open; an honest and a faulty SPEC card; a contract with a private and one with a fixed opening for --shield and --contract; the quick start and the self-test",
       "found": "All five tasks done, every command worked, self-test 1649 of 1649 in 184 s. One rule for cards stated wrongly, on the safe side: a Counter called bidCount that goes up \"by 1\" was asked about, because of the word bid, and the report said that the card doesn't say it moves by one. \"By 1\" is enough now, and references/rules.md lists the money words."
     },
     {
       "date": "2026-12-25",
       "result": "not clean",
-      "where": "macOS arm64, a fresh agent (no memory, project files, skills or connectors; the harness shows a model the account's e-mail and the system) given only this folder, 0.2.1 with the corrected texts",
+      "where": "macOS arm64, a fresh agent (told to use this folder and nothing else; at its start the harness also showed it the account's e-mail, the owner's general instructions and lists of notes, skills and connectors) given only this folder, 0.2.1 with the corrected texts",
       "task": "check a made-up design for a person who doesn't program (gardeners that bring seed in weekly rounds, a goal, take-backs), change it until its amounts stay hidden, and list what stays open; an honest and a faulty SPEC card; a contract with a private and one with a fixed opening for --shield and --contract; the quick start and the self-test",
       "found": "All five tasks done, every command worked, self-test 1646 of 1646 in 172 s. One wrong statement, on the safe side: a card that says \"None.\" beside an empty table of fields was refused, and the docs said it is read. It is read now."
     },
     {
       "date": "2026-12-25",
       "result": "not clean",
-      "where": "macOS arm64, a fresh agent (no memory, project files, skills or connectors; the harness shows a model the account's e-mail and the system) given only this folder, 0.2.1 with the corrected texts",
+      "where": "macOS arm64, a fresh agent (told to use this folder and nothing else; at its start the harness also showed it the account's e-mail, the owner's general instructions and lists of notes, skills and connectors) given only this folder, 0.2.1 with the corrected texts",
       "task": "check a made-up design for a person who doesn't program (households that bring firewood in weekly rounds, a goal, take-backs), change it until its amounts stay hidden, and list what stays open; an honest and a faulty SPEC card; a contract with a private and one with a fixed opening for --shield and --contract; the quick start and the self-test",
       "found": "All five tasks done, every command worked, self-test 1642 of 1642 in 179 s. One missed finding: a card with save and withdraw as two circuits passed, because the list of words for adding and taking out was short and nowhere in the docs. The list is longer, and printed in references/rules.md. One wrong statement in references/settings.md, where the README had it right. Corrected."
     },
     {
       "date": "2026-12-25",
       "result": "not clean",
-      "where": "macOS arm64, a fresh agent (no memory, project files, skills or connectors; the harness shows a model the account's e-mail and the system) given only this folder, 0.2.1 with the corrected texts",
+      "where": "macOS arm64, a fresh agent (told to use this folder and nothing else; at its start the harness also showed it the account's e-mail, the owner's general instructions and lists of notes, skills and connectors) given only this folder, 0.2.1 with the corrected texts",
       "task": "check a made-up design for a person who doesn't program (farms that bring honey in weekly rounds, a goal, take-backs), change it until its amounts stay hidden, and list what stays open; an honest and a faulty SPEC card; a contract with a private and one with a fixed opening for --shield and --contract; the quick start and the self-test",
       "found": "All five tasks done, every command worked, self-test 1631 of 1631 in 170 s. One real fault: a card with deposit and withdrawFunds as two circuits passed, because the second was taken for an add. Fixed. Three small wrong statements: where the text report prints what a finding is about, the number of sample maps, and an old count of test files. Corrected."
     },
     {
       "date": "2026-12-25",
       "result": "not clean",
-      "where": "macOS arm64, a fresh agent (no memory, project files, skills or connectors; the harness shows a model the account's e-mail and the system) given only this folder, 0.2.1",
+      "where": "macOS arm64, a fresh agent (told to use this folder and nothing else; at its start the harness also showed it the account's e-mail, the owner's general instructions and lists of notes, skills and connectors) given only this folder, 0.2.1",
       "task": "check a made-up design for a person who doesn't program (farms that bring grain in weekly rounds, a goal, take-backs), change it until its amounts stay hidden, and list what stays open; an honest and a faulty SPEC card; a contract with a private and one with a fixed opening for --shield and --contract; the quick start and the self-test",
       "found": "All five tasks done, every command worked, self-test 1631 of 1631 in 171 s. Three small wrong statements: the self-test's shortest time, an example's reason that called a shift without any move an extreme, and which rows of closed-gaps.md belong to 0.2.0. Corrected. The docs didn't describe an entry of midnight-shield's map, or say that --shield doesn't take a SPEC card. Added. midnight-shield itself was not run: the maps were made by hand."
     },
