@@ -1,6 +1,6 @@
 ---
 name: fit-check
-description: Check web pages for text-fit bugs before they ship. It finds words split mid-word, text that overflows or is clipped, sideways scrolling on phones, and uncaught page errors, at nine widths from 320 to 1920 px. Use it before promoting a preview deploy, after CSS or copy changes, when a page "looks broken on mobile", or to add a fit gate to CI. It runs the open-source fit-check tool (Node 20+, headless Chromium) and covers how to read and fix what it finds.
+description: Check web pages for text-fit bugs before they ship. It finds words split mid-word, text that overflows or is clipped, sideways scrolling on phones, and uncaught page errors, at nine widths from 320 to 1920 px. Use it before promoting a preview deploy, after CSS or copy changes, when a page "looks broken on mobile", or to add a fit gate to CI. It runs the open-source fit-check tool (Node 20+, headless Chromium) and covers how to read and fix what it finds. Not for colours, contrast, speed, accessibility or pages behind a login.
 metadata:
   status: released
   status-date: "2026-11-30"

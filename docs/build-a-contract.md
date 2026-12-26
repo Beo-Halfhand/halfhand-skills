@@ -2,7 +2,7 @@
 
 This page follows one contract from an idea to a test network. It's a food drive called Pantry can drive. Four drop-off points each count their cans. The public should learn one thing: did they reach 500 together, yes or no. How many cans each point collected stays hidden.
 
-Start with step 1. It takes about ten minutes, and you need no wallet and no Midnight tools for it.
+Start with step 1. It takes about ten minutes, and you need no wallet and no Midnight tools for it. New to Midnight itself? [Its docs](https://docs.midnight.network) explain the network and Compact, the language its contracts are written in. This page is about the checks around a contract.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="img/build-a-contract-dark.svg">
@@ -49,7 +49,7 @@ Put this in its place. It shows the running total after every drop-off, which so
 node skills/ground-fault/scripts/ground-fault.mjs my-design.json
 ```
 
-You get a `LEAK`: anyone can work out every single amount, by subtracting one total from the next. Each finding comes with a way to fix it.
+You get one finding now, and it's a worse one, a `LEAK`: anyone can work out every single amount, by subtracting one total from the next. Each finding comes with a way to fix it.
 
 **What it doesn't tell you:** whether a contract does what its description says. It only read the description. There can also be leaks it doesn't know.
 
@@ -61,7 +61,7 @@ Write your idea in the same kind of file, or let your AI ask you the questions:
 Use the ground-fault skill in this folder. Ask me about my contract idea, one question at a time, write my-design.json, and run the check. Explain each finding in plain words.
 ```
 
-There are more designs to copy in [`skills/ground-fault/examples`](../skills/ground-fault/examples/), and [every setting is explained](../skills/ground-fault/references/settings.md).
+There are more designs to copy in [`skills/ground-fault/examples`](../skills/ground-fault/examples/), and [every setting is explained](../skills/ground-fault/references/settings.md). A yes or no vote is an amount of 1 or 0, so `max` is 1.
 
 You get a list of findings. Change the design, or accept a finding and write down why. A result with no findings means that the leaks it knows aren't in your description.
 
@@ -85,9 +85,9 @@ npm run compile:example
 npm test
 ```
 
-The tests take less than a minute, and the last lines should say `pass 77` and `fail 0`. They play members who cheat, an auditor who lies and people who come too late, all on your own computer.
+The tests take less than a minute, and near the end you should see `pass 77` and `fail 0`. They play members who cheat, an auditor who lies and people who come too late, all on your own computer.
 
-Read [`example/goal.compact`](../skills/sealed-count-proof/scripts/kit/example/goal.compact) next. To write your own contract, change a copy of it, or start from [Midnight's own guide](https://docs.midnight.network/getting-started/hello-world).
+Read [`example/goal.compact`](../skills/sealed-count-proof/scripts/kit/example/goal.compact) next. It has room for exactly four people, written out one by one. [Its guide](../skills/sealed-count-proof/references/goal.md) says what each rule is for and what changes with more members. To write your own contract, change a copy of it, or start from [Midnight's first contract](https://docs.midnight.network/getting-started/hello-world).
 
 Does your contract hold people's money? Use [capped-cage](../skills/capped-cage/) too. It has six rules about who can take or block the money, and tests that attack it.
 
@@ -98,10 +98,10 @@ Does your contract hold people's money? Use [capped-cage](../skills/capped-cage/
 [breaker-box](../skills/breaker-box/) is the guide for this step. It asks five questions about your contract, picks the checks it needs, and keeps the results on one sheet. Go back to the `halfhand-skills` folder, start your AI there and say:
 
 ```text
-Use the breaker-box skill on skills/breaker-box/examples/pantry. Are we ready to deploy?
+Use the breaker-box skill on skills/breaker-box/examples/pantry. It's a made-up example, so take the answers from its README. Skip the long sweep and say so. Are we ready to deploy?
 ```
 
-The answer should be **Not ready**. There's a mistake planted in the can drive's files, and breaker-box should find it. After that, ask the same about your own folder.
+The answer should be **Not ready**. There's a mistake planted in the can drive's files, and breaker-box should find it. After that, ask the same about the folder with your own contract, and don't skip the sweep there: it makes small mistakes in your contract on purpose and looks if your tests notice. It can take the better part of an hour.
 
 breaker-box is still in development.
 
@@ -109,19 +109,25 @@ breaker-box is still in development.
 
 ## 5. Get a wallet that can pay
 
-Every transaction on Midnight costs a fee in DUST, also on a test network, where it costs no real money. [dust-wallet](../skills/dust-wallet/) sets up a wallet for that. Say to your AI:
+Every transaction on Midnight costs a fee in DUST. On a test network that costs no real money, but the wallet still needs some. [dust-wallet](../skills/dust-wallet/) sets one up on Preview, one of Midnight's public test networks. Say to your AI:
 
 ```text
 Use the dust-wallet skill. Set up a new wallet on Preview, and stop when I have to go to the faucet.
 ```
 
-The faucet is a web page that gives out test coins, and it wants a person. The first sync took 12 to 15 minutes when we measured it in December 2026. You get a wallet that has paid for one small transaction of its own.
+The faucet is a web page that gives out test coins, and it wants a person. Make a backup of the wallet's secret first, as the skill shows. When the coins are on their way, say:
+
+```text
+The faucet is done. Go on with the dust-wallet skill until the fee test has paid.
+```
+
+Count on half an hour. The first sync alone took 12 to 15 minutes when we measured it in December 2026. You get a wallet that has paid for one small transaction of its own.
 
 **What it doesn't tell you:** what your contract's calls will cost. We haven't paid for a contract call with this wallet yet.
 
 ## 6. Put it on a test network
 
-Nothing in this repo deploys a contract for you. Midnight has a tool for that, [mnkit](https://www.npmjs.com/package/mnkit). Your compiled contract goes in, and it writes the deploy script. For the can drive, in the folder that holds `halfhand-skills`:
+Nothing in this repo deploys a contract for you. Midnight has a tool for that, [mnkit](https://www.npmjs.com/package/mnkit). For the can drive, in the folder that holds `halfhand-skills`:
 
 ```sh
 npx mnkit init pantry --witnesses
@@ -132,30 +138,49 @@ npx mnkit derive
 npm run typecheck
 ```
 
-That much we have run ourselves. mnkit then leaves you places marked `TODO`: the keys, the goal, the most one point can enter, the time limits, and the code that hands each person's secret to the contract. `npm run test:sim` fails until those are filled in, because the contract refuses a goal of zero.
+`npm` may warn about vulnerabilities in the packages it installs. Don't run `npm audit fix --force`: it changes versions that have to fit together.
 
-The rest is in the `README.md` that mnkit put in your folder. In short: Docker runs a proof server on your computer, `npm run validate` tries everything on a private practice chain, and `npx mnkit deploy --network preview` sends it to the public test network.
+**This is as far as we have tried it with mnkit.** You get a project with your contract wired in, and places marked `TODO` that are yours to fill:
 
-Two things to settle first:
+- In `contract/deploy-args.ts`, the numbers and the people. The contract doesn't take a person's key. It takes a code made from it, by `keyId` in the contract, so each person makes a key, keeps it, and sends you only the code.
+- In `contract/witnesses.ts`, how each person's own program hands their secret to the contract.
+- `npm run test:sim` fails until then, because the contract refuses the made-up values mnkit puts in.
 
-- mnkit reads the wallet's secret from a file called `.env.preview`. Fill that in yourself, use a wallet that only ever holds test coins, and don't show the file to an AI.
-- Whoever deploys gets a key that can change the contract later. mnkit keeps it in the `.mnkit` folder. Decide who holds it, and tell the people who use the contract. [Midnight's page about that key](https://docs.midnight.network/guides/deploy-and-operate#contract-updatability-and-the-maintenance-authority).
+After that, follow the `README.md` in your new folder. Docker runs a proof server on your computer, which turns a private answer into a proof. `npm run validate` tries everything on a practice chain of your own. Then this sends it to Preview:
 
-You get an address on Preview, and a file in `deployments/` that says what was sent.
+```sh
+npx mnkit deploy --network preview
+```
 
-**What it doesn't tell you:** whether the contract at that address is the one you tested. Compile, test and deploy from the same file, and write down its fingerprint (`git hash-object contract/pantry.compact`). We haven't deployed the can drive with mnkit. Its contract has run one round on Preview, sent by our own scripts.
+Settle three things before you do:
+
+- **The wallet.** mnkit reads the wallet's secret from a file named `.env.preview`, on a line that starts with `MIDNIGHT_PREVIEW_SEED=`. Our own rule for dust-wallet is never to copy a secret, and here there's no way around it. So make a second wallet only for deploying, with nothing but test coins in it. Fill in the file yourself, and don't show it to an AI. Both tools make the same wallet from a secret, but we haven't used them together.
+- **The password.** The same file needs a password, `MIDNIGHT_PRIVATE_STATE_PASSWORD`. It locks what mnkit keeps in the `.mnkit` folder, and that includes the next thing. Back up both.
+- **The upgrade key.** Whoever deploys gets a key that can change the contract later. Decide who holds it, and tell the people who use the contract. [Midnight's page about that key](https://docs.midnight.network/guides/deploy-and-operate#contract-updatability-and-the-maintenance-authority).
+
+You get an address on Preview, and a file in `deployments/` that says what was sent. The contract then waits. Somebody still has to start the round, each point has to seal its count, and the auditor has to prove the answer.
+
+**What it doesn't tell you:** whether the contract at that address is the one you tested. Compile, test and deploy from the same file, and write down its fingerprint, a short code that changes when the file does (`git hash-object contract/pantry.compact`). An earlier version of the can drive's contract ran one round on Preview in November 2026, sent by our own scripts. This version has only run in tests.
 
 ## 7. Let people use it
 
-[midnight-wallet-door](../skills/midnight-wallet-door/) puts a Connect wallet button on a web page. Try it with a pretend wallet, in the `halfhand-skills` folder:
+People need a page with a button for each thing they can do. In your mnkit folder, `npx mnkit add ui` makes a first one from your contract. We haven't tried that one.
+
+If you have a page of your own, [midnight-wallet-door](../skills/midnight-wallet-door/) adds a Connect wallet button to it. Look at the demo, which has a pretend wallet and isn't connected to the can drive. In the `halfhand-skills` folder:
 
 ```sh
 node skills/midnight-wallet-door/scripts/serve-example.mjs
 ```
 
-Open the address it prints and add `?pretend` to the end.
+Open the first address it prints. Ctrl+C ends it.
 
-Before your code goes public, run [prepublish-leak-check](../skills/prepublish-leak-check/) on the folder. It looks for keys, names and private details in the files and in the git history.
+Before your code goes public, say to your AI:
+
+```text
+Use the prepublish-leak-check skill on this folder. I want to make it public.
+```
+
+[prepublish-leak-check](../skills/prepublish-leak-check/) looks for keys, names and private details in the files and in the git history. It asks you for the words only you know, like your real name or a client's.
 
 **What it doesn't tell you:** that nothing private is left. It finds the patterns it knows, plus the words you give it.
 
