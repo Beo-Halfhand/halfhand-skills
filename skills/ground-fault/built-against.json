@@ -8,10 +8,17 @@
     "date": "2026-12-25",
     "result": "not clean",
     "where": "macOS arm64, a fresh agent (no memory, project files, skills or connectors; the harness shows a model the account's e-mail and the system) given only this folder, 0.2.1 with the corrected texts",
-    "task": "check a made-up design for a person who doesn't program (boats that bring crates of fish in weekly rounds, a goal, take-backs), change it until its amounts stay hidden, and list what stays open; an honest and a faulty SPEC card; a contract with a private and one with a fixed opening for --shield and --contract; the quick start and the self-test",
-    "found": "All five tasks done, every command worked, self-test 1649 of 1649 in 184 s. One rule for cards stated wrongly, on the safe side: a Counter called bidCount that goes up \"by 1\" was asked about, because of the word bid, and the report said that the card doesn't say it moves by one. \"By 1\" is enough now, and references/rules.md lists the money words."
+    "task": "check a made-up design for a person who doesn't program (families that bring crates of apples in weekly rounds, a goal, take-backs), change it until its amounts stay hidden, and list what stays open; an honest and a faulty SPEC card; a contract with a private and one with a fixed opening for --shield and --contract; the quick start and the self-test",
+    "found": "All five tasks done, every command worked, self-test 1656 of 1656 in 175 s, and about 65 small statements about cards came out as written. Two wrong counts in the records: the number of tests in this file, and the number of missed findings in SKILL.md. Corrected."
   },
   "earlierRuns": [
+    {
+      "date": "2026-12-25",
+      "result": "not clean",
+      "where": "macOS arm64, a fresh agent (no memory, project files, skills or connectors; the harness shows a model the account's e-mail and the system) given only this folder, 0.2.1 with the corrected texts",
+      "task": "check a made-up design for a person who doesn't program (boats that bring crates of fish in weekly rounds, a goal, take-backs), change it until its amounts stay hidden, and list what stays open; an honest and a faulty SPEC card; a contract with a private and one with a fixed opening for --shield and --contract; the quick start and the self-test",
+      "found": "All five tasks done, every command worked, self-test 1649 of 1649 in 184 s. One rule for cards stated wrongly, on the safe side: a Counter called bidCount that goes up \"by 1\" was asked about, because of the word bid, and the report said that the card doesn't say it moves by one. \"By 1\" is enough now, and references/rules.md lists the money words."
+    },
     {
       "date": "2026-12-25",
       "result": "not clean",
