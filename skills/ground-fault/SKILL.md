@@ -33,7 +33,7 @@ Not for: auditing compiled code (use a review skill; ground-fault only compares 
    Exit 0: nothing open. Exit 1: findings not accepted. Exit 2: the input can't be read; the message names the key. A SPEC card with a heading it needs written twice or nested in another, an empty Circuits table, or a first table without its rule row also exits 2: fix the card, don't read exit 2 as clean. If the last line says NOT A FULL CHECK (GF-L18, GF-S04), part of it could not be counted or read: say that first, whatever the exit code, and never call the result clean.
 3. **Read each finding to the builder in its own words**: what leaks, why, the fix. Don't soften a LEAK: it means someone can work out an exact amount, or who did something.
 4. **Fix or accept.** Apply the fix to the settings and run again. When the builder decides a finding is fine for their use, add it to `accept` with their reason, never yours. Don't accept on their behalf. A note (GF-N…) can't be accepted, because it never fails: put what the builder says about it in `notes`, and add it to the card's "Accepted leaks" by hand, next to the line for that note.
-5. **Write it down.** `--format spec` prints the "Accepted leaks" section for the SPEC card. It lists only accepted findings and notes; open ones are left out and named on stderr.
+5. **Write it down.** `--format spec` prints the "Accepted leaks" section for the SPEC card. It lists only accepted findings and notes; open ones are left out, and stderr says how many.
 6. **Compare with the code (optional).** If the contract exists and the builder runs midnight-shield, map ledger fields to facts in `ledger_fields`, then:
    ```bash
    node scripts/ground-fault.mjs design.json --shield shield.json --contract contracts/
