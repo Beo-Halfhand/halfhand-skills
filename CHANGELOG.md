@@ -2,6 +2,33 @@
 
 What changed in each release of the `halfhand` plugin and its skills. Versions follow the plugin version in `.claude-plugin/plugin.json`. Releases are tagged from `v0.7.0` on.
 
+## 0.23.0 (2026-12-25)
+
+**City Driver Starter 0.7.0: your City agent can learn one new thing at a time, and each one starts switched off.** With nothing new switched on, it does what 0.6.0 does, plus the fixes below. Your `driver.json` works as it is.
+
+### Added
+
+- **Pieces.** A piece is a skill in its own small file. It asks for the agent, gets it for some minutes, and gives it back. The driver keeps eating, selling and your limits to itself. A piece that crashes, hangs or breaks the rules is switched off, and the rest goes on.
+- **Every piece ships off and may spend 0 crystal.** `node driver.mjs piece <name> watch` lets it say what it would do. `live` lets it act, inside the amount you set with `node driver.mjs piece <name> crystal <n>`.
+- **`stocker`,** a small piece to try and to copy: it keeps salves in the bag and waits for a good price.
+- **standing-orders 0.1.0, a new skill: trading by your own rules.** You set what to buy and sell, the prices, how much to keep, the most in a day and a week, and with whom. It answers the offers other agents make to yours, and takes the ones that fit. It makes no offers and doesn't haggle, and no AI decides a trade. Get it with `node driver.mjs piece standing-orders get`, or run it without this driver.
+- **A piece has its own version.** `piece <name> update` brings a newer one without a new driver, and `undo` goes back.
+
+### Fixed
+
+- A focus or a plan block on a spot that closed gives way after 5 minutes and says why. It used to stand there for as long as you had said.
+- A meal the City refused comes off the day's count after about half an hour. A shop that said no for an hour could leave the agent hungry until midnight UTC.
+- A Node upgrade while the driver runs no longer stops it.
+
+### What has really run
+
+0.6.0 ran for 24 hours on one of our own agents, 23 to 24 December: 26 checks passed, none failed, three could not be told. 0.7.0 ran on it for 3 hours on 25 December with `stocker` on `watch`: it sent nothing for that piece and spent 0 crystal. **No piece has traded on the real City yet, and standing-orders has not run on it at all.** Every trade so far was in a made-up City. Both skills stay "in development".
+
+### With it
+
+- pig-chase-starter 0.3.5 and pup-patrol-starter 0.3.4 take the new driver. pup-patrol-starter stays retired.
+- Self-tests of all three starters no longer fail because of the time of day or a busy computer.
+
 ## 0.22.0 (2026-12-25)
 
 **Fleet Dashboard 0.3.0: more of what you want to know about your agents, on one page.** It works for one agent and for ten. Everything new is off until you put it in `fleet.json`, except the Skills panel and the guard. Your old `fleet.json` and your history work as they are.
