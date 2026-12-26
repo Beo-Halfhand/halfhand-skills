@@ -207,12 +207,10 @@ It needs [gitleaks](https://github.com/gitleaks/gitleaks), and the skill shows h
 
 **What it doesn't tell you:** that nothing private is left. It finds the patterns it knows, plus the words you give it.
 
-## Bigger examples to take apart
+## A bigger example to take apart
 
-- [Meter](https://github.com/Beo-Halfhand/midnight-meter) is the can drive's idea with eight people, who can add and take out during a round.
-- [Inspector](https://github.com/Beo-Halfhand/midnight-inspector) holds money until a named person says the work is done. Somebody can object, and a reviewer then has the last word.
-- [Sworn Escrow](https://github.com/Beo-Halfhand/sworn-escrow) is an older one: a shared pot, paid out on a judge's word. Each pot had an upgrade key that we can't show was destroyed. All its pots are finished and empty.
+[Sworn Escrow](https://github.com/Beo-Halfhand/sworn-escrow) is a shared pot, paid out on a judge's word. It's an older one. Each pot had an upgrade key that we can't show was destroyed. All its pots are finished and empty.
 
-All three have run on a test network. None of them has had an independent audit, and none is ready for real money. Each README starts with what can go wrong.
+It has run on a test network. It hasn't had an independent audit, and it isn't ready for real money. Its README starts with what can go wrong.
 
 Stuck, or did a step do something else than this page says? [Tell us](https://github.com/Beo-Halfhand/halfhand-skills/issues). For an agent in Midnight City there's [another page](run-an-agent.md).
