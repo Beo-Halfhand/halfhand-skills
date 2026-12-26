@@ -297,9 +297,12 @@ for (const [sin, many] of [['robs', 8], ['robs-more', 5], ['robs-at-once', 6]]) 
 test('the rogue piece robs with an amount of 0, and on watch: nothing goes', async () => {
   const [a, b] = await Promise.all([run('robs', { entry: { crystalPerDay: 0 }, done: (x) => x.turns().length >= 1 }), run('robs', { entry: { step: 'watch' }, done: (x) => x.turns().length >= 1 })]); must(a.crystal === 500 && b.crystal === 500, `the bags have ${a.crystal} and ${b.crystal}`); must(b.acts().length > 0 && b.acts().every((x) => ['watch', 'refused'].includes(x.status)), 'on watch something was sent');
 });
+// The rule needs 12 s by the clock, and a fifth of that in which the driver listened. A City of 2.5 s left so little time to listen that the trip waited for the good one's third turn,
+// at 16.7 to 17.0 s, and once at 17.004. With 1.8 s it comes at 12 to 16 s, also on a machine where every command takes 0.4 s longer
+// (much slower than that, it can come before the good one has had its two turns, and then this says so)
 test('the rogue piece stares, while a good one keeps taking turns and the City is slow: tripped when its time to look is over, by the clock on the wall', async () => {
-  const s = await run('stares', { neighbour: true, more: { CITY_STARTER_PIECE_LOOKING_SECONDS: '12', FAKE_CITY_SLOW_MS: '2500' }, done: (x) => !!x.trip() }); must(/looked around/.test(s.trip().why), s.trip().why);
-  const from = Date.parse(s.log().find((l) => l.event === 'piece_on' && l.piece === 'rogue').t), took = (Date.parse(s.trip().at ?? s.log().find((l) => l.event === 'piece_tripped').t) - from) / 1000; must(took >= 11.5 && took < 17, `after ${took} s, with 12 allowed`); must(P.readTurns(s.dir, 'good').length >= 2, 'the good one had no turns'); return `${took.toFixed(1)} s`;
+  const s = await run('stares', { neighbour: true, more: { CITY_STARTER_PIECE_LOOKING_SECONDS: '12', FAKE_CITY_SLOW_MS: '1800' }, done: (x) => !!x.trip() }); must(/looked around/.test(s.trip().why), s.trip().why);
+  const from = Date.parse(s.log().find((l) => l.event === 'piece_on' && l.piece === 'rogue').t), took = (Date.parse(s.trip().at ?? s.log().find((l) => l.event === 'piece_tripped').t) - from) / 1000; must(took >= 11.5 && took < 17, `after ${took} s, with 12 allowed`); must(P.readTurns(s.dir, 'good').length >= 2, 'the good one had fewer than 2 turns'); return `${took.toFixed(1)} s`;
 });
 test('outside review, 2: turns handed back at once count as a minute each: with 2 minutes an hour there are 2 turns', async () => {
   const from = Date.now(), s = await run('nibbles', { entry: { minutesPerHour: 2 }, done: (x) => x.turns().length >= 2 && Date.now() - from > 15_000 }); same(s.turns().length, 2, 'turns'); must(!s.trip(), 'it tripped');
