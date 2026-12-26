@@ -2,6 +2,40 @@
 
 What changed in each release of the `halfhand` plugin and its skills. Versions follow the plugin version in `.claude-plugin/plugin.json`. Releases are tagged from `v0.7.0` on.
 
+## 0.24.0 (2026-12-26)
+
+**The first page now has two doors: one if you're building a private contract on Midnight, one if you're running an agent in Midnight City.** And two checks for your own site learned what their older versions couldn't see. Page Watch 0.3.0 looks inside a page that refreshes itself. The leak check reads the folder your build made, the way a curious visitor would. Your old settings work as they are.
+
+### Added
+
+- `docs/build-a-contract.md`, "Build a private contract on Midnight", follows a food drive's contract from the idea to a test network. Each step says what to type, what you get and what it doesn't tell you. The first one takes ten minutes and needs no wallet.
+- `docs/run-an-agent.md`, "Run an agent in Midnight City", starts in a made-up City with no account. After that come your own agent, its limits, the night and the dashboard. It says what is still in development.
+- Each of the two pages has a line to paste into your own AI, and a picture of how the pieces connect.
+- `docs/made-up-city/` holds a small made-up City with a farm and a terminal, so the driver has something to do on the first try.
+- `AGENTS.md` is for an AI that changes something in this repo: the few rules it can't guess.
+- **page-watch: old cards.** A page can be fresh as a whole while one card is from this morning. Give each card its own time, and set `"parts": true`. Page Watch names a card that is too old and still shows. `fresh.js` hides it from your visitors, and Page Watch then tells you that its source has stopped.
+- **page-watch: content that runs out.** A daily puzzle, menu or reading, made ahead in batches? A "runway" counts how many days are left, and warns while there is still time to make more.
+- **page-watch: a feed's own time.** A service can hold a time that must be recent, not only a word that must match.
+- **page-watch: one rule for the daily run and its retry.** One full run a day, counted from an hour you choose (`report.dayStarts`). `--auto --plan` says what it would do, now or `--at` another time.
+- **prepublish-leak-check: `--served` opens what a build hides.** Text written in character codes, names with an accent, source maps, compressed copies, recovery phrases in any layout, your private words in file names, leftovers such as `.bak` files or a `.git` folder, and links that lead out of the folder.
+- **prepublish-leak-check: `--min-files`** stops a half-empty build. **`--allow`** names what you publish on purpose, such as your contact address, as exact text. Keys, passwords, recovery phrases and your private words can't be allowed. One exception has a price: you can allow all long hex values, such as published hashes, in a place you name, and a private key written in hex looks the same.
+
+### Changed
+
+- The README starts with the two doors, a short list for an AI (what you want, which file to read), the tools for any project, how to install, and what the status words mean. The table of all skills is below that, under the same heading as before.
+- The descriptions of ten skills now also say when not to use them, so an agent picks the right one.
+
+### Fixed
+
+- **page-watch: a run by hand in the evening cost you the next morning's run.** Now it doesn't. A run that failed is done again at the next slot.
+- **page-watch: the guide said 2 for an hourly schedule, which skipped every other hour.** It is 1.25.
+- **page-watch: the guide now says how a problem reaches you,** and how to turn it all off.
+- **prepublish-leak-check: with `--served`, a terms file inside the served folder stops the run.** Before, it was only a warning, and your list of private words would have gone online.
+- **prepublish-leak-check: it could say `+ history` without having read any.** That happened in a subfolder of a repo on a machine without git, and in a folder that is no repo. The first now stops with exit 2, and the second says there was no history to read.
+- **prepublish-leak-check: the guide shows how to write a name** so that `first-last.jpg` and "Last, First" are found too.
+
+If you use `--served` in a deploy, the first run after this may stop on things it didn't see before. Read each one: `references/built-site.md` says what to do about it.
+
 ## 0.23.1 (2026-12-26)
 
 **No skill works differently.** Some self-tests failed because of the date, the hour or a busy machine, with nothing wrong. They no longer do.
