@@ -105,18 +105,18 @@
   "other": {
     "compact": "the rules cite Compact language 0.29 / compiler 0.37.0 docs: Counter increment and decrement take Uint<16> (compiled again on 0.37.0 on 2026-12-06: 65535 compiles, 65536 is refused); ledger operation arguments are public; circuit names are public through the indexer",
     "midnight-examples": "the SPEC card format and two real cards were read at the commit above on 2026-11-29; on 2026-12-20 (0.1.1) the three example cards and the card template at the same commit were run again, and the format's own lint (packages/mnkit/src/lib/spec-lint.mjs) was read for how it splits sections and skips HTML comments",
-    "midnight-shield": "run at 0.6.1 from npm on 2026-12-23 on the 24 contracts in scripts/shield/, which compile with Compact 0.37.0 (--skip-zk); on 2026-12-25 also on the contracts behind scripts/seals-cases.json (0.6.1, in a box without a network); its analyzer's source was read for what it lists and what it leaves out"
+    "midnight-shield": "run at 0.6.1 from npm on 2026-12-23 on the 24 contracts in scripts/shield/, which compile with Compact 0.37.0 (--skip-zk); on 2026-12-25 and 2026-12-27 also on the contracts behind scripts/seals-cases.json (0.6.1); its analyzer's source was read for what it lists and what it leaves out"
   },
   "tests": [
     {
       "run": "node scripts/selftest.mjs",
-      "passed": 1656,
-      "total": 1656
+      "passed": 1668,
+      "total": 1668
     },
     {
-      "run": "node scripts/mutants.mjs (803 planted bugs, 8 of them listed as changing nothing; 680 were tried on 2026-12-25 while 0.2.1 was made, in several runs; the other 123 are older ones, last tried on 2026-12-23 with 0.2.0; GitHub runs the whole list with the release)",
-      "passed": 672,
-      "total": 672
+      "run": "node scripts/mutants.mjs (803 planted bugs, 8 of them listed as changing nothing. GitHub ran the whole list on 0.2.1 on 2026-12-27: 792 were caught and three got through, 486, 487 and 510. A test was missing for 510. 486 and 487 sat in a condition that decided nothing any more; it is gone, and two bugs in the lines that do its work now took their places. After that the parts with those three, 6, 7 and 14 of 16, were run again on macOS, and 513, whose text moved: all caught but the one listed. GitHub runs the whole list again with the release)",
+      "passed": 795,
+      "total": 795
     },
     {
       "run": "node held-out/*.test.mjs (20 files)",
