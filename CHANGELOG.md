@@ -2,6 +2,24 @@
 
 What changed in each release of the `halfhand` plugin and its skills. Versions follow the plugin version in `.claude-plugin/plugin.json`. Releases are tagged from `v0.7.0` on.
 
+## 0.24.2 (2026-12-27)
+
+**mirrored-workspace: a tab's log now holds back a key or a word list that is only half written.** It is a net, not a promise: SKILL.md says what still gets through. And if a tab's log stays empty while a program runs in it, one setting changes that now. If you use this skill, run its `install.sh` again: it brings the new `mw` and the new masker.
+
+### Added
+
+- **mirrored-workspace: `MW_LOG_SCREEN=all`.** Some programs draw their screen without asking for the terminal's second one ("alternate screen"), and tmux can be told not to have one. The log of such a tab stays empty until the program ends. With this setting its rows are logged too, masked, with each snapshot round. It is off until you set it: SKILL.md says what can get through.
+
+### Fixed
+
+- **mirrored-workspace: half a key could get into the log.** A round that looked while a key or a word list was still being written saw only a piece, too short to be known as a secret. Now each round looks twice, two seconds apart. Only rows that stood still count, and rows that could go on have to be there in the next round too. So some rows come a round later. Half a key that stands still for longer than a round can still get in.
+- **mirrored-workspace: only one snapshot round runs at a time.** A second one says so and does nothing.
+- **safe-logs 0.1.2: a line of more than 64 KB without an end** is passed on in pieces. A cut could fall between `password:` and its value, and the value came through. A private key written as one such line can still be cut. If you copied `mask-pipe.mjs`, copy it again.
+
+### Tests only
+
+- City Driver, Pig Chase, Pup Patrol and Standing Orders: a check with a running program waits until it sees what it needs, instead of a number of seconds. No program changed.
+
 ## 0.24.1 (2026-12-26)
 
 **Pig Chase 0.3.6: the runner knows better how old its last look at the pig is.** If you chase, copy the new `chase.mjs` over yours. Your `chase.json` works as it is.
