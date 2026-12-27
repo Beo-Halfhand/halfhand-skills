@@ -2,6 +2,28 @@
 
 What changed in each release of the `halfhand` plugin and its skills. Versions follow the plugin version in `.claude-plugin/plugin.json`. Releases are tagged from `v0.7.0` on.
 
+## 0.24.3 (2026-12-27)
+
+**ground-fault 0.2.1: "nothing found" now means it looked.** Two outside reviews found that `--shield` in 0.2.0 passes contracts whose sealed amounts anybody can open, and that a SPEC card with a public total can pass. If you have a clean `--shield` result from 0.2.0, run it again, with your contract's code this time.
+
+### Fixed
+
+- **ground-fault: `--shield` said nothing about openings.** A sealed amount is hidden only while its opening is secret. midnight-shield's file doesn't show an opening that is fixed or public inside a helper, a loop or a struct, one that is cut down to a small number, one that is published as a hash or inside a sum, or one that is used for two amounts, also on two turns of a loop. 0.2.0 passed all of those. The new `--contract <folder>` reads the Compact code and follows every opening back to where it comes from. Without it, `--shield` is never a pass (GF-S04).
+- **ground-fault: an `assert` can give an amount away, and nothing said so.** A call that breaks an `assert` never lands, so `assert(amount == price)` tells everyone the amount, and the compiler asks for no `disclose()`. The same goes for an `if` that stops the call, a vote, and a hash of the amount. That is a finding now. Limits, like `amount <= cap`, are listed in a note (GF-N14).
+- **ground-fault: what couldn't be checked was a note, so the run still passed.** It is a finding now: code that midnight-shield left out, a missing import, a map made from an older text, a value nobody can name.
+- **ground-fault: a SPEC card passed with a public total** when the amount came from a coin, a witness, a struct, or an argument written in its own backticks. What a card doesn't say is a finding now (GF-L19), and so is a field whose "Written by" names no circuit in the card.
+- **ground-fault: a range beside a total, a goal or a cap** gave figures several times too low. The report now says that the two are not counted together (GF-L18, kind `range`), and that is no full check.
+- **ground-fault: table rows in a card without their outer `|` were dropped,** and of two `--shield` files only the second was read. Rows are read; a second file is refused.
+- **ground-fault: a correct seal could be stuck at "not checked" for good.** With the code it passes, and where it doesn't, you can accept it with what you checked by hand.
+
+### Changed
+
+- **Some cards that passed may now ask you something.** A card is a pass only when it says what each public number is. Name the field under Accepted leaks with what it holds, or describe the design in a settings file.
+- **ground-fault: a card's Effect needs a row for every field it writes to** ("deposits `amount` into `pot`"), and its add and remove circuits are told apart by more words (`save`, `withdrawFunds`, `reclaim`). A Counter that goes up "by 1" is a count, whatever its name.
+- **GF-N11 is gone.** What it said is now GF-S04, which fails the run. A script that looked for `shield_unchecked` keeps working.
+- **ground-fault: `ids: per_action` with rounds gets a note** that one person can fill a round alone unless the contract stops it (GF-N13).
+- **ground-fault's docs** answer what a new reader had to guess, and what earlier versions missed moved from the README to `references/closed-gaps.md`. There is a full SPEC card to copy in `examples/`.
+
 ## 0.24.2 (2026-12-27)
 
 **mirrored-workspace: a tab's log now holds back a key or a word list that is only half written.** It is a net, not a promise: SKILL.md says what still gets through. And if a tab's log stays empty while a program runs in it, one setting changes that now. If you use this skill, run its `install.sh` again: it brings the new `mw` and the new masker.
