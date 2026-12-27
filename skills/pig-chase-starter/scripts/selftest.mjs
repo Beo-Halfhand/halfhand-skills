@@ -83,9 +83,14 @@ const chase = async (dir, ...args) => {
 const logOf = (dir) => fs.existsSync(path.join(dir, 'log.jsonl')) ? fs.readFileSync(path.join(dir, 'log.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : [];
 const calls = () => load().calls.map((c) => c.split(' ')[0]);
 
+// it waits for what it needs to see, never for a number of seconds: a slow machine needs longer. The limit is only there against a hang, and then it says so
+const when = async (look) => { for (const end = Date.now() + 120_000; ; await new Promise((r) => setTimeout(r, 20))) { let v; try { v = look(); } catch { /* not yet */ } if (v) return v; if (Date.now() > end) { ok(false, 'it came to what the test waits for', `not in 120 s: ${look}`); return null; } } };
+// a run that ends when the made-up world has come to this step, however long that takes
+const runTo = async (dir, step) => { const kid = spawn(process.execPath, [path.join(dir, 'chase.mjs'), '--config', path.join(dir, 'chase.json'), '--minutes', '10', '--fast'], { env: { ...process.env, MCITY_HELPER: helper, PIG_FEED_URL: url }, cwd: dir, stdio: ['ignore', 'ignore', 'pipe'] }); let err = ''; kid.stderr.on('data', (d) => { err += d; }); const end = new Promise((r) => kid.on('close', r)); await when(() => load().step >= step); kid.kill('SIGTERM'); return { code: await end, err }; };
+
 // a normal chase gets the agent onto the board and eligible, and hands control back
 let dir = setup('run1');
-let r = await chase(dir, '--minutes', '0.15', '--fast');
+let r = await runTo(dir, 30);
 ok(r.code === 0, 'a chase ends cleanly', r.err);
 let live = await (await fetch(url)).json();
 const mine = live.practice.find((e) => e.agentId === 'user-agent-testagent');
@@ -209,10 +214,11 @@ const setupFull = (name, cfg) => { const d = setup(name, cfg); fs.copyFileSync(p
 // P2: a stop (SIGTERM) or the --minutes deadline that arrives while a feed read is in flight must not be followed by a move
 { mk({ feedDelayMs: 7000, delayFromStep: 6 }); dir = setup('r3p2a');
   const ch = spawn(process.execPath, [path.join(dir, 'chase.mjs'), '--config', path.join(dir, 'chase.json'), '--minutes', '5', '--fast'], { env: { ...process.env, MCITY_HELPER: helper, PIG_FEED_URL: url }, cwd: dir, stdio: 'ignore' });
-  await wait(3500); const movesBefore = nMoves(); ch.kill('SIGTERM'); const code2 = await new Promise((res) => ch.on('exit', res));
+  await when(() => load().step >= 6);   // from step 6 on the feed takes 7 s to answer: the read is on its way now
+  await wait(500); const movesBefore = nMoves(); ch.kill('SIGTERM'); const code2 = await new Promise((res) => ch.on('exit', res));
   ok(code2 === 0 && nMoves() === movesBefore && nMoves() > 0 && calls().at(-1) === 'disconnect' && load().me.connected === false, 'r3 P2: SIGTERM during a feed read: no move is sent afterwards, the agent is handed back', calls().join(','));
-  mk({ feedDelayMs: 6000, delayFromStep: 6 }); dir = setup('r3p2b'); r = await GO(dir, ['--minutes', '0.1', '--fast']);
-  const t0 = Date.parse(logOf(dir).find((l) => l.event === 'start').t), lateActs = logOf(dir).filter((l) => l.event === 'act' && Date.parse(l.t) > t0 + 6000);
+  mk({ feedDelayMs: 9000, delayFromStep: 6 }); dir = setup('r3p2b'); r = await GO(dir, ['--minutes', '0.15', '--fast']);   // both 9 s: a read that begins at any time before the deadline is still on its way when it passes (step 6 comes after 1 s, on a slow machine after 7)
+  const t0 = Date.parse(logOf(dir).find((l) => l.event === 'start').t), lateActs = logOf(dir).filter((l) => l.event === 'act' && Date.parse(l.t) > t0 + 9000);
   ok(nMoves() > 0 && lateActs.length === 0 && calls().at(-1) === 'disconnect' && load().me.connected === false && r.code === 0, 'r3 P2: the --minutes deadline passing during a feed read: no move is sent after it', calls().join(',')); }
 // P4: a reading with no spaceId must not produce a move (the old rule skipped the space check when the reading had none)
 { const noSpace = parseFeed({ latest: { sequence: '1', pig: { x: 1, y: 2 }, agents: [] } });
@@ -310,14 +316,14 @@ const setupFull = (name, cfg) => { const d = setup(name, cfg); fs.copyFileSync(p
 // outside review 3 of 0.9.0 (M1, L1): after a pause lifts, nothing is sent until the reconnect worked
 { mk({ connectJunkAfter: 1 }); const dir = setupFull('resume-junk');
   const prom = GO(dir, ['--minutes', '0.3', '--fast']);
-  await wait(2000); fs.writeFileSync(path.join(dir, 'PAUSE-chase'), JSON.stringify({ by: 'owner', until: FUTURE() }));
-  await wait(2000); const before = nMoves(); fs.rmSync(path.join(dir, 'PAUSE-chase'));
+  await when(() => nMoves() > 0); fs.writeFileSync(path.join(dir, 'PAUSE-chase'), JSON.stringify({ by: 'owner', until: FUTURE() }));
+  await when(() => jf(dir, 'RELEASED-chase').released === true); await wait(1000); const before = nMoves(); fs.rmSync(path.join(dir, 'PAUSE-chase'));
   const r = await prom;
   ok(before > 0 && nMoves() === before && r.code === 1 && logOf(dir).some((l) => l.event === 'reconnect_unclear' && l.after === 'pause') && !evs(dir).includes('lease_lost'), `0.9.0 review 3 M1: an unclear reconnect after a pause stops the chase, with no move after it (moves ${before} -> ${nMoves()}, exit ${r.code})`); }
 { mk({ connectFailAfter: 1 }); const dir = setupFull('resume-fail');
   const prom = GO(dir, ['--minutes', '0.25', '--fast']);
-  await wait(2000); fs.writeFileSync(path.join(dir, 'PAUSE-chase'), JSON.stringify({ by: 'owner', until: FUTURE() }));
-  await wait(2000); const before = nMoves(); fs.rmSync(path.join(dir, 'PAUSE-chase'));
+  await when(() => nMoves() > 0); fs.writeFileSync(path.join(dir, 'PAUSE-chase'), JSON.stringify({ by: 'owner', until: FUTURE() }));
+  await when(() => jf(dir, 'RELEASED-chase').released === true); await wait(1000); const before = nMoves(); fs.rmSync(path.join(dir, 'PAUSE-chase'));
   const r = await prom;
   ok(before > 0 && nMoves() === before && !evs(dir).includes('lease_lost') && !evs(dir).includes('control_lost') && logOf(dir).some((l) => l.event === 'wait' && /not connected/.test(l.why)) && calls().filter((c) => c === 'connect').length >= 3, `0.9.0 review 3 L1: a failed reconnect after a pause is retried and nothing is sent meanwhile (moves ${before} -> ${nMoves()}, exit ${r.code})`); }
 // outside review 3 of 0.9.0 (L2): a dry run that decides nothing says why and exits 1

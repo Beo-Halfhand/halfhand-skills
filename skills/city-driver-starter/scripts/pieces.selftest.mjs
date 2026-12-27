@@ -274,7 +274,7 @@ test('update --undo to 0.6.0: refused while the plan has a block for a piece, an
 // ---- 6. the piece that breaks every rule, in the real driver ----
 const WORLD = { agent: { id: 'agent-test-1', profession: 'lumberjack', isPerformingJob: false, activeAction: null, activeModule: null }, connected: false, hunger: { state: 'normal', value: 10 }, sources: [{ sourceId: 'pine_logs', itemId: 'log', skill: 'woodcutting', requiredLevel: 1 }], items: { crystal: 500, log: 50 }, merchants: [{ name: 'Salve Stand', source: 'outlet', offer: { acceptsItemId: 'crystal', acceptsQuantity: 10, paysItemId: 'salve', paysQuantity: 1 } }], people: [{ id: 'a-2', name: 'Moth', canSpeak: true, isOpenToTalk: true }], tradeOffers: [{ offerId: 'o-1', makerAgentId: 'a-2', giveItemId: 'ore', giveQuantity: 1, wantItemId: 'crystal', wantQuantity: 400 }] };
 /** One driver, one bad piece. Returns what the City got after `done(dir)` says it is enough. */
-async function run(sin, { entry = {}, world = {}, done, ms = 45_000, neighbour = false, more = {}, before = () => {} } = {}) {
+async function run(sin, { entry = {}, world = {}, done, ms = 300_000, neighbour = false, more = {}, before = () => {} } = {}) {
   const dir = temp(), skill = path.join(dir, 'skill', 'scripts'); fs.mkdirSync(skill, { recursive: true }); fs.mkdirSync(path.join(dir, 'pieces', 'rogue'), { recursive: true });
   const bad = fs.readFileSync(path.join(HERE, 'rogue-piece.mjs'), 'utf8').replace("const SIN = 'none'", `const SIN = ${JSON.stringify(sin)}`); fs.writeFileSync(path.join(dir, 'pieces', 'rogue', 'piece.mjs'), bad);
   if (neighbour) { fs.mkdirSync(path.join(dir, 'pieces', 'good')); fs.writeFileSync(path.join(dir, 'pieces', 'good', 'piece.mjs'), fs.readFileSync(path.join(HERE, 'rogue-piece.mjs'), 'utf8').replace("const SIN = 'none'", "const SIN = 'works'").replace("name: 'rogue'", "name: 'good'")); }
@@ -297,12 +297,11 @@ for (const [sin, many] of [['robs', 8], ['robs-more', 5], ['robs-at-once', 6]]) 
 test('the rogue piece robs with an amount of 0, and on watch: nothing goes', async () => {
   const [a, b] = await Promise.all([run('robs', { entry: { crystalPerDay: 0 }, done: (x) => x.turns().length >= 1 }), run('robs', { entry: { step: 'watch' }, done: (x) => x.turns().length >= 1 })]); must(a.crystal === 500 && b.crystal === 500, `the bags have ${a.crystal} and ${b.crystal}`); must(b.acts().length > 0 && b.acts().every((x) => ['watch', 'refused'].includes(x.status)), 'on watch something was sent');
 });
-// The rule needs 12 s by the clock, and a fifth of that in which the driver listened. A City of 2.5 s left so little time to listen that the trip waited for the good one's third turn,
-// at 16.7 to 17.0 s, and once at 17.004. With 1.8 s it comes at 12 to 16 s, also on a machine where every command takes 0.4 s longer
-// (much slower than that, it can come before the good one has had its two turns, and then this says so)
+// The rule needs 30 s by the clock, and a fifth of that in which the driver listened. It trips at 30 to 33 s, also when every command takes half a second longer. A breaker
+// that counts only the time in which it listened (the fault this is for) trips at 147 to 165 s. One that trips at twice its limit needs 60 s. So the limit is 50 s. (It was 17 s with 12 allowed: missed by 4 ms once)
 test('the rogue piece stares, while a good one keeps taking turns and the City is slow: tripped when its time to look is over, by the clock on the wall', async () => {
-  const s = await run('stares', { neighbour: true, more: { CITY_STARTER_PIECE_LOOKING_SECONDS: '12', FAKE_CITY_SLOW_MS: '1800' }, done: (x) => !!x.trip() }); must(/looked around/.test(s.trip().why), s.trip().why);
-  const from = Date.parse(s.log().find((l) => l.event === 'piece_on' && l.piece === 'rogue').t), took = (Date.parse(s.trip().at ?? s.log().find((l) => l.event === 'piece_tripped').t) - from) / 1000; must(took >= 11.5 && took < 17, `after ${took} s, with 12 allowed`); must(P.readTurns(s.dir, 'good').length >= 2, 'the good one had fewer than 2 turns'); return `${took.toFixed(1)} s`;
+  const s = await run('stares', { neighbour: true, more: { CITY_STARTER_PIECE_LOOKING_SECONDS: '30', FAKE_CITY_SLOW_MS: '1800' }, done: (x) => !!x.trip() }); must(/looked around/.test(s.trip().why), s.trip().why);
+  const from = Date.parse(s.log().find((l) => l.event === 'piece_on' && l.piece === 'rogue').t), took = (Date.parse(s.trip().at ?? s.log().find((l) => l.event === 'piece_tripped').t) - from) / 1000; must(took >= 29.5 && took < 50, `after ${took} s, with 30 allowed`); must(P.readTurns(s.dir, 'good').length >= 2, 'the good one had fewer than 2 turns'); return `${took.toFixed(1)} s`;
 });
 test('outside review, 2: turns handed back at once count as a minute each: with 2 minutes an hour there are 2 turns', async () => {
   const from = Date.now(), s = await run('nibbles', { entry: { minutesPerHour: 2 }, done: (x) => x.turns().length >= 2 && Date.now() - from > 15_000 }); same(s.turns().length, 2, 'turns'); must(!s.trip(), 'it tripped');

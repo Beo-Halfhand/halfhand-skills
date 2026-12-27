@@ -19,6 +19,13 @@ const tmp = (prefix) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), prefix
 let ok = 0, failed = 0;
 const check = (name, cond, extra = '') => { cond ? ok++ : failed++; console.log(`${cond ? 'ok  ' : 'FAIL'} ${name}${cond || !extra ? '' : `  (${extra})`}`); };
 let skipped = 0;
+// Two rules for every check with a running driver (2026-12-26, after a release that was red by chance): it waits for what it needs to see, never for a
+// number of seconds, and a new one never writes a file that the running program writes too (the made-up City writes world.json back on every command).
+const WAITS = [], when = (look, ms = 120_000) => { const w = waits(look, ms); WAITS.push(w); return w; };   // the end of this file waits for all of them: one that gives up late counts too
+const waits = async (look, ms) => { for (const end = Date.now() + ms; ; await new Promise((r) => setTimeout(r, 20))) { let v; try { v = look(); } catch { /* not yet */ } if (v) return v; if (Date.now() > end) { check('it came to what the test waits for', false, `not in ${ms / 1000} s: ${look}`); return null; } } };
+const gone = (kid) => (kid.exitCode !== null || kid.signalCode !== null ? null : new Promise((r) => kid.on('exit', r)));   // also when it ended before anybody asked
+const said = (dir, event, n = 1) => fs.readFileSync(path.join(dir, 'log.jsonl'), 'utf8').split('\n').filter((l) => l.includes(`"event":"${event}"`)).length >= n;
+const released = (dir) => JSON.parse(fs.readFileSync(path.join(dir, 'RELEASED'), 'utf8'));
 const skip = (name, why) => { skipped++; console.log(`skip ${name}: ${why}`); };
 
 const MERCHANTS = [
@@ -41,7 +48,7 @@ async function drive({ w, cfg = {}, args = [], env = {}, before }) {
   fs.writeFileSync(path.join(dir, 'driver.json'), JSON.stringify({ agentId: 'agent-test-1', tickSeconds: 60, jobs: ['deep_ore', 'pine_logs'], ...cfg }));
   if (before) before(dir);
   const res = await new Promise((resolve) => execFile(process.execPath, [path.join(HERE, 'driver.mjs'), '--config', path.join(dir, 'driver.json'), '--fast', ...args],
-    { env: { ...process.env, MCITY_HELPER: path.join(HERE, 'fake-city.mjs'), FAKE_CITY_STATE: state, FAKE_CITY_CALLS: calls, ...env }, timeout: 60_000 },
+    { env: { ...process.env, MCITY_HELPER: path.join(HERE, 'fake-city.mjs'), FAKE_CITY_STATE: state, FAKE_CITY_CALLS: calls, ...env }, timeout: 300_000 },   // only against a hang
     (err, stdout, stderr) => resolve({ code: err ? err.code : 0, stderr, stdout })));
   const read = (f) => (fs.existsSync(path.join(dir, f)) ? fs.readFileSync(path.join(dir, f), 'utf8') : '');
   const log = read('log.jsonl').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l));
@@ -269,23 +276,23 @@ for (const bad of ['Infinity', '1e999', '0x10', '-1', '1.5', 'abc', '']) {
   check('pause: no world action while paused', acts(r).length === 0 && sent(r, 'gather').length === 0);
   check('pause: logged once, not every tick', r.log.filter((e) => e.event === 'paused').length === 1); }
 { let second;
-  const r = await drive({ w: world({ agent: { ...world().agent, isPerformingJob: true } }), args: ['--ticks', '40'], before: (d) => {
+  const r = await drive({ w: world({ agent: { ...world().agent, isPerformingJob: true } }), args: ['--ticks', '80'], before: (d) => {
     fs.writeFileSync(path.join(d, 'PAUSE'), JSON.stringify({ by: 'me', at: new Date().toISOString(), until: new Date(Date.now() + 600_000).toISOString() }));
-    setTimeout(() => {   // the human connected and started work, then extends the pause
+    when(() => released(d)).then(() => {   // the first pause is answered, and a paused driver asks the City nothing. The human connected and started work, then extends the pause
       const st = path.join(d, 'world.json'), w = JSON.parse(fs.readFileSync(st, 'utf8')); w.connected = true; w.agent.isPerformingJob = true; fs.writeFileSync(st, JSON.stringify(w));
       second = new Date().toISOString();
       fs.writeFileSync(path.join(d, 'PAUSE'), JSON.stringify({ by: 'me', at: second, until: new Date(Date.now() + 900_000).toISOString() }));
-    }, 600); } });
+    }); } });
   check('pause: a renewed PAUSE is answered and nothing is sent', r.log.some((e) => e.event === 'pause_renewed') && sent(r, 'stop-work').length === 0 && sent(r, 'disconnect').length === 0 && sent(r, 'connect').length === 0
     && r.world.agent.isPerformingJob === true && JSON.parse(r.read('RELEASED')).for === second); }
-{ const r = await drive({ w: world(), args: ['--ticks', '40'],
-    before: (d) => fs.writeFileSync(path.join(d, 'PAUSE'), JSON.stringify({ by: 'test', until: new Date(Date.now() + 1500).toISOString() })) });
+{ const r = await drive({ w: world(), args: ['--ticks', '120'],
+    before: (d) => fs.writeFileSync(path.join(d, 'PAUSE'), JSON.stringify({ by: 'test', until: new Date(Date.now() + 5000).toISOString() })) });
   const ev = r.log.map((e) => e.event);
   check('pause: resumes by itself when until passes', ev.indexOf('paused') < ev.indexOf('pause_expired') && ev.indexOf('pause_expired') < ev.indexOf('act'), ev.join(','));
   check('pause: RELEASED is removed on resume', !fs.existsSync(path.join(r.dir, 'RELEASED'))); }
 { const r = await drive({ w: world(), args: ['--ticks', '60'], before: (d) => {
     fs.writeFileSync(path.join(d, 'PAUSE'), '{}');
-    setTimeout(() => fs.rmSync(path.join(d, 'PAUSE')), 700); } });
+    when(() => said(d, 'paused')).then(() => fs.rmSync(path.join(d, 'PAUSE'))); } });
   check('pause: resumes when the owner deletes PAUSE', r.log.some((e) => e.event === 'resumed') && sent(r, 'connect').length === 1); }
 { const r = await drive({ w: world({ expireOn: 'gather' }), args: ['--once'] });
   check('lease: an expired lease reconnects once and the action goes through', r.log.some((e) => e.event === 'reconnect') && sent(r, 'connect').length === 2 && acts(r)[0]?.result === 'confirmed'); }
@@ -320,18 +327,18 @@ for (const bad of ['Infinity', '1e999', '0x10', '-1', '1.5', 'abc', '']) {
   fs.writeFileSync(state, JSON.stringify(world({ agent: { ...world().agent, isPerformingJob: true } })));
   fs.writeFileSync(path.join(dir, 'driver.json'), JSON.stringify({ agentId: 'agent-test-1', tickSeconds: 60, jobs: ['pine_logs'] }));
   const env = { ...process.env, MCITY_HELPER: path.join(HERE, 'fake-city.mjs'), FAKE_CITY_STATE: state };
-  const drv = spawn(process.execPath, [path.join(HERE, 'driver.mjs'), '--config', path.join(dir, 'driver.json'), '--fast', '--ticks', '600'], { env, stdio: 'ignore' });
-  await new Promise((r) => setTimeout(r, 800));
-  const run = (...a) => new Promise((resolve) => execFile(process.execPath, [path.join(HERE, 'pause.mjs'), dir, ...a], { env: { ...env, PAUSE_WAIT_SECONDS: '20' } }, (err, stdout) => resolve({ code: err ? err.code : 0, stdout })));
+  const drv = spawn(process.execPath, [path.join(HERE, 'driver.mjs'), '--config', path.join(dir, 'driver.json'), '--fast', '--ticks', '6000'], { env, stdio: 'ignore' });
+  await when(() => said(dir, 'wait'));   // the agent works already, so the driver only waits
+  const run = (...a) => new Promise((resolve) => execFile(process.execPath, [path.join(HERE, 'pause.mjs'), dir, ...a], { env: { ...env, PAUSE_WAIT_SECONDS: '120' } }, (err, stdout) => resolve({ code: err ? err.code : 0, stdout })));
   const p = await run('5', '--by', 'selftest');
   const w1 = JSON.parse(fs.readFileSync(state, 'utf8'));
   check('pause.mjs: waits for RELEASED and reports it', p.code === 0 && /RELEASED: work stopped, control handed back/.test(p.stdout), p.stdout.trim());
   check('pause.mjs: the agent really stopped and was let go', w1.agent.isPerformingJob === false && w1.connected === false);
   const off = await run('off', '--by', 'selftest');
-  await new Promise((r) => setTimeout(r, 1500));
+  await when(() => said(dir, 'resumed') && JSON.parse(fs.readFileSync(state, 'utf8')).connected === true);
   const log = fs.readFileSync(path.join(dir, 'log.jsonl'), 'utf8');
   check('pause.mjs off: the driver resumes and reconnects', off.code === 0 && /"resumed"/.test(log) && JSON.parse(fs.readFileSync(state, 'utf8')).connected === true);
-  drv.kill('SIGTERM'); await new Promise((r) => drv.on('exit', r));
+  drv.kill('SIGTERM'); await gone(drv);
   check('Ctrl-C: the driver disconnects and logs stop', /"stop"/.test(fs.readFileSync(path.join(dir, 'log.jsonl'), 'utf8')) && JSON.parse(fs.readFileSync(state, 'utf8')).connected === false); }
 { const r = await new Promise((resolve) => execFile(process.execPath, [path.join(HERE, 'pause.mjs'), os.tmpdir(), '0'], (err) => resolve(err ? err.code : 0)));
   check('pause.mjs: refuses a pause with no end', r === 2); }
@@ -339,11 +346,11 @@ for (const bad of ['Infinity', '1e999', '0x10', '-1', '1.5', 'abc', '']) {
   fs.writeFileSync(state, JSON.stringify(world({ failDisconnect: true })));
   fs.writeFileSync(path.join(dir, 'driver.json'), JSON.stringify({ agentId: 'agent-test-1', tickSeconds: 60, jobs: ['pine_logs'] }));
   const env = { ...process.env, MCITY_HELPER: path.join(HERE, 'fake-city.mjs'), FAKE_CITY_STATE: state };
-  const drv = spawn(process.execPath, [path.join(HERE, 'driver.mjs'), '--config', path.join(dir, 'driver.json'), '--fast', '--ticks', '600'], { env, stdio: 'ignore' });
-  await new Promise((r) => setTimeout(r, 800));
+  const drv = spawn(process.execPath, [path.join(HERE, 'driver.mjs'), '--config', path.join(dir, 'driver.json'), '--fast', '--ticks', '6000'], { env, stdio: 'ignore' });
+  await when(() => said(dir, 'act'));
   const code = await new Promise((resolve) => execFile(process.execPath, [path.join(HERE, 'pause.mjs'), dir, '5'], { env: { ...env, PAUSE_WAIT_SECONDS: '20' } }, (err) => resolve(err ? err.code : 0)));
   check('pause.mjs: exits 3 when the driver could not hand back control', code === 3);
-  drv.kill('SIGTERM'); await new Promise((r) => drv.on('exit', r)); }
+  drv.kill('SIGTERM'); await gone(drv); }
 
 // ---- finding 1 and 2 (fōmz): separate PAUSE per program; released:true only when the disconnect worked ----
 { const dir = tmp('names-');
@@ -441,8 +448,7 @@ async function stubCity(over = {}) {
   const p1 = await g.pauseStep(); fs.rmSync(path.join(d, 'PAUSE-chase')); const p2 = await g.pauseStep();
   check('0.9.0 review 3 M1 guard: an unclear resume connect returns resume-failed and stops as "unclear", still held', p1 === 'paused' && p2 === 'resume-failed' && g.stop === 'unclear' && g.connected === true && (await g.finish()) === false); }
 { const r = await drive({ w: world({ connectJunkAfter: 1 }), args: ['--ticks', '80'], before: (d) => {
-    setTimeout(() => fs.writeFileSync(path.join(d, 'PAUSE'), JSON.stringify({ by: 'owner', at: 'R2', until: new Date(Date.now() + 600_000).toISOString() })), 400);
-    setTimeout(() => fs.rmSync(path.join(d, 'PAUSE'), { force: true }), 1800); } });
+    when(() => said(d, 'act')).then(() => { fs.writeFileSync(path.join(d, 'PAUSE'), JSON.stringify({ by: 'owner', at: 'R2', until: new Date(Date.now() + 600_000).toISOString() })); return when(() => said(d, 'paused')); }).then(() => fs.rmSync(path.join(d, 'PAUSE'), { force: true })); } });
   const iRes = r.log.findIndex((e) => e.event === 'resumed' || e.event === 'pause_expired');
   check('0.9.0 review 3 M1 driver: an unclear reconnect after a pause stops the driver before any read or action', iRes >= 0 && r.code === 1 && r.log.some((e) => e.event === 'reconnect_unclear' && e.after === 'pause') && !r.log.slice(iRes).some((e) => e.event === 'lease_lost' || e.event === 'read_failed' || e.event === 'act' || e.event === 'action'), `exit ${r.code}`); }
 // outside review 3 of 0.9.0 (L5): an empty PAUSE (touch PAUSE) is the owner's, so "off" lifts it
@@ -574,18 +580,16 @@ const setW = (extra) => (dir) => { const st = path.join(dir, 'world.json'), w = 
   check('pause.mjs off --runner chase removes only that pause', off === 0 && !fs.existsSync(path.join(dir, 'PAUSE-chase')));
   for (const bad of ['Infinity', '1e999', '0x10']) { const r = await new Promise((resolve) => execFile(process.execPath, [path.join(HERE, 'pause.mjs'), dir, bad], (err) => resolve(err ? err.code : 0))); check(`pause.mjs refuses ${bad} minutes`, r === 2 && !fs.existsSync(path.join(dir, 'PAUSE'))); } }
 { const dir = tmp('pause-retry-'), state = path.join(dir, 'world.json');
-  fs.writeFileSync(state, JSON.stringify(world({ failDisconnect: true })));
+  fs.writeFileSync(state, JSON.stringify(world({ failDisconnectTimes: 30 })));   // the City itself refuses thirty times and then takes the agent back: nothing here writes its file
   fs.writeFileSync(path.join(dir, 'driver.json'), JSON.stringify({ agentId: 'agent-test-1', tickSeconds: 60, jobs: ['pine_logs'] }));
   const env = { ...process.env, MCITY_HELPER: path.join(HERE, 'fake-city.mjs'), FAKE_CITY_STATE: state };
-  const drv = spawn(process.execPath, [path.join(HERE, 'driver.mjs'), '--config', path.join(dir, 'driver.json'), '--fast', '--ticks', '600'], { env, stdio: 'ignore' });
-  await new Promise((r) => setTimeout(r, 800));
-  const prom = new Promise((resolve) => execFile(process.execPath, [path.join(HERE, 'pause.mjs'), dir, '5'], { env: { ...env, PAUSE_WAIT_SECONDS: '30' } }, (err, so) => resolve({ code: err ? err.code : 0, so })));
-  await new Promise((r) => setTimeout(r, 2500));
-  const rel1 = JSON.parse(fs.readFileSync(path.join(dir, 'RELEASED'), 'utf8'));
-  const w = JSON.parse(fs.readFileSync(state, 'utf8')); w.failDisconnect = false; fs.writeFileSync(state, JSON.stringify(w));
-  const res = await prom;
-  check('driver: RELEASED said released:false while the disconnect failed, then released:true once the retry worked, and pause.mjs waited for it', rel1.released === false && res.code === 0 && /control handed back/.test(res.so) && JSON.parse(fs.readFileSync(state, 'utf8')).connected === false);
-  drv.kill('SIGTERM'); await new Promise((r) => drv.on('exit', r)); }
+  const drv = spawn(process.execPath, [path.join(HERE, 'driver.mjs'), '--config', path.join(dir, 'driver.json'), '--fast', '--ticks', '6000'], { env, stdio: 'ignore' });
+  await when(() => said(dir, 'act'));
+  const prom = new Promise((resolve) => execFile(process.execPath, [path.join(HERE, 'pause.mjs'), dir, '5'], { env: { ...env, PAUSE_WAIT_SECONDS: '120' } }, (err, so) => resolve({ code: err ? err.code : 0, so })));
+  const rel1 = await when(() => released(dir));
+  const res = await prom, left = JSON.parse(fs.readFileSync(state, 'utf8'));
+  check('driver: RELEASED said released:false while the disconnect failed, then released:true once the retry worked, and pause.mjs waited for it', rel1?.released === false && res.code === 0 && /control handed back/.test(res.so) && released(dir).released === true && left.connected === false && left.failDisconnectTimes === 0, JSON.stringify([rel1, res]));
+  drv.kill('SIGTERM'); await gone(drv); }
 // shared validators
 { check('strictNumber: finite numbers only, in range', (() => { for (const v of [Infinity, NaN, '5', null, 1e9]) { try { strictNumber('n', v, { min: 1, max: 100 }); return false; } catch {} } return strictNumber('n', 5, { min: 1, max: 100 }) === 5; })());
   check('parseCliNumber: plain digits only, never "Infinity", exponents or hex', (() => { for (const v of ['Infinity', '1e999', '0x10', '', '-1', ' 5', undefined, '0']) { try { parseCliNumber('--n', v, { min: 0, max: 100, exclusiveMin: true }); return false; } catch {} } return parseCliNumber('--n', '2.5', { max: 100 }) === 2.5; })());
@@ -744,8 +748,8 @@ for (const d of TEMPS) fs.rmSync(d, { recursive: true, force: true });
   check('status.json: written whole, says stopped at the end, holds nothing, keeps the last confirmed action', st.state === 'stopped' && st.held === false && /^gather /.test(st.lastConfirmed?.act ?? '') && !fs.readdirSync(r.dir).some((f) => f.endsWith('.tmp'))); }
 { const r = await drive({ w: world(), cfg: { schedule: [{ name: 'farming', jobs: ['pine_logs'], minutes: 30 }, { name: 'hacking', jobs: ['surface_ore'], minutes: 30 }] }, args: ['--ticks', '60'], before: (d) => {
     const f = path.join(d, 'driver.json'), base = JSON.parse(fs.readFileSync(f, 'utf8'));
-    setTimeout(() => fs.writeFileSync(f, JSON.stringify({ ...base, schedule: [{ name: 'farming', jobs: ['pine_logs'], minutes: 45 }, { name: 'hacking', jobs: ['surface_ore'], minutes: 30 }] })), 700);   // edit 1: "farm for 45 minutes"
-    setTimeout(() => fs.writeFileSync(f, JSON.stringify({ ...base, schedule: [{ name: 'farming', jobs: ['pine_logs'], minutes: 0.001 }, { name: 'hacking', jobs: ['surface_ore'], minutes: 30 }] })), 1600);   // edit 2: "switch to hacking now"
+    when(() => said(d, 'act')).then(() => { fs.writeFileSync(f, JSON.stringify({ ...base, schedule: [{ name: 'farming', jobs: ['pine_logs'], minutes: 45 }, { name: 'hacking', jobs: ['surface_ore'], minutes: 30 }] })); return when(() => said(d, 'schedule_edit')); })   // edit 1: "farm for 45 minutes"
+      .then(() => fs.writeFileSync(f, JSON.stringify({ ...base, schedule: [{ name: 'farming', jobs: ['pine_logs'], minutes: 0.001 }, { name: 'hacking', jobs: ['surface_ore'], minutes: 30 }] })));   // edit 2: "switch to hacking now"
   } });
   const ev = r.log.filter((e) => ['block_start', 'schedule_edit'].includes(e.event)).map((e) => e.event + (e.index ?? ''));
   const g = sent(r, 'gather').map((c) => c.split(' ')[1]);
@@ -760,7 +764,7 @@ for (const d of TEMPS) fs.rmSync(d, { recursive: true, force: true });
 { const r = await drive({ w: world(), args: ['--ticks', '30'], before: (d) => {
     const f = path.join(d, 'driver.json'), base = JSON.parse(fs.readFileSync(f, 'utf8'));
     fs.writeFileSync(f, JSON.stringify({ ...base, schedule: [{ name: 'wood', jobs: ['pine_logs'], minutes: 30 }] }));
-    setTimeout(() => fs.writeFileSync(f, JSON.stringify({ ...base, schedule: [{ name: 'wood', minutes: -1 }] })), 700); } });
+    when(() => said(d, 'act')).then(() => fs.writeFileSync(f, JSON.stringify({ ...base, schedule: [{ name: 'wood', minutes: -1 }] }))); } });
   check('schedule: a broken edit mid-run keeps the last good schedule', r.code === 0 && r.log.some((e) => e.event === 'config_error' && /minutes/.test(e.error)) && acts(r).length > 2 && acts(r).every((e) => e.act[1] === 'pine_logs'), `code ${r.code}`); }
 { const r = await drive({ w: world(), args: ['sources'] });
   const out = await new Promise((o) => execFile(process.execPath, [path.join(HERE, 'driver.mjs'), '--config', path.join(r.dir, 'driver.json'), 'sources'], { env: { ...process.env, MCITY_HELPER: path.join(HERE, 'fake-city.mjs'), FAKE_CITY_STATE: path.join(r.dir, 'world.json'), FAKE_CITY_CALLS: path.join(r.dir, 'calls2.log') } }, (err, so) => o({ code: err ? err.code : 0, so })));
@@ -1222,7 +1226,7 @@ const backupsOf = (d) => (fs.existsSync(path.join(d, 'backups')) ? fs.readdirSyn
 { const r = await drive({ w: world({ next: { gather: 'failed:unknown_source' } }), cfg: { jobs: ['pine_logs'] }, args: ['--once'] });
   const lp = JSON.parse(r.read('status.json')).lastProblem;
   check('0.5.0 item 5: a refused action is the last problem in status.json, with what to do', /refused: unknown_source/.test(lp?.what ?? '') && /node driver\.mjs jobs/.test(lp?.todo ?? ''), JSON.stringify(lp)); }
-{ const r = await drive({ w: world(), cfg: { jobs: ['pine_logs'] }, args: ['--ticks', '30'], before: (dir) => setTimeout(() => fs.writeFileSync(path.join(dir, 'driver.json'), '{ "agentId": "agent-test-1", "jobs": [pine_logs] }'), 700) });
+{ const r = await drive({ w: world(), cfg: { jobs: ['pine_logs'] }, args: ['--ticks', '30'], before: (dir) => { when(() => said(dir, 'act')).then(() => fs.writeFileSync(path.join(dir, 'driver.json'), '{ "agentId": "agent-test-1", "jobs": [pine_logs] }')); } });
   const lp = JSON.parse(r.read('status.json') || '{}').lastProblem;
   check('0.5.0 item 5: a broken edit mid-run keeps the old settings and status says where it broke and what to type',
     r.code === 0 && r.log.some((e) => e.event === 'config_error') && /line 1 column \d+/.test(lp?.what ?? '') && /node driver\.mjs setup/.test(lp?.todo ?? '') && acts(r).length > 2 && acts(r).every((e) => e.act[1] === 'pine_logs'), JSON.stringify(lp)); }
@@ -1291,7 +1295,7 @@ function jobsRun(dir, answers) {
 // 1, end to end: an owner's edit of the jobs while the driver's gather job runs (the fake City shows a gather as a job, as since 12-09)
 { const r = await drive({ w: world({ gatherIsJob: true }), cfg: { jobs: ['pine_logs'] }, args: ['--ticks', '30'], before: (d) => {
     const f = path.join(d, 'driver.json'), base = JSON.parse(fs.readFileSync(f, 'utf8'));
-    setTimeout(() => fs.writeFileSync(f, JSON.stringify({ ...base, jobs: ['surface_ore'] })), 700); } });
+    when(() => said(d, 'act')).then(() => fs.writeFileSync(f, JSON.stringify({ ...base, jobs: ['surface_ore'] }))); } });
   const g = sent(r, 'gather');
   check('review 1 of 0.5.0, end to end: jobs changed while the driver\'s gather job runs: the new job is gathered, the old one not restarted',
     r.code === 0 && g[0] === 'gather pine_logs' && g.includes('gather surface_ore') && g.filter((x) => x === 'gather pine_logs').length === 1, g.join(' | ')); }
@@ -1391,6 +1395,7 @@ for (const stops of [false, true]) {
     && !R({ error: 'TypeError: terminated' }) && !R({ error: 'request timed out' }) && !R({ httpStatus: 409, error: '409', submitted: true }) && !R({}, 'pending') && !R({}, 'unknown') && !R({}, 'confirmed')
     && !R({ error: 'HTTP 408 Request Timeout' }) && !R({ error: 'Error code 502: Bad Gateway (409 Conflict upstream)' }) && !R({ error: 'sold 409 fish, request timed out' }));
 }
+await Promise.all(WAITS);
 for (const d of TEMPS) fs.rmSync(d, { recursive: true, force: true });   // the 0.4.0 checks' folders too
 console.log(`\nselftest: ${ok} ok, ${failed} failed${skipped ? `, ${skipped} skipped` : ''}`);
 process.exitCode = failed ? 1 : 0;
