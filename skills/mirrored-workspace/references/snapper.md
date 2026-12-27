@@ -6,7 +6,7 @@
 # build-w0p0 · captured 2026-01-15 14:02:00 -0500 · masked
 ```
 
-A pane with a full-screen program (tmux calls it the alternate screen) also gets the rows that are new since the last snapshot added to its log, masked. Rows that look like a secret only when joined with their neighbours, or like the rest of a masked one, are left out. Without a snapper running, such a program leaves nothing in the log until it closes.
+A pane with a program on tmux's alternate screen (with `MW_LOG_SCREEN=all`, also one that draws without it) also gets the rows that are new since the last round added to its log, masked. Rows that look like a secret only when joined with their neighbours, or like the rest of a masked one, are left out. So are rows that are still being written: a round looks a second time after two seconds, and takes that much longer, plus about a third of a second for each such pane. Only one round runs at a time; a second one says so and does nothing. What each pane has had so far is kept next to its snapshot, in `.<tab>-w<window>p<pane>.seen.txt` (masked too). Without a snapper running, such a program leaves nothing in the log until it closes.
 
 ## macOS: launchd
 `install.sh` writes a LaunchAgent named `local.mirrored-workspace.snap` (change with `--label`) in your LaunchAgents folder from [`templates/launchd-snap.xml`](../templates/launchd-snap.xml): `mw snap` every 60 s, at login too, output to `MW_HOME/snapper.out`. It lints it with `plutil -lint` and loads it with `launchctl bootstrap gui/<your uid>`.
@@ -37,7 +37,7 @@ By hand, add the line `: "${MW_SNAP_SKIP:=snap}"` to the config so it doesn't sn
 | `MW_SNAP_EVERY` | 60 | seconds (install with `--every`) |
 | `MW_SNAP_LINES` | 400 | scrollback per snapshot |
 | `MW_SNAP_SKIP` | (none) | tab names not to snapshot |
-| `MW_LOG_SCREEN` | 1 | 0 = rows of full-screen programs go to the snapshot only, not to the log |
+| `MW_LOG_SCREEN` | 1 | which full-screen programs get their rows into the log: 1 = those on the alternate screen, `all` = also those that draw without it, 0 = none (their rows are in the snapshot only) |
 | `MW_LOG_KEEP_DAYS` | 14 | logs and stale snapshots older than this are deleted |
 | `MW_TMUX_SOCKET` | (default server) | for a tmux server started with `-L` |
 

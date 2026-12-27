@@ -141,9 +141,9 @@ FULL
   ! grep -qF -e "$SK1" -e "$SK2" "$fl" && pass "full screen: a secret the program drew on two rows is left out, both halves" || flop "full screen: half a secret is in the log"
   ! grep -qE 'ocean table|window copper|market bridge' "$fl" && pass "full screen: twelve words on three rows are left out" || flop "full screen: part of a word list is in the log"
   grep -q 'words above' "$fl" && pass "full screen: other rows of that screen are still logged" || flop "full screen: too much was left out"
-  cp "$fl" "$tmp/full.before"; rm -f "$MW_HOME"/snapshots/fullscreen-*; MW_LOG_SCREEN=0 "$mw" snap
+  cp "$fl" "$tmp/full.before"; rm -f "$MW_HOME"/snapshots/fullscreen-* "$MW_HOME"/snapshots/.fullscreen-*; MW_LOG_SCREEN=0 "$mw" snap
   cmp -s "$fl" "$tmp/full.before" && [ -f "$MW_HOME/snapshots/fullscreen-w0p0.txt" ] && pass "MW_LOG_SCREEN=0: the snapshot is taken, the log gets no rows" || flop "MW_LOG_SCREEN=0"
-  rm -f "$MW_HOME"/snapshots/fullscreen-*; MW_SNAP_SKIP=fullscreen "$mw" snap
+  rm -f "$MW_HOME"/snapshots/fullscreen-* "$MW_HOME"/snapshots/.fullscreen-*; MW_SNAP_SKIP=fullscreen "$mw" snap
   cmp -s "$fl" "$tmp/full.before" && [ ! -e "$MW_HOME/snapshots/fullscreen-w0p0.txt" ] && pass "MW_SNAP_SKIP: no rows of that tab reach the log" || flop "MW_SNAP_SKIP: a skipped tab was logged"
   MW_TMUX_SOCKET="$sock" "$tmp/lonely/mw" snap 2>/dev/null
   cmp -s "$fl" "$tmp/full.before" && pass "full screen, masker missing: no rows reach the log" || flop "full screen, masker missing: rows were logged"
@@ -156,7 +156,105 @@ FULL
   W1='ocean table garden silver planet window' W2='copper forest simple market bridge candle' left=""
   for l in 'seed: ' 'mnemonic: ' 'MNEMONIC=' 'Seed phrase: '; do printf 'words above\n\n%s%s\n%s\n\nwords below\n' "$l" "$W1" "$W2" | "$mw" mask | rows | grep -qE 'garden|market' && left="$left $l"; done
   [ -z "$left" ] && pass "full screen: the words after a seed or mnemonic label never reach the log" || flop "full screen: words left after:$left"
+  # A secret that is only half written when the round looks. V comes in two pieces, away from the cursor; the first one stands still, for one whole round or
+  # only until the second look. In between, neither look nor round may let a piece of it out, and other rows still come.
+  sr="$(sed -n '/^screen_rows() {/,/^}/p; /^rested_rows() {/,/^}/p; /^rows_ok() {/,/^}/p' "$mw")"
+  two() { ( mask() { "$mw" mask; }; SNAPDIR="$tmp" MW_SNAP_EVERY="${EVERY:-0}"; eval "$sr"; d="$tmp/two"; "$mw" mask <"$1" >"$d.a"; "$mw" mask <"$2" >"$d.b"; [ -f "$3" ] || : >"$3"
+    screen_rows <"$d.a" >"$d.a.ok"; screen_rows <"$d.b" >"$d.b.ok"; rested_rows "$d.a" "$d.b" "$4" "$5" "$3" "${6:-/dev/null}"; mv "$3.new" "$3" ); }
+  page() { printf 'Words above.\n\n%b\n\nWords below.\n> \n' "$1"; }   # the cursor is on the last row, 7 with two rows in the middle and 6 with one
+  left=""; miss=""
+  for n in 4 8 12 16 17 20 23 24 31 39; do
+    page "| token ${V:0:n} |" >"$tmp/half"; page "| token $V |" >"$tmp/whole"; rm -f "$tmp/seen1" "$tmp/seen2"
+    { two "$tmp/half" "$tmp/half" "$tmp/seen1" 6 6; two "$tmp/whole" "$tmp/whole" "$tmp/seen1" 6 6; } >"$tmp/cut1"   # stood still for a round
+    { two "$tmp/half" "$tmp/whole" "$tmp/seen2" 6 6; two "$tmp/whole" "$tmp/whole" "$tmp/seen2" 6 6; } >"$tmp/cut2"   # went on between two looks
+    grep -q 'Ab9' "$tmp/cut1" "$tmp/cut2" && left="$left $n"
+    for f in "$tmp/cut1" "$tmp/cut2"; do [ "$(grep -c 'Words above' "$f")" = 1 ] && grep -q 'token <masked>' "$f" || miss="$miss $n"; done
+  done
+  [ -z "$left" ] && [ -z "$miss" ] && pass "half-written secret: wherever the wait cuts it, no piece is logged, and the finished row comes masked" || flop "half-written secret: pieces left, cut at:$left; rows missing, cut at:$miss"
+  page "token ${V:0:15}\\n${V:15:3}" >"$tmp/half"; page "token ${V:0:15}\\n${V:15}" >"$tmp/whole"; page "token ${V:0:15}" >"$tmp/first"; rm -f "$tmp/seen1" "$tmp/seen2" "$tmp/seen3"
+  { two "$tmp/half" "$tmp/whole" "$tmp/seen1" 7 7; two "$tmp/first" "$tmp/half" "$tmp/seen2" 6 7; two "$tmp/half" "$tmp/half" "$tmp/seen3" 7 7; two "$tmp/whole" "$tmp/whole" "$tmp/seen3" 7 7; } >"$tmp/cut1"
+  ! grep -q 'Ab9' "$tmp/cut1" && grep -q 'Words above' "$tmp/cut1" && pass "half-written secret on two rows: the finished first row waits with the second" || flop "half-written secret on two rows: a piece is in the log"
+  page "$W1\\nand $W2" | sed 's/ candle//' >"$tmp/half"; page "$W1\\n$W2" >"$tmp/whole"; page "$W1" >"$tmp/first"; rm -f "$tmp/seen1" "$tmp/seen2"
+  { two "$tmp/half" "$tmp/half" "$tmp/seen1" 7 7; two "$tmp/whole" "$tmp/whole" "$tmp/seen1" 7 7; two "$tmp/first" "$tmp/first" "$tmp/seen2" 6 6; two "$tmp/whole" "$tmp/whole" "$tmp/seen2" 7 7; } >"$tmp/cut1"
+  ! grep -qE 'garden|market' "$tmp/cut1" && pass "half-written word list: six and eleven of twelve words wait, then all twelve are left out" || flop "half-written word list: words are in the log"
+  # The first row stands there since the last round, and the second one is still growing between the two looks
+  left=""; page "token ${V:0:12}" >"$tmp/first"; page "token ${V:0:12}\\n${V:12:2}" >"$tmp/half"; page "token ${V:0:12}\\n${V:12:4}" >"$tmp/more"; rm -f "$tmp/seen1"
+  { two "$tmp/first" "$tmp/first" "$tmp/seen1" 6 6; two "$tmp/half" "$tmp/more" "$tmp/seen1" 7 7; } >"$tmp/cut1"; grep -q 'Ab9' "$tmp/cut1" && left=" key"; rm -f "$tmp/seen1"
+  { two "$tmp/first" "$tmp/first" "$tmp/seen1" 6 6; two "$tmp/half" "$tmp/first" "$tmp/seen1" 7 6; } >"$tmp/cut2"; grep -q 'Ab9' "$tmp/cut2" && left="$left gone-again"
+  page "$W1" >"$tmp/first"; page "$W1\\ncopper" >"$tmp/half"; page "$W1\\ncopper forest" >"$tmp/more"; rm -f "$tmp/seen1"
+  { two "$tmp/first" "$tmp/first" "$tmp/seen1" 6 6; two "$tmp/half" "$tmp/more" "$tmp/seen1" 7 7; } >"$tmp/cut2"; grep -qE 'garden|copper' "$tmp/cut2" && left="$left words"
+  [ -z "$left" ] && grep -q 'Words above' "$tmp/cut1" && grep -q 'Words above' "$tmp/cut2" && pass "half-written secret, the second row still growing: the row above it waits too, also in its second round" || flop "the second row still growing: the row above was logged:$left"
+  # Both halves stood there, so both were held back. Then one of them goes (scrolled away, cleared, written over): the other one stays held back
+  left=""; K1="Ab9CdEf7GhJk3LmNp5QrSt" K2="8UvWx2YzAa4BbCc6Dd"; page "token $K1\\n$K2" >"$tmp/whole"; page "token $K1\\n(Other text.)" >"$tmp/top"; page "(Other text.)\\n$K2" >"$tmp/low"
+  page "$W1\\n$W2" >"$tmp/wwhole"; page "$W1\\n(Other text.)" >"$tmp/wtop"; page "(Other text.)\\n$W2" >"$tmp/wlow"
+  for x in "whole top low" "whole low top" "wwhole wtop wlow" "wwhole wlow wtop"; do rm -f "$tmp/seen1"; set -- $x
+    { two "$tmp/$1" "$tmp/$1" "$tmp/seen1" 7 7; for f in 1 2 3; do two "$tmp/$2" "$tmp/$2" "$tmp/seen1" 7 7; done; } >"$tmp/cut1"; grep -qE 'Ab9|8Uv|garden|market' "$tmp/cut1" && left="$left $2"; grep -q 'Other text' "$tmp/cut1" || left="$left $2:nothing"; rm -f "$tmp/seen1"
+    { two "$tmp/$2" "$tmp/$1" "$tmp/seen1" 7 7; for f in 1 2 3; do two "$tmp/$2" "$tmp/$2" "$tmp/seen1" 7 7; done; } >"$tmp/cut1"; grep -qE 'Ab9|8Uv|garden|market' "$tmp/cut1" && left="$left $2:late"; rm -f "$tmp/seen1"
+    { two "$tmp/$2" "$tmp/$1" "$tmp/seen1" 7 7; for f in 1 2 3; do two "$tmp/$3" "$tmp/$3" "$tmp/seen1" 7 7; done; } >"$tmp/cut1"; grep -qE 'Ab9|8Uv|garden|market' "$tmp/cut1" && left="$left $3:second look"; done
+  [ -z "$left" ] && pass "a secret on two rows, then one of them goes: the other half never reaches the log" || flop "half of a secret is logged when the other half goes:$left"
+  # "The next round" is one that comes later, not a second one started by hand right after
+  page "token ${V:0:12}" >"$tmp/half"; rm -f "$tmp/seen1"; EVERY=60; for x in 1 2 3; do two "$tmp/half" "$tmp/half" "$tmp/seen1" 6 6; done >"$tmp/cut1"; sed -i.bak -E 's/^\?[0-9]+ /?1000 /' "$tmp/seen1"; two "$tmp/half" "$tmp/half" "$tmp/seen1" 6 6 >"$tmp/cut2"; EVERY=0
+  ! grep -q 'Ab9' "$tmp/cut1" && grep -q 'Ab9' "$tmp/cut2" && pass "rounds started right after each other don't count as the next one" || flop "a second round right after the first was taken for the next one"
+  printf 'Before.\ntoken %s\n%s\nOther text.\nMore text.\nThe end.\n' "$K1" "$K2" >"$tmp/pane"; tail -n 4 "$tmp/pane" >"$tmp/part"; ( mask() { "$mw" mask; }; SNAPDIR="$tmp"; eval "$sr"; rows_ok "$tmp/part" "$tmp/pane" 0 )
+  ! grep -q '8Uv' "$tmp/part.ok" && grep -q 'The end' "$tmp/part.ok" && pass "no alternate screen: a row whose first half has gone up out of the screen is held back" || flop "half of a secret at the top edge of the screen"
+  page "token ${V:0:12}" >"$tmp/half"; rm -f "$tmp/seen1"; { two "$tmp/half" "$tmp/half" "$tmp/seen1" 3 3; two "$tmp/half" "$tmp/half" "$tmp/seen1" 3 3; } >"$tmp/cut1"; for x in 1 2; do two "$tmp/half" "$tmp/half" "$tmp/seen1" 6 6; done >"$tmp/cut2"
+  ! grep -q 'Ab9' "$tmp/cut1" && grep -q "token ${V:0:12}" "$tmp/cut2" && pass "the row the cursor is on waits, however long, and comes when the cursor has gone on" || flop "the cursor's row"
   t kill-session -t '=fullscreen'
+  # The same in tmux: a program writes a made-up key in two goes, with a round in between
+  printf '%s\n' "printf '\\033[?1049h\\033[2J\\033[1;1HTitle.\\033[3;1Htoken %s\\033[9;1H> ' \"\$1\"" 'while [ ! -e "$3" ]; do sleep 0.1; done' "printf '\\033[3;1Htoken %s%s\\033[9;3H' \"\$1\" \"\$2\"; sleep 60" >"$tmp/slow.sh"
+  t new-session -d -s slowkey "sh '$tmp/slow.sh' '$SK1' '$SK2' '$tmp/turn2'"; sleep 1; MW_SNAP_EVERY=1 MW_SNAP_SKIP="chat hooked" "$mw" snap; : >"$tmp/turn2"; sleep 1; MW_SNAP_EVERY=1 MW_SNAP_SKIP="chat hooked" "$mw" snap
+  sl="$MW_HOME/logs/slowkey-$(date +%Y%m%d).log"
+  grep -q 'Title' "$sl" 2>/dev/null && grep -q 'token <masked>' "$sl" && ! grep -qF -e "$SK1" -e "$SK2" "$sl" && pass "full screen: a key written in two goes, with a round in between, never reaches the log" || flop "full screen: half a key written slowly is in the log"
+  t kill-session -t '=slowkey'
+  # Programs that draw like that without the alternate screen, or with tmux told not to have one: their logs were empty until they ended
+  cat >"$tmp/draw.mjs" <<'DRAW'
+const [,, alt, key, turn] = process.argv, out = (s) => process.stdout.write(s), { existsSync } = await import('node:fs');
+out(`${alt === 'alt' ? '\x1b[?1049h' : ''}\x1b[2J\x1b[1;1HTitle of the program.\x1b[2;1Hopened ?key=${key}\x1b[3;1HA row that stays.\x1b[9;1H> `);
+const i = setInterval(() => { if (existsSync(turn)) { clearInterval(i); out('\x1b[5;1HA later row.\x1b[9;3H'); } }, 100);
+setTimeout(() => {}, 90_000);
+DRAW
+  printf 'for (const x of ["one", "two", "six", "ten", "red"]) console.log(`Plain  row\\t${x}.`); setTimeout(() => {}, 90_000);\n' >"$tmp/plain.mjs"
+  t set -g alternate-screen off
+  t new-session -d -s nosmcup "node '$tmp/draw.mjs' main '$PID' '$tmp/turn3'"; t new-session -d -s altoff "node '$tmp/draw.mjs' alt '$PID' '$tmp/turn3'"; t new-session -d -s plain "node '$tmp/plain.mjs'"
+  t new-session -d -s typing "env -i HOME=$tmp TERM=xterm-256color PS1='$ ' bash --norc --noprofile"; sleep 1.5
+  t send-keys -t '=typing:' "printf '\\033[7;1HLeft on the screen.\\033[3;1H'" Enter; sleep 0.5; t send-keys -t '=typing:' -l "export half=${V:0:12}"; sleep 0.5   # a row away from the cursor, and half a command under it
+  e1=""; for x in nosmcup altoff; do [ -s "$MW_HOME/logs/$x-$(date +%Y%m%d).log" ] && e1="$e1 $x"; done; e1="$e1$(t display -p -t '=altoff:' '#{alternate_on}')"
+  MW_SNAP_SKIP="chat hooked" "$mw" snap; e2=""; for x in nosmcup altoff; do [ -s "$MW_HOME/logs/$x-$(date +%Y%m%d).log" ] && e2="$e2 $x"; done
+  [ -z "$e2" ] && grep -q 'A row that stays' "$MW_HOME/snapshots/nosmcup-w0p0.txt" && pass "no alternate screen, MW_LOG_SCREEN not set: the rows are in the snapshot only" || flop "no alternate screen, MW_LOG_SCREEN not set: rows were logged:$e2"
+  export MW_SNAP_EVERY=1 MW_LOG_SCREEN=all MW_SNAP_SKIP="chat hooked"; "$mw" snap & for x in $(seq 100); do [ -s "$MW_HOME/snapshots/.round/pid" ] && break; sleep 0.1; done; "$mw" snap 2>"$tmp/second.err"; e2=$?; wait $!
+  [ "$e2" = 0 ] && grep -q 'another round is running' "$tmp/second.err" && pass "a second round while one is running does nothing, and says so" || flop "two rounds at once (exit $e2)"
+  : >"$tmp/turn3"; sleep 1; "$mw" snap; unset MW_SNAP_EVERY MW_LOG_SCREEN MW_SNAP_SKIP; bad1=""
+  for x in nosmcup altoff; do l="$MW_HOME/logs/$x-$(date +%Y%m%d).log"; for r in 'Title of the program' 'opened ?key=<masked>' 'A row that stays' 'A later row'; do [ "$(grep -c "$r" "$l" 2>/dev/null)" = 1 ] || bad1="$bad1 [$x: $r]"; done; done
+  [ "$e1" = 0 ] && pass "no alternate screen: the program's own output alone puts nothing in the log" || flop "no alternate screen: the test programs are not the case they should be:$e1"
+  [ -z "$bad1" ] && pass "MW_LOG_SCREEN=all, no alternate screen or alternate-screen off: the rows are in the log while the program runs, masked, each once" || flop "no alternate screen:$bad1"
+  l="$MW_HOME/logs/plain-$(date +%Y%m%d).log"; [ "$(grep -c 'Plain  *row' "$l")" = 5 ] && ! grep -q 'on screen' "$l" && pass "a program that ends its lines: nothing is logged twice" || flop "a program that ends its lines was logged twice"
+  ! grep -q 'on screen' "$MW_HOME/logs/typing-$(date +%Y%m%d).log" 2>/dev/null && grep -q '^Left on the screen' "$MW_HOME/snapshots/typing-w0p0.txt" && pass "a half-typed command at a shell prompt: the round adds nothing to the log" || flop "a shell's screen was logged"
+  for x in nosmcup altoff plain typing; do t kill-session -t "=$x"; done; t set -g alternate-screen on 2>/dev/null
+  # Both halves of a key, then one is cleared. In between: the seen file is not there (an update from an older version), or the look can't place the cursor (a row of spaces longer than the pane)
+  cat >"$tmp/halves.mjs" <<'DRAW'
+const [,, wide, a, b, turn] = process.argv, out = (s) => process.stdout.write(s), { existsSync } = await import('node:fs');
+out(`\x1b[?1049h\x1b[2J\x1b[1;1HTitle.\x1b[3;1Htoken ${a}\x1b[4;1H${b}${wide === 'wide' ? `\x1b[8;1Habc${' '.repeat(200)}def` : ''}\x1b[20;1H> `);
+const i = setInterval(() => { if (existsSync(turn)) { clearInterval(i); out('\x1b[4;1H\x1b[2K\x1b[8;1H\x1b[J\x1b[15;1HAfter that.\x1b[20;1H> '); } }, 100);
+setTimeout(() => {}, 90_000);
+DRAW
+  # a tmux that calls the program in the tab "colon" srv:10
+  printf '#!/bin/sh\ncase " $* " in *" list-panes "*) tmux "$@" | sed "s/|[^|]*|colon\$/|srv:10|colon/" ;; *) exec tmux "$@" ;; esac\n' >"$tmp/tmux-colon"; chmod +x "$tmp/tmux-colon"
+  t new-session -d -s update "node '$tmp/halves.mjs' - '$K1' '$K2' '$tmp/turn4'"; t new-session -d -s wide "node '$tmp/halves.mjs' wide '$K1' '$K2' '$tmp/turn4'"; t new-session -d -s colon "node '$tmp/draw.mjs' main '$PID' '$tmp/turn4'"; sleep 1.5
+  export MW_SNAP_EVERY=1 MW_SNAP_SKIP="chat hooked" MW_TMUX="$tmp/tmux-colon"; : >"$MW_HOME/snapshots/.wide-w0p0.seen.txt"; "$mw" snap; e3="$(cat "$MW_HOME/logs/wide-$(date +%Y%m%d).log" 2>/dev/null)"; rm -f "$MW_HOME/snapshots/.update-w0p0.seen.txt"; : >"$tmp/turn4"; sleep 1; for x in 1 2 3; do "$mw" snap; done; unset MW_SNAP_EVERY MW_SNAP_SKIP MW_TMUX; left=""
+  for x in update wide; do l="$MW_HOME/logs/$x-$(date +%Y%m%d).log"; grep -q 'After that' "$l" 2>/dev/null || left="$left $x:nothing"; grep -qF -e "$K1" -e "$K2" "$l" 2>/dev/null && left="$left $x"; done
+  [ -z "$left" ] && [ -z "$e3" ] && pass "after an update, and after a round that couldn't judge the screen: a held-back half stays out" || flop "half of a secret after an update or a skipped round:$left $e3"
+  grep -q '| srv:10 |' "$MW_HOME/snapshots/INDEX.md" && [ ! -s "$MW_HOME/logs/colon-$(date +%Y%m%d).log" ] && pass "a program with :1 in its name isn't taken for one on the alternate screen" || flop "a program with :1 in its name was logged, or the test didn't name it so"
+  # The second look fails: the round says so, and forgets nothing
+  printf '#!/bin/sh\ncase " $* " in *" capture-pane "*) [ -e "$0.n" ] && exit 1; : >"$0.n" ;; esac\nexec tmux "$@"\n' >"$tmp/tmux-once"; chmod +x "$tmp/tmux-once"
+  t new-session -d -s failing "node '$tmp/halves.mjs' - '$K1' '$K2' '$tmp/turn5'"; sleep 1; export MW_SNAP_EVERY=1 MW_SNAP_SKIP="chat hooked update wide colon"; : >"$MW_HOME/snapshots/.failing-w0p0.seen.txt"
+  MW_TMUX="$tmp/tmux-once" "$mw" snap 2>"$tmp/failing.err"; e4=$?; : >"$tmp/turn5"; sleep 1; for x in 1 2 3; do "$mw" snap; done; unset MW_SNAP_EVERY MW_SNAP_SKIP; l="$MW_HOME/logs/failing-$(date +%Y%m%d).log"; t kill-session -t '=failing'
+  [ "$e4" = 1 ] && grep -q 'were not logged' "$tmp/failing.err" && grep -q 'After that' "$l" && ! grep -qF -e "$K1" -e "$K2" "$l" && pass "a round that fails halfway says so, and what it saw stays held back" || flop "a failed round (exit $e4) forgot what it held back"
+  # A round that is stopped takes its files along, and a lock left by a dead one doesn't block the next
+  "$mw" snap & x=$!; for i in $(seq 100); do [ -s "$MW_HOME/snapshots/.round/pid" ] && break; sleep 0.1; done; sleep 1; kill -TERM $x; wait $x 2>/dev/null
+  [ -z "$(find "$MW_HOME/snapshots" -name '.rows.*' -o -name '.round')" ] && pass "a round that is stopped halfway leaves no working files and no lock" || flop "a stopped round left files"
+  mkdir "$MW_HOME/snapshots/.round"; echo "$x" >"$MW_HOME/snapshots/.round/pid"; MW_SNAP_EVERY=0.5 "$mw" snap 2>"$tmp/dead.err" && [ ! -s "$tmp/dead.err" ] && [ ! -e "$MW_HOME/snapshots/.round" ] && pass "the lock of a dead round is taken over" || flop "the lock of a dead round: $(cat "$tmp/dead.err")"
+  for x in update wide colon; do t kill-session -t "=$x"; done
+  [ -z "$(find "$MW_HOME/snapshots" -name '.rows.*' -o -name '.round')" ] && pass "a round leaves no working files behind" || flop "a round left working files"
   # A typed line longer than the pane: the shell echoes "<last column> \r<rest>", so the key crosses the wrap (0.12.1)
   WK="Wq3$(rep 'Ab9Cd' 5)Xy7"                          # 31 characters; "$ echo wrapped-line-test " puts it at column 25 of 40, so it splits 15/16
   values+=("$WK")
@@ -175,7 +273,7 @@ FULL
     [ "$w" = 40 ] && [ -n "$split" ] && [ -f "$wl" ] && [ -z "$hit" ] && grep -q 'echo wrapped-line-test <masked>' "$wl" && pass "wrapped typed line ($sh, 40-column pane): no part of the key in the log" || flop "wrapped typed line ($sh): $( [ -f "$wl" ] && echo 'part of the key reached the log' || echo 'no log')"
   done
   sleep 1
-  for f in "$MW_HOME"/logs/*.log "$MW_HOME"/snapshots/* "$tmp"/launchd-home/snapshots/*; do leaks "$f" && { flop "a fake value reached $f"; break; }; done && pass "no fake value anywhere on disk"
+  for f in "$MW_HOME"/logs/*.log "$MW_HOME"/snapshots/* "$MW_HOME"/snapshots/.*.txt "$tmp"/launchd-home/snapshots/*; do leaks "$f" && { flop "a fake value reached $f"; break; }; done && pass "no fake value anywhere on disk"
   t kill-server
 else
   skp "tmux tests (tmux not installed)"
