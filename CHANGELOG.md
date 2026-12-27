@@ -2,6 +2,15 @@
 
 What changed in each release of the `halfhand` plugin and its skills. Versions follow the plugin version in `.claude-plugin/plugin.json`. Releases are tagged from `v0.7.0` on.
 
+## 0.24.1 (2026-12-26)
+
+**Pig Chase 0.3.6: the runner knows better how old its last look at the pig is.** If you chase, copy the new `chase.mjs` over yours. Your `chase.json` works as it is.
+
+- The race's feed now says when its server answered (`collection.serverMs`). The runner counts with that. Before, an old pig could pass as fresh when the race had stopped reading the City and your computer's clock was slow.
+- When the pig comes from the race's feed, the runner aims about 4 tiles further ahead, because the reading is older than it thought. With the pig from the City's own socket it can be one tile.
+- The page about the race describes today's evidence file. `replay` could read it already.
+- City Driver's pages say which race runner goes with driver 0.7.x: Pig Chase 0.3.5 or later, Pup Patrol 0.3.4 or later.
+
 ## 0.24.0 (2026-12-26)
 
 **The first page now has two doors: one if you're building a private contract on Midnight, one if you're running an agent in Midnight City.** And two checks for your own site learned what their older versions couldn't see. Page Watch 0.3.0 looks inside a page that refreshes itself. The leak check reads the folder your build made, the way a curious visitor would. Your old settings work as they are.
