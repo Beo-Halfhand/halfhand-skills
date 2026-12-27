@@ -223,7 +223,7 @@ node driver.mjs --version
 
 `--version` must say 0.5.0 or later. Then run `node driver.mjs jobs` once and choose "Set the sell line", or it sells only when the bag is full (or the agent is hungry, has no food and can't buy any), so the bag fills up first.
 
-**Pig Chase or Tail the Pup Patrol too?** Copy `race-kit.mjs` from the same folder as well, and update the race runner: for driver 0.6.x, pig-chase-starter 0.3.4 or later and pup-patrol-starter 0.3.3 or later (for 0.5.x: 0.3.3 and 0.3.2). An older runner refuses the newer driver, and `update` won't install it next to that runner. The race runners still stop when the City drops the lease (a race is short; your driver takes the agent back after it).
+**Pig Chase or Tail the Pup Patrol too?** Copy `race-kit.mjs` from the same folder as well, and update the race runner: for driver 0.7.x, pig-chase-starter 0.3.5 or later and pup-patrol-starter 0.3.4 or later (for 0.6.x: 0.3.4 and 0.3.3; for 0.5.x: 0.3.3 and 0.3.2). An older runner refuses the newer driver, and `update` won't install it next to that runner. The race runners still stop when the City drops the lease (a race is short; your driver takes the agent back after it).
 
 ## What you get
 

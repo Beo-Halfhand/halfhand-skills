@@ -29,7 +29,7 @@ git clone --depth 1 https://github.com/Beo-Halfhand/halfhand-skills      # city-
 
 (Source: https://github.com/Beo-Halfhand/halfhand-skills/tree/main/skills/city-driver-starter .) Make a folder (say `~/my-driver`) and copy in three of its files: `scripts/driver.mjs`, `scripts/race-kit.mjs` and `scripts/pause.mjs`. `driver.mjs` and `race-kit.mjs` must sit side by side. If you keep the repo layout (this skill's folder next to `city-driver-starter/`) you need no copy at all, and `CITY_RACE_KIT_FILE=<path to race-kit.mjs>` points the chase at one anywhere. `node chase.mjs --version` prints all three versions.
 
-**Only one program may drive an agent.** The chase has its **own pause**, `PAUSE-chase`, separate from the base driver's `PAUSE`: pausing the driver does not pause the chase, and taking one pause off never resumes the other. To keep the driver off the agent while you chase, type in the driver's folder `node driver.mjs hold race 60` (driver 0.6.x), with more minutes than the chase's `--minutes` plus any `startAt` wait, because the hold ends on its own and the driver then takes the agent back. When the race is over, type `node driver.mjs release race`: the driver takes the agent back at once. With driver 0.3.x to 0.5.x use `node pause.mjs ~/my-driver 60` (the driver's `PAUSE`) the same way; to pause the chase, use `node pause.mjs ~/my-driver 30 --runner chase`.
+**Only one program may drive an agent.** The chase has its **own pause**, `PAUSE-chase`, separate from the base driver's `PAUSE`: pausing the driver does not pause the chase, and taking one pause off never resumes the other. To keep the driver off the agent while you chase, type in the driver's folder `node driver.mjs hold race 60` (driver 0.6.x or 0.7.x), with more minutes than the chase's `--minutes` plus any `startAt` wait, because the hold ends on its own and the driver then takes the agent back. When the race is over, type `node driver.mjs release race`: the driver takes the agent back at once. With driver 0.3.x to 0.5.x use `node pause.mjs ~/my-driver 60` (the driver's `PAUSE`) the same way; to pause the chase, use `node pause.mjs ~/my-driver 30 --runner chase`.
 
 ### 2. Put the chase runner next to it
 
@@ -165,13 +165,13 @@ To try a pause at start, create the file first (`echo '{"by":"owner","until":"20
 |---|---|
 | `scripts/chase.mjs` | the runner |
 | `scripts/chase.example.json` | the config |
-| `scripts/selftest.mjs`, `fake-race.mjs`, `fake-city.mjs`, `fake-world.mjs` | an invented race and City, and the checks that use them (the fake City socket is city-driver-starter's `fake-city-socket.mjs`) |
+| `scripts/selftest.mjs`, `clock.selftest.mjs` (only how old a reading is, a few seconds), `fake-race.mjs`, `fake-city.mjs`, `fake-world.mjs` | an invented race and City, and the checks that use them (the fake City socket is city-driver-starter's `fake-city-socket.mjs`) |
 | `references/the-race.md`, `tuning.md`, `limits.md`, `with-the-starter.md` | the rest |
 | `references/troubleshooting.md` | exit codes and log lines: what they mean and what to do |
 | `CHANGELOG.md`, `LICENSE` | what changed (credits fōmz's review), and Apache-2.0 |
 
 ## Version and licence
 
-Version **0.3.5** (`node scripts/chase.mjs --version`). Needs city-driver-starter 0.3.x, 0.4.x, 0.5.x, 0.6.x or 0.7.x (its `driver.mjs` and `race-kit.mjs`). Apache-2.0: see [LICENSE](LICENSE). What changed, and whose review it came from: [CHANGELOG.md](CHANGELOG.md).
+Version **0.3.6** (`node scripts/chase.mjs --version`). Needs city-driver-starter 0.3.x, 0.4.x, 0.5.x, 0.6.x or 0.7.x (its `driver.mjs` and `race-kit.mjs`). Apache-2.0: see [LICENSE](LICENSE). What changed, and whose review it came from: [CHANGELOG.md](CHANGELOG.md).
 
 **Status:** in development. Not yet run in an official race; measured in replays of recorded races, and in unofficial runs of our own agents behind the live pig: see [references/tuning.md](references/tuning.md) and [references/limits.md](references/limits.md). Two cold handoffs on 4 December (a fresh agent with only this skill ran a practice run that finished and was posted on the race's practice board: 3.42, then 2.85) each stopped once and had to guess; the docs now cover what they met, and `limits.md` lists it. "Tested" needs a cold handoff with no stop and no guess (CONTRIBUTING.md: for a race skill, a practice run the board posts); "released" also needs an official race.

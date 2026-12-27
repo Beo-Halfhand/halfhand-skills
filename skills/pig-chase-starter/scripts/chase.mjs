@@ -18,7 +18,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-export const VERSION = '0.3.5';
+export const VERSION = '0.3.6';
 /** The pinned dependency: city-driver-starter 0.3.x, 0.4.x, 0.5.x, 0.6.x or 0.7.x, for its driver.mjs and race-kit.mjs (0.4.0 added setup and update, 0.5.0 the field fixes, 0.6.0 plain commands and named holds; none changed the race kit's rules). */
 export const REQUIRES = {
   drivers: ['0.3', '0.4', '0.5', '0.6', '0.7'],
@@ -117,6 +117,8 @@ export function parseRace(j) {
   const r = j?.race;
   return r && typeof r === 'object' ? { gateMs: ms(r.gateMs), startMs: ms(r.startMs), id: r.id ?? null, kind: r.kind == null ? 'official' : r.kind, status: r.status ?? null } : null;   // kind omitted = official (fōmz, 2026-11-28)
 }
+/** The feed's own time: collection.serverMs, when the race's server gave this answer. nowMs is older: when the race last read the City. A feed without a collection part has only nowMs. */
+export const feedClock = (j) => { const s = ms(j?.collection?.serverMs), n = ms(j?.nowMs); return s != null && n != null ? Math.max(s, n) : s ?? n; };
 export function parseFeed(j) {
   const { validTile } = D();
   const l = j?.latest;
@@ -124,7 +126,7 @@ export function parseFeed(j) {
   if (!l || !pig || !pig.space) return { error: 'the feed has no valid pig reading (latest.pig is missing, or its x, y or spaceId is not a plain tile, or it names no space); the race may be down or its format changed' };
   const agents = (Array.isArray(l.agents) ? l.agents : []).map((a) => ({ id: typeof a?.id === 'string' ? a.id : null, ...(validTile(a?.position) ?? {}) })).filter((a) => a.id && a.x != null);   // ids and tiles only
   return {
-    pig, subject: pig, agents, sequence: String(l.sequence ?? ''), tick: Number.isFinite(l.tick) ? l.tick : null, sourceMs: ms(l.sourceMs), nowMs: ms(j.nowMs),
+    pig, subject: pig, agents, sequence: String(l.sequence ?? ''), tick: Number.isFinite(l.tick) ? l.tick : null, sourceMs: ms(l.sourceMs), nowMs: feedClock(j), readMs: ms(j.nowMs),
     phase: j.phase ?? null, mode: j.mode ?? null, race: parseRace(j), source: 'race-feed',
   };
 }
@@ -133,16 +135,16 @@ export const MAX_LEAD_TILES = 10, JUMP_TILES = 30;
 
 /**
  * Is the reading recent enough to act on? For the race feed, three clocks must agree: the reading's age on the feed's own clock
- * (nowMs - sourceMs), the feed's clock against this computer's (a cached copy is old by the time you get it), and nothing from the
- * future. For the City's socket the reading carries the City's own time, checked against this computer's clock.
+ * (nowMs - sourceMs; nowMs is the server's time, see feedClock), the race's last look at the City (readMs) against this computer's
+ * clock (a cached copy is old by the time you get it), and nothing from the future. For the City's socket the reading carries the City's own time, checked against this computer's clock.
  */
 export function feedFreshness(feed, { now = Date.now(), maxAgeMs }) {
-  if (feed.sourceMs == null || feed.nowMs == null) return { fresh: false, why: 'the feed carries no timestamps (sourceMs, nowMs), so I cannot tell if the pig reading is current' };
+  if (feed.sourceMs == null || feed.nowMs == null) return { fresh: false, why: 'the feed carries no timestamps (sourceMs, and serverMs or nowMs), so I cannot tell if the pig reading is current' };
   const readingAge = feed.nowMs - feed.sourceMs;
   if (readingAge > maxAgeMs) return { fresh: false, why: `the pig reading is ${Math.round(readingAge / 1000)} s old on the feed's own clock (limit ${Math.round(maxAgeMs / 1000)} s)` };
   if (readingAge < -maxAgeMs) return { fresh: false, why: 'the pig reading is dated in the future of the feed\'s own clock' };
-  const lag = now - feed.nowMs;
-  if (lag > maxAgeMs) return { fresh: false, why: `the feed's own time is ${Math.round(lag / 1000)} s behind this computer's clock: a cached copy, or the clocks disagree (limit ${Math.round(maxAgeMs / 1000)} s)` };
+  const lag = now - (feed.readMs ?? feed.nowMs);   // the race's last look at the City, as before serverMs, so this check is as strict as it was
+  if (lag > maxAgeMs) return { fresh: false, why: `the race last read the City ${Math.round(lag / 1000)} s ago by this computer's clock: a cached copy, a race that stopped reading, or the clocks disagree (limit ${Math.round(maxAgeMs / 1000)} s)` };
   return { fresh: true };
 }
 

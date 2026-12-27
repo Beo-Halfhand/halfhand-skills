@@ -6,7 +6,7 @@
 
 Replays of 12 recorded races (2026-10-24 to 2026-12-02, official and practice; the first two we hold, 10-22 and 10-23, kept only 60 samples each, too few to replay), the race's own map, the loop the runner learns, a sample every City tick, scored by the rules page's numbers (within 17 tiles, on at least 70 % of samples to finish; `--score-within 17 --finish-share 0.7`). Median adjusted score, with the range:
 
-| `followGapTiles` | Socket (feed 0.5 s old) | Polling the race feed (feed 4.5 s old) |
+| `followGapTiles` | Socket (feed 0.5 s old) | Polling the race feed (taken as 4.5 s old) |
 |---|---|---|
 | 1 | 1.52 (1.37 to 1.86), finished 12 of 12 | 2.14 (1.90 to 2.41), finished 12 of 12 |
 | 3 (default) | 2.84 (2.67 to 3.29), finished 12 of 12 | 3.46 (3.08 to 3.65), finished 12 of 12 |

@@ -1,5 +1,16 @@
 # Changelog: pig-chase-starter
 
+## 0.3.6 (2026-12-26, in halfhand 0.24.1)
+
+Three points from a reader's review.
+
+- **How old is the pig? The runner now counts with the race server's own time** (`collection.serverMs`). It counted with `nowMs`, which is when the race last read the City. That can stand still when the race stops reading. If your computer's clock was slow as well, an old pig passed as a fresh one. A feed without `collection.serverMs` works as before, and no reading that was refused as too old is let through now.
+- **On the race's feed it aims a little further ahead.** The aim along the loop counts the reading's age, and that was about 2 seconds short: about 4 tiles. On the City's socket it can aim one tile further ahead, because the reading's age is no longer always counted as 0.
+- **The gate and `next` go by the server's time too**, so a race that stopped reading no longer looks further away than it is.
+- `references/the-race.md` describes today's evidence file. `replay` could read it already. The page also says how big it is, and that `replay` can't read the compact copy.
+- The line about `hold race` names driver 0.7.x too.
+- New: `scripts/clock.selftest.mjs`.
+
 ## 0.3.5 (2026-12-25, in halfhand 0.23.0)
 
 - Takes city-driver-starter 0.7.x too. Its race kit is the one of 0.6.0, with a new version line.

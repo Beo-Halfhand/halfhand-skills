@@ -68,6 +68,7 @@ export function feedJson(w, { pig, people }) {
     latest: { sourceMs: w.nowMs - (w.staleSourceMs ?? 0), fetchedMs: w.nowMs, sequence: String(1000 + w.step), pig: { spaceId: w.pigSpace ?? 'central', x: w.badPig ?? pig.x, y: pig.y },
       agents: people.filter((a) => !(w.hideMe && a.id === w.me.id)).map((a) => ({ id: a.id, name: a.name, position: { spaceId: w.me.id === a.id ? w.me.space : 'central', x: a.x, y: a.y } })) },
     error: null, practice, recentRuns: [],
+    ...(w.serverAheadMs != null ? { collection: { serverMs: w.nowMs + w.serverAheadMs, sourceAgeMs: w.serverAheadMs + (w.staleSourceMs ?? 0) } } : {}),   // tests only: the race's server gives this answer later than its last look at the City
     race: w.race ? { id: w.raceIdText ?? w.race.id, gateMs: w.race.gateMs, startMs: w.race.startMs } : null,
   };
 }

@@ -126,7 +126,7 @@ The City publishes no checksum or signature of its own, so "verified" for the Ci
 3. Start the driver again. 0.6.0 reads a 0.5.x `driver.json` as it is. With nothing new set, it spends as 0.5.x did, with two new limits: at most 10 pieces of food a day, and at most 200 crystal for one meal. It buys no tool and hands in no quest until you say so.
 4. Type `node driver.mjs help` to see the new commands.
 
-A race runner in the same folder (`chase.mjs`, `tail.mjs`) must take 0.6.x first: pig-chase-starter 0.3.4 and pup-patrol-starter 0.3.3 do. Copy the new `chase.mjs` or `tail.mjs` in by hand, then run `update`. With an older runner, `update` leaves the driver as it is and says so.
+A race runner in the same folder (`chase.mjs`, `tail.mjs`) must take the new driver first. For 0.7.x that is pig-chase-starter 0.3.5 or later and pup-patrol-starter 0.3.4 or later; for 0.6.x, 0.3.4 and 0.3.3. `update` brings the newest driver, so take the newest runner. Copy the new `chase.mjs` or `tail.mjs` in by hand, then run `update`. With an older runner, `update` leaves the driver as it is and says so.
 
 ### Pieces
 
