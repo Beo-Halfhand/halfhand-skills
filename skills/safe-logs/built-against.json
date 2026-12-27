@@ -1,11 +1,11 @@
 {
   "_what": "What this skill was last measured on. tools/freshness.mjs compares it with what is current; update it after every measured run.",
   "skill": "safe-logs",
-  "version": "0.1.1",
-  "measured": "2026-11-30",
-  "platform": "macOS arm64 (Darwin 27.2)",
+  "version": "0.1.2",
+  "measured": "2026-12-26",
+  "platform": "macOS arm64 (Darwin 27.3)",
   "runtime": {
-    "node": "26.12.1"
+    "node": "26.15.1"
   },
   "npm": {},
   "mcp": {},
@@ -15,8 +15,8 @@
   "tests": [
     {
       "run": "node scripts/selftest.mjs",
-      "passed": 120,
-      "total": 120
+      "passed": 121,
+      "total": 121
     }
   ],
   "notMeasured": [],

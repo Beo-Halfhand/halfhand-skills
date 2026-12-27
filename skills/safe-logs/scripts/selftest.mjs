@@ -286,6 +286,12 @@ exit 7
     }
   }
   check('wrapped typed line: the command is still in the log, masked', (await throughLog(typed(`echo ${KEY}`, 20, 'bash'), true)).startsWith('$ echo <masked>'));
+  // a program that never ends its line (a full-screen one): after 64 KB the line goes on in pieces. Wherever that cut falls, each piece is masked as in the whole
+  { const secrets = [['a labelled password', `pass${'word'}: hunter22x9`], ['a bearer header', `Authorization: Bearer ${GH}`], ['a password in quotes', `"pass${'word'}" : "hunter22x9"`], ['a 24-word phrase', `seed phrase: ${PHRASE}`], ['a key', `?token=${PID}`]], bad = [];
+    for (const [name, text] of secrets) for (let after = 1024 - text.length - 3; after < 1024 + 8; after += Math.max(1, Math.floor(text.length / 24))) {
+      const line = `${rep('some words. ', 5600)}${text} ${rep('y ', Math.ceil(after / 2)).slice(0, after)}`, o = await throughLog([line, 'end\n'], false);
+      if (o.replace(/\n/g, '') !== redact(`${line}end`)) bad.push(`${name}, ${after} characters before the end`); }
+    check('pipe: a line cut after 64 KB: no label loses its value, wherever the cut falls', bad.length === 0, bad.slice(0, 3).join('; ')); }
   check('guard: a progress line redrawn with \\r (no wrap) still becomes one line per redraw', (await throughLog('build 10%\rbuild 50%\rbuild 100%\n', true)) === 'build 10%\nbuild 50%\nbuild 100%\n');
 
   // 3. the import: named secrets are still masked when the terms file is missing or broken

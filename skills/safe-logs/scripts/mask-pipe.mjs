@@ -41,6 +41,13 @@ export function createMaskTransform(opts = {}) {
   const r = makeRedactor({ ...opts, ansi: opts.stripAnsi ? 'strip' : opts.ansi });
   const joinWraps = opts.joinWraps ?? !!opts.crToNl;
   let held = '', wrapLine = false, gaveUp = false;   // the open line (after the last \n) has a wrap signature; or it was too long to hold
+  // Where to cut a line that is too long to hold: at the last space that is no part of something masked. The two sides, masked apart, have to be what they
+  // are together; else a cut between "password:" and its value would let the value through. Tried on the end of the line only, at 60 spaces at most, so it costs little; if none will do (a private key in one line), it cuts at the last space.
+  const cutAt = (s) => {
+    const last = s.lastIndexOf(' ', s.length - 1024), from = Math.max(0, last - 4096), mask = (x) => makeRedactor({ ...opts, ansi: opts.stripAnsi ? 'strip' : opts.ansi }).text(x), end = s.slice(from), whole = last > 0 && mask(end);
+    for (let sp = last, i = 0; sp > from && i < 60; sp = s.lastIndexOf(' ', sp - 1), i++) if (mask(s.slice(from, sp + 1)) + mask(s.slice(sp + 1)) === whole) return sp + 1;
+    return last > 0 ? last + 1 : s.length - 1024;
+  };
   const emit = (text, t) => {
     let out = r.text(text);                                  // masked first, while a wrapped line's \r still shows the wrap
     if (opts.crToNl) out = out.replace(/\r\n?/g, '\n');
@@ -63,7 +70,7 @@ export function createMaskTransform(opts = {}) {
           if (wrapLine && held.length - nl > WRAP_HOLD_MAX) { wrapLine = false; gaveUp = true; }
           if (wrapLine && cut > nl) cut = nl;
         }
-        if (!cut && held.length > HOLD_MAX) { const sp = held.lastIndexOf(' ', held.length - 1024); cut = sp > 0 ? sp + 1 : held.length - 1024; }
+        if (!cut && held.length > HOLD_MAX) cut = cutAt(held);
         if (cut > 0) { emit(held.slice(0, cut), this); held = held.slice(cut); }
         cb();
       } catch (e) { cb(Object.assign(new Error('the mask failed'), { code: 'SAFE_LOGS_MASK', cause: e })); }

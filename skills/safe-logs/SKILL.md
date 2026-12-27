@@ -37,10 +37,10 @@ This skill puts one mask in front of every place output goes, using one rule lis
 
 ```sh
 node --version                          # 20 or newer
-node <this skill>/scripts/selftest.mjs  # expect: selftest: 120 ok, 0 failed (about 10 seconds)
+node <this skill>/scripts/selftest.mjs  # expect: selftest: 121 ok, 0 failed (about 10 seconds)
 ```
 
-`<this skill>` is the folder that holds this SKILL.md. First run its self-test where it is: `node <this skill>/scripts/selftest.mjs` (expect `selftest: 120 ok, 0 failed`). It reads `references/` next to `scripts/`, so it can't run from a copy of `scripts/` alone. Then copy the whole `scripts/` folder into your project (the modules import each other), for example to `tools/safe-logs/`. No dependencies. Every path below assumes that `tools/safe-logs/`, and a command is run from your project's root.
+`<this skill>` is the folder that holds this SKILL.md. First run its self-test where it is: `node <this skill>/scripts/selftest.mjs` (expect `selftest: 121 ok, 0 failed`). It reads `references/` next to `scripts/`, so it can't run from a copy of `scripts/` alone. Then copy the whole `scripts/` folder into your project (the modules import each other), for example to `tools/safe-logs/`. No dependencies. Every path below assumes that `tools/safe-logs/`, and a command is run from your project's root.
 
 ### 2. Inside your Node program
 

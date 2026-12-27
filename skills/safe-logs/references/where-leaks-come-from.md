@@ -20,7 +20,7 @@ Fast loggers can write to file descriptors 1 and 2 directly, not through `proces
 
 `write('…?token=abc')`, then `write('def…')`. A mask that checks each write on its own sees two harmless halves.
 
-- **Net:** `mask-pipe.mjs` holds partial lines and joins them before matching. A line longer than 64 KB is passed on in pieces cut at a space. `mask-stdio` masks each write on its own: rare inside one process, common across a pipe, so pipe output you don't control.
+- **Net:** `mask-pipe.mjs` holds partial lines and joins them before matching. A line longer than 64 KB is passed on in pieces, cut at a space that is no part of something masked, where it finds one near the end of the piece (since 0.1.2: before, a cut could fall between `password:` and its value). A private key on one such line can still be cut. `mask-stdio` masks each write on its own: rare inside one process, common across a pipe, so pipe output you don't control.
 
 ## 4. Tracing: `set -x`, `bash -x`, `sh -x`
 

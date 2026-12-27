@@ -23,7 +23,7 @@ echo "API_KEY=$(openssl rand -hex 16)" | node scripts/mask-pipe.mjs  # prints AP
 
 Then pick one of the three ways in above. The rule list is `scripts/redact.mjs`; prepublish-leak-check keeps a byte-identical copy of it (`prepublish-leak-check/scripts/redact.mjs`); after an edit here, copy it there too, or the repo check fails.
 
-**Runs on:** Node 26.12.1, macOS arm64, measured 2026-11-29 (self-test 85/85). Also tested on Node 22, Debian 12 (fresh-agent test). No dependencies. Its record: [`built-against.json`](built-against.json).
+**Runs on:** Node 26.15.1, macOS arm64, measured 2026-12-26 (self-test 121/121). Also tested on Node 22, Debian 12 (fresh-agent test). No dependencies. Its record: [`built-against.json`](built-against.json).
 
 | File | For |
 |---|---|
