@@ -9,6 +9,7 @@
 | Holds people's money? | |
 | Something outside the chain decides? | |
 | Code or folder will be public? | |
+| On a chain already? | |
 
 ## Numbers
 
@@ -31,6 +32,12 @@
 | E Money | NOT RUN | | | |
 | F Who decides | NOT RUN | | | |
 | G Files | NOT RUN | | | |
+
+**Witnesses no line checks, and witnesses a circuit asks more than once** (from B): <circuit, witness, what a lie could change; or none>
+
+**Ways round a check, things that can exist twice, and what a yes ties to** (from B): <...; or none>
+
+**Who can stop whom** (from B): <which call, by whom, how; or nobody>
 
 ## What the rows don't show
 

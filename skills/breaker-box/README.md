@@ -14,7 +14,7 @@ It's a guide your AI assistant follows. There is no program in it. You answer fi
 
 Beside the panel: [dust-wallet](../dust-wallet/) pays the fees (the generator), and [nightgate-anchor](../nightgate-anchor/) ties a record to the chain (the ground rod).
 
-Whatever the answers, three checks are always there: does the contract match its design, are the numbers the same everywhere, and do its tests pass.
+Whatever the answers, three checks are always there: does the contract match its design, also when a caller cheats, are the numbers the same everywhere, and do its tests pass.
 
 **Every tool works by itself.** If you want one check, use that one and skip this folder.
 
@@ -66,6 +66,7 @@ It does **not** mean:
 | `SKILL.md` | The agent: the questions, the checks, what counts as a pass, what to say |
 | `examples/PANEL.md` | The empty sheet to copy |
 | `examples/pantry/` | A can drive: four drop-offs, one goal, one mistake |
+| `examples/two-answers/` | One rule written three times, twice with a hole. The real circuit accepts a call where the caller's program lied at one of two questions. Twelve tests |
 | `examples/real-run.md` | Two runs on a real contract: what they found, and what that doesn't show |
 | `built-against.json` | What it was last tried on |
 

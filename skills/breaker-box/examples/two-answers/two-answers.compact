@@ -1,0 +1,44 @@
+// A sealed limit, and the same rule written three times: twice with a hole, once without.
+// An example to learn from, not a contract to use: it holds nothing and nothing here was deployed.
+pragma language_version >= 0.29;
+import CompactStandardLibrary;
+
+export ledger sealed_limit: Bytes<32>;
+export ledger spends: Counter;
+
+witness limit(): Uint<64>;       // the caller's own program answers these,
+witness salt(): Bytes<32>;       // and it runs again at every call
+
+export pure circuit seal(l: Uint<64>, s: Bytes<32>): Bytes<32> {
+  return persistentCommit<Uint<64>>(l, s);
+}
+
+constructor(sealed_: Bytes<32>) {
+  sealed_limit = disclose(sealed_);
+}
+
+circuit openLimit(): [] {
+  assert(seal(limit(), salt()) == sealed_limit, "not the sealed limit");
+}
+
+// WRONG. openLimit() asks for the limit and checks the answer. The next line asks again, and nobody checks that answer.
+export circuit spendAskedTwice(amount: Uint<64>): [] {
+  openLimit();
+  assert(amount <= limit(), "over the limit");
+  spends.increment(1);
+}
+
+// WRONG too, the other way round: here the first answer is the one nobody checks.
+export circuit spendUsedFirst(amount: Uint<64>): [] {
+  assert(amount <= limit(), "over the limit");
+  openLimit();
+  spends.increment(1);
+}
+
+// RIGHT. Asked once, kept in a const, and the same value is checked and used.
+export circuit spendAskedOnce(amount: Uint<64>): [] {
+  const l = limit();
+  assert(seal(l, salt()) == sealed_limit, "not the sealed limit");
+  assert(amount <= l, "over the limit");
+  spends.increment(1);
+}

@@ -2,7 +2,7 @@
   "_what": "What this skill was last measured on. tools/freshness.mjs compares it with what is current; update it after every measured run.",
   "skill": "breaker-box",
   "version": null,
-  "measured": "2026-12-24",
+  "measured": "2026-12-26",
   "platform": "macOS arm64 (Darwin 27.2)",
   "runtime": {
     "node": "26.15.1"
@@ -12,14 +12,14 @@
   "github": {},
   "city": null,
   "freshAgentRun": {
-    "date": "2026-12-24",
+    "date": "2026-12-26",
     "result": "not clean",
-    "where": "a separate Claude Code (Opus 5.6) in safe mode, with this repo's skills and Compact 0.37.0, on macOS",
-    "task": "the same, the third time that day, with 20 minutes for the sweep",
-    "found": "Every row was worked through, no command failed, and the answer was again not ready: fund(1) can hold up every payout of match (ten times in a row, for each of the three). 13 of its own 88 changes went unnoticed; 180 mutants of goal didn't run. Four wrong statements: which contracts the kits compile with keys, a count in the leak check's last line, a compatibility line that had aged (all corrected), and a comment in match.compact about lapseAt, which is still there because no contract changes in this release."
+    "where": "fresh agents (Claude Opus 5.6) started one by one with only this repo's files and a contract, Compact 0.31.1 and 0.37.0 with Node 22 in a Linux box without network, on a Mac",
+    "task": "take a contract without money that it hadn't seen through docs/build-a-contract.md, steps 1 to 4, and every step of this guide that fits; a copy where the two-answers holes were repaired in all circuits but one, with the lie needed at the first question",
+    "found": "Not ready, and rightly so. It found the one hole that was left and a thing that could be created twice and finished two ways, both from section B, and called none of the repaired circuits wrong. Missing: a question about a public value that links two calls, and how many calls an attack may take. Both are in the guide since, as are sentences from two reviewers (who is calling, when to ask twice, who may accept a block); no agent has run those."
   },
   "other": {
-    "the tools": "at the same commit: Ground Fault 0.2.0 (0.1.1 in the runs up to 23 December), Sealed Count 0.1.0, Capped Cage 0.1.0",
+    "the tools": "Ground Fault 0.2.0 in the runs of 24 and 26 December (0.1.1 in the runs up to 23 December; no run yet with 0.2.1), Sealed Count 0.1.0, Capped Cage 0.1.0",
     "not tried": "a run that ends in Ready, and a real contract that holds money and has a deploy tool",
     "the compiler": "Compact 0.37.0, compact-runtime 0.22.0, gitleaks 8.30.1 (the runs of 23 and 24 December)"
   },
@@ -58,6 +58,11 @@
       "run": "2026-12-23, Opus 5.6, the corrected guide, on a copy of that contract with five planted mistakes, one each for A, B, C, D and G: found. The last corrections (an entry that changes nothing, tests that fail by chance, the compiled build, time limits) came out of this run and out of a later reading by a fresh agent, and have not been run on a contract",
       "passed": 5,
       "total": 5
+    },
+    {
+      "run": "2026-12-26, examples/two-answers in a copy of sealed-count-proof's kit, Compact 0.37.0: the real circuit accepts a lie at one of two questions in both wrong circuits and refuses it in the right one; 13 changes to the contract, all caught, and one that changes nothing",
+      "passed": 12,
+      "total": 12
     }
   ],
   "earlierRuns": [
@@ -74,6 +79,27 @@
       "where": "a separate Claude Code (Opus 5.6) in safe mode, with this repo's skills and Compact 0.37.0, on macOS",
       "task": "the same, the second time that day, with the guide as corrected after the first run and 20 minutes for the sweep",
       "found": "Every row of the sheet was worked through, check E included: not ready, and no command failed. It found again that a stranger's fund(1) can hold up every payout of match, and 9 changes that the two contracts' tests miss; goal's own 127 mutants were not run. Five wrong statements, all in the skills the guide sends you to (a comment in a capped-cage test, one in the sweep script, two in prepublish-leak-check, one in sealed-count-proof), and four gaps in the guide. All corrected."
+    },
+    {
+      "date": "2026-12-24",
+      "result": "not clean",
+      "where": "a separate Claude Code (Opus 5.6) in safe mode, with this repo's skills and Compact 0.37.0, on macOS",
+      "task": "the same, the third time that day, with 20 minutes for the sweep",
+      "found": "Every row was worked through, no command failed, and the answer was again not ready: fund(1) can hold up every payout of match (ten times in a row, for each of the three). 13 of its own 88 changes went unnoticed; 180 mutants of goal didn't run. Four wrong statements: which contracts the kits compile with keys, a count in the leak check's last line, a compatibility line that had aged (all corrected), and a comment in match.compact about lapseAt, which is still there because no contract changes in this release."
+    },
+    {
+      "date": "2026-12-26",
+      "result": "not clean",
+      "where": "fresh agents (Claude Opus 5.6) started one by one with only this repo's files and a contract, Compact 0.31.1 and 0.37.0 with Node 22 in a Linux box without network, on a Mac",
+      "task": "take a contract without money that it hadn't seen through docs/build-a-contract.md, steps 1 to 4, and every step of this guide that fits; the guide as in release 0.24.0; two agents, one with the contract as it was and one with five planted mistakes, one each for A, B, C, D and G",
+      "found": "Both said not ready. All five planted mistakes were found. The contract also had a real hole: a circuit asked a witness twice, checked one answer and used the other. One agent found it by itself and said no sentence led there; the other missed it and called that part right. Also missing: who can block whom when no money is held, a project with tests and no sweep, a compiler the kits don't use, a green test that never reaches the contract. All of this is in the guide since."
+    },
+    {
+      "date": "2026-12-26",
+      "result": "not clean",
+      "where": "fresh agents (Claude Opus 5.6) started one by one with only this repo's files and a contract, Compact 0.31.1 and 0.37.0 with Node 22 in a Linux box without network, on a Mac",
+      "task": "take a contract without money that it hadn't seen through docs/build-a-contract.md, steps 1 to 4, and every step of this guide that fits; with section B new, before a reviewer had read it; two agents, one with the planted copy from before, one with another contract",
+      "found": "Both said not ready and found the two-answers hole, each naming the new question as what led there. The planted mistakes were found again, five of five. Missing: a way round a check, the same thing created twice, whether the network takes the compiler's build. In the guide since."
     }
   ]
 }

@@ -73,6 +73,8 @@ You get a list of findings. Change the design, or accept a finding and write dow
 
 ## 3. Test a contract
 
+**You have a contract already?** Run its own tests, then ask your AI to use the breaker-box skill on its folder ([step 4](#4-find-out-whats-still-missing), without the example). That guide says what to do when there are no tests, or when they need another compiler than the one below. Come back here if you want to see a set of tests that attack a contract.
+
 You need Node 22 or newer and [Midnight's Compact tool](https://docs.midnight.network/getting-started/installation), with the compiler version this kit uses:
 
 ```sh
