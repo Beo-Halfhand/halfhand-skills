@@ -686,8 +686,9 @@ export function shieldFindings(s, map, contract) {
     if (d.via === 'return') continue;
     if (d.via !== 'ledger write' || typeof d.target !== 'string' || !d.target) { disclosed.push(d); continue; }
     // A commitment needs no disclose(), so it is a write that names its field; one that hides nothing is reported all the
-    // same (GF-65). "constant" or "public" with a private input is what is left of several writes joined into one entry.
-    if (weakSeal(d) || d.protection === 'commit' || (['constant', 'public'].includes(d.protection) && fromInput(d))) disclosed.push(d);
+    // same (GF-65). A write called "constant" or "public" can hold a private input too: a helper that wrote a fixed value
+    // before it sealed one. The map doesn't say how that one is sealed, so the code answers it (GF-68, or GF-S04 without it).
+    if (weakSeal(d) || d.protection === 'commit') disclosed.push(d);
     if (weakSeal(d)) continue;
     // midnight-shield names a write through a ledger operation "field.method()" (riceTotal.increment()); the field
     // is the part before the first dot or bracket.

@@ -17,7 +17,7 @@ It catches the leaks that compile, pass their tests and look private. A total pu
 | `scripts/seals.mjs` | Reads the contract's Compact code for `--contract`: follows the opening of every commitment back to where it comes from |
 | `scripts/oracle.mjs` | A brute force that plays small designs out: rounds, calls, every amount. The self-test compares the bounds model with it |
 | `scripts/selftest.mjs` | A planted leak for every rule, clean designs that must pass, bad input that must be refused |
-| `scripts/seals-cases.json` | 490 small contracts for the self-test, with midnight-shield's file for each: seals anybody can open, good ones, and ones that can't be followed |
+| `scripts/seals-cases.json` | 495 small contracts for the self-test, with midnight-shield's file for each: seals anybody can open, good ones, and ones that can't be followed |
 | `scripts/shield/` | 24 more small contracts with midnight-shield's file for each, for the self-test |
 | `scripts/mutants.mjs` | Breaks the checker on purpose, one change at a time, and checks the self-test notices each one; the few that change nothing the tool prints are listed there with the reason |
 | `examples/` | A savings circle, a warehouse (before and after the fixes), a game pot, and a SPEC card to copy |
